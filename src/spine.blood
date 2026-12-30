@@ -138,6 +138,11 @@ pub struct Session {
     pub current_hash: str,
     pub entries: Vec<EditEntry>,
     pub applied: u64,
+    /// RQ-083 dependency graph and fingerprint fragment cache of the session
+    /// building. Additive with the empty graph default, so a Session value
+    /// built literally still compiles and builds the graph lazily on the
+    /// first graph-path edit.
+    pub graph: scarpa.edit_graph.EditGraph = scarpa.edit_graph.EditGraph.empty(),
 }
 
 fn parse_thickness_text(text: str) -> Option<i64> {
@@ -204,11 +209,14 @@ fn find_entry(entries: [EditEntry], name: str) -> Option<u64> {
     .None
 }
 
-/// Open a named-edit session on a validated building. Computes the design
-/// hash once and caches it; the building value itself is not mutated.
+/// Open a named-edit session on a validated building. Builds the dependency
+/// graph and the design-fingerprint fragment cache once (RQ-083: `open`
+/// carries the one-time cost, not the first edit) and caches the digest the
+/// graph was built for; the building value itself is not mutated.
 pub fn Session.open(caps: scarpa.sdk.Capabilities, building: scarpa.model.Building) -> Session {
-    let hash = building.design_hash()
-    Session { caps: caps, building: building.clone(), current_hash: hash, entries: [], applied: 0u64 }
+    let graph = scarpa.edit_graph.EditGraph.build(building)
+    let hash = graph.digest.clone()
+    Session { caps: caps, building: building.clone(), current_hash: hash, entries: [], applied: 0u64, graph: graph }
 }
 
 /// The design hash of the session's current building (cached from the last
@@ -235,11 +243,194 @@ pub fn Session.record(session: Session, name: str) -> Option<ChangeRecord> {
     }
 }
 
-/// Apply one named edit through the SDK commit path and record it with its
-/// change record and its inverse command. Any undone edits past the cursor
-/// are dropped first (a new edit starts a new branch of history). Names are
-/// unique within a session. On any failure the session is unchanged and no
-/// entry is added.
+// ---------------------------------------------------- graph-path commit ----
+
+/// What a commit through the session must check about its before/after design
+/// hashes. `Apply` is the session's stale-cache control; `Undo` and `Redo`
+/// keep the named-edit conflict checks and their exact texts.
+enum CommitCheck {
+    Apply,
+    Undo { edit: str, expected_before: str, expected_after: str },
+    Redo { edit: str, expected_after: str },
+}
+
+/// The conflict checks over the before and after design hashes of one commit.
+/// The messages are the ones the named-edit session always used.
+fn apply_commit_check(session: Session, check: CommitCheck, before: str, after: str) -> () fails { scarpa.sdk.SdkError } {
+    match check {
+        .Apply => {
+            if before != session.current_hash {
+                fail .InvalidCommand { command: "apply", detail: "session hash is stale: cached ${session.current_hash}, sdk applied to ${before}" }
+            }
+        },
+        .Undo { edit, expected_before, expected_after } => {
+            if before != expected_before {
+                fail .UndoConflict { edit: edit.clone(), detail: "undo applied to design hash ${before}, expected ${expected_before}" }
+            }
+            if after != expected_after {
+                fail .UndoConflict { edit: edit.clone(), detail: "undo did not restore the base design hash: expected ${expected_after}, got ${after}" }
+            }
+        },
+        .Redo { edit, expected_after } => {
+            if after != expected_after {
+                fail .UndoConflict { edit: edit.clone(), detail: "redo divergence: expected ${expected_after}, got ${after}" }
+            }
+        },
+    }
+}
+
+/// Build the session's graph lazily: a Session value built literally carries
+/// the empty graph. A graph built for a different declaration count is
+/// rebuilt (the session building changes declarations only through the
+/// stateless path, which drops the graph).
+fn ensure_graph(mut session: Session) -> () {
+    if !session.graph.built || session.graph.type_count != session.building.types.len() || session.graph.instance_count != session.building.instances.len() {
+        session.graph = scarpa.edit_graph.EditGraph.build(session.building)
+    }
+}
+
+/// One `edit-type` summary built from the prepared edit (the fields match
+/// `scarpa.sdk.apply_command`'s EditType summary).
+fn type_summary(plan: scarpa.edit_graph.PreparedEdit, before: str, after: str) -> scarpa.sdk.ChangeSummary {
+    let parameter: scarpa.families.TypeParameter = match plan.parameter {
+        .Some(value) => value,
+        .None => .Length,
+    }
+    scarpa.sdk.ChangeSummary {
+        command: scarpa.sdk.COMMAND_EDIT_TYPE,
+        command_version: scarpa.sdk.COMMAND_EDIT_TYPE_VERSION,
+        target_id: plan.type_id.clone(),
+        before_design_hash: before.clone(),
+        after_design_hash: after.clone(),
+        design_hash_changed: after != before,
+        affected_ids: plan.changed_ids.clone(),
+        detail: .EditType {
+            type_id: plan.type_id.clone(),
+            parameter: parameter,
+            before_value_um: plan.before_value_um,
+            after_value_um: plan.after_value_um,
+            affected_instances: plan.type_instance_count,
+        },
+    }
+}
+
+/// One `move-instance` summary built from the prepared edit (the fields match
+/// `scarpa.sdk.apply_command`'s MoveInstance summary).
+fn move_summary(plan: scarpa.edit_graph.PreparedEdit, before: str, after: str) -> scarpa.sdk.ChangeSummary {
+    scarpa.sdk.ChangeSummary {
+        command: scarpa.sdk.COMMAND_MOVE_INSTANCE,
+        command_version: scarpa.sdk.COMMAND_MOVE_INSTANCE_VERSION,
+        target_id: plan.instance_id.clone(),
+        before_design_hash: before.clone(),
+        after_design_hash: after.clone(),
+        design_hash_changed: after != before,
+        affected_ids: plan.changed_ids.clone(),
+        detail: .MoveInstance {
+            instance_id: plan.instance_id.clone(),
+            before_origin: scarpa.model.Point3 { x_um: plan.before_x_um, y_um: plan.before_y_um, z_um: plan.before_z_um },
+            after_origin: scarpa.model.Point3 { x_um: plan.after_x_um, y_um: plan.after_y_um, z_um: plan.after_z_um },
+        },
+    }
+}
+
+/// The stateless `scarpa.sdk.commit` path, used for every command the graph
+/// does not route (`edit-layer`, `edit-assembly`, `rename-building`) and as
+/// the fallback when a prepared edit cannot prove the delta rules. Runs the
+/// conflict check before mutating the session; a failed check leaves the
+/// session exactly as it was. Dropping the graph leaves `graph = empty`; the
+/// next graph-path edit rebuilds it (the one-time cost is the next edit's).
+fn legacy_commit(mut session: Session, command: scarpa.sdk.Command, check: CommitCheck) -> scarpa.sdk.ChangeSummary fails { scarpa.sdk.SdkError } {
+    let result = scarpa.sdk.commit(session.caps, session.building, command)?
+    apply_commit_check(session, check, result.record.before_design_hash, result.record.after_design_hash)?
+    session.building = result.building
+    session.graph = scarpa.edit_graph.EditGraph.empty()
+    result.record
+}
+
+/// Commit one command through the dependency graph when it can (edit-type and
+/// move-instance on a resolved building whose graph is valid), validating
+/// exactly what `scarpa.sdk.commit` validates in the same order: capabilities,
+/// the move-instance preflight, the model rules (`prepare_*`), the resource
+/// budget (`enforce_budget`), then the session's hash check. Nothing is
+/// installed until every check passed, so a failed call leaves the session
+/// unchanged.
+fn commit_with_check(mut session: Session, command: scarpa.sdk.Command, check: CommitCheck) -> scarpa.sdk.ChangeSummary fails { scarpa.sdk.SdkError } {
+    if !session.caps.can_commit || !session.caps.can_read { fail .Forbidden { operation: "commit", capability: "commit" } }
+    match command {
+        .MoveInstance { edit } => if edit.instance_id.trim().is_empty() {
+            fail .InvalidCommand { command: "move-instance", detail: "instance_id must be nonempty and not whitespace-only" }
+        },
+        _ => {},
+    }
+    ensure_graph(mut session)
+    if !session.graph.usable() {
+        return legacy_commit(mut session, command, check)?
+    }
+    match command {
+        .EditType { edit } => {
+            let attempt = try { scarpa.edit_graph.prepare_type_edit(mut session.graph, session.building, edit.type_id, edit.parameter, edit.value_um)? }
+            let plan = match attempt {
+                .Ok(prepared) => prepared,
+                .Err(error) => fail .Model { error: error },
+            }
+            if plan.fallback {
+                let again = scarpa.sdk.Command.EditType { edit: scarpa.sdk.EditType { type_id: edit.type_id.clone(), parameter: edit.parameter, value_um: edit.value_um } }
+                return legacy_commit(mut session, again, check)?
+            }
+            scarpa.edit_graph.enforce_budget(session.caps.budget, session.building)?
+            let before = session.graph.digest.clone()
+            let after = plan.new_digest.clone()
+            apply_commit_check(session, check, before, after)?
+            let summary = type_summary(plan, before, after)
+            scarpa.edit_graph.install_edit(mut session.graph, mut session.building, move plan)
+            summary
+        },
+        .MoveInstance { edit } => {
+            let attempt = try { scarpa.edit_graph.prepare_move_edit(mut session.graph, session.building, edit.instance_id, edit.dx_um, edit.dy_um, edit.dz_um)? }
+            let plan = match attempt {
+                .Ok(prepared) => prepared,
+                .Err(error) => fail .Model { error: error },
+            }
+            if plan.fallback {
+                let again = scarpa.sdk.Command.MoveInstance { edit: scarpa.sdk.MoveInstance { instance_id: edit.instance_id.clone(), dx_um: edit.dx_um, dy_um: edit.dy_um, dz_um: edit.dz_um } }
+                return legacy_commit(mut session, again, check)?
+            }
+            scarpa.edit_graph.enforce_budget(session.caps.budget, session.building)?
+            let before = session.graph.digest.clone()
+            let after = plan.new_digest.clone()
+            apply_commit_check(session, check, before, after)?
+            let summary = move_summary(plan, before, after)
+            scarpa.edit_graph.install_edit(mut session.graph, mut session.building, move plan)
+            summary
+        },
+        _ => legacy_commit(mut session, command, check)?,
+    }
+}
+
+/// Record and push one committed edit: the change record, its named inverse
+/// and the new history tail (undone entries past the cursor are dropped by
+/// truncating to the applied prefix before the push).
+fn record_and_push(mut session: Session, name: str, command: scarpa.sdk.Command, summary: scarpa.sdk.ChangeSummary) -> ChangeRecord {
+    let inverse = inverse_of(command, summary.detail)
+    let record = change_record(command, summary)
+    session.entries.truncate(session.applied)
+    session.entries.push(EditEntry { name: name.clone(), command: command.clone(), inverse: inverse, record: record.clone() })
+    session.applied = session.applied + 1u64
+    session.current_hash = record.result_hash.clone()
+    record
+}
+
+/// Apply one named edit through the graph path (`scarpa.edit_graph`) and
+/// record it with its change record and its inverse command. `edit-type` and
+/// `move-instance` run through the dependency graph and the fingerprint
+/// fragment cache (before-hash = the graph's cached digest, no re-hash; only
+/// the differing rows re-derived and re-encoded; delta validation instead of
+/// the whole-model validator); `edit-layer`, `edit-assembly` and
+/// `rename-building` keep the stateless `scarpa.sdk.commit` path and drop the
+/// graph so the next graph-path edit rebuilds it. Any undone edits past the
+/// cursor are dropped first (a new edit starts a new branch of history).
+/// Names are unique within a session. On any failure the session is unchanged
+/// and no entry is added.
 pub fn Session.apply(mut session: Session, name: str, command: scarpa.sdk.Command) -> ChangeRecord fails { scarpa.sdk.SdkError } {
     if name.trim().is_empty() {
         fail .InvalidCommand { command: "apply", detail: "edit name must be nonempty and not whitespace-only" }
@@ -248,25 +439,8 @@ pub fn Session.apply(mut session: Session, name: str, command: scarpa.sdk.Comman
         .Some(_) => fail .InvalidCommand { command: "apply", detail: "edit name ${name} is already used in this session" },
         .None => {},
     }
-    let result = scarpa.sdk.commit(session.caps, session.building, command)?
-    if result.record.before_design_hash != session.current_hash {
-        fail .InvalidCommand { command: "apply", detail: "session hash is stale: cached ${session.current_hash}, sdk applied to ${result.record.before_design_hash}" }
-    }
-    let record = change_record(command, result.record)
-    let inverse = inverse_of(command, result.record.detail)
-    let kept: Vec<EditEntry> = []
-    let i: u64 = 0u64
-    while i < session.applied {
-        kept.push(session.entries[i].clone())
-        i += 1u64
-    }
-    kept.push(EditEntry { name: name.clone(), command: command.clone(), inverse: inverse, record: record.clone() })
-    let next_applied = session.applied + 1u64
-    session.entries = kept
-    session.applied = next_applied
-    session.building = result.building
-    session.current_hash = record.result_hash.clone()
-    record
+    let summary = commit_with_check(mut session, command, CommitCheck.Apply)?
+    record_and_push(mut session, name, command, summary)
 }
 
 /// Undo one named edit by applying its inverse command. Only the most
@@ -277,7 +451,9 @@ pub fn Session.apply(mut session: Session, name: str, command: scarpa.sdk.Comman
 /// accepted only when its design hash equals the edit's recorded `base_hash`;
 /// a divergence is a typed conflict and changes nothing. Returns the change
 /// record of the undo command itself (base_hash = hash before the undo,
-/// result_hash = restored base hash).
+/// result_hash = restored base hash). `edit-type` and `move-instance`
+/// inverses go through the graph path; `edit-layer` and `rename-building`
+/// inverses keep the stateless SDK path.
 pub fn Session.undo(mut session: Session, name: str) -> ChangeRecord fails { scarpa.sdk.SdkError } {
     let .Some(index) = find_entry(session.entries, name) else {
         fail .UndoConflict { edit: name.clone(), detail: "no edit named ${name} in this session" }
@@ -292,15 +468,9 @@ pub fn Session.undo(mut session: Session, name: str) -> ChangeRecord fails { sca
     let .Some(inverse) = entry.inverse else {
         fail .UndoConflict { edit: name.clone(), detail: "edit ${name} (${entry.record.command}) has no named inverse command" }
     }
-    let result = scarpa.sdk.commit(session.caps, session.building, inverse)?
-    if result.record.before_design_hash != entry.record.result_hash {
-        fail .UndoConflict { edit: name.clone(), detail: "undo applied to design hash ${result.record.before_design_hash}, expected ${entry.record.result_hash}" }
-    }
-    if result.record.after_design_hash != entry.record.base_hash {
-        fail .UndoConflict { edit: name.clone(), detail: "undo did not restore the base design hash: expected ${entry.record.base_hash}, got ${result.record.after_design_hash}" }
-    }
-    let record = change_record(inverse, result.record)
-    session.building = result.building
+    let check = CommitCheck.Undo { edit: name.clone(), expected_before: entry.record.result_hash.clone(), expected_after: entry.record.base_hash.clone() }
+    let summary = commit_with_check(mut session, inverse, check)?
+    let record = change_record(inverse, summary)
     session.current_hash = record.result_hash.clone()
     session.applied = index
     record
@@ -326,13 +496,156 @@ pub fn Session.redo(mut session: Session, name: str) -> ChangeRecord fails { sca
     if session.current_hash != entry.record.base_hash {
         fail .UndoConflict { edit: name.clone(), detail: "redo base changed: edit ${name} was based on design hash ${entry.record.base_hash}, current design hash is ${session.current_hash}" }
     }
-    let result = scarpa.sdk.commit(session.caps, session.building, entry.command)?
-    if result.record.after_design_hash != entry.record.result_hash {
-        fail .UndoConflict { edit: name.clone(), detail: "redo divergence: expected design hash ${entry.record.result_hash}, got ${result.record.after_design_hash}" }
-    }
-    let record = change_record(entry.command, result.record)
-    session.building = result.building
+    let check = CommitCheck.Redo { edit: name.clone(), expected_after: entry.record.result_hash.clone() }
+    let summary = commit_with_check(mut session, entry.command, check)?
+    let record = change_record(entry.command, summary)
     session.current_hash = record.result_hash.clone()
     session.applied = index + 1u64
     record
+}
+
+// -------------------------------------------------- phased apply (bench) ----
+
+/// Per-phase timings and counters of one `Session.apply_phased` call, for the
+/// `bench <fixture> breakdown-session` instrument. Nanoseconds.
+pub struct ApplyPhases {
+    pub fallback: bool = false,
+    pub graph_before_ns: u64 = 0,
+    pub prepare: scarpa.edit_graph.EditPhases = scarpa.edit_graph.EditPhases {},
+    pub prepare_total_ns: u64 = 0,
+    pub budget_ns: u64 = 0,
+    pub check_ns: u64 = 0,
+    pub install_ns: u64 = 0,
+    pub bookkeeping_ns: u64 = 0,
+    pub total_ns: u64 = 0,
+    pub visited: u64 = 0,
+    pub dependency_reads: u64 = 0,
+    pub affected: u64 = 0,
+    pub affected_instances: u64 = 0,
+    pub changed: u64 = 0,
+    pub geometry_writes: u64 = 0,
+    pub opening_writes: u64 = 0,
+    /// True when the new digest was computed by patching the cached assembled
+    /// fingerprint buffer in place (every replacement piece kept its byte
+    /// length); false means the buffer was spliced from the cached pieces.
+    pub patched_in_place: bool = false,
+    pub before_hash: str = "",
+    pub after_hash: str = "",
+}
+
+fn count_writes(writes: [scarpa.edit_graph.RowWrite], table: u8) -> u64 {
+    let n: u64 = 0u64
+    for w in writes { if w.table == table { n += 1u64 } }
+    n
+}
+
+/// `Session.apply` with `std.sys.Clock.now()` around each phase of the graph
+/// path: hash-before (the cached session digest), dependents-derived, record
+/// validation, derive, diff+encode, delta validation, hash-after, budget,
+/// the stale check, install and session bookkeeping. Same checks, same
+/// result and same failure behaviour as `Session.apply`; a fallback command
+/// runs the stateless path and marks `phases.fallback`.
+pub fn Session.apply_phased(mut session: Session, name: str, command: scarpa.sdk.Command) -> (ChangeRecord, ApplyPhases) needs { std.sys.Clock } fails { scarpa.sdk.SdkError } {
+    let phases = ApplyPhases {}
+    let t_start = std.sys.Clock.now()
+    if name.trim().is_empty() {
+        fail .InvalidCommand { command: "apply", detail: "edit name must be nonempty and not whitespace-only" }
+    }
+    match find_entry(session.entries, name) {
+        .Some(_) => fail .InvalidCommand { command: "apply", detail: "edit name ${name} is already used in this session" },
+        .None => {},
+    }
+    if !session.caps.can_commit || !session.caps.can_read { fail .Forbidden { operation: "commit", capability: "commit" } }
+    if command is .MoveInstance { edit } && edit.instance_id.trim().is_empty() {
+        fail .InvalidCommand { command: "move-instance", detail: "instance_id must be nonempty and not whitespace-only" }
+    }
+    let tg0 = std.sys.Clock.now()
+    ensure_graph(mut session)
+    let tg1 = std.sys.Clock.now()
+    phases.graph_before_ns = tg1 - tg0
+    phases.before_hash = session.graph.digest.clone()
+    if !session.graph.usable() {
+        phases.fallback = true
+        let result = scarpa.sdk.commit(session.caps, session.building, command)?
+        apply_commit_check(session, CommitCheck.Apply, result.record.before_design_hash, result.record.after_design_hash)?
+        session.building = result.building
+        session.graph = scarpa.edit_graph.EditGraph.empty()
+        phases.after_hash = result.record.after_design_hash.clone()
+        phases.changed = result.record.affected_ids.len()
+        let tb = std.sys.Clock.now()
+        let record = record_and_push(mut session, name, command, result.record)
+        let te = std.sys.Clock.now()
+        phases.bookkeeping_ns = te - tb
+        phases.total_ns = te - t_start
+        return (record, phases)
+    }
+    let tp0 = std.sys.Clock.now()
+    let plan = match command {
+        .EditType { edit } => match try { scarpa.edit_graph.prepare_type_edit_timed(mut phases.prepare, mut session.graph, session.building, edit.type_id, edit.parameter, edit.value_um)? } {
+            .Ok(prepared) => prepared,
+            .Err(error) => fail .Model { error: error },
+        },
+        .MoveInstance { edit } => match try { scarpa.edit_graph.prepare_move_edit_timed(mut phases.prepare, mut session.graph, session.building, edit.instance_id, edit.dx_um, edit.dy_um, edit.dz_um)? } {
+            .Ok(prepared) => prepared,
+            .Err(error) => fail .Model { error: error },
+        },
+        _ => {
+            phases.fallback = true
+            let again = command.clone()
+            let result = scarpa.sdk.commit(session.caps, session.building, again)?
+            apply_commit_check(session, CommitCheck.Apply, result.record.before_design_hash, result.record.after_design_hash)?
+            session.building = result.building
+            session.graph = scarpa.edit_graph.EditGraph.empty()
+            let tb = std.sys.Clock.now()
+            let record = record_and_push(mut session, name, again, result.record)
+            let te = std.sys.Clock.now()
+            phases.bookkeeping_ns = te - tb
+            phases.total_ns = te - t_start
+            return (record, phases)
+        },
+    }
+    if plan.fallback {
+        phases.fallback = true
+        let again = command.clone()
+        let result = scarpa.sdk.commit(session.caps, session.building, again)?
+        apply_commit_check(session, CommitCheck.Apply, result.record.before_design_hash, result.record.after_design_hash)?
+        session.building = result.building
+        session.graph = scarpa.edit_graph.EditGraph.empty()
+        phases.after_hash = result.record.after_design_hash.clone()
+        let tb = std.sys.Clock.now()
+        let record = record_and_push(mut session, name, again, result.record)
+        let te = std.sys.Clock.now()
+        phases.bookkeeping_ns = te - tb
+        phases.total_ns = te - t_start
+        return (record, phases)
+    }
+    let tp1 = std.sys.Clock.now()
+    phases.prepare_total_ns = tp1 - tp0
+    phases.visited = plan.visited
+    phases.dependency_reads = plan.dependency_reads
+    phases.affected = plan.affected.len()
+    phases.affected_instances = plan.type_instance_count
+    phases.changed = plan.changed_ids.len()
+    phases.geometry_writes = count_writes(plan.writes, 1u8)
+    phases.opening_writes = count_writes(plan.writes, 3u8)
+    phases.after_hash = plan.new_digest.clone()
+    phases.patched_in_place = plan.patched_in_place
+    let tb0 = std.sys.Clock.now()
+    scarpa.edit_graph.enforce_budget(session.caps.budget, session.building)?
+    let tb1 = std.sys.Clock.now()
+    phases.budget_ns = tb1 - tb0
+    let before = session.graph.digest.clone()
+    let after = plan.new_digest.clone()
+    apply_commit_check(session, CommitCheck.Apply, before, after)?
+    let tc1 = std.sys.Clock.now()
+    phases.check_ns = tc1 - tb1
+    let summary = if plan.is_move { move_summary(plan, before, after) } else { type_summary(plan, before, after) }
+    scarpa.edit_graph.install_edit(mut session.graph, mut session.building, move plan)
+    let ti1 = std.sys.Clock.now()
+    phases.install_ns = ti1 - tc1
+    let record = record_and_push(mut session, name, command, summary)
+    let te = std.sys.Clock.now()
+    phases.bookkeeping_ns = te - ti1
+    phases.total_ns = te - t_start
+    (record, phases)
 }

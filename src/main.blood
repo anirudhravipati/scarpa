@@ -201,7 +201,7 @@ priv fn usage() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
     emit_line("    PARAMETER: length|width|depth|height|sill (integer micrometres; types/instances are schema v6)")?
     emit_line("  scarpa move-instance BUILDING INSTANCE_ID DX_UM DY_UM DZ_UM OUT.scarpa  move one family instance's placement frame and re-resolve")?
     emit_line("  scarpa open BUILDING                   read and validate a model, print one register line")?
-    emit_line("  scarpa bench BUILDING WORKLOAD ...     in-process timing: open | edit-type TYPE_ID PARAM VALUE_UM | move-instance ID DX DY DZ | breakdown TYPE_ID PARAM VALUE_UM | undo | edits")?
+    emit_line("  scarpa bench BUILDING WORKLOAD ...     in-process timing: open | edit-type TYPE_ID PARAMETER VALUE_UM | move-instance INSTANCE_ID DX_UM DY_UM DZ_UM | breakdown TYPE_ID PARAMETER VALUE_UM | breakdown-session TYPE_ID PARAMETER VALUE_UM | graphinfo | views | views-breakdown | undo | edits")?
     emit_line("  scarpa edit-layer BUILDING TARGET_ID LAYER_INDEX thickness VALUE_UM OUT.scarpa   set one coupled layer thickness (micrometres) and move its geometry")?
     emit_line("  scarpa edit-layer BUILDING TARGET_ID LAYER_INDEX material MATERIAL_ID OUT.scarpa   swap one coupled layer material")?
     emit_line("    TARGET_ID: a wall/column/slab type id (every instance re-resolves) or an authored EnvelopeCoupled element id")?
@@ -996,13 +996,247 @@ fn bench_report(label: str, samples: Vec<u64>) -> () needs { std.sys.Stdio } fai
     emit_line("bench ${label}: p50 ${bench_tenths(p50)} ms; min ${bench_tenths(sorted[0])} ms; max ${bench_tenths(sorted[n - 1u64])} ms; runs ${n}")?
 }
 
+/// `graphinfo`: the RQ-083 dependency graph and fingerprint fragment cache of
+/// the loaded building. Builds the graph once (timed, one-time), then prints
+/// the node and edge counts (type nodes, instance nodes, host-group nodes,
+/// type -> instance edges, group membership edges, authored ids), the derived
+/// row slots per table (total rows and derived rows), the fingerprint piece
+/// count, the cached digest12 and whether the cached digest equals
+/// `Building.design_hash()`.
+fn bench_graphinfo(building: scarpa.model.Building, caps: scarpa.sdk.Capabilities) -> () needs { std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError } {
+    let t0 = std.sys.Clock.now()
+    let graph = scarpa.edit_graph.EditGraph.build(building)
+    let t1 = std.sys.Clock.now()
+    let info = scarpa.edit_graph.EditGraph.info(graph, building)
+    let same = if graph.digest == building.design_hash() { "yes" } else { "no" }
+    let valid = if info.valid { "yes" } else { "no" }
+    emit_line("graphinfo build ${bench_tenths(t1 - t0)} ms (one-time; built for this evidence)")?
+    emit_line("graphinfo nodes type=${info.type_nodes} instance=${info.instance_nodes} host_group=${info.group_nodes} type_instance_edges=${info.type_instance_edges} group_member_edges=${info.group_member_edges} authored_ids=${info.authored_ids}")?
+    emit_line("graphinfo slots entities=${info.entities_rows}/${info.entities_derived} geometry=${info.geometry_rows}/${info.geometry_derived} material_stacks=${info.material_stacks_rows}/${info.material_stacks_derived} assemblies=${info.assemblies_rows}/${info.assemblies_derived} openings=${info.openings_rows}/${info.openings_derived} spaces=${info.spaces_rows}/${info.spaces_derived} level_refs=${info.level_refs_rows}/${info.level_refs_derived} (rows/derived)")?
+    emit_line("graphinfo fingerprint pieces=${info.pieces} cached_digest12=${info.digest} valid=${valid} cached_digest_equals_design_hash=${same}")?
+    let caps_used = if caps.can_read { "read" } else { "none" }
+    emit_line("graphinfo caps=${caps_used} budget_entities=${building.budget.max_entities} budget_component_records=${building.budget.max_component_records} budget_recipe_nodes=${building.budget.max_recipe_nodes}")?
+}
+
+/// One line per phase of an `apply_phased` call (the breakdown-session
+/// instrument): hash-before, dependents-derived (with the visited counts),
+/// record validation, derive, diff+encode, delta validation, hash-after,
+/// budget, stale check, install and session bookkeeping.
+fn emit_session_phases(label: str, phases: scarpa.spine.ApplyPhases) -> () needs { std.sys.Stdio } fails { std.sys.IoError } {
+    emit_line("breakdown-session $label graph-ready ${bench_tenths(phases.graph_before_ns)} ms (graph already built at open)")?
+    emit_line("breakdown-session $label hash-before ${bench_tenths(0u64)} ms (session cached digest; no re-hash)")?
+    emit_line("breakdown-session $label dependents-derived ${bench_tenths(phases.prepare.dependents_ns)} ms (visited ${phases.visited} affected instances; ${phases.dependency_reads} dependency reads; no scan of the declaration list)")?
+    emit_line("breakdown-session $label validate-records ${bench_tenths(phases.prepare.records_ns)} ms (edited types table whole + ${phases.affected} affected instance records)")?
+    emit_line("breakdown-session $label derive-instances ${bench_tenths(phases.prepare.derive_ns)} ms (${phases.affected} instances)")?
+    emit_line("breakdown-session $label diff-encode ${bench_tenths(phases.prepare.diff_encode_ns)} ms (fragment diff over ${phases.affected} instances; ${phases.geometry_writes} geometry + ${phases.opening_writes} opening rows re-encoded)")?
+    emit_line("breakdown-session $label validate-delta ${bench_tenths(phases.prepare.validate_delta_ns)} ms (new geometry/opening rows checked, delta rules)")?
+    let hash_note = if phases.patched_in_place {
+        "patched the cached fingerprint buffer in place (same piece byte lengths) + one blake3"
+    } else {
+        "spliced cached fingerprint pieces with replacements + one blake3"
+    }
+    emit_line("breakdown-session $label hash-after ${bench_tenths(phases.prepare.hash_after_ns)} ms ($hash_note)")?
+    emit_line("breakdown-session $label budget ${bench_tenths(phases.budget_ns)} ms")?
+    emit_line("breakdown-session $label stale-check ${bench_tenths(phases.check_ns)} ms")?
+    emit_line("breakdown-session $label install ${bench_tenths(phases.install_ns)} ms (differing rows written in place, cached pieces updated)")?
+    emit_line("breakdown-session $label session-bookkeeping ${bench_tenths(phases.bookkeeping_ns)} ms (change record, inverse, entries)")?
+    emit_line("breakdown-session $label total ${bench_tenths(phases.total_ns)} ms (one Session.apply, in-process std.sys.Clock.now)")?
+}
+
+/// The RQ-083 graph-path breakdown instrument: opens a Session (timed
+/// separately: the one-time graph + fragment cache build and building clone),
+/// then runs ONE edit-type `Session.apply` and ONE move-instance
+/// `Session.apply` with the monotonic clock around each phase, printing one
+/// line per phase, the affected count and the new design hash. The timing
+/// covers the graph path only; a fallback edit would print the phase lines at
+/// zero and is reported in the fallback line.
+fn bench_breakdown_session(
+    building: scarpa.model.Building,
+    caps: scarpa.sdk.Capabilities,
+    type_id: str,
+    parameter: scarpa.families.TypeParameter,
+    value_um: i64,
+) -> () needs { std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError, scarpa.model.ModelError } {
+    let to0 = std.sys.Clock.now()
+    let session = scarpa.spine.Session.open(caps, building)
+    let to1 = std.sys.Clock.now()
+    emit_line("breakdown-session open ${bench_tenths(to1 - to0)} ms (one-time: dependency graph + fingerprint piece cache + building clone; carried by Session.open)")?
+    let type_cmd = scarpa.sdk.Command.EditType { edit: scarpa.sdk.EditType { type_id: type_id.clone(), parameter: parameter, value_um: value_um } }
+    let type_attempt = try { session.apply_phased("breakdown-edit-type", type_cmd)? }
+    let (type_record, type_phases) = match type_attempt {
+        .Ok(pair) => pair,
+        .Err(error) => fail sdk_error_model(error),
+    }
+    let type_fallback = if type_phases.fallback { "yes" } else { "no" }
+    emit_line("breakdown-session edit-type fallback=${type_fallback}")?
+    emit_session_phases("edit-type", type_phases)?
+    emit_line("breakdown-session edit-type affected ${type_phases.affected} affected instances; changed ids ${type_phases.changed}; new design ${hash12(session.design_hash())}; record ${hash12(type_record.base_hash)} -> ${hash12(type_record.result_hash)}")?
+    let move_cmd = scarpa.sdk.Command.MoveInstance { edit: scarpa.sdk.MoveInstance { instance_id: "scale-part-000001", dx_um: 0i64, dy_um: 0i64, dz_um: 300_000i64 } }
+    let move_attempt = try { session.apply_phased("breakdown-move-instance", move_cmd)? }
+    let (move_record, move_phases) = match move_attempt {
+        .Ok(pair) => pair,
+        .Err(error) => fail sdk_error_model(error),
+    }
+    let move_fallback = if move_phases.fallback { "yes" } else { "no" }
+    emit_line("breakdown-session move-instance fallback=${move_fallback}")?
+    emit_session_phases("move-instance", move_phases)?
+    emit_line("breakdown-session move-instance affected ${move_phases.affected} affected instances; changed ids ${move_phases.changed}; new design ${hash12(session.design_hash())}; record ${hash12(move_record.base_hash)} -> ${hash12(move_record.result_hash)}")?
+}
+
+/// The RQ-083 view-maintenance instrument: the same 20 named edits as
+/// `bench … edits` (10 edit-type meet-partition length 4900000/4800000
+/// alternating with 10 move-instance scale-part-000001 dz +300000/-300000,
+/// applied through `scarpa.spine.Session`), each followed by
+/// `scarpa.edit_views.ViewCache.update(cache, session.building,
+/// session.design_hash(), record.affected_ids)`. Prints the one-time
+/// `Session.open` and `ViewCache.build` costs separately, the views-update
+/// leg (the sample is `ViewCache.update` only; `Session.apply` is printed
+/// separately), the per-kind views-update p50/p95 (edit-type changes 9,542
+/// instances, move-instance changes 1), the equality verdict of every
+/// maintained view against its from-scratch function after the last
+/// edit-type and after the last move-instance (once per kind, not per edit:
+/// the from-scratch checks cost seconds on the 10k fixture), and the floors
+/// that are NOT in this leg. Fails typed when a maintained view differs.
+fn bench_views(building: scarpa.model.Building, caps: scarpa.sdk.Capabilities) -> () needs { std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError, scarpa.model.ModelError } {
+    let open0 = std.sys.Clock.now()
+    let session = scarpa.spine.Session.open(caps, building)
+    let open1 = std.sys.Clock.now()
+    emit_line("bench views session-open ${bench_tenths(open1 - open0)} ms (one-time; scarpa.spine.Session.open: dependency graph + fingerprint fragment cache + building clone)")?
+    let build0 = std.sys.Clock.now()
+    let cache = scarpa.edit_views.ViewCache.build(building)?
+    let build1 = std.sys.Clock.now()
+    emit_line("bench views cache-build ${bench_tenths(build1 - build0)} ms (one-time; ViewCache.build: the seven from-scratch views + per-row facts cache + boundary bounds; not in the 20 ms leg)")?
+    // Facts equality gate: `element_facts` (the lean per-row record) against
+    // the real element_report of the loaded building, field by field (the two
+    // geometry hashes excepted). One-time check before the timed edits.
+    let facts_equal = true
+    let facts_checked: u64 = 0u64
+    let f0 = std.sys.Clock.now()
+    for g in 0..building.entities.geometry.len() {
+        let entity_id = building.entities.geometry[g].entity_id
+        let facts = scarpa.edit_views.element_facts(building, entity_id)?
+        let report = scarpa.quantities.element_report(building, entity_id)?
+        if !facts.equal_report(report) { facts_equal = false }
+        facts_checked += 1u64
+    }
+    let f1 = std.sys.Clock.now()
+    let facts_verdict = if facts_equal { "yes" } else { "no" }
+    emit_line("bench views facts-equality: rows=${facts_checked} lean=${cache.facts_lean_rows} fallback=${cache.facts_fallback_rows} all equal to element_report (except the two geometry hashes): ${facts_verdict}; ${bench_tenths(f1 - f0)} ms one-time check, not in the 20 ms leg")?
+    if !facts_equal {
+        fail scarpa.model.ModelError.InvalidModel { detail: "bench views: lean element facts differ from element_report" }
+    }
+    emit_line("bench views not-in-this-leg: scarpa.quantities.element_report per changed row (0.025 ms/row floor; 9542 rows = about 239 ms; geometry mesh/volume hash), scarpa.scene.build_scene (about 1065 ms floor), scarpa.render.render_building (about 13657 ms floor): the GPU/render side; quoted floors, not incrementally maintained here")?
+    emit_line("bench views-20 note: mixed 10 edit-type + 10 move-instance; the views-update leg sample starts after Session.apply and covers ViewCache.update only, in-process std.sys.Clock.now, serialisation excluded")?
+    let view_samples: Vec<u64> = []
+    let type_samples: Vec<u64> = []
+    let move_samples: Vec<u64> = []
+    let apply_samples: Vec<u64> = []
+    let apply_type_samples: Vec<u64> = []
+    let apply_move_samples: Vec<u64> = []
+    let last_type_affected: u64 = 0u64
+    let last_move_affected: u64 = 0u64
+    let after_type = scarpa.edit_views.ViewEquality {}
+    let after_move = scarpa.edit_views.ViewEquality {}
+    let i: u64 = 0u64
+    while i < 20u64 {
+        let round = i / 2u64
+        let slot = i % 2u64
+        let name = if slot == 0u64 { "edit-type-${round}" } else { "move-${round}" }
+        let command: scarpa.sdk.Command = if slot == 0u64 {
+            let value_um = if round % 2u64 == 0u64 { 4_900_000i64 } else { 4_800_000i64 }
+            scarpa.sdk.Command.EditType { edit: scarpa.sdk.EditType { type_id: "meet-partition", parameter: .Length, value_um: value_um } }
+        } else {
+            let dz_um = if round % 2u64 == 0u64 { 300_000i64 } else { -300_000i64 }
+            scarpa.sdk.Command.MoveInstance { edit: scarpa.sdk.MoveInstance { instance_id: "scale-part-000001", dx_um: 0i64, dy_um: 0i64, dz_um: dz_um } }
+        }
+        let a0 = std.sys.Clock.now()
+        let record = match try { session.apply(name, command)? } {
+            .Ok(result) => result,
+            .Err(error) => fail sdk_error_model(error),
+        }
+        let a1 = std.sys.Clock.now()
+        let affected = record.affected_ids.len()
+        let u0 = std.sys.Clock.now()
+        let _update = cache.update(session.building, session.design_hash(), record.affected_ids)?
+        let u1 = std.sys.Clock.now()
+        view_samples.push(u1 - u0)
+        apply_samples.push(a1 - a0)
+        if slot == 0u64 {
+            type_samples.push(u1 - u0)
+            apply_type_samples.push(a1 - a0)
+            last_type_affected = affected
+        } else {
+            move_samples.push(u1 - u0)
+            apply_move_samples.push(a1 - a0)
+            last_move_affected = affected
+        }
+        if i == 18u64 {
+            after_type = cache.views_equal(session.building)?
+            emit_line("bench views-20 equality after-edit-type: ${scarpa.edit_views.ViewEquality.line(after_type)}")?
+        }
+        if i == 19u64 {
+            after_move = cache.views_equal(session.building)?
+            emit_line("bench views-20 equality after-move-instance: ${scarpa.edit_views.ViewEquality.line(after_move)}")?
+        }
+        i += 1u64
+    }
+    bench_summary("views-20", view_samples)?
+    bench_summary("views-20-edit-type", type_samples)?
+    bench_summary("views-20-move-instance", move_samples)?
+    bench_summary("views-20-apply", apply_samples)?
+    bench_summary("views-20-apply-edit-type", apply_type_samples)?
+    bench_summary("views-20-apply-move-instance", apply_move_samples)?
+    let all_equal = scarpa.edit_views.ViewEquality.all(after_type) && scarpa.edit_views.ViewEquality.all(after_move)
+    let verdict = if all_equal { "yes" } else { "no" }
+    emit_line("bench views-20 equality: all views equal from-scratch: ${verdict}")?
+    let digest_match = if session.design_hash() == cache.digest { "yes" } else { "no" }
+    emit_line("views-20 design ${hash12(session.design_hash())}; last edit-type affected instances ${last_type_affected}; last move-instance affected instances ${last_move_affected}; applied ${session.applied_count()}; cached digest matches session: ${digest_match}")?
+    if !all_equal {
+        fail scarpa.model.ModelError.InvalidModel { detail: "bench views: a maintained view differs from its from-scratch function" }
+    }
+}
+
+/// The RQ-083 views-breakdown instrument: opens a Session and builds the view
+/// cache (both timed as one-time costs), applies ONE edit-type (meet-partition
+/// length 4800000 um) and prints one line per phase of the incremental views
+/// update (`ViewCache.update_phased`).
+fn bench_views_breakdown(building: scarpa.model.Building, caps: scarpa.sdk.Capabilities) -> () needs { std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError, scarpa.model.ModelError } {
+    let open0 = std.sys.Clock.now()
+    let session = scarpa.spine.Session.open(caps, building)
+    let open1 = std.sys.Clock.now()
+    emit_line("breakdown-views open ${bench_tenths(open1 - open0)} ms (one-time: scarpa.spine.Session.open)")?
+    let build0 = std.sys.Clock.now()
+    let cache = scarpa.edit_views.ViewCache.build(building)?
+    let build1 = std.sys.Clock.now()
+    emit_line("breakdown-views build ${bench_tenths(build1 - build0)} ms (one-time: ViewCache.build from-scratch)")?
+    let command = scarpa.sdk.Command.EditType { edit: scarpa.sdk.EditType { type_id: "meet-partition", parameter: .Length, value_um: 4_800_000i64 } }
+    let a0 = std.sys.Clock.now()
+    let record = match try { session.apply("breakdown-edit-type", command)? } {
+        .Ok(result) => result,
+        .Err(error) => fail sdk_error_model(error),
+    }
+    let a1 = std.sys.Clock.now()
+    emit_line("breakdown-views edit-type affected ${record.affected_ids.len()} instances; Session.apply ${bench_tenths(a1 - a0)} ms (excluded from the views phases below)")?
+    let (update, phases) = cache.update_phased(session.building, session.design_hash(), record.affected_ids)?
+    emit_line("breakdown-views classify ${bench_tenths(phases.classify_ns)} ms (${update.affected} affected ids -> ${update.instances} instances, ${update.geometry_rows} geometry rows, ${update.type_rows} type rows, ${update.opening_rows} opening rows, ${update.space_rows} direct space rows, ${update.boundary_bounds} boundary bounds)")?
+    emit_line("breakdown-views facts ${bench_tenths(phases.facts_ns)} ms (${update.geometry_rows} geometry rows recomputed: lean facts or element_report fallback; ${update.boundary_bounds} boundary bounds)")?
+    emit_line("breakdown-views spaces ${bench_tenths(phases.spaces_ns)} ms (${update.space_rows} rows recomputed, ${update.space_checks} containment checks; totals re-summed over ${cache.spaces.rows.len()} rows)")?
+    emit_line("breakdown-views openings ${bench_tenths(phases.openings_ns)} ms (${update.opening_rows} opening rows replaced; counts and total area re-summed)")?
+    emit_line("breakdown-views instance-views-and-list ${bench_tenths(phases.instance_views_ns)} ms (${update.instances} instance rows replaced in instance_views and at their instance_list positions)")?
+    emit_line("breakdown-views type-schedule ${bench_tenths(phases.type_schedule_ns)} ms (${update.type_rows} type rows re-summed over all instances of the type in declaration order)")?
+    emit_line("breakdown-views takeoff ${bench_tenths(phases.takeoff_ns)} ms (${update.takeoff_rows} takeoff rows replaced + level totals re-summed over ${cache.takeoff.rows.len()} rows in ${cache.level_buckets.len()} buckets)")?
+    emit_line("breakdown-views materials ${bench_tenths(phases.materials_ns)} ms (${update.material_rows} material facts recomputed; schedule re-summed over ${cache.rows.len()} geometry rows)")?
+    emit_line("breakdown-views total ${bench_tenths(phases.total_ns)} ms (one edit-type views update, in-process std.sys.Clock.now)")?
+}
+
 /// `bench` v1: the in-process instrument. Loads the model once (except for the
 /// `open` workload, which times the load itself), runs the named workload 9
 /// times after one warm-up inside this process and prints the p50 wall time
 /// read from the monotonic clock (`std.sys.Clock.now()`, nanoseconds).
 /// Workloads: open | edit-type TYPE_ID PARAMETER VALUE_UM |
 /// move-instance INSTANCE_ID DX_UM DY_UM DZ_UM | breakdown TYPE_ID PARAMETER
-/// VALUE_UM | undo | edits.
+/// VALUE_UM | breakdown-session TYPE_ID PARAMETER VALUE_UM | graphinfo |
+/// views | views-breakdown | undo | edits.
 fn bench_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
     let path = arguments[1].clone()
     let workload = arguments[2].clone()
@@ -1044,6 +1278,31 @@ fn bench_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.Stdio, s
         bench_edits(building, caps)?
         return
     }
+    if workload == "views" {
+        bench_views(building, caps)?
+        return
+    }
+    if workload == "views-breakdown" {
+        bench_views_breakdown(building, caps)?
+        return
+    }
+    if workload == "graphinfo" {
+        bench_graphinfo(building, caps)?
+        return
+    }
+    if workload == "breakdown-session" {
+        if arguments.len() != 6 {
+            fail scarpa.model.ModelError.InvalidModel { detail: "bench breakdown-session needs TYPE_ID PARAMETER VALUE_UM" }
+        }
+        let .Some(parameter) = scarpa.families.parse_type_parameter(arguments[4]) else {
+            fail scarpa.model.ModelError.InvalidModel { detail: "bench breakdown-session PARAMETER must be length|width|depth|height|sill" }
+        }
+        let .Some(value_um) = parse_i64_text(arguments[5]) else {
+            fail scarpa.model.ModelError.InvalidModel { detail: "bench breakdown-session VALUE_UM must be an integer number of micrometres within +/-1e15" }
+        }
+        bench_breakdown_session(building, caps, arguments[3].clone(), parameter, value_um)?
+        return
+    }
     let command: scarpa.sdk.Command = if workload == "edit-type" {
         if arguments.len() != 6 {
             fail scarpa.model.ModelError.InvalidModel { detail: "bench edit-type needs TYPE_ID PARAMETER VALUE_UM" }
@@ -1064,7 +1323,7 @@ fn bench_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.Stdio, s
         let .Some(dz_um) = parse_i64_text(arguments[6]) else { fail scarpa.model.ModelError.InvalidModel { detail: "bench move-instance DZ_UM must be an integer" } }
         scarpa.sdk.Command.MoveInstance { edit: scarpa.sdk.MoveInstance { instance_id: arguments[3].clone(), dx_um: dx_um, dy_um: dy_um, dz_um: dz_um } }
     } else {
-        fail scarpa.model.ModelError.InvalidModel { detail: "bench workload must be open, edit-type, move-instance, breakdown, undo or edits" }
+        fail scarpa.model.ModelError.InvalidModel { detail: "bench workload must be open, edit-type, move-instance, breakdown, breakdown-session, graphinfo, views, views-breakdown, undo or edits" }
     }
     let samples: Vec<u64> = []
     let i: u64 = 0
@@ -1418,7 +1677,7 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa
         let arguments = std.os.args()
         if arguments.len() >= 1 && arguments[0] == "bench" {
             if arguments.len() < 3 {
-                reject_input("bench needs BUILDING WORKLOAD (open | edit-type TYPE_ID PARAMETER VALUE_UM | move-instance INSTANCE_ID DX_UM DY_UM DZ_UM | breakdown TYPE_ID PARAMETER VALUE_UM | undo | edits)")
+                reject_input("bench needs BUILDING WORKLOAD (open | edit-type TYPE_ID PARAMETER VALUE_UM | move-instance INSTANCE_ID DX_UM DY_UM DZ_UM | breakdown TYPE_ID PARAMETER VALUE_UM | breakdown-session TYPE_ID PARAMETER VALUE_UM | graphinfo | views | views-breakdown | undo | edits)")
             } else { bench_command(arguments)?; 0 }
         } else if arguments.len() >= 1 && arguments[0] == "view" {
             // RQ-037: the view CLI (capture, adapter probe, interactive window,

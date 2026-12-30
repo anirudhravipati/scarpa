@@ -1,0 +1,37 @@
+# RQ-007 undo/redo follow-up evidence: bench undo on the merged RQ-083 tree
+timestamp_local=2026-12-30 17:35:00 host=RAVIPATIANIRUDH branch=feature/rq083-views head=3ea4993 worktree_dirty_files=7
+exe=build\scarpa-spine.exe built from this worktree (merge of graph 8d1ac00 at 3ea4993 + views); fixture=examples\spine\spine-10k.scarpa
+instrument=in-process std.sys.Clock.now around Session.apply / Session.undo / Session.redo (bench undo, 10 rounds of move-instance scale-part-000001 dz +300000, round 0 warm-up, rounds 1-9 timed); host shared with other workers
+quiet criterion: cpu_load_pct before and after the run <= 25 and GPU quiet before and after; load-limited attempts are recorded and labelled
+note (disclosed after review): the run below recorded blood_processes=1 (cpu_load_pct 4 before / 0 after); that was a reviewer's test process finishing, not a bench or harness of ours, and this file's criterion has no 'no foreign blood process' clause (the views/edits evidence files do). The number stands: cpu_load_pct 4 -> 0, GPU QUIET before and after, exit_code 0.
+
+## undo attempt 1
+cpu_load_pct=4 blood_processes=1
+gpu_before: exit=0 verdict="gpu: NVIDIA GeForce RTX 4050 Laptop GPU, 0, 0, 27, 6141, 40 | gpu memory by process (top 8): |  |   Pid Process        DedicatedMB |   --- -------        ----------- |  2360 dwm                    603 |  9336 explorer               104 | 16292 msedgewebview2          49 |  |  |  | GPU QUIET - fine to take a timing number."
+command=build\scarpa-spine.exe bench examples\spine\spine-10k.scarpa undo
+exe_wall_ms=947.3 exit_code=0
+  bench undo-apply: p50 12.2 ms; min 10.8 ms; max 17.7 ms; runs 9
+  bench undo-undo: p50 12.5 ms; min 9.6 ms; max 13.5 ms; runs 9
+  bench undo-redo: p50 13.5 ms; min 10.2 ms; max 15.4 ms; runs 9
+  change-record command=move-instance; args=instance_id=scale-part-000001;dx_um=0;dy_um=0;dz_um=300000; base_hash=357939064cd4e463a5f684d34e5c6b8b85e30c213a89ed9efefb8f0b22407999; result_hash=4e7e849eda007def3d1bd57be9911545ceb24347e230b5b0e708c31e39f9d0cb; affected_ids=scale-part-000001
+  session applied 0; redo 1; last record move-instance; design 357939064cd4
+  change-record command=move-instance; args=instance_id=scale-part-000001;dx_um=0;dy_um=0;dz_um=300000; base_hash=357939064cd4e463a5f684d34e5c6b8b85e30c213a89ed9efefb8f0b22407999; result_hash=59be0b63e168188a6f251c750707f061e77a9e3c0c33ad94be0170ee87166531; affected_ids=
+cpu_load_pct_after=0 blood_processes=1
+gpu_after: exit=0 verdict="gpu: NVIDIA GeForce RTX 4050 Laptop GPU, 0, 3, 27, 6141, 40 | gpu memory by process (top 8): |  |  Pid Process  DedicatedMB |  --- -------  ----------- | 2360 dwm              603 | 9336 explorer         104 |  |  |  | GPU QUIET - fine to take a timing number."
+verdict=QUIET (cpu load <= 25% before and after; GPU quiet before and after)
+
+
+
+Reading it: the frozen record at the top of examples/spine/rq007-undo.txt (main 20f575e1 era;
+apply p50 187.6, undo 183.6, redo 180.6 ms, earlier 251.4 / 226.8 / 221.7) is the pre-graph
+record. On the merged RQ-083 tree (head 3ea4993 = merge 6d1bca3 of feature/rq083-graph 8d1ac00
+into feature/rq083-views, plus uncommitted doc/text edits; the exe was built after the two text
+edits in src/main.blood and src/edit_views.blood) the same instrument, one quiet run (GPU quiet
+before and after, cpu_load_pct 4 before / 0 after), reads:
+  apply p50 12.2 ms (min 10.8, max 17.7), undo p50 12.5 ms (min 9.6, max 13.5),
+  redo p50 13.5 ms (min 10.2, max 15.4), runs 9.
+Every round: undo restores the recorded base hash (357939064cd4...), redo restores the recorded
+result hash (4e7e849eda00...), the session hash equals the restored building design hash, the
+redo building equals the full move_instance rebuild; the last record is the typed error record
+for the refused undo of the unknown edit name (result_hash 59be0b63..., affected_ids empty),
+and the session is left at applied 0, redo 1, design 357939064cd4.

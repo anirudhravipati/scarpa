@@ -1,0 +1,1947 @@
+/// RQ-083 incremental view maintenance: the building-level views of a
+/// resolved model kept equal to their from-scratch functions after an edit,
+/// without re-evaluating the whole building.
+///
+/// The affected views (the brief's six bullets, listed here as seven view
+/// functions because `instance_views` and `instance_list` are maintained as
+/// two outputs):
+///
+/// 1. `scarpa.families.instance_views(building)` — the per-instance rows in
+///    declaration order.
+/// 2. `scarpa.families.instance_list(building)` — the same rows grouped by
+///    declared type order, declaration order within each type.
+/// 3. `scarpa.families.type_schedule(building)` — declared types with their
+///    instance counts and closed-form area/volume totals.
+/// 4. `scarpa.schedules.takeoff_schedule(building)` — per-element takeoff rows
+///    and per-level totals.
+/// 5. `scarpa.schedules.materials_schedule(building)` — declared materials
+///    with volume, mass, cost and embodied carbon.
+/// 6. `scarpa.schedules.opening_schedule(building)` — declared door/window
+///    openings with host, size, area, sill/head and infill layers.
+/// 7. `scarpa.schedules.space_schedule(building)` — declared spaces with their
+///    declared-footprint floor areas.
+///
+/// NOT in this leg, stated plainly: `scarpa.quantities.element_report(s)`
+/// (the per-row geometry mesh/volume hash: 0.025 ms per row measured floor ×
+/// 9,542 rows ≈ 239 ms for the changed rows of an edit-type; single element
+/// 0.025 ms is fine as a query), `scarpa.scene.build_scene` (~1,065 ms floor)
+/// and `scarpa.render.render_building` (~13,657 ms floor on the loaded spike
+/// host): the GPU/render side. Those floors are quoted, not improved here, and
+/// no code in this module maintains a scene or a render.
+///
+/// Design. A `ViewCache` holds the materialised outputs of the seven views
+/// above, the per-geometry-row facts the views read (an `ElementFacts` value:
+/// every numeric field of `scarpa.quantities.ElementReport` except the two
+/// geometry hashes), the per-row material-schedule contributions, the index
+/// maps into the declaration tables, and the building identity and design
+/// digest it was built for. `ViewCache.build` is the one-time from-scratch
+/// build (it calls each from-scratch view once; it is NOT in the 20 ms leg).
+/// `ViewCache.update` applies a change set (`affected_ids` from a
+/// `scarpa.spine.Session.apply` record and the design digest the building
+/// should now have) and recomputes only the affected rows, then re-sums every
+/// accumulation in the exact order and with the exact floating-point
+/// operations the from-scratch functions use, so each maintained view equals
+/// its from-scratch function (`==` on the returned structs; f64 sums match
+/// bit for bit).
+///
+/// The lean per-row facts. `element_report` is 0.025 ms per row because
+/// `SourceRecipe.evaluate` hashes the source and the evaluated geometry
+/// (`canonical_hash(source)`, `mesh_hash`, `volume_hash`) and builds the
+/// boundary topology. `element_facts` computes the same numeric fields for the
+/// common case — a single-node `Extrusion` tree under a quarter-turn frame
+/// with no hosted openings (the wall/column/slab/opening-pane case) — with the
+/// same closed-form formulas and the same f64 operation order as
+/// `element_report`, and falls back to the real `element_report` for every
+/// other tree (profile extrusions, height cells, subtract chains of hosted
+/// openings, multiple nodes, non-quarter-turn frames). `ElementFacts.equal_report`
+/// checks field-by-field equality against the real report; tests compare all
+/// 9,881 geometry rows of `examples/spine/spine-10k.scarpa` and the
+/// `examples/office-archetype-families.scarpa` rows.
+///
+/// Stale control. `ViewCache.build` stores the building id, the table shape
+/// (type, instance, entity, geometry, stack, opening, space, level_ref and
+/// material counts) and the design digest the cache matches. `update` fails
+/// typed (`ModelError.InvalidModel`, detail starting "view cache stale") when
+/// the building's id or shape differs from the cached one, when the supplied
+/// digest is empty, or when the supplied digest equals the cached digest while
+/// the affected list is non-empty (the cache already matches that design, so
+/// the list cannot describe a change from it); a supplied digest that differs
+/// from the cached one with an empty affected list is accepted and leaves the
+/// views stale — `views_equal` reports it, and that is exactly the wrong-update
+/// control the tests exercise. Nothing here re-hashes the building
+/// (`Building.design_hash()` costs ~79 ms on the 10k fixture): the digest is
+/// the one the caller already holds (`Session.design_hash()`).
+///
+/// Limits stated plainly: the views assume a resolved, validated building (the
+/// same precondition every from-scratch view above has), and the cache is
+/// in-memory only. A `ViewCache` value default-constructed is empty and not
+/// usable for updates. Three building-level changes are outside `Session`'s
+/// edit vocabulary and are not handled incrementally: adding or removing
+/// declared types or instances, changing the materials or levels tables, and
+/// changing an entity's kind (the shape check refuses a building whose tables
+/// changed size; a same-shape edit of those tables is not part of the
+/// `Session.apply` change set).
+namespace scarpa.edit_views
+
+/// Sentinel for a table row that does not exist for an instance or geometry
+/// row (no geometry component, no opening entry, no space entry, no stack).
+const NO_ROW: u64 = 18_446_744_073_709_551_615u64
+
+/// Sentinel for a geometry row that has no takeoff row (an opening infill
+/// pane: `takeoff_schedule` lists openings through the opening schedule).
+const NO_TAKEOFF_ROW: u64 = 18_446_744_073_709_551_615u64
+
+// ------------------------------------------------------------ element facts ----
+
+/// Report-equivalent facts of one element: every `scarpa.quantities.ElementReport`
+/// field except `geometry_mesh_hash` and `geometry_volume_hash` (the two hashes
+/// that encode and hash the evaluated geometry — the cost this module exists to
+/// avoid on the maintained path). Field names and types match the report so
+/// `equal_report` is a field-by-field check with `==`.
+@derive(std.Json, std.Eq)
+pub struct ElementFacts {
+    pub entity_id: str,
+    pub element_kind: str,
+    pub net_volume_m3: f64,
+    pub gross_volume_m3: f64,
+    pub removed_volume_m3: f64,
+    pub plan_area_m2: f64,
+    pub surface_area_m2: f64,
+    pub prism_count: u64,
+    pub height_cell_count: u64,
+    pub profile_region_count: u64,
+    pub arc_count: u64,
+    pub arc_sagitta_upper_bound_um: Option<f64>,
+    pub openings: Vec<scarpa.quantities.OpeningReport>,
+    pub opening_area_m2: f64,
+    pub material_ids: Vec<str>,
+    pub mass_kg: Option<f64>,
+}
+
+/// The facts of one real `element_report` (the fallback and the reference).
+pub fn ElementFacts.from_report(report: scarpa.quantities.ElementReport) -> ElementFacts {
+    ElementFacts {
+        entity_id: report.entity_id.clone(),
+        element_kind: report.element_kind.clone(),
+        net_volume_m3: report.net_volume_m3,
+        gross_volume_m3: report.gross_volume_m3,
+        removed_volume_m3: report.removed_volume_m3,
+        plan_area_m2: report.plan_area_m2,
+        surface_area_m2: report.surface_area_m2,
+        prism_count: report.prism_count,
+        height_cell_count: report.height_cell_count,
+        profile_region_count: report.profile_region_count,
+        arc_count: report.arc_count,
+        arc_sagitta_upper_bound_um: report.arc_sagitta_upper_bound_um,
+        openings: report.openings.clone(),
+        opening_area_m2: report.opening_area_m2,
+        material_ids: report.material_ids.clone(),
+        mass_kg: report.mass_kg,
+    }
+}
+
+/// Field-by-field equality of a lean fact record with the real element report
+/// it stands in for. Compares every field `ElementReport` carries except the
+/// two geometry hashes (which the facts do not hold). `==` on each field, so
+/// f64 values must be bit-equal (the same IEEE comparison the views' struct
+/// equality uses).
+pub fn ElementFacts.equal_report(facts: ElementFacts, report: scarpa.quantities.ElementReport) -> bool {
+    facts.entity_id == report.entity_id
+        && facts.element_kind == report.element_kind
+        && facts.net_volume_m3 == report.net_volume_m3
+        && facts.gross_volume_m3 == report.gross_volume_m3
+        && facts.removed_volume_m3 == report.removed_volume_m3
+        && facts.plan_area_m2 == report.plan_area_m2
+        && facts.surface_area_m2 == report.surface_area_m2
+        && facts.prism_count == report.prism_count
+        && facts.height_cell_count == report.height_cell_count
+        && facts.profile_region_count == report.profile_region_count
+        && facts.arc_count == report.arc_count
+        && facts.arc_sagitta_upper_bound_um == report.arc_sagitta_upper_bound_um
+        && facts.openings == report.openings
+        && facts.opening_area_m2 == report.opening_area_m2
+        && facts.material_ids == report.material_ids
+        && facts.mass_kg == report.mass_kg
+}
+
+/// One evaluated rectangular prism in world micrometres, as the lean path
+/// derives it from a single-node `Extrusion` tree, plus the untransformed
+/// source dimensions the gross (pre-cut) outer volume is read from
+/// (`Tree.outer_gross_volume_m3`).
+struct LeanPrism {
+    x0: i64,
+    y0: i64,
+    x1: i64,
+    y1: i64,
+    base_z_um: i64,
+    top_z_um: i64,
+    source_width_um: i64,
+    source_depth_um: i64,
+    source_height_um: i64,
+}
+
+/// The lean evaluation of a single-node `Extrusion` source tree under a
+/// quarter-turn frame. Returns `.None` for any other tree shape or a
+/// non-quarter-turn frame (the caller then uses the real element report). The
+/// arithmetic mirrors `scarpa.geometry.SourceRecipe.evaluate` for this case:
+/// `evaluate_node` makes one prism `[base, base + height]`, the quarter-turn
+/// branch transforms the rectangle (the bounding box of the four rotated
+/// corners plus the frame origin — the rotated corner ranges are exact
+/// integers, so the bounding box is the translated rotated range) and adds
+/// the frame origin z to base and top.
+fn lean_prism(component: scarpa.geometry.Component) -> Option<LeanPrism> fails { scarpa.model.ModelError } {
+    let source = component.source
+    let frame = source.frame
+    let yaw = frame.yaw_millidegrees
+    if !scarpa.contracts.yaw_is_quarter_turn(yaw) { return .None }
+    let tree = source.tree
+    if tree.program_version != 1u64 || tree.nodes.len() != 1u64 || tree.root != 0u64 { return .None }
+    let .Extrusion { rectangle, base_z_um, height_um } = tree.nodes[0].operation else { return .None }
+    let turn = (yaw % 360_000i64) / 90_000i64
+    let normalized = if turn < 0i64 { turn + 4i64 } else { turn }
+    let rotated_x_min = match normalized { 0 => rectangle.min.x_um, 1 => -rectangle.max.y_um, 2 => -rectangle.max.x_um, _ => rectangle.min.y_um }
+    let rotated_x_max = match normalized { 0 => rectangle.max.x_um, 1 => -rectangle.min.y_um, 2 => -rectangle.min.x_um, _ => rectangle.max.y_um }
+    let rotated_y_min = match normalized { 0 => rectangle.min.y_um, 1 => rectangle.min.x_um, 2 => -rectangle.max.y_um, _ => -rectangle.max.x_um }
+    let rotated_y_max = match normalized { 0 => rectangle.max.y_um, 1 => rectangle.max.x_um, 2 => -rectangle.min.y_um, _ => -rectangle.min.x_um }
+    let min_x = scarpa.geometry.checked_add_um(rotated_x_min, frame.origin_um.x_um)?
+    let max_x = scarpa.geometry.checked_add_um(rotated_x_max, frame.origin_um.x_um)?
+    let min_y = scarpa.geometry.checked_add_um(rotated_y_min, frame.origin_um.y_um)?
+    let max_y = scarpa.geometry.checked_add_um(rotated_y_max, frame.origin_um.y_um)?
+    let placed = scarpa.geometry.checked_rectangle(min_x, min_y, max_x, max_y)?
+    let top_local = scarpa.geometry.checked_add_um(base_z_um, height_um)?
+    let base_world = scarpa.geometry.checked_add_um(base_z_um, frame.origin_um.z_um)?
+    let top_world = scarpa.geometry.checked_add_um(top_local, frame.origin_um.z_um)?
+    .Some(LeanPrism {
+        x0: placed.min.x_um,
+        y0: placed.min.y_um,
+        x1: placed.max.x_um,
+        y1: placed.max.y_um,
+        base_z_um: base_world,
+        top_z_um: top_world,
+        source_width_um: rectangle.max.x_um - rectangle.min.x_um,
+        source_depth_um: rectangle.max.y_um - rectangle.min.y_um,
+        source_height_um: height_um,
+    })
+}
+
+/// The closed-form numbers of one lean prism, in the exact f64 operation
+/// order of `scarpa.quantities.element_report`: net volume
+/// (`Evaluation.volume_m3`), gross volume (`Tree.outer_gross_volume_m3`),
+/// removed = gross - net when positive, exposed surface
+/// (`boxes_exposed_surface_m2`: a single box has no shared face, so the face
+/// sum minus twice zero) and plan area (`footprint_union_m2`: the single
+/// rectangle union).
+@derive(Copy)
+struct ClosedForms {
+    net_volume_m3: f64 = 0.0,
+    gross_volume_m3: f64 = 0.0,
+    removed_volume_m3: f64 = 0.0,
+    surface_area_m2: f64 = 0.0,
+    plan_area_m2: f64 = 0.0,
+}
+
+fn lean_closed_forms(prism: LeanPrism) -> ClosedForms {
+    let dx = (prism.x1 - prism.x0).to_f64()
+    let dy = (prism.y1 - prism.y0).to_f64()
+    let dz = (prism.top_z_um - prism.base_z_um).to_f64()
+    let net_volume = dx * dy * dz / 1_000_000_000_000_000_000.0
+    let gross_area = prism.source_width_um.to_f64() * prism.source_depth_um.to_f64()
+    let gross_volume = gross_area * prism.source_height_um.to_f64() / 1_000_000_000_000_000_000.0
+    let removed = if gross_volume > net_volume { gross_volume - net_volume } else { 0.0 }
+    let face_sum_um2 = 2.0 * (dx * dy + dx * dz + dy * dz)
+    let exposed_um2 = face_sum_um2 - 2.0 * 0.0
+    let surface_area = if exposed_um2 < 0.0 { 0.0 } else { exposed_um2 / 1_000_000_000_000.0 }
+    let plan_area = dx * dy / 1_000_000_000_000.0
+    ClosedForms {
+        net_volume_m3: net_volume,
+        gross_volume_m3: gross_volume,
+        removed_volume_m3: removed,
+        surface_area_m2: surface_area,
+        plan_area_m2: plan_area,
+    }
+}
+
+/// Whether `element_facts` takes the lean path for this element: a resolved
+/// entity with a single-node `Extrusion` geometry tree under a quarter-turn
+/// frame that hosts no declared openings. False means `element_facts` returns
+/// the real `element_report` fields (profile extrusions, height cells,
+/// subtract chains, multiple nodes, non-quarter-turn frames, no geometry).
+pub fn element_facts_lean(building: scarpa.model.Building, entity_id: str) -> bool fails { scarpa.model.ModelError } {
+    let store = building.entities
+    let .Some(geometry_index) = store.index.geometry.lookup(entity_id) else { return false }
+    if geometry_index >= store.geometry.len() { return false }
+    if store.index.entities.lookup(entity_id) is .None { return false }
+    if store.index.opening_hosts.lookup(entity_id) is .Some(_) { return false }
+    lean_prism(store.geometry[geometry_index].value)? is .Some(_)
+}
+
+/// The facts the views read for one element, equal field for field to
+/// `scarpa.quantities.element_report` minus the two geometry hashes. Fails
+/// with the same typed errors as `element_report` for an unknown entity or
+/// geometry component, an unsupported geometry source and the evaluated-solids
+/// host budget. The lean path is the single-node `Extrusion` case (see
+/// `lean_prism`); everything else evaluates through the real
+/// `scarpa.quantities.element_report`.
+pub fn element_facts(building: scarpa.model.Building, entity_id: str) -> ElementFacts fails { scarpa.model.ModelError } {
+    let store = building.entities
+    let .Some(entity_index) = store.index.entities.lookup(entity_id) else { fail .UnknownId { kind: "entity", id: entity_id.clone() } }
+    let .Some(geometry_index) = store.index.geometry.lookup(entity_id) else { fail .UnknownId { kind: "geometry component", id: entity_id.clone() } }
+    if geometry_index >= store.geometry.len() { fail .UnknownId { kind: "geometry component", id: entity_id.clone() } }
+    if store.index.opening_hosts.lookup(entity_id) is .None {
+        match lean_prism(store.geometry[geometry_index].value)? {
+            .Some(prism) => {
+                if 1u64 > building.budget.max_evaluated_solids { fail .InvalidModel { detail: "evaluated solids exceed the declared host budget" } }
+                let closed = lean_closed_forms(prism)
+                let net_volume = closed.net_volume_m3
+                let material_ids: Vec<str> = []
+                let mass_kg: Option<f64> = .None
+                if store.index.stacks.lookup(entity_id) is .Some(stack_index) {
+                    if stack_index < store.material_stacks.len() {
+                        let stack = store.material_stacks[stack_index].value
+                        for layer in stack.layers { material_ids.push(layer.base.material_id.clone()) }
+                        mass_kg = scarpa.quantities.stack_mass_kg(building, stack, net_volume)
+                    }
+                }
+                return ElementFacts {
+                    entity_id: entity_id.clone(),
+                    element_kind: scarpa.quantities.element_kind_label(store.entities[entity_index].kind),
+                    net_volume_m3: closed.net_volume_m3,
+                    gross_volume_m3: closed.gross_volume_m3,
+                    removed_volume_m3: closed.removed_volume_m3,
+                    plan_area_m2: closed.plan_area_m2,
+                    surface_area_m2: closed.surface_area_m2,
+                    prism_count: 1u64,
+                    height_cell_count: 0u64,
+                    profile_region_count: 0u64,
+                    arc_count: 0u64,
+                    arc_sagitta_upper_bound_um: .None,
+                    openings: [],
+                    opening_area_m2: 0.0,
+                    material_ids: material_ids,
+                    mass_kg: mass_kg,
+                }
+            },
+            .None => {},
+        }
+    }
+    let report = scarpa.quantities.element_report(building, entity_id)?
+    ElementFacts.from_report(report)
+}
+
+// ------------------------------------------------------ material row facts ----
+
+/// One uniform material layer's contribution to the materials schedule of its
+/// geometry row: the declared material index, the layer volume, and the cost
+/// and embodied carbon deltas (face area times the declared per-m2 factors).
+@derive(Copy)
+struct MaterialLayerFact {
+    material_index: u64 = 0,
+    volume_m3: f64 = 0.0,
+    cost: f64 = 0.0,
+    carbon_kg_co2e: f64 = 0.0,
+}
+
+/// The materials-schedule input of one geometry row (in geometry-row order).
+/// `active` mirrors the from-scratch guard (`optional_material_stack` present
+/// with at least one layer). A row whose stack is uniform and positive
+/// (`uniform_ok`) contributes its net volume to the uniform total and each
+/// layer's deltas in layer order; a non-uniform row makes that row's materials
+/// unclaimed (`unclaimed` lists their declared material indices).
+struct MaterialRowFact {
+    active: bool = false,
+    uniform_ok: bool = false,
+    net_volume_m3: f64 = 0.0,
+    layers: Vec<MaterialLayerFact> = [],
+    unclaimed: Vec<u64> = [],
+}
+
+/// The per-geometry-row facts the seven views read: the `ElementReport`
+/// fields the schedules and instance views consume (element kind, net, gross
+/// and removed volume, plan area, the cut opening list). Surface area, counts,
+/// geometry hashes, material ids and mass stay in `ElementFacts` (the
+/// report-equivalent record behind the equality gate), not in the cache.
+@derive(std.Json, std.Eq)
+pub struct ViewFacts {
+    pub element_kind: str = "",
+    pub net_volume_m3: f64 = 0.0,
+    pub gross_volume_m3: f64 = 0.0,
+    pub removed_volume_m3: f64 = 0.0,
+    pub plan_area_m2: f64 = 0.0,
+    pub openings: Vec<scarpa.quantities.OpeningReport> = [],
+}
+
+/// The cached facts of one geometry row: the view facts and the materials
+/// schedule contribution.
+struct RowFacts {
+    facts: ViewFacts = ViewFacts {},
+    material: MaterialRowFact = MaterialRowFact {},
+}
+
+/// The materials-schedule contribution of one geometry row, read exactly like
+/// `scarpa.schedules.materials_schedule`'s per-row body: the stack guard, the
+/// uniform-thickness sum, the unclaimed material set of a non-uniform or
+/// non-positive stack (base material of every layer plus both striped
+/// materials), and for a uniform stack the per-layer volume
+/// (`net x thickness / total`) and face-area deltas
+/// (`face area = net / (total / 1e6)`, times the declared cost and carbon).
+fn material_row_fact(
+    building: scarpa.model.Building,
+    material_index: Map<str, u64>,
+    stack_index: u64,
+    net_volume_m3: f64,
+) -> MaterialRowFact {
+    let fact = MaterialRowFact {}
+    if stack_index == NO_ROW { return fact }
+    let store = building.entities
+    if stack_index >= store.material_stacks.len() { return fact }
+    let stack = store.material_stacks[stack_index].value
+    if stack.layers.len() == 0u64 { return fact }
+    fact.active = true
+    let total_um: i64 = 0
+    let uniform = true
+    for i in 0..stack.layers.len() {
+        match stack.layers[i].uniform_thickness_um() {
+            .Some(thickness_um) => { total_um += thickness_um },
+            .None => { uniform = false },
+        }
+    }
+    if !uniform || total_um <= 0 {
+        for i in 0..stack.layers.len() {
+            let layer = stack.layers[i]
+            match material_index.lookup(layer.base.material_id) {
+                .Some(index) => fact.unclaimed.push(index),
+                .None => {},
+            }
+            match layer.material {
+                .Some(distribution) => match distribution {
+                    .Striped { first, second, .. } => {
+                        match material_index.lookup(first) { .Some(index) => fact.unclaimed.push(index), .None => {} }
+                        match material_index.lookup(second) { .Some(index) => fact.unclaimed.push(index), .None => {} }
+                    },
+                },
+                .None => {},
+            }
+        }
+        return fact
+    }
+    fact.uniform_ok = true
+    fact.net_volume_m3 = net_volume_m3
+    let face_area_m2 = net_volume_m3 / (total_um.to_f64() / 1_000_000.0)
+    for i in 0..stack.layers.len() {
+        let .Some(thickness_um) = stack.layers[i].uniform_thickness_um() else { continue }
+        let layer_volume = net_volume_m3 * thickness_um.to_f64() / total_um.to_f64()
+        match material_index.lookup(stack.layers[i].base.material_id) {
+            .Some(index) => {
+                fact.layers.push(MaterialLayerFact {
+                    material_index: index,
+                    volume_m3: layer_volume,
+                    cost: face_area_m2 * building.materials[index].cost_per_m2,
+                    carbon_kg_co2e: face_area_m2 * building.materials[index].embodied_carbon_kg_co2e_per_m2,
+                })
+            },
+            .None => {},
+        }
+    }
+    fact
+}
+
+/// The view facts of one real element report.
+fn view_facts_from_report(report: scarpa.quantities.ElementReport) -> ViewFacts {
+    ViewFacts {
+        element_kind: report.element_kind.clone(),
+        net_volume_m3: report.net_volume_m3,
+        gross_volume_m3: report.gross_volume_m3,
+        removed_volume_m3: report.removed_volume_m3,
+        plan_area_m2: report.plan_area_m2,
+        openings: report.openings.clone(),
+    }
+}
+
+/// Recompute the cached facts of one geometry row from the building: the
+/// lean closed forms for a single-node `Extrusion` under a quarter-turn frame
+/// without hosted openings, the real `element_report` for every other row,
+/// plus the materials contribution from the row's net volume and stack row.
+fn row_facts_at(building: scarpa.model.Building, cache: ViewCache, g: u64) -> RowFacts fails { scarpa.model.ModelError } {
+    let store = building.entities
+    let row = RowFacts {}
+    if !cache.row_hosts_openings[g] {
+        match lean_prism(store.geometry[g].value)? {
+            .Some(prism) => {
+                if 1u64 > building.budget.max_evaluated_solids { fail .InvalidModel { detail: "evaluated solids exceed the declared host budget" } }
+                let closed = lean_closed_forms(prism)
+                row.facts = ViewFacts {
+                    element_kind: scarpa.quantities.element_kind_label(cache.row_kinds[g]),
+                    net_volume_m3: closed.net_volume_m3,
+                    gross_volume_m3: closed.gross_volume_m3,
+                    removed_volume_m3: closed.removed_volume_m3,
+                    plan_area_m2: closed.plan_area_m2,
+                    openings: [],
+                }
+                row.material = material_row_fact(building, cache.material_index, cache.row_stack[g], closed.net_volume_m3)
+                return row
+            },
+            .None => {},
+        }
+    }
+    let report = scarpa.quantities.element_report(building, store.geometry[g].entity_id)?
+    row.facts = view_facts_from_report(report)
+    row.material = material_row_fact(building, cache.material_index, cache.row_stack[g], row.facts.net_volume_m3)
+    row
+}
+
+// -------------------------------------------------------------- cache shape ----
+
+fn empty_type_schedule() -> scarpa.families.TypeSchedule {
+    scarpa.families.TypeSchedule { rows: [], type_count: 0u64, instance_count: 0u64 }
+}
+
+fn empty_takeoff_schedule() -> scarpa.schedules.TakeoffSchedule {
+    scarpa.schedules.TakeoffSchedule { rows: [], level_totals: [] }
+}
+
+fn empty_materials_schedule() -> scarpa.schedules.MaterialsSchedule {
+    scarpa.schedules.MaterialsSchedule { rows: [], total_volume_m3: .None, total_mass_kg: .None, total_cost: .None, total_embodied_carbon_kg_co2e: .None }
+}
+
+fn empty_opening_schedule() -> scarpa.schedules.OpeningSchedule {
+    scarpa.schedules.OpeningSchedule { rows: [], door_count: 0u64, window_count: 0u64, total_area_m2: 0.0 }
+}
+
+fn empty_space_schedule() -> scarpa.schedules.SpaceSchedule {
+    scarpa.schedules.SpaceSchedule { rows: [], with_area: 0u64, without_area: 0u64, total_floor_area_m2: 0.0 }
+}
+
+/// One takeoff level bucket: the bucket level id ("" is the unassigned
+/// bucket) and the ascending takeoff row indices whose declared level is that
+/// bucket (so the per-bucket sums walk rows in the from-scratch order).
+struct LevelBucket {
+    level_id: str = "",
+    row_indices: Vec<u64> = [],
+}
+
+/// Cached world XY bounds of one space-boundary entity (the union the
+/// declared-space containment check reads in `scarpa.spaces.space_report`).
+@derive(Copy)
+struct BoundaryBounds {
+    has_bounds: bool = false,
+    min_x_um: i64 = 0,
+    max_x_um: i64 = 0,
+    min_y_um: i64 = 0,
+    max_y_um: i64 = 0,
+}
+
+/// Cached XY bounds of one declared space footprint (empty when the space has
+/// no declared footprint).
+@derive(Copy)
+struct FootBounds {
+    has: bool = false,
+    min_x_um: i64 = 0,
+    max_x_um: i64 = 0,
+    min_y_um: i64 = 0,
+    max_y_um: i64 = 0,
+}
+
+/// What one `ViewCache.update` did: the affected id count and how many rows of
+/// each kind were recomputed (for the bench breakdown lines).
+@derive(std.Json, std.Eq)
+pub struct ViewUpdate {
+    pub affected: u64 = 0,
+    pub instances: u64 = 0,
+    pub type_rows: u64 = 0,
+    pub geometry_rows: u64 = 0,
+    pub takeoff_rows: u64 = 0,
+    pub material_rows: u64 = 0,
+    pub opening_rows: u64 = 0,
+    pub space_rows: u64 = 0,
+    pub space_checks: u64 = 0,
+    pub boundary_bounds: u64 = 0,
+}
+
+/// Per-phase timings of one `ViewCache.update_phased` call (nanoseconds), for
+/// the `bench <fixture> views-breakdown` instrument.
+pub struct ViewPhases {
+    pub classify_ns: u64 = 0,
+    pub facts_ns: u64 = 0,
+    pub spaces_ns: u64 = 0,
+    pub openings_ns: u64 = 0,
+    pub instance_views_ns: u64 = 0,
+    pub type_schedule_ns: u64 = 0,
+    pub takeoff_ns: u64 = 0,
+    pub materials_ns: u64 = 0,
+    pub total_ns: u64 = 0,
+    pub update: ViewUpdate = ViewUpdate {},
+}
+
+/// The incremental view cache of one resolved building: the seven maintained
+/// views, the per-row facts and contributions they are refreshed from, the
+/// static index maps into the declaration tables, and the building identity
+/// (id, table shape) and design digest the cache matches.
+pub struct ViewCache {
+    pub building_id: str = "",
+    pub digest: str = "",
+    pub type_count: u64 = 0,
+    pub instance_count: u64 = 0,
+    pub entity_count: u64 = 0,
+    pub geometry_count: u64 = 0,
+    pub stack_count: u64 = 0,
+    pub opening_count: u64 = 0,
+    pub space_count: u64 = 0,
+    pub level_ref_count: u64 = 0,
+    pub material_count: u64 = 0,
+    pub level_count: u64 = 0,
+    pub type_map: Map<str, u64> = Map.new(),
+    pub type_instances: Vec<Vec<u64>> = [],
+    pub instance_index: Map<str, u64> = Map.new(),
+    pub list_pos: Vec<u64> = [],
+    pub takeoff_row_of_geometry: Vec<u64> = [],
+    pub material_index: Map<str, u64> = Map.new(),
+    pub declared_levels: Map<str, str> = Map.new(),
+    pub rows: Vec<RowFacts> = [],
+    /// Static per-instance vectors (declaration index -> row index or NO_ROW):
+    /// type row, geometry row, opening entry, space entry, hosted opening
+    /// entries, space-boundary flag, resolved-id flag.
+    pub instance_type: Vec<u64> = [],
+    pub instance_geometry: Vec<u64> = [],
+    pub instance_opening: Vec<u64> = [],
+    pub instance_space: Vec<u64> = [],
+    pub instance_hosted: Vec<Vec<u64>> = [],
+    pub instance_host_row: Vec<u64> = [],
+    pub instance_boundary: Vec<bool> = [],
+    pub instance_resolved: Vec<bool> = [],
+    /// Static per-geometry-row vectors: entity kind, material-stacks row,
+    /// hosts-declared-openings flag, declared level id.
+    pub row_kinds: Vec<scarpa.ecs.EntityKind> = [],
+    pub row_stack: Vec<u64> = [],
+    pub row_hosts_openings: Vec<bool> = [],
+    pub row_level: Vec<str> = [],
+    pub instance_views: Vec<scarpa.families.InstanceView> = [],
+    pub instance_list: Vec<scarpa.families.InstanceView> = [],
+    pub type_schedule: scarpa.families.TypeSchedule = empty_type_schedule(),
+    pub takeoff: scarpa.schedules.TakeoffSchedule = empty_takeoff_schedule(),
+    pub materials: scarpa.schedules.MaterialsSchedule = empty_materials_schedule(),
+    pub openings: scarpa.schedules.OpeningSchedule = empty_opening_schedule(),
+    pub spaces: scarpa.schedules.SpaceSchedule = empty_space_schedule(),
+    pub level_buckets: Vec<LevelBucket> = [],
+    pub boundary_bounds: Map<str, BoundaryBounds> = Map.new(),
+    pub spaces_of_boundary: Map<str, Vec<u64>> = Map.new(),
+    pub foot_bounds: Vec<FootBounds> = [],
+    pub facts_lean_rows: u64 = 0,
+    pub facts_fallback_rows: u64 = 0,
+}
+
+fn empty_view_update() -> ViewUpdate {
+    ViewUpdate {}
+}
+
+// --------------------------------------------------------- cache build ----
+
+/// The boundary XY bounds one space-boundary entity contributes to the
+/// declared-space containment check of `scarpa.spaces.space_report`: the
+/// entity is required to exist (`UnknownId` otherwise, as the report requires
+/// it), an entity without geometry or without evaluated solids contributes
+/// nothing, and the bounds are the evaluated world bounds (lean prism for a
+/// single-node `Extrusion` under a quarter-turn frame, the real
+/// `scarpa.spaces.evaluated_world_bounds` otherwise).
+fn boundary_bounds(building: scarpa.model.Building, boundary_id: str) -> BoundaryBounds fails { scarpa.model.ModelError } {
+    let store = building.entities
+    if store.index.entities.lookup(boundary_id) is .None { fail .UnknownId { kind: "entity", id: boundary_id.clone() } }
+    let result = BoundaryBounds {}
+    if store.index.geometry.lookup(boundary_id) is .Some(geometry_index) {
+        if geometry_index < store.geometry.len() {
+            let component = store.geometry[geometry_index].value
+            match lean_prism(component)? {
+                .Some(prism) => {
+                    result.has_bounds = true
+                    result.min_x_um = prism.x0
+                    result.max_x_um = prism.x1
+                    result.min_y_um = prism.y0
+                    result.max_y_um = prism.y1
+                },
+                .None => {
+                    match scarpa.spaces.evaluated_world_bounds(component)? {
+                        .Some(bounds) => {
+                            result.has_bounds = true
+                            result.min_x_um = bounds.min_x_um
+                            result.max_x_um = bounds.max_x_um
+                            result.min_y_um = bounds.min_y_um
+                            result.max_y_um = bounds.max_y_um
+                        },
+                        .None => {},
+                    }
+                },
+            }
+        }
+    }
+    result
+}
+
+fn foot_bounds_of(space: scarpa.contracts.Space) -> FootBounds fails { scarpa.model.ModelError } {
+    let result = FootBounds {}
+    match space.footprint {
+        .Some(profile) => {
+            let (min_x, min_y, max_x, max_y) = profile.bounds_um()?
+            result.has = true
+            result.min_x_um = min_x
+            result.max_x_um = max_x
+            result.min_y_um = min_y
+            result.max_y_um = max_y
+        },
+        .None => {},
+    }
+    result
+}
+
+/// Build the view cache of one validated, resolved building: the seven views
+/// computed once from scratch (the one-time cold build — not part of the
+/// 20 ms update leg), the per-geometry-row facts cache (`element_facts` plus
+/// the materials contribution per row), the index maps the updates use, the
+/// cached space-boundary bounds and the building identity and design digest
+/// the cache matches. Fails typed exactly when a from-scratch view would.
+pub fn ViewCache.build(building: scarpa.model.Building) -> ViewCache fails { scarpa.model.ModelError } {
+    let cache = ViewCache {}
+    cache.building_id = building.id.clone()
+    cache.digest = building.design_hash()
+    cache.type_count = building.types.len()
+    cache.instance_count = building.instances.len()
+    cache.entity_count = building.entities.entities.len()
+    cache.geometry_count = building.entities.geometry.len()
+    cache.stack_count = building.entities.material_stacks.len()
+    cache.opening_count = building.entities.openings.len()
+    cache.space_count = building.entities.spaces.len()
+    cache.level_ref_count = building.entities.level_refs.len()
+    cache.material_count = building.materials.len()
+    cache.level_count = building.levels.len()
+
+    // One-time from-scratch views (the cold build cost).
+    cache.instance_views = scarpa.families.instance_views(building)?
+    cache.instance_list = scarpa.families.instance_list(building)?
+    cache.type_schedule = scarpa.families.type_schedule(building)?
+    cache.takeoff = scarpa.schedules.takeoff_schedule(building)?
+    cache.materials = scarpa.schedules.materials_schedule(building)?
+    cache.openings = scarpa.schedules.opening_schedule(building)?
+    cache.spaces = scarpa.schedules.space_schedule(building)?
+
+    // Static index maps into the declaration tables.
+    for i in 0..building.types.len() {
+        cache.type_map.insert(scarpa.families.ElementType.id(building.types[i]), i)
+        cache.type_instances.push([])
+    }
+    for i in 0..building.instances.len() {
+        let instance = building.instances[i]
+        cache.instance_index.insert(instance.id.clone(), i)
+        if cache.type_map.lookup(instance.type_id) is .Some(type_index) {
+            cache.type_instances[type_index].push(i)
+        }
+        cache.list_pos.push(0u64)
+    }
+    // Static per-instance vectors: type row, geometry row, opening entry,
+    // space entry, hosted opening entries (hosts only), resolved-id flag.
+    for i in 0..building.instances.len() {
+        let instance = building.instances[i]
+        match cache.type_map.lookup(instance.type_id) {
+            .Some(type_index) => cache.instance_type.push(type_index),
+            .None => cache.instance_type.push(NO_ROW),
+        }
+        match building.entities.index.geometry.lookup(instance.id) {
+            .Some(geometry_index) => {
+                if geometry_index < building.entities.geometry.len() { cache.instance_geometry.push(geometry_index) } else { cache.instance_geometry.push(NO_ROW) }
+            },
+            .None => cache.instance_geometry.push(NO_ROW),
+        }
+        match building.entities.index.openings.lookup(instance.id) {
+            .Some(opening_index) => {
+                if opening_index < building.entities.openings.len() { cache.instance_opening.push(opening_index) } else { cache.instance_opening.push(NO_ROW) }
+            },
+            .None => cache.instance_opening.push(NO_ROW),
+        }
+        match building.entities.index.spaces.lookup(instance.id) {
+            .Some(space_index) => {
+                if space_index < building.entities.spaces.len() { cache.instance_space.push(space_index) } else { cache.instance_space.push(NO_ROW) }
+            },
+            .None => cache.instance_space.push(NO_ROW),
+        }
+        let hosted: Vec<u64> = []
+        match building.entities.index.opening_hosts.lookup(instance.id) {
+            .Some(indices) => {
+                for index in indices { if index < building.entities.openings.len() { hosted.push(index) } }
+            },
+            .None => {},
+        }
+        cache.instance_hosted.push(hosted)
+        let resolved = building.entities.index.spaces.lookup(instance.id) is .Some(_) || building.entities.index.entities.lookup(instance.id) is .Some(_)
+        cache.instance_resolved.push(resolved)
+    }
+    // Host geometry row of each instance (an opening instance's host wall; the
+    // host's element report supplies the opening's removed volume).
+    for i in 0..building.instances.len() {
+        let host_row: u64 = match building.instances[i].host_id {
+            .Some(host_id) => match cache.instance_index.lookup(host_id) {
+                .Some(host_index) => {
+                    if host_index < cache.instance_geometry.len() { cache.instance_geometry[host_index] } else { NO_ROW }
+                },
+                .None => match building.entities.index.geometry.lookup(host_id) {
+                    .Some(host_geometry) => if host_geometry < building.entities.geometry.len() { host_geometry } else { NO_ROW },
+                    .None => NO_ROW,
+                },
+            },
+            .None => NO_ROW,
+        }
+        cache.instance_host_row.push(host_row)
+    }
+    // instance_list groups by declared type order, declaration order within a
+    // type: position of declaration index i in that grouped order.
+    let position: u64 = 0u64
+    for t in 0..cache.type_instances.len() {
+        for k in 0..cache.type_instances[t].len() {
+            let i = cache.type_instances[t][k]
+            cache.list_pos[i] = position
+            position += 1u64
+        }
+    }
+    for i in 0..building.materials.len() {
+        cache.material_index.insert(building.materials[i].id.clone(), i)
+    }
+    for entry in building.entities.level_refs {
+        if !cache.declared_levels.contains(entry.entity_id) {
+            cache.declared_levels.insert(entry.entity_id.clone(), entry.value.clone())
+        }
+    }
+
+    // Geometry row statics and the geometry row -> takeoff row map (opening
+    // infill panes have no takeoff row).
+    let takeoff_row: u64 = 0u64
+    for g in 0..building.entities.geometry.len() {
+        let entity_id = building.entities.geometry[g].entity_id
+        let entity_index = match building.entities.index.entities.lookup(entity_id) {
+            .Some(found) => found,
+            .None => fail .UnknownId { kind: "entity", id: entity_id.clone() },
+        }
+        let kind = building.entities.entities[entity_index].kind
+        cache.row_kinds.push(kind)
+        let stack_index = match building.entities.index.stacks.lookup(entity_id) {
+            .Some(found) => if found < building.entities.material_stacks.len() { found } else { NO_ROW },
+            .None => NO_ROW,
+        }
+        cache.row_stack.push(stack_index)
+        cache.row_hosts_openings.push(has_hosted_openings(building, entity_id))
+        let level_id = declared_level(cache, entity_id)
+        cache.row_level.push(level_id)
+        if kind is .Opening {
+            cache.takeoff_row_of_geometry.push(NO_TAKEOFF_ROW)
+        } else {
+            cache.takeoff_row_of_geometry.push(takeoff_row)
+            takeoff_row += 1u64
+        }
+    }
+    if takeoff_row != cache.takeoff.rows.len() {
+        fail .InvalidModel { detail: "view cache: takeoff rows do not match the geometry rows of the building" }
+    }
+
+    // Per-geometry-row facts (the lean facts cache) in geometry order; the
+    // lean and fallback row counts are kept as a build diagnostic.
+    for g in 0..building.entities.geometry.len() {
+        let row = row_facts_at(building, cache, g)?
+        cache.rows.push(row)
+        if element_facts_lean(building, building.entities.geometry[g].entity_id)? {
+            cache.facts_lean_rows += 1u64
+        } else {
+            cache.facts_fallback_rows += 1u64
+        }
+    }
+
+    // Takeoff level buckets: declared levels in order, then the unassigned ""
+    // bucket when a row is unassigned, each with its ascending row indices.
+    for level in building.levels {
+        cache.level_buckets.push(LevelBucket { level_id: level.id.clone() })
+    }
+    let has_unassigned = false
+    for r in 0..cache.takeoff.rows.len() {
+        if cache.takeoff.rows[r].level_id == "" { has_unassigned = true }
+    }
+    if has_unassigned { cache.level_buckets.push(LevelBucket { level_id: "" }) }
+    for r in 0..cache.takeoff.rows.len() {
+        let level_id = cache.takeoff.rows[r].level_id.clone()
+        for b in 0..cache.level_buckets.len() {
+            if cache.level_buckets[b].level_id == level_id { cache.level_buckets[b].row_indices.push(r) }
+        }
+    }
+
+    // Declared-space boundary bounds and footprint bounds, and the reverse
+    // map boundary entity id -> space entry indices.
+    for s in 0..building.entities.spaces.len() {
+        let space = building.entities.spaces[s].value
+        cache.foot_bounds.push(foot_bounds_of(space)?)
+        for boundary_id in space.boundary_ids {
+            if !cache.boundary_bounds.contains(boundary_id) {
+                cache.boundary_bounds.insert(boundary_id.clone(), boundary_bounds(building, boundary_id)?)
+            }
+            if !cache.spaces_of_boundary.contains(boundary_id) {
+                cache.spaces_of_boundary.insert(boundary_id.clone(), [])
+            }
+            if cache.spaces_of_boundary.get_cloned(boundary_id) is .Some(existing) {
+                let list = existing
+                list.push(s)
+                cache.spaces_of_boundary.insert(boundary_id.clone(), list)
+            }
+        }
+    }
+    for i in 0..building.instances.len() {
+        cache.instance_boundary.push(cache.boundary_bounds.contains(building.instances[i].id))
+    }
+    cache
+}
+
+// --------------------------------------------------------- update: helpers ----
+
+fn short_digest(digest: str) -> str {
+    if digest.len() >= 12u64 { digest[0..12].clone() } else { digest.clone() }
+}
+
+fn clone_opt_str(value: Option<str>) -> Option<str> {
+    match value {
+        .Some(found) => .Some(found.clone()),
+        .None => .None,
+    }
+}
+
+fn clone_opt_overrides(value: Option<scarpa.families.InstanceOverrides>) -> Option<scarpa.families.InstanceOverrides> {
+    match value {
+        .Some(found) => .Some(found.clone()),
+        .None => .None,
+    }
+}
+
+fn element_overrides(instance: scarpa.families.FamilyInstance) -> scarpa.families.InstanceOverrides {
+    match instance.overrides {
+        .Some(value) => value.clone(),
+        .None => scarpa.families.InstanceOverrides {},
+    }
+}
+
+fn inherited_i64(value: Option<i64>, fallback: i64) -> i64 {
+    match value {
+        .Some(found) => found,
+        .None => fallback,
+    }
+}
+
+fn declared_level(cache: ViewCache, entity_id: str) -> str {
+    match cache.declared_levels.lookup(entity_id) {
+        .Some(level_id) => level_id.clone(),
+        .None => "",
+    }
+}
+
+fn has_hosted_openings(building: scarpa.model.Building, entity_id: str) -> bool {
+    match building.entities.index.opening_hosts.lookup(entity_id) {
+        .Some(indices) => {
+            for index in indices {
+                if index < building.entities.openings.len() { return true }
+            }
+            false
+        },
+        .None => false,
+    }
+}
+
+/// Replica of `scarpa.schedules.storey_text` (private there): the host level's
+/// display name and signed elevation in metres at the schedule print
+/// precision, or `not claimed` when no level is declared.
+fn storey_text(building: scarpa.model.Building, level_id: str) -> str {
+    if level_id.is_empty() { return "not claimed" }
+    match scarpa.datums.find_level(building.levels, level_id) {
+        .Some(level) => {
+            let elevation_m = level.elevation_um.to_f64() / 1_000_000.0
+            let sign_prefix = if level.elevation_um >= 0i64 { "+" } else { "" }
+            "${level.display_name()} ${sign_prefix}${scarpa.scene.fmt_fixed(elevation_m, scarpa.schedules.PRINT_DECIMALS)} m"
+        },
+        .None => "not claimed",
+    }
+}
+
+/// Sides (um) of a rectangular four-line profile ring without holes, or None —
+/// replica of the private `scarpa.schedules.rectangular_profile_sides_um`.
+fn rectangular_profile_sides_um(profile: scarpa.profile.Profile2D) -> Option<(f64, f64)> {
+    if profile.holes.len() != 0u64 { return .None }
+    let outer = profile.outer
+    if outer.segments.len() != 4u64 { return .None }
+    for segment in outer.segments {
+        match segment {
+            .Line { .. } => {},
+            .Arc { .. } => return .None,
+        }
+    }
+    let p0 = outer.start
+    let p1 = scarpa.profile.ring_segment_end(outer.segments[0])
+    let p2 = scarpa.profile.ring_segment_end(outer.segments[1])
+    let p3 = scarpa.profile.ring_segment_end(outer.segments[2])
+    let e0x = p1.x_um - p0.x_um
+    let e0y = p1.y_um - p0.y_um
+    let e1x = p2.x_um - p1.x_um
+    let e1y = p2.y_um - p1.y_um
+    let e2x = p3.x_um - p2.x_um
+    let e2y = p3.y_um - p2.y_um
+    if e2x != -e0x || e2y != -e0y { return .None }
+    let l0 = std.f64.hypot(e0x.to_f64(), e0y.to_f64())
+    let l1 = std.f64.hypot(e1x.to_f64(), e1y.to_f64())
+    if l0 <= 0.0 || l1 <= 0.0 { return .None }
+    let dot = e0x.to_f64() * e1x.to_f64() + e0y.to_f64() * e1y.to_f64()
+    let bound = 0.000_000_001 * l0 * l1
+    if std.f64.abs(dot) > bound { return .None }
+    .Some((l0, l1))
+}
+
+/// Replica of the private `scarpa.schedules.gross_elevation_area_m2`: the
+/// largest vertical outer face of a rectangular wall/partition outer leaf
+/// (host-frame X extent when the element hosts declared openings).
+fn gross_elevation_area_m2(kind: scarpa.ecs.EntityKind, component: scarpa.geometry.Component, has_declared_openings: bool) -> Option<f64> {
+    let wall_like = match kind {
+        .Boundary { kind: boundary } => boundary == .Wall || boundary == .Partition,
+        _ => false,
+    }
+    if !wall_like { return .None }
+    let tree = component.source.tree
+    if tree.root >= tree.nodes.len() { return .None }
+    // Fast path: a single-node extrusion tree (the common wall/slab leaf).
+    if tree.nodes.len() == 1u64 && tree.root == 0u64 {
+        match tree.nodes[0].operation {
+            .Extrusion { rectangle, height_um, .. } => {
+                let dx = (rectangle.max.x_um - rectangle.min.x_um).to_f64()
+                let dy = (rectangle.max.y_um - rectangle.min.y_um).to_f64()
+                let dz = height_um.to_f64()
+                if dx <= 0.0 || dy <= 0.0 || dz <= 0.0 { return .None }
+                let side = if has_declared_openings { dx } else if dx > dy { dx } else { dy }
+                return .Some(side * dz / 1_000_000_000_000.0)
+            },
+            _ => {},
+        }
+    }
+    let seen = Set.new<u64>()
+    let current = tree.root
+    for _step in 0..tree.nodes.len() {
+        if !seen.insert(current) { return .None }
+        match tree.nodes[current].operation {
+            .Extrusion { rectangle, height_um, .. } => {
+                let dx = (rectangle.max.x_um - rectangle.min.x_um).to_f64()
+                let dy = (rectangle.max.y_um - rectangle.min.y_um).to_f64()
+                let dz = height_um.to_f64()
+                if dx <= 0.0 || dy <= 0.0 || dz <= 0.0 { return .None }
+                let side = if has_declared_openings { dx } else if dx > dy { dx } else { dy }
+                return .Some(side * dz / 1_000_000_000_000.0)
+            },
+            .ProfileExtrusion { profile, axis, length_um, .. } => {
+                if axis != .VerticalZ { return .None }
+                let .Some(sides) = rectangular_profile_sides_um(profile) else { return .None }
+                let side = if has_declared_openings { sides.0 } else if sides.0 > sides.1 { sides.0 } else { sides.1 }
+                return .Some(side * length_um.to_f64() / 1_000_000_000_000.0)
+            },
+            .Subtract { left, .. } => { current = left },
+            _ => return .None,
+        }
+    }
+    .None
+}
+
+/// One takeoff row computed from the element's cached facts and geometry row
+/// — the same row `scarpa.schedules.takeoff_schedule` builds for the element
+/// at `building.entities.geometry[g]` (basis and note strings are the
+/// schedule's own).
+fn takeoff_row_at(building: scarpa.model.Building, cache: ViewCache, g: u64) -> scarpa.schedules.TakeoffRow fails { scarpa.model.ModelError } {
+    let store = building.entities
+    let entity_id = store.geometry[g].entity_id
+    let kind = cache.row_kinds[g]
+    let component = store.geometry[g].value
+    let opening_area: f64 = 0.0
+    let profile_cut_area: f64 = 0.0
+    for opening in cache.rows[g].facts.openings {
+        if opening.kind == "door" || opening.kind == "window" {
+            opening_area += opening.area_m2
+        } else {
+            profile_cut_area += opening.area_m2
+        }
+    }
+    let has_declared_openings = cache.row_hosts_openings[g]
+    let gross_elevation = gross_elevation_area_m2(kind, component, has_declared_openings)
+    let net_elevation: Option<f64> = .None
+    let basis: str = ""
+    let note: str = ""
+    if gross_elevation is .Some(gross) {
+        let deduction = opening_area + profile_cut_area
+        if deduction > gross + 0.000_001 {
+            fail .InvalidModel { detail: "element ${entity_id}: declared openings and profile cuts (${deduction} m2) exceed the gross elevation area (${gross} m2)" }
+        }
+        let net = gross - deduction
+        net_elevation = .Some(if net < 0.0 { 0.0 } else { net })
+        basis = "rectangular elevation outer leaf"
+        note = if has_declared_openings {
+            "rectangular vertical outer leaf: gross elevation area is the outer face the declared openings are cut in (host-frame X extent x height); net deducts declared openings and full-height profile cuts"
+        } else {
+            "rectangular vertical outer leaf: gross elevation area is the largest vertical outer face; net deducts declared openings and full-height profile cuts"
+        }
+    } else {
+        let wall_like = match kind {
+            .Boundary { kind: boundary } => boundary == .Wall || boundary == .Partition,
+            _ => false,
+        }
+        if wall_like {
+            basis = "non-rectangular profile"
+            note = "curved or non-rectangular profile: no flat rectangular elevation face; volumes, profile-cut area and plan area only"
+        } else {
+            basis = "non-wall element"
+            note = "not a wall/partition: no elevation takeoff; volumes and plan area from the evaluated element report"
+        }
+    }
+    scarpa.schedules.TakeoffRow {
+        entity_id: entity_id.clone(),
+        element_kind: cache.rows[g].facts.element_kind.clone(),
+        level_id: cache.row_level[g].clone(),
+        gross_elevation_area_m2: gross_elevation,
+        opening_area_m2: opening_area,
+        net_elevation_area_m2: net_elevation,
+        profile_cut_area_m2: profile_cut_area,
+        gross_volume_m3: cache.rows[g].facts.gross_volume_m3,
+        net_volume_m3: cache.rows[g].facts.net_volume_m3,
+        removed_volume_m3: cache.rows[g].facts.removed_volume_m3,
+        plan_area_m2: cache.rows[g].facts.plan_area_m2,
+        basis: basis,
+        note: note,
+    }
+}
+
+/// One opening schedule row (the row `scarpa.schedules.opening_schedule`
+/// builds for `building.entities.openings[entry_index]`).
+fn opening_row(building: scarpa.model.Building, entry_index: u64, cache: ViewCache) -> scarpa.schedules.OpeningRow fails { scarpa.model.ModelError } {
+    let store = building.entities
+    let entry = store.openings[entry_index]
+    let opening = entry.value
+    let .Some(host_entity_index) = store.index.entities.lookup(opening.host_entity_id) else { fail .UnknownId { kind: "entity", id: opening.host_entity_id.clone() } }
+    let host_kind = scarpa.quantities.element_kind_label(store.entities[host_entity_index].kind)
+    let rectangle = scarpa.geometry.checked_opening_rectangle(opening.min_u_um, opening.min_v_um, opening.width_um, opening.height_um)?
+    let width_m = (rectangle.max.x_um - rectangle.min.x_um).to_f64() / 1_000_000.0
+    let height_m = (rectangle.max.y_um - rectangle.min.y_um).to_f64() / 1_000_000.0
+    let area_m2 = width_m * height_m
+    let .Some(host_geometry_index) = store.index.geometry.lookup(opening.host_entity_id) else { fail .UnknownId { kind: "geometry component", id: opening.host_entity_id.clone() } }
+    if host_geometry_index >= store.geometry.len() { fail .UnknownId { kind: "geometry component", id: opening.host_entity_id.clone() } }
+    let host_geometry = store.geometry[host_geometry_index].value
+    let host_bounds = scarpa.spaces.evaluated_world_bounds(host_geometry)?
+    let sill: Option<f64> = .None
+    let head: Option<f64> = .None
+    if host_bounds is .Some(bounds) {
+        sill = .Some((opening.min_v_um - bounds.min_z_um).to_f64() / 1_000_000.0)
+        head = .Some((opening.min_v_um + opening.height_um - bounds.min_z_um).to_f64() / 1_000_000.0)
+    }
+    let cut_attributed = match opening.cut_node_id {
+        .Some(cut) => host_geometry.source.tree.has_reachable_subtract(cut),
+        .None => false,
+    }
+    let infill_materials: Vec<str> = []
+    let infill_layers: u64 = 0u64
+    if store.index.stacks.lookup(entry.entity_id) is .Some(stack_index) {
+        if stack_index < store.material_stacks.len() {
+            let stack = store.material_stacks[stack_index].value
+            infill_layers = stack.layers.len()
+            for layer in stack.layers { infill_materials.push(layer.base.material_id.clone()) }
+        }
+    }
+    let kind_label = match opening.kind {
+        .Door => "door",
+        .Window => "window",
+    }
+    let host_level_id = declared_level(cache, opening.host_entity_id)
+    let storey = storey_text(building, host_level_id)
+    scarpa.schedules.OpeningRow {
+        opening_id: entry.entity_id.clone(),
+        kind: kind_label,
+        host_id: opening.host_entity_id.clone(),
+        host_kind: host_kind,
+        host_level_id: host_level_id,
+        storey: storey,
+        width_m: width_m,
+        height_m: height_m,
+        area_m2: area_m2,
+        sill_above_host_base_m: sill,
+        head_above_host_base_m: head,
+        cut_attributed: cut_attributed,
+        infill_layer_count: infill_layers,
+        infill_materials: infill_materials,
+    }
+}
+
+/// One space schedule row (the row `scarpa.schedules.space_schedule` builds
+/// for one `scarpa.spaces.SpaceReport`).
+fn space_row(report: scarpa.spaces.SpaceReport) -> scarpa.schedules.SpaceRow {
+    let level_id = match report.level_id {
+        .Some(id) => id.clone(),
+        .None => "",
+    }
+    scarpa.schedules.SpaceRow {
+        space_id: report.space_id.clone(),
+        name: report.name.clone(),
+        level_id: level_id,
+        boundary_count: report.boundary_count,
+        declared_footprint: report.declared_footprint,
+        floor_area_m2: report.floor_area_m2,
+        floor_perimeter_m: report.floor_perimeter_m,
+        basis: report.basis.clone(),
+    }
+}
+
+// ------------------------------------------------ update: the affected set ----
+
+/// The classified change set of one update: declaration indices of affected
+/// instances, geometry rows, opening entries and directly affected space
+/// entries; the affected type rows; and the boundary entity ids whose cached
+/// bounds must be refreshed (each also flags the spaces that declare it).
+struct AffectedSet {
+    instances: Vec<u64> = [],
+    geometry: Vec<u64> = [],
+    openings: Vec<u64> = [],
+    spaces_direct: Vec<u64> = [],
+    types: Vec<u64> = [],
+    boundaries: Vec<str> = [],
+}
+
+/// Classify the affected element ids: every id may name an instance, a
+/// geometry row, an opening entry, a space entry or a space-boundary entity
+/// (an authored-element edit names its own element id; a type edit names the
+/// derived instance ids). The host of an affected opening instance is added
+/// to the effective set because the opening's removed volume is read from the
+/// host's element report; openings hosted on an affected entity are added to
+/// the opening rows because their host cut or bounds may have changed.
+/// Ascending order with duplicates removed (a host and its opening may both
+/// name one row; a repeated id names a row once).
+fn sorted_unique_u64(mut values: Vec<u64>) -> Vec<u64> {
+    values.sort()
+    let out: Vec<u64> = []
+    for v in values {
+        if out.len() == 0u64 || out[out.len() - 1u64] != v { out.push(v) }
+    }
+    out
+}
+
+fn classify_affected(cache: ViewCache, building: scarpa.model.Building, affected: Vec<str>) -> AffectedSet {
+    let result = AffectedSet {}
+    let seen_openings = Set.new<u64>()
+    for k in 0..affected.len() {
+        let id = affected[k]
+        if id.len() == 0u64 { continue }
+        match cache.instance_index.lookup(id) {
+            .Some(instance_index) => {
+                if instance_index >= cache.instance_type.len() { continue }
+                result.instances.push(instance_index)
+                let type_index = cache.instance_type[instance_index]
+                if type_index != NO_ROW { result.types.push(type_index) }
+                let geometry_index = cache.instance_geometry[instance_index]
+                if geometry_index != NO_ROW { result.geometry.push(geometry_index) }
+                let opening_index = cache.instance_opening[instance_index]
+                if opening_index != NO_ROW && seen_openings.insert(opening_index) { result.openings.push(opening_index) }
+                for hosted in cache.instance_hosted[instance_index] {
+                    if seen_openings.insert(hosted) { result.openings.push(hosted) }
+                }
+                let space_index = cache.instance_space[instance_index]
+                if space_index != NO_ROW { result.spaces_direct.push(space_index) }
+                if cache.instance_boundary[instance_index] { result.boundaries.push(id.clone()) }
+                // The host of an affected opening instance: its element report
+                // supplies the opening's removed volume.
+                let host_geometry = cache.instance_host_row[instance_index]
+                if host_geometry != NO_ROW { result.geometry.push(host_geometry) }
+            },
+            .None => {
+                match building.entities.index.geometry.lookup(id) {
+                    .Some(geometry_index) => {
+                        if geometry_index < building.entities.geometry.len() { result.geometry.push(geometry_index) }
+                    },
+                    .None => {},
+                }
+                match building.entities.index.openings.lookup(id) {
+                    .Some(opening_index) => {
+                        if opening_index < building.entities.openings.len() && seen_openings.insert(opening_index) { result.openings.push(opening_index) }
+                    },
+                    .None => {},
+                }
+                match building.entities.index.opening_hosts.lookup(id) {
+                    .Some(hosted) => {
+                        for opening_index in hosted {
+                            if opening_index < building.entities.openings.len() && seen_openings.insert(opening_index) { result.openings.push(opening_index) }
+                        }
+                    },
+                    .None => {},
+                }
+                match building.entities.index.spaces.lookup(id) {
+                    .Some(space_index) => {
+                        if space_index < building.entities.spaces.len() { result.spaces_direct.push(space_index) }
+                    },
+                    .None => {},
+                }
+                if cache.boundary_bounds.contains(id) { result.boundaries.push(id.clone()) }
+            },
+        }
+    }
+    result.instances = sorted_unique_u64(mut result.instances)
+    result.geometry = sorted_unique_u64(mut result.geometry)
+    result.openings = sorted_unique_u64(mut result.openings)
+    result.spaces_direct = sorted_unique_u64(mut result.spaces_direct)
+    result.types = sorted_unique_u64(mut result.types)
+    result.boundaries.sort()
+    let unique_boundaries: Vec<str> = []
+    for k in 0..result.boundaries.len() {
+        if k == 0u64 || result.boundaries[k - 1u64] != result.boundaries[k] { unique_boundaries.push(result.boundaries[k].clone()) }
+    }
+    result.boundaries = unique_boundaries
+    result
+}
+
+// --------------------------------------------- update: the refresh steps ----
+
+/// Refresh the per-geometry-row facts of the affected geometry rows and the
+/// cached bounds of the affected space-boundary entities. Infallible for a
+/// validated building; the error type is the facts' own.
+fn refresh_facts(mut cache: ViewCache, building: scarpa.model.Building, affected: AffectedSet) fails { scarpa.model.ModelError } {
+    for k in 0..affected.geometry.len() {
+        let g = affected.geometry[k]
+        let row = row_facts_at(building, cache, g)?
+        cache.rows[g] = row
+    }
+    for k in 0..affected.boundaries.len() {
+        let boundary_id = affected.boundaries[k]
+        let bounds = boundary_bounds(building, boundary_id)?
+        cache.boundary_bounds.insert(boundary_id.clone(), bounds)
+    }
+}
+
+/// Whether one declared space's footprint still lies within the union of its
+/// declared boundaries' cached world bounds. Returns true when the space has
+/// no footprint (nothing to check) or the footprint lies inside.
+fn space_containment_holds(cache: ViewCache, building: scarpa.model.Building, space_index: u64) -> bool {
+    let foot = cache.foot_bounds[space_index]
+    if !foot.has { return true }
+    let space = building.entities.spaces[space_index].value
+    let accum_has = false
+    let min_x: i64 = 0
+    let max_x: i64 = 0
+    let min_y: i64 = 0
+    let max_y: i64 = 0
+    for boundary_id in space.boundary_ids {
+        if building.entities.index.entities.lookup(boundary_id) is .None { return false }
+        match cache.boundary_bounds.lookup(boundary_id) {
+            .Some(bounds) => {
+                if bounds.has_bounds {
+                    if !accum_has {
+                        accum_has = true
+                        min_x = bounds.min_x_um
+                        max_x = bounds.max_x_um
+                        min_y = bounds.min_y_um
+                        max_y = bounds.max_y_um
+                    } else {
+                        if bounds.min_x_um < min_x { min_x = bounds.min_x_um }
+                        if bounds.max_x_um > max_x { max_x = bounds.max_x_um }
+                        if bounds.min_y_um < min_y { min_y = bounds.min_y_um }
+                        if bounds.max_y_um > max_y { max_y = bounds.max_y_um }
+                    }
+                }
+            },
+            .None => { return false },
+        }
+    }
+    if !accum_has { return false }
+    if foot.min_x_um < min_x || foot.max_x_um > max_x || foot.min_y_um < min_y || foot.max_y_um > max_y { return false }
+    true
+}
+
+/// Refresh the space schedule rows: a directly affected space entry (its own
+/// declaration changed) is recomputed through `scarpa.spaces.space_report`; a
+/// space whose declared boundary entity changed only re-checks containment
+/// from the refreshed cached bounds (its row values come from its declared
+/// footprint, so an unchanged footprint keeps its row). A failed containment
+/// check re-runs `space_report` so the typed failure (or, if the report
+/// succeeds, the refreshed row) is the from-scratch result. Totals are re-summed
+/// over all rows in row order. Returns (rows recomputed, containment checks).
+fn refresh_spaces(mut cache: ViewCache, building: scarpa.model.Building, affected: AffectedSet) -> (u64, u64) fails { scarpa.model.ModelError } {
+    let recomputed: u64 = 0u64
+    let checked: u64 = 0u64
+    let direct = Set.new<u64>()
+    for k in 0..affected.spaces_direct.len() {
+        let s = affected.spaces_direct[k]
+        let space_id = building.entities.spaces[s].entity_id.clone()
+        let report = scarpa.spaces.space_report(building, space_id)?
+        cache.spaces.rows[s] = space_row(report)
+        cache.foot_bounds[s] = foot_bounds_of(building.entities.spaces[s].value)?
+        let _ = direct.insert(s)
+        recomputed += 1u64
+    }
+    let checked_spaces = Set.new<u64>()
+    for k in 0..affected.boundaries.len() {
+        let boundary_id = affected.boundaries[k]
+        if cache.spaces_of_boundary.lookup(boundary_id) is .Some(list) {
+            for s in list {
+                if !direct.contains(s) && checked_spaces.insert(s) {
+                    checked += 1u64
+                    if !space_containment_holds(cache, building, s) {
+                        let space_id = building.entities.spaces[s].entity_id.clone()
+                        let report = scarpa.spaces.space_report(building, space_id)?
+                        cache.spaces.rows[s] = space_row(report)
+                        cache.foot_bounds[s] = foot_bounds_of(building.entities.spaces[s].value)?
+                        for other in building.entities.spaces[s].value.boundary_ids {
+                            let bounds = boundary_bounds(building, other)?
+                            cache.boundary_bounds.insert(other.clone(), bounds)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let with_area: u64 = 0u64
+    let without_area: u64 = 0u64
+    let total: f64 = 0.0
+    for r in 0..cache.spaces.rows.len() {
+        match cache.spaces.rows[r].floor_area_m2 {
+            .Some(area) => {
+                with_area += 1u64
+                total += area
+            },
+            .None => { without_area += 1u64 },
+        }
+    }
+    cache.spaces.with_area = with_area
+    cache.spaces.without_area = without_area
+    cache.spaces.total_floor_area_m2 = total
+    (recomputed, checked)
+}
+
+/// Refresh the opening schedule rows of the affected opening entries (by id or
+/// hosted on an affected entity), then re-sum the door/window counts and the
+/// total opening area in row order.
+fn refresh_openings(mut cache: ViewCache, building: scarpa.model.Building, affected: AffectedSet) -> u64 fails { scarpa.model.ModelError } {
+    if affected.openings.len() == 0u64 { return 0u64 }
+    for k in 0..affected.openings.len() {
+        let o = affected.openings[k]
+        let row = opening_row(building, o, cache)?
+        cache.openings.rows[o] = row
+    }
+    let door_count: u64 = 0u64
+    let window_count: u64 = 0u64
+    let total_area: f64 = 0.0
+    for r in 0..cache.openings.rows.len() {
+        if cache.openings.rows[r].kind == "door" { door_count += 1u64 } else { window_count += 1u64 }
+        total_area += cache.openings.rows[r].area_m2
+    }
+    cache.openings.door_count = door_count
+    cache.openings.window_count = window_count
+    cache.openings.total_area_m2 = total_area
+    affected.openings.len()
+}
+
+/// Net volume of one declared instance's derived element from the cached
+/// facts (the error text `element_report_of` raises when the element has no
+/// evaluated report).
+fn instance_net_volume(cache: ViewCache, building: scarpa.model.Building, instance_index: u64) -> f64 fails { scarpa.model.ModelError } {
+    let g = cache.instance_geometry[instance_index]
+    if g == NO_ROW { fail .InvalidModel { detail: "type schedule: resolved element ${building.instances[instance_index].id} has no evaluated element report" } }
+    cache.rows[g].facts.net_volume_m3
+}
+
+/// Plan area and net volume of one declared column/slab instance's derived
+/// element from the cached facts (same error as `instance_net_volume`).
+fn instance_plan_and_net(cache: ViewCache, building: scarpa.model.Building, instance_index: u64) -> (f64, f64) fails { scarpa.model.ModelError } {
+    let g = cache.instance_geometry[instance_index]
+    if g == NO_ROW { fail .InvalidModel { detail: "type schedule: resolved element ${building.instances[instance_index].id} has no evaluated element report" } }
+    (cache.rows[g].facts.plan_area_m2, cache.rows[g].facts.net_volume_m3)
+}
+
+/// Removed host volume of one opening instance, read from the host's cached
+/// opening list (the error texts `opening_removed_volume` raises when the host
+/// has no report or the opening is not attributed to it).
+fn opening_removed_volume(cache: ViewCache, building: scarpa.model.Building, opening_id: str, host_id: str) -> f64 fails { scarpa.model.ModelError } {
+    let .Some(host_row) = building.entities.index.geometry.lookup(host_id) else {
+        fail .InvalidModel { detail: "type schedule: resolved element ${host_id} has no evaluated element report" }
+    }
+    if host_row >= cache.rows.len() {
+        fail .InvalidModel { detail: "type schedule: resolved element ${host_id} has no evaluated element report" }
+    }
+    for opening in cache.rows[host_row].facts.openings {
+        if opening.opening_id == opening_id { return opening.removed_volume_m3 }
+    }
+    fail .InvalidModel { detail: "type schedule: opening instance ${opening_id} is not attributed to its host ${host_id}" }
+}
+
+/// Floor area of one room instance from the cached space row (the same
+/// `space_report` value the space schedule step has just refreshed for an
+/// affected room; falls back to `space_report` when the cache holds no row).
+fn room_floor_area(cache: ViewCache, building: scarpa.model.Building, room_id: str) -> f64 fails { scarpa.model.ModelError } {
+    if building.entities.index.spaces.lookup(room_id) is .Some(space_index) {
+        if space_index < cache.spaces.rows.len() {
+            match cache.spaces.rows[space_index].floor_area_m2 {
+                .Some(area) => return area,
+                .None => return 0.0,
+            }
+        }
+    }
+    let report = scarpa.spaces.space_report(building, room_id)?
+    match report.floor_area_m2 {
+        .Some(area) => area,
+        .None => 0.0,
+    }
+}
+
+/// One instance view recomputed from the current declarations and cached
+/// facts — the same row `scarpa.families.instance_views` builds for this
+/// declaration index.
+fn instance_view(cache: ViewCache, building: scarpa.model.Building, instance_index: u64) -> scarpa.families.InstanceView fails { scarpa.model.ModelError } {
+    let instance = building.instances[instance_index]
+    let type_index = cache.instance_type[instance_index]
+    if type_index == NO_ROW { fail .UnknownId { kind: "type", id: instance.type_id.clone() } }
+    let element_type = building.types[type_index]
+    let overrides = element_overrides(instance)
+    let area_m2: f64 = 0.0
+    let volume_m3: f64 = 0.0
+    match element_type {
+        .Wall { value } => {
+            let length = inherited_i64(overrides.length_um, value.length_um)
+            let height = inherited_i64(overrides.height_um, value.height_um)
+            area_m2 = length.to_f64() * height.to_f64() / 1_000_000.0 / 1_000_000.0
+            volume_m3 = instance_net_volume(cache, building, instance_index)?
+        },
+        .Column { .. } | .Slab { .. } => {
+            let (plan_area, net_volume) = instance_plan_and_net(cache, building, instance_index)?
+            area_m2 = plan_area
+            volume_m3 = net_volume
+        },
+        .Opening { value } => {
+            let width = inherited_i64(overrides.width_um, value.width_um)
+            let height = inherited_i64(overrides.height_um, value.height_um)
+            area_m2 = width.to_f64() * height.to_f64() / 1_000_000.0 / 1_000_000.0
+            match instance.host_id {
+                .Some(host_id) => { volume_m3 = opening_removed_volume(cache, building, instance.id, host_id)? },
+                .None => fail .InvalidModel { detail: "opening instance ${instance.id} requires host_id" },
+            }
+        },
+        .Room { value } => {
+            let floor_area = room_floor_area(cache, building, instance.id)?
+            area_m2 = floor_area
+            let height = inherited_i64(overrides.height_um, value.height_um)
+            volume_m3 = area_m2 * height.to_f64() / 1_000_000.0
+        },
+    }
+    let resolved_ids: Vec<str> = []
+    if cache.instance_resolved[instance_index] {
+        resolved_ids.push(instance.id.clone())
+    }
+    scarpa.families.InstanceView {
+        instance_id: instance.id.clone(),
+        type_id: instance.type_id.clone(),
+        type_kind: element_type.kind_label(),
+        level_id: instance.level_id.clone(),
+        origin_um: instance.frame.origin_um,
+        yaw_millidegrees: instance.frame.yaw_millidegrees,
+        host_id: clone_opt_str(instance.host_id),
+        override_fields: scarpa.families.override_fields(instance.overrides),
+        overrides: clone_opt_overrides(instance.overrides),
+        resolved_entity_ids: resolved_ids,
+        area_m2: area_m2,
+        volume_m3: volume_m3,
+    }
+}
+
+/// Replace the affected instance rows in `instance_views` (declaration order)
+/// and at their positions in `instance_list` (the grouped order).
+fn refresh_instance_views(mut cache: ViewCache, building: scarpa.model.Building, affected: AffectedSet) -> u64 fails { scarpa.model.ModelError } {
+    for k in 0..affected.instances.len() {
+        let i = affected.instances[k]
+        let view = instance_view(cache, building, i)?
+        cache.instance_views[i] = view.clone()
+        let position = cache.list_pos[i]
+        cache.instance_list[position] = view
+    }
+    affected.instances.len()
+}
+
+/// Re-sum the affected type schedule rows over all instances of the type in
+/// declaration order, from the cached instance views — the from-scratch
+/// accumulation order (`rows[index].total += view.total` walking the views in
+/// declaration order), so the f64 totals match bit for bit.
+fn refresh_type_schedule(mut cache: ViewCache, affected: AffectedSet) -> u64 {
+    for k in 0..affected.types.len() {
+        let t = affected.types[k]
+        let instance_count: u64 = 0u64
+        let total_area: f64 = 0.0
+        let total_volume: f64 = 0.0
+        for j in 0..cache.type_instances[t].len() {
+            let i = cache.type_instances[t][j]
+            instance_count += 1u64
+            total_area += cache.instance_views[i].area_m2
+            total_volume += cache.instance_views[i].volume_m3
+        }
+        cache.type_schedule.rows[t].instance_count = instance_count
+        cache.type_schedule.rows[t].total_area_m2 = total_area
+        cache.type_schedule.rows[t].total_volume_m3 = total_volume
+    }
+    affected.types.len()
+}
+
+/// Rebuild the takeoff level buckets from all rows (only when a row's level
+/// changed under an update).
+fn rebuild_level_buckets(mut cache: ViewCache, building: scarpa.model.Building) {
+    cache.level_buckets = []
+    for level in building.levels {
+        cache.level_buckets.push(LevelBucket { level_id: level.id.clone() })
+    }
+    let has_unassigned = false
+    for r in 0..cache.takeoff.rows.len() {
+        if cache.takeoff.rows[r].level_id == "" { has_unassigned = true }
+    }
+    if has_unassigned { cache.level_buckets.push(LevelBucket { level_id: "" }) }
+    for r in 0..cache.takeoff.rows.len() {
+        let level_id = cache.takeoff.rows[r].level_id.clone()
+        for b in 0..cache.level_buckets.len() {
+            if cache.level_buckets[b].level_id == level_id { cache.level_buckets[b].row_indices.push(r) }
+        }
+    }
+}
+
+/// Re-sum the takeoff level totals: for every bucket in bucket order, walk
+/// that bucket's rows in ascending row order with the from-scratch
+/// accumulations, and keep the buckets with at least one element.
+fn refresh_takeoff_totals(mut cache: ViewCache) {
+    let totals: Vec<scarpa.schedules.LevelTotal> = []
+    for b in 0..cache.level_buckets.len() {
+        let element_count: u64 = 0u64
+        let elevation_count: u64 = 0u64
+        let gross: f64 = 0.0
+        let openings: f64 = 0.0
+        let net_elev: f64 = 0.0
+        let net_volume: f64 = 0.0
+        let plan: f64 = 0.0
+        for k in 0..cache.level_buckets[b].row_indices.len() {
+            let r = cache.level_buckets[b].row_indices[k]
+            element_count += 1u64
+            match cache.takeoff.rows[r].gross_elevation_area_m2 {
+                .Some(value) => {
+                    elevation_count += 1u64
+                    gross += value
+                },
+                .None => {},
+            }
+            openings += cache.takeoff.rows[r].opening_area_m2
+            match cache.takeoff.rows[r].net_elevation_area_m2 {
+                .Some(value) => { net_elev += value },
+                .None => {},
+            }
+            net_volume += cache.takeoff.rows[r].net_volume_m3
+            plan += cache.takeoff.rows[r].plan_area_m2
+        }
+        if element_count > 0u64 {
+            totals.push(scarpa.schedules.LevelTotal {
+                level_id: cache.level_buckets[b].level_id.clone(),
+                element_count: element_count,
+                elevation_element_count: elevation_count,
+                gross_elevation_area_m2: gross,
+                opening_area_m2: openings,
+                net_elevation_area_m2: net_elev,
+                net_volume_m3: net_volume,
+                plan_area_m2: plan,
+            })
+        }
+    }
+    cache.takeoff.level_totals = totals
+}
+
+/// Refresh the takeoff rows of the affected geometry rows (opening panes have
+/// no takeoff row) and re-sum the level totals.
+fn refresh_takeoff(mut cache: ViewCache, building: scarpa.model.Building, affected: AffectedSet) -> u64 fails { scarpa.model.ModelError } {
+    let changed: u64 = 0u64
+    let bucket_dirty = false
+    for k in 0..affected.geometry.len() {
+        let g = affected.geometry[k]
+        let r = cache.takeoff_row_of_geometry[g]
+        if r != NO_TAKEOFF_ROW {
+            let row = takeoff_row_at(building, cache, g)?
+            if cache.takeoff.rows[r].level_id != row.level_id { bucket_dirty = true }
+            cache.takeoff.rows[r] = row
+            changed += 1u64
+        }
+    }
+    if bucket_dirty { rebuild_level_buckets(mut cache, building) }
+    if changed > 0u64 || bucket_dirty { refresh_takeoff_totals(mut cache) }
+    changed
+}
+
+/// Re-sum the whole materials schedule from the cached per-row contributions
+/// in geometry-row order with the from-scratch accumulation operations, then
+/// build the material rows, mass and the claimed totals in material
+/// declaration order.
+fn materials_from_facts(building: scarpa.model.Building, rows: [RowFacts]) -> scarpa.schedules.MaterialsSchedule {
+    let volumes: Vec<Option<f64>> = []
+    let costs: Vec<Option<f64>> = []
+    let carbons: Vec<Option<f64>> = []
+    for i in 0..building.materials.len() {
+        volumes.push(.Some(0.0))
+        costs.push(.Some(0.0))
+        carbons.push(.Some(0.0))
+    }
+    let all_uniform = true
+    let uniform_total_volume: f64 = 0.0
+    for g in 0..rows.len() {
+        if !rows[g].material.active { continue }
+        if !rows[g].material.uniform_ok {
+            all_uniform = false
+            for k in 0..rows[g].material.unclaimed.len() {
+                let index = rows[g].material.unclaimed[k]
+                volumes[index] = .None
+                costs[index] = .None
+                carbons[index] = .None
+            }
+            continue
+        }
+        uniform_total_volume += rows[g].material.net_volume_m3
+        for k in 0..rows[g].material.layers.len() {
+            let layer = rows[g].material.layers[k]
+            let index = layer.material_index
+            match volumes[index] {
+                .Some(existing) => { volumes[index] = .Some(existing + layer.volume_m3) },
+                .None => {},
+            }
+            match costs[index] {
+                .Some(existing) => { costs[index] = .Some(existing + layer.cost) },
+                .None => {},
+            }
+            match carbons[index] {
+                .Some(existing) => { carbons[index] = .Some(existing + layer.carbon_kg_co2e) },
+                .None => {},
+            }
+        }
+    }
+    let out_rows: Vec<scarpa.schedules.MaterialScheduleRow> = []
+    let mass_total_ok = true
+    let mass_total: f64 = 0.0
+    let cost_total_ok = true
+    let cost_total: f64 = 0.0
+    let carbon_total_ok = true
+    let carbon_total: f64 = 0.0
+    for i in 0..building.materials.len() {
+        let density = building.materials[i].density_kg_m3
+        let volume_opt = volumes[i]
+        let mass_opt: Option<f64> = .None
+        match density {
+            .Some(rho) => match volume_opt {
+                .Some(volume) => { mass_opt = .Some(volume * rho) },
+                .None => {},
+            },
+            .None => {},
+        }
+        match mass_opt {
+            .Some(value) => { mass_total += value },
+            .None => { mass_total_ok = false },
+        }
+        match costs[i] {
+            .Some(value) => { cost_total += value },
+            .None => { cost_total_ok = false },
+        }
+        match carbons[i] {
+            .Some(value) => { carbon_total += value },
+            .None => { carbon_total_ok = false },
+        }
+        out_rows.push(scarpa.schedules.MaterialScheduleRow {
+            material_id: building.materials[i].id.clone(),
+            conductivity_w_mk: building.materials[i].conductivity_w_mk,
+            density_kg_m3: density,
+            total_volume_m3: volume_opt,
+            mass_kg: mass_opt,
+            cost: costs[i],
+            embodied_carbon_kg_co2e: carbons[i],
+        })
+    }
+    let total_volume_opt: Option<f64> = .None
+    if all_uniform { total_volume_opt = .Some(uniform_total_volume) }
+    let total_mass_opt: Option<f64> = .None
+    if mass_total_ok { total_mass_opt = .Some(mass_total) }
+    let total_cost_opt: Option<f64> = .None
+    if cost_total_ok { total_cost_opt = .Some(cost_total) }
+    let total_carbon_opt: Option<f64> = .None
+    if carbon_total_ok { total_carbon_opt = .Some(carbon_total) }
+    scarpa.schedules.MaterialsSchedule {
+        rows: out_rows,
+        total_volume_m3: total_volume_opt,
+        total_mass_kg: total_mass_opt,
+        total_cost: total_cost_opt,
+        total_embodied_carbon_kg_co2e: total_carbon_opt,
+    }
+}
+
+/// Recompute the materials contribution of the affected geometry rows, then
+/// re-sum the whole schedule in geometry-row order.
+fn refresh_materials(mut cache: ViewCache, building: scarpa.model.Building, affected: AffectedSet) -> u64 {
+    for k in 0..affected.geometry.len() {
+        let g = affected.geometry[k]
+        let net_volume = cache.rows[g].facts.net_volume_m3
+        let fact = material_row_fact(building, cache.material_index, cache.row_stack[g], net_volume)
+        cache.rows[g].material = fact
+    }
+    cache.materials = materials_from_facts(building, cache.rows)
+    affected.geometry.len()
+}
+
+/// Apply the classified change set to the cache: refresh facts, spaces,
+/// openings, instance views, type schedule, takeoff and materials, in that
+/// dependency order.
+fn apply_update(mut cache: ViewCache, building: scarpa.model.Building, digest: str, affected: Vec<str>) -> ViewUpdate fails { scarpa.model.ModelError } {
+    let update = ViewUpdate {}
+    update.affected = affected.len()
+    if digest == cache.digest {
+        if affected.len() > 0u64 {
+            fail .InvalidModel { detail: "view cache stale: cached digest ${short_digest(digest)} already matches the building, so ${affected.len()} affected ids do not describe a change from it" }
+        }
+        return update
+    }
+    let classified = classify_affected(cache, building, affected)
+    update.instances = classified.instances.len()
+    update.type_rows = classified.types.len()
+    update.geometry_rows = classified.geometry.len()
+    update.material_rows = classified.geometry.len()
+    update.boundary_bounds = classified.boundaries.len()
+    refresh_facts(mut cache, building, classified)?
+    let (space_rows, space_checks) = refresh_spaces(mut cache, building, classified)?
+    update.space_rows = space_rows
+    update.space_checks = space_checks
+    update.opening_rows = refresh_openings(mut cache, building, classified)?
+    let _ = refresh_instance_views(mut cache, building, classified)?
+    let _ = refresh_type_schedule(mut cache, classified)
+    update.takeoff_rows = refresh_takeoff(mut cache, building, classified)?
+    let _ = refresh_materials(mut cache, building, classified)
+    cache.digest = digest.clone()
+    update
+}
+
+// --------------------------------------------------------- update: public ----
+
+fn check_cache_identity(cache: ViewCache, building: scarpa.model.Building) -> () fails { scarpa.model.ModelError } {
+    if cache.building_id != building.id
+        || cache.type_count != building.types.len()
+        || cache.instance_count != building.instances.len()
+        || cache.entity_count != building.entities.entities.len()
+        || cache.geometry_count != building.entities.geometry.len()
+        || cache.stack_count != building.entities.material_stacks.len()
+        || cache.opening_count != building.entities.openings.len()
+        || cache.space_count != building.entities.spaces.len()
+        || cache.level_ref_count != building.entities.level_refs.len()
+        || cache.material_count != building.materials.len()
+        || cache.level_count != building.levels.len() {
+        fail .InvalidModel { detail: "view cache stale: built for building ${cache.building_id} (${cache.type_count} types, ${cache.instance_count} instances, ${cache.geometry_count} geometry rows, ${cache.opening_count} openings, ${cache.space_count} spaces, ${cache.material_count} materials, ${cache.level_count} levels) but the building is ${building.id} (${building.types.len()} types, ${building.instances.len()} instances, ${building.entities.geometry.len()} geometry rows, ${building.entities.openings.len()} openings, ${building.entities.spaces.len()} spaces, ${building.materials.len()} materials, ${building.levels.len()} levels)" }
+    }
+}
+
+/// Incrementally maintain the cached views after an edit: `affected` is the
+/// edit's exact affected instance id list (`scarpa.spine.ChangeRecord.affected_ids`)
+/// and `digest` the design digest the building now has
+/// (`Session.design_hash()` — never recomputed here). Fails typed
+/// (`ModelError.InvalidModel`, detail "view cache stale ...") when the cache
+/// was built for a different building (id or table shape), when `digest` is
+/// empty, or when `digest` equals the cached digest while `affected` is
+/// non-empty. A digest change with an empty affected list is accepted as a
+/// no-op and leaves the views untouched (the equality helper reports a
+/// wrongly-maintained view). On success the cache matches the supplied digest.
+pub fn ViewCache.update(mut cache: ViewCache, building: scarpa.model.Building, digest: str, affected: Vec<str>) -> ViewUpdate fails { scarpa.model.ModelError } {
+    check_cache_identity(cache, building)?
+    if digest.is_empty() { fail .InvalidModel { detail: "view cache update requires the building's design digest" } }
+    let update = apply_update(mut cache, building, digest, affected)?
+    update
+}
+
+/// The same update with `std.sys.Clock.now()` around each phase; same checks,
+/// same result and same failure behaviour as `ViewCache.update`. For the
+/// `bench <fixture> views-breakdown` instrument.
+pub fn ViewCache.update_phased(mut cache: ViewCache, building: scarpa.model.Building, digest: str, affected: Vec<str>) -> (ViewUpdate, ViewPhases) needs { std.sys.Clock } fails { scarpa.model.ModelError } {
+    let phases = ViewPhases {}
+    let t_start = std.sys.Clock.now()
+    check_cache_identity(cache, building)?
+    if digest.is_empty() { fail .InvalidModel { detail: "view cache update requires the building's design digest" } }
+    let update = ViewUpdate {}
+    update.affected = affected.len()
+    if digest == cache.digest {
+        if affected.len() > 0u64 {
+            fail .InvalidModel { detail: "view cache stale: cached digest ${short_digest(digest)} already matches the building, so ${affected.len()} affected ids do not describe a change from it" }
+        }
+        phases.update = update.clone()
+        phases.total_ns = std.sys.Clock.now() - t_start
+        return (update, phases)
+    }
+    let tc0 = std.sys.Clock.now()
+    let classified = classify_affected(cache, building, affected)
+    let tc1 = std.sys.Clock.now()
+    phases.classify_ns = tc1 - tc0
+    update.instances = classified.instances.len()
+    update.type_rows = classified.types.len()
+    update.geometry_rows = classified.geometry.len()
+    update.material_rows = classified.geometry.len()
+    update.boundary_bounds = classified.boundaries.len()
+    refresh_facts(mut cache, building, classified)?
+    let tf1 = std.sys.Clock.now()
+    phases.facts_ns = tf1 - tc1
+    let (space_rows, space_checks) = refresh_spaces(mut cache, building, classified)?
+    let ts1 = std.sys.Clock.now()
+    phases.spaces_ns = ts1 - tf1
+    update.space_rows = space_rows
+    update.space_checks = space_checks
+    update.opening_rows = refresh_openings(mut cache, building, classified)?
+    let to1 = std.sys.Clock.now()
+    phases.openings_ns = to1 - ts1
+    let _ = refresh_instance_views(mut cache, building, classified)?
+    let ti1 = std.sys.Clock.now()
+    phases.instance_views_ns = ti1 - to1
+    let _ = refresh_type_schedule(mut cache, classified)
+    let tt1 = std.sys.Clock.now()
+    phases.type_schedule_ns = tt1 - ti1
+    update.takeoff_rows = refresh_takeoff(mut cache, building, classified)?
+    let tk1 = std.sys.Clock.now()
+    phases.takeoff_ns = tk1 - tt1
+    let _ = refresh_materials(mut cache, building, classified)
+    let tm1 = std.sys.Clock.now()
+    phases.materials_ns = tm1 - tk1
+    cache.digest = digest.clone()
+    phases.update = update.clone()
+    phases.total_ns = tm1 - t_start
+    (update, phases)
+}
+
+// ------------------------------------------------------------- equality ----
+
+/// Per-view equality of a cache with the from-scratch views of a building.
+@derive(std.Json, std.Eq, Copy)
+pub struct ViewEquality {
+    pub instance_views: bool = false,
+    pub instance_list: bool = false,
+    pub type_schedule: bool = false,
+    pub takeoff_schedule: bool = false,
+    pub materials_schedule: bool = false,
+    pub opening_schedule: bool = false,
+    pub space_schedule: bool = false,
+}
+
+pub fn ViewEquality.all(equality: ViewEquality) -> bool {
+    equality.instance_views && equality.instance_list && equality.type_schedule && equality.takeoff_schedule
+        && equality.materials_schedule && equality.opening_schedule && equality.space_schedule
+}
+
+fn yes_no(value: bool) -> str {
+    if value { "yes" } else { "no" }
+}
+
+/// One line listing each view's equality verdict ("yes"/"no").
+pub fn ViewEquality.line(equality: ViewEquality) -> str {
+    "instance_views=${yes_no(equality.instance_views)} instance_list=${yes_no(equality.instance_list)} type_schedule=${yes_no(equality.type_schedule)} takeoff=${yes_no(equality.takeoff_schedule)} materials=${yes_no(equality.materials_schedule)} openings=${yes_no(equality.opening_schedule)} spaces=${yes_no(equality.space_schedule)} all=${yes_no(ViewEquality.all(equality))}"
+}
+
+/// Compare every maintained view with the from-scratch function of the given
+/// building (`==` on the returned structs). This is the equality gate: the
+/// from-scratch functions cost 0.3–0.7 s each on the 10k fixture, so callers
+/// run it once per kind, not per edit.
+pub fn ViewCache.views_equal(cache: ViewCache, building: scarpa.model.Building) -> ViewEquality fails { scarpa.model.ModelError } {
+    let equality = ViewEquality {}
+    equality.instance_views = cache.instance_views == scarpa.families.instance_views(building)?
+    equality.instance_list = cache.instance_list == scarpa.families.instance_list(building)?
+    equality.type_schedule = cache.type_schedule == scarpa.families.type_schedule(building)?
+    equality.takeoff_schedule = cache.takeoff == scarpa.schedules.takeoff_schedule(building)?
+    equality.materials_schedule = cache.materials == scarpa.schedules.materials_schedule(building)?
+    equality.opening_schedule = cache.openings == scarpa.schedules.opening_schedule(building)?
+    equality.space_schedule = cache.spaces == scarpa.schedules.space_schedule(building)?
+    equality
+}

@@ -1,0 +1,310 @@
+/// RQ-083 incremental view maintenance (`scarpa.edit_views`): what the tests
+/// prove, against `scarpa.quantities.element_report` and the from-scratch view
+/// functions as the references.
+///
+/// - Lean facts equality: for every geometry row of the 10,000-instance spine
+///   fixture, of `office-archetype-families` and of `hapco-house-26-4` (which
+///   carries profile extrusions), `element_facts` equals
+///   `quantities.element_report` field by field (`ElementFacts.equal_report`,
+///   `==` on every numeric/structural field). The lean path covers the single
+///   `Extrusion` rows; hosts with opening cut trees, profile rows and rooms
+///   take the fallback (or fail typed exactly like the report).
+/// - Views equality after build and after edits: `ViewCache.build` then
+///   `ViewCache.update` with the `Session.apply` change set; every maintained
+///   view (`instance_views`, `instance_list`, `type_schedule`,
+///   `takeoff_schedule`, `materials_schedule`, `opening_schedule`,
+///   `space_schedule`) equals its from-scratch function. Proven here on
+///   `office-archetype-families` (479 instances, 121 openings, 119 rooms):
+///   after build, an edit-type (ribbon-window width 33000000), a move of
+///   meet-part-1-ground +250000 (a declared room boundary), a room move, the
+///   controls (no-op edit, stale digest, wrong affected list) and the
+///   rebuild-equals-maintained check. The from-scratch
+///   comparison is NOT repeated on the 10k fixture in this file: the default
+///   (dev, unoptimised) test build makes `ViewCache.build` cost ~11.4 s and
+///   one `views_equal` ~10.8 s on spine-10k (measured 2026-12-30: load 0.4 s,
+///   Session.open 0.5 s, build 11.4 s, apply 0.9 s, update 0.03 s, equal
+///   10.8 s), which leaves no room under the 30 s default test timeout on a
+///   shared host. The spine-10k equality is exercised by `bench … views`
+///   (the facts-equality gate and the seven-view from-scratch comparison
+///   after the last edit-type and after the last move-instance, printed
+///   `all=yes` in examples/spine/rq083-views-merged-2026-12-30.txt) and the
+///   spine-10k lean facts are checked row by row below.
+/// - Controls: a no-op edit (zero offset, empty affected list, same digest)
+///   leaves every view unchanged and equal; an update on a building the cache
+///   was not built for fails typed ("view cache stale"); replaying the stale
+///   digest with affected ids fails typed and leaves the cache untouched; an
+///   empty digest fails typed; updating a changed building with an empty
+///   affected list is accepted as a no-op and `views_equal` reports the stale
+///   views (the wrongly-maintained-view control).
+namespace scarpa.edit_views_tests
+
+const FIXTURE_SCARPA: str = "examples/spine/spine-10k.scarpa"
+const SMALL_SCARPA: str = "examples/office-archetype-families.scarpa"
+const PROFILE_SCARPA: str = "examples/hapco-house-26-4.scarpa"
+const EDITED_DIGEST: str = "35b6dcd368a4"
+
+fn read_bytes(path: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.read(path)?
+}
+
+fn load_binary(path: str) -> scarpa.model.Building needs { std.sys.Fs } fails { std.sys.IoError, scarpa.model.ModelError } {
+    scarpa.model.Building.from_scmb(read_bytes(path)?.view_of())?
+}
+
+fn edit_type_command(type_id: str, parameter: scarpa.families.TypeParameter, value_um: i64) -> scarpa.sdk.Command {
+    scarpa.sdk.Command.EditType { edit: scarpa.sdk.EditType { type_id: type_id.clone(), parameter: parameter, value_um: value_um } }
+}
+
+fn move_command(instance_id: str, dx_um: i64, dy_um: i64, dz_um: i64) -> scarpa.sdk.Command {
+    scarpa.sdk.Command.MoveInstance { edit: scarpa.sdk.MoveInstance { instance_id: instance_id.clone(), dx_um: dx_um, dy_um: dy_um, dz_um: dz_um } }
+}
+
+/// Compare every geometry row of one building: `element_facts` against the
+/// real `element_report`, field by field. Returns (rows, lean rows, fallback
+/// rows) and asserts that every row is equal.
+fn check_all_rows(building: scarpa.model.Building) -> (u64, u64, u64) fails { scarpa.model.ModelError } {
+    let rows: u64 = 0u64
+    let lean_rows: u64 = 0u64
+    let fallback_rows: u64 = 0u64
+    for entry in building.entities.geometry {
+        let facts = scarpa.edit_views.element_facts(building, entry.entity_id)?
+        let report = scarpa.quantities.element_report(building, entry.entity_id)?
+        assert facts.equal_report(report)
+        if scarpa.edit_views.element_facts_lean(building, entry.entity_id)? {
+            lean_rows += 1u64
+        } else {
+            fallback_rows += 1u64
+        }
+        rows += 1u64
+    }
+    assert rows == lean_rows + fallback_rows
+    (rows, lean_rows, fallback_rows)
+}
+
+test "RQ-083 element_facts equals element_report on every geometry row of spine-10k" {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+        let building = load_binary(FIXTURE_SCARPA)?
+        assert building.design_hash()[0..12].clone() == "357939064cd4"
+        let (rows, lean_rows, fallback_rows) = check_all_rows(building)?
+        assert rows == 9_881u64
+        // The 9,832 plain wall/column/slab/opening-pane rows take the lean
+        // path; the host walls carrying opening subtract chains fall back.
+        assert lean_rows == 9_832u64
+        assert fallback_rows == 49u64
+        assert scarpa.edit_views.element_facts_lean(building, "scale-part-000001")?
+        assert !scarpa.edit_views.element_facts_lean(building, "wall-s-ground")?
+        // A moved instance keeps the lean path (the frame origin z changes).
+        let moved = scarpa.families.move_instance(building, "scale-part-000001", 0, 0, 300_000)?
+        let facts = scarpa.edit_views.element_facts(moved, "scale-part-000001")?
+        let report = scarpa.quantities.element_report(moved, "scale-part-000001")?
+        assert scarpa.edit_views.element_facts_lean(moved, "scale-part-000001")?
+        assert facts.equal_report(report)
+        // element_report is translation-invariant: a z move leaves every fact
+        // field unchanged (the moved placement is in the instance view, not here).
+        assert facts == scarpa.edit_views.element_facts(building, "scale-part-000001")?
+    }
+}
+
+test "RQ-083 element_facts equals element_report on office-archetype-families and on profile rows" {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+        // 479 instances: 360 geometry rows (walls, columns, slabs, 121 opening
+        // panes) and 119 rooms (no geometry component).
+        let small = load_binary(SMALL_SCARPA)?
+        let (rows, lean_rows, fallback_rows) = check_all_rows(small)?
+        assert rows == 360u64
+        assert lean_rows == 311u64
+        assert fallback_rows == 49u64
+        assert scarpa.edit_views.element_facts_lean(small, "win-band-n-G")?
+        assert !scarpa.edit_views.element_facts_lean(small, "wall-s-ground")?
+        // A room instance has no geometry component: element_facts fails typed
+        // exactly like element_report (UnknownId "geometry component"), never
+        // a guessed report.
+        match try { scarpa.edit_views.element_facts(small, "ground-open-south")? } {
+            .Err(scarpa.model.ModelError.UnknownId { kind, id }) => {
+                assert kind == "geometry component"
+                assert id == "ground-open-south"
+            },
+            _ => assert false,
+        }
+        assert !scarpa.edit_views.element_facts_lean(small, "ground-open-south")?
+        // A fixture with profile extrusions: those rows take the fallback and
+        // still compare equal field by field.
+        let profile = load_binary(PROFILE_SCARPA)?
+        let (profile_rows, profile_lean, profile_fallback) = check_all_rows(profile)?
+        assert profile_rows > 0u64
+        assert profile_fallback > 0u64
+        assert profile_lean + profile_fallback == profile_rows
+        let profile_regions: u64 = 0u64
+        let profile_rows_not_lean: u64 = 0u64
+        for entry in profile.entities.geometry {
+            let report = scarpa.quantities.element_report(profile, entry.entity_id)?
+            if report.profile_region_count > 0u64 {
+                profile_regions += 1u64
+                assert !scarpa.edit_views.element_facts_lean(profile, entry.entity_id)?
+                profile_rows_not_lean += 1u64
+            }
+        }
+        assert profile_regions > 0u64
+        assert profile_rows_not_lean == profile_regions
+    }
+}
+
+test "RQ-083 ViewCache keeps every view equal to from-scratch on office-archetype-families" {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+        let building = load_binary(SMALL_SCARPA)?
+        let caps = scarpa.sdk.Capabilities.committing(building.budget)
+        let session = scarpa.spine.Session.open(caps, building)
+        let cache = scarpa.edit_views.ViewCache.build(building)?
+        assert cache.instance_views.len() == 479u64
+        assert cache.spaces.rows.len() == 119u64
+        assert cache.openings.rows.len() == 121u64
+        let built_equal = cache.views_equal(building)?
+        assert scarpa.edit_views.ViewEquality.all(built_equal)
+        // 1. edit-type ribbon-window width 33000000: 26 affected ids (opening
+        // instances and their host walls, which host the opening cut trees).
+        let r1 = session.apply("ribbon-width", edit_type_command("ribbon-window", .Width, 33_000_000i64))?
+        assert r1.affected_ids.len() == 26u64
+        let u1 = cache.update(session.building, session.design_hash(), r1.affected_ids)?
+        assert u1.affected == 26u64
+        assert u1.opening_rows > 0u64
+        assert u1.space_checks > 0u64
+        let after_type = cache.views_equal(session.building)?
+        assert scarpa.edit_views.ViewEquality.all(after_type)
+        // 2. move-instance meet-part-1-ground +250000 um in x: a room boundary.
+        let r2 = session.apply("shift-partition", move_command("meet-part-1-ground", 250_000i64, 0i64, 0i64))?
+        assert r2.affected_ids.len() == 1u64
+        let u2 = cache.update(session.building, session.design_hash(), r2.affected_ids)?
+        assert u2.instances == 1u64
+        assert u2.space_rows == 0u64
+        assert u2.space_checks > 0u64
+        let after_move = cache.views_equal(session.building)?
+        assert scarpa.edit_views.ViewEquality.all(after_move)
+        // 3. a room edit (fallback path in the Session): move a meeting room,
+        // which changes the derived space's footprint and the room instance's
+        // view; every view still equals from-scratch.
+        let r3 = session.apply("move-room", move_command("ground-meet-1", 100_000i64, 0i64, 0i64))?
+        assert r3.affected_ids.len() == 1u64
+        let u3 = cache.update(session.building, session.design_hash(), r3.affected_ids)?
+        assert u3.instances == 1u64
+        assert u3.space_rows == 1u64
+        let after_room = cache.views_equal(session.building)?
+        assert scarpa.edit_views.ViewEquality.all(after_room)
+    }
+}
+
+test "RQ-083 ViewCache controls: no-op edit, different building, stale digest, wrong affected list" {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+        let building = load_binary(SMALL_SCARPA)?
+        let caps = scarpa.sdk.Capabilities.committing(building.budget)
+        let session = scarpa.spine.Session.open(caps, building)
+        let cache = scarpa.edit_views.ViewCache.build(building)?
+        let base_digest = building.design_hash()
+        assert cache.digest == base_digest
+        // 1. No-op edit: a zero-offset move changes nothing, lists no
+        // affected id and keeps the digest; update leaves every view unchanged.
+        let r0 = session.apply("noop-move", move_command("meet-part-1-ground", 0i64, 0i64, 0i64))?
+        assert r0.affected_ids.len() == 0u64
+        assert r0.result_hash == base_digest
+        assert r0.base_hash == base_digest
+        assert session.design_hash() == base_digest
+        let before_takeoff = cache.takeoff.clone()
+        let before_type = cache.type_schedule.clone()
+        let before_materials = cache.materials.clone()
+        let before_openings = cache.openings.clone()
+        let before_spaces = cache.spaces.clone()
+        let before_views = cache.instance_views.clone()
+        let before_list = cache.instance_list.clone()
+        let u0 = cache.update(session.building, session.design_hash(), r0.affected_ids)?
+        assert u0.affected == 0u64
+        assert u0.instances == 0u64
+        assert u0.geometry_rows == 0u64
+        assert cache.takeoff == before_takeoff
+        assert cache.type_schedule == before_type
+        assert cache.materials == before_materials
+        assert cache.openings == before_openings
+        assert cache.spaces == before_spaces
+        assert cache.instance_views == before_views
+        assert cache.instance_list == before_list
+        assert cache.digest == base_digest
+        assert scarpa.edit_views.ViewEquality.all(cache.views_equal(session.building)?)
+        // 2. A building the cache was not built for is refused typed; the
+        // cache is left exactly as it was.
+        let spine = load_binary(FIXTURE_SCARPA)?
+        match try { cache.update(spine, spine.design_hash(), ["scale-part-000001"])? } {
+            .Err(scarpa.model.ModelError.InvalidModel { detail }) => assert detail.contains("view cache stale"),
+            _ => assert false,
+        }
+        assert cache.digest == base_digest
+        assert scarpa.edit_views.ViewEquality.all(cache.views_equal(session.building)?)
+        // 3. Replaying the cached digest with a non-empty affected list is
+        // refused typed (the cache already matches that design).
+        let stale = try { cache.update(session.building, base_digest, ["meet-part-1-ground"])? }
+        match stale {
+            .Err(scarpa.model.ModelError.InvalidModel { detail }) => assert detail.contains("view cache stale"),
+            _ => assert false,
+        }
+        assert cache.digest == base_digest
+        // 4. An empty digest is refused typed.
+        match try { cache.update(session.building, "", [])? } {
+            .Err(scarpa.model.ModelError.InvalidModel { detail }) => assert detail.contains("design digest"),
+            _ => assert false,
+        }
+        // 5. Wrongly maintained view control: after a real edit, an update
+        // with the new digest but an empty affected list is accepted as a
+        // no-op and the equality check reports the stale views.
+        let r1 = session.apply("ribbon-width", edit_type_command("ribbon-window", .Width, 33_000_000i64))?
+        assert r1.affected_ids.len() == 26u64
+        // The old digest with the real affected list is stale: refused typed,
+        // cache untouched and still equal to the base building.
+        match try { cache.update(session.building, base_digest, r1.affected_ids)? } {
+            .Err(scarpa.model.ModelError.InvalidModel { detail }) => assert detail.contains("view cache stale"),
+            _ => assert false,
+        }
+        assert cache.digest == base_digest
+        assert scarpa.edit_views.ViewEquality.all(cache.views_equal(building)?)
+        let wrong = cache.update(session.building, session.design_hash(), [])?
+        assert wrong.affected == 0u64
+        assert cache.digest == session.design_hash()
+        let eq = cache.views_equal(session.building)?
+        assert !scarpa.edit_views.ViewEquality.all(eq)
+        assert !eq.instance_views
+        assert !eq.type_schedule
+        assert !eq.takeoff_schedule
+        assert !eq.materials_schedule
+        // 6. The correct update on a fresh cache restores equality.
+        let fresh = scarpa.edit_views.ViewCache.build(building)?
+        let u1 = fresh.update(session.building, session.design_hash(), r1.affected_ids)?
+        assert u1.affected == 26u64
+        assert fresh.digest == session.design_hash()
+        assert scarpa.edit_views.ViewEquality.all(fresh.views_equal(session.building)?)
+    }
+}
+
+test "RQ-083 ViewCache rebuild after an edit equals the maintained cache" {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+        let building = load_binary(SMALL_SCARPA)?
+        let caps = scarpa.sdk.Capabilities.committing(building.budget)
+        let session = scarpa.spine.Session.open(caps, building)
+        let maintained = scarpa.edit_views.ViewCache.build(building)?
+        let r1 = session.apply("ribbon-width", edit_type_command("ribbon-window", .Width, 33_000_000i64))?
+        let u1 = maintained.update(session.building, session.design_hash(), r1.affected_ids)?
+        assert u1.affected == 26u64
+        // A cache rebuilt from scratch on the edited building holds the same rows.
+        let rebuilt = scarpa.edit_views.ViewCache.build(session.building)?
+        assert rebuilt.type_schedule == maintained.type_schedule
+        assert rebuilt.takeoff == maintained.takeoff
+        assert rebuilt.materials == maintained.materials
+        assert rebuilt.openings == maintained.openings
+        assert rebuilt.spaces == maintained.spaces
+        assert rebuilt.instance_views == maintained.instance_views
+        assert rebuilt.instance_list == maintained.instance_list
+        assert rebuilt.digest == maintained.digest
+        assert scarpa.edit_views.ViewEquality.all(maintained.views_equal(session.building)?)
+        // Re-applying the same change set at the digest the cache already
+        // matches is refused typed (never silently applied twice).
+        match try { maintained.update(session.building, session.design_hash(), r1.affected_ids)? } {
+            .Err(scarpa.model.ModelError.InvalidModel { detail }) => assert detail.contains("view cache stale"),
+            _ => assert false,
+        }
+    }
+}

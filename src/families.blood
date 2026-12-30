@@ -495,6 +495,24 @@ fn check_instance_record(
     authored_ids: Set<str>,
     i: u64,
 ) -> () fails { scarpa.model.ModelError } {
+    check_instance_record_located(types, type_map, instances, levels, authored_ids, Map.new<str, u64>(), false, i)?
+}
+
+/// The one implementation of the per-instance rules: when `use_host_lookup` is
+/// set, an opening instance's host declaration index is read from
+/// `host_lookup` (id -> declaration index, unique ids under a valid model)
+/// instead of the linear scan `validate_instances` runs; every other rule is
+/// identical, so both callers apply exactly the same checks and error texts.
+fn check_instance_record_located(
+    types: [ElementType],
+    type_map: Map<str, u64>,
+    instances: [FamilyInstance],
+    levels: [scarpa.datums.Level],
+    authored_ids: Set<str>,
+    host_lookup: Map<str, u64>,
+    use_host_lookup: bool,
+    i: u64,
+) -> () fails { scarpa.model.ModelError } {
     let instance = instances[i]
     let id = instance.id.clone()
     let .Some(type_index) = type_map.lookup(instance.type_id) else { fail unknown("type", instance.type_id) }
@@ -551,10 +569,17 @@ fn check_instance_record(
             }
             let host_index: u64 = i
             let found_host = false
-            for j in 0..instances.len() {
-                if instances[j].id == host_id {
-                    host_index = j
-                    found_host = true
+            if use_host_lookup {
+                match host_lookup.lookup(host_id) {
+                    .Some(found) => { host_index = found; found_host = true },
+                    .None => {},
+                }
+            } else {
+                for j in 0..instances.len() {
+                    if instances[j].id == host_id {
+                        host_index = j
+                        found_host = true
+                    }
                 }
             }
             if found_host {
@@ -615,6 +640,35 @@ pub fn validate_instances_at(
     }
     for k in 0..indices.len() {
         check_instance_record(types, type_map, instances, levels, authored_ids, indices[k])?
+    }
+}
+
+/// Additive (RQ-083 dependency graph): the per-instance rules of
+/// `validate_instances_at` with the opening host found through a caller-owned
+/// `host_index` map (instance id -> declaration index) instead of a linear
+/// scan of the whole declaration list per opening instance. The rules and
+/// their typed error texts are `check_instance_record`'s, word for word; only
+/// the lookup of `host_index` differs, and under unique instance ids (a
+/// model-wide invariant this function's caller owns, as in
+/// `validate_instances_at`) the map names the same declaration the scan does.
+/// `types` is the declared types table to check against, so a caller can
+/// validate a candidate table before adopting it.
+pub fn validate_instances_at_indexed(
+    types: [ElementType],
+    instances: [FamilyInstance],
+    levels: [scarpa.datums.Level],
+    entities: [scarpa.ecs.Entity],
+    indices: [u64],
+    host_index: Map<str, u64>,
+) -> () fails { scarpa.model.ModelError } {
+    let type_map = Map.new<str, u64>()
+    for i in 0..types.len() { type_map.insert(ElementType.id(types[i]), i) }
+    let authored_ids = Set.new<str>()
+    for entity in entities {
+        if entity.family_instance_id is .None { authored_ids.insert(entity.id.clone()) }
+    }
+    for k in 0..indices.len() {
+        check_instance_record_located(types, type_map, instances, levels, authored_ids, host_index, true, indices[k])?
     }
 }
 
@@ -741,7 +795,10 @@ fn vertical_span(elevation_um: i64, offset_z_um: i64, datum: TypeDatum, extent_u
     }
 }
 
-fn derive_wall(mut store: scarpa.ecs.Store, mut geometry_idx: Map<str, u64>, instance: FamilyInstance, value: WallType, elevation_um: i64) -> () fails { scarpa.model.ModelError } {
+/// The derived geometry row of one wall instance — shared by `derive_wall`
+/// (the full derivation) and `derive_geometry_rows` (the geometry-only
+/// re-derivation of a wall/column/slab edit), so both produce the same row.
+fn wall_geometry(instance: FamilyInstance, value: WallType, elevation_um: i64) -> scarpa.ecs.Entry<scarpa.geometry.Component> fails { scarpa.model.ModelError } {
     let id = instance.id.clone()
     let overrides = instance_overrides(instance)
     let length = inherited_i64(overrides.length_um, value.length_um)
@@ -761,18 +818,23 @@ fn derive_wall(mut store: scarpa.ecs.Store, mut geometry_idx: Map<str, u64>, ins
         tree
     }
     let source_frame = if baked { scarpa.contracts.Frame.local_frame() } else { placement_frame(id, instance.frame, base_z) }
-    push_derived_entity(mut store, id, .Boundary { kind: value.kind }, [.Geometry, .Quantities])
-    geometry_idx.insert(id.clone(), store.geometry.len())
-    store.geometry.push(scarpa.ecs.record(id.clone(), scarpa.geometry.Component {
+    scarpa.ecs.record(id, scarpa.geometry.Component {
         source: scarpa.geometry.SourceRecipe { tree: tree, frame: source_frame, datum: .NegativeY, representation: .Nominal },
         surface: .Vertical,
-    }))
+    })
+}
+
+fn derive_wall(mut store: scarpa.ecs.Store, mut geometry_idx: Map<str, u64>, instance: FamilyInstance, value: WallType, elevation_um: i64) -> () fails { scarpa.model.ModelError } {
+    let id = instance.id.clone()
+    push_derived_entity(mut store, id, .Boundary { kind: value.kind }, [.Geometry, .Quantities])
+    geometry_idx.insert(id.clone(), store.geometry.len())
+    store.geometry.push(wall_geometry(instance, value, elevation_um)?)
     store.material_stacks.push(scarpa.ecs.record(id.clone(), stack_from_layers(value.layers)))
     store.assemblies.push(scarpa.ecs.record(id.clone(), assembly_from_layers(id, value.layers, .NegativeY, value.environment)))
     store.level_refs.push(scarpa.ecs.record(id, instance.level_id))
 }
 
-fn derive_column(mut store: scarpa.ecs.Store, mut geometry_idx: Map<str, u64>, instance: FamilyInstance, value: ColumnType, elevation_um: i64) -> () fails { scarpa.model.ModelError } {
+fn column_geometry(instance: FamilyInstance, value: ColumnType, elevation_um: i64) -> scarpa.ecs.Entry<scarpa.geometry.Component> fails { scarpa.model.ModelError } {
     let id = instance.id.clone()
     let overrides = instance_overrides(instance)
     let section = value.thickness_um
@@ -794,18 +856,23 @@ fn derive_column(mut store: scarpa.ecs.Store, mut geometry_idx: Map<str, u64>, i
         scarpa.geometry.extrusion(local, 0, height)?
     }
     let source_frame = if baked { scarpa.contracts.Frame.local_frame() } else { placement_frame(id, instance.frame, base_z) }
-    push_derived_entity(mut store, id, .Boundary { kind: .Column }, [.Geometry, .Quantities])
-    geometry_idx.insert(id.clone(), store.geometry.len())
-    store.geometry.push(scarpa.ecs.record(id.clone(), scarpa.geometry.Component {
+    scarpa.ecs.record(id, scarpa.geometry.Component {
         source: scarpa.geometry.SourceRecipe { tree: tree, frame: source_frame, datum: .NegativeY, representation: .Nominal },
         surface: .Vertical,
-    }))
+    })
+}
+
+fn derive_column(mut store: scarpa.ecs.Store, mut geometry_idx: Map<str, u64>, instance: FamilyInstance, value: ColumnType, elevation_um: i64) -> () fails { scarpa.model.ModelError } {
+    let id = instance.id.clone()
+    push_derived_entity(mut store, id, .Boundary { kind: .Column }, [.Geometry, .Quantities])
+    geometry_idx.insert(id.clone(), store.geometry.len())
+    store.geometry.push(column_geometry(instance, value, elevation_um)?)
     store.material_stacks.push(scarpa.ecs.record(id.clone(), stack_from_layers(value.layers)))
     store.assemblies.push(scarpa.ecs.record(id.clone(), assembly_from_layers(id, value.layers, .NegativeY, value.environment)))
     store.level_refs.push(scarpa.ecs.record(id, instance.level_id))
 }
 
-fn derive_slab(mut store: scarpa.ecs.Store, mut geometry_idx: Map<str, u64>, instance: FamilyInstance, value: SlabType, elevation_um: i64) -> () fails { scarpa.model.ModelError } {
+fn slab_geometry(instance: FamilyInstance, value: SlabType, elevation_um: i64) -> scarpa.ecs.Entry<scarpa.geometry.Component> fails { scarpa.model.ModelError } {
     let id = instance.id.clone()
     let overrides = instance_overrides(instance)
     let width = inherited_i64(overrides.width_um, value.width_um)
@@ -824,12 +891,17 @@ fn derive_slab(mut store: scarpa.ecs.Store, mut geometry_idx: Map<str, u64>, ins
         scarpa.geometry.extrusion(local, 0, value.thickness_um)?
     }
     let source_frame = if baked { scarpa.contracts.Frame.local_frame() } else { placement_frame(id, instance.frame, base_z) }
-    push_derived_entity(mut store, id, .Boundary { kind: value.kind }, [.Geometry, .Quantities])
-    geometry_idx.insert(id.clone(), store.geometry.len())
-    store.geometry.push(scarpa.ecs.record(id.clone(), scarpa.geometry.Component {
+    scarpa.ecs.record(id, scarpa.geometry.Component {
         source: scarpa.geometry.SourceRecipe { tree: tree, frame: source_frame, datum: .PositiveZ, representation: .Nominal },
         surface: .Plan,
-    }))
+    })
+}
+
+fn derive_slab(mut store: scarpa.ecs.Store, mut geometry_idx: Map<str, u64>, instance: FamilyInstance, value: SlabType, elevation_um: i64) -> () fails { scarpa.model.ModelError } {
+    let id = instance.id.clone()
+    push_derived_entity(mut store, id, .Boundary { kind: value.kind }, [.Geometry, .Quantities])
+    geometry_idx.insert(id.clone(), store.geometry.len())
+    store.geometry.push(slab_geometry(instance, value, elevation_um)?)
     store.material_stacks.push(scarpa.ecs.record(id.clone(), stack_from_layers(value.layers)))
     store.assemblies.push(scarpa.ecs.record(id.clone(), assembly_from_layers(id, value.layers, .PositiveZ, value.environment)))
     store.level_refs.push(scarpa.ecs.record(id, instance.level_id))
@@ -1017,6 +1089,40 @@ fn derive_all(building: scarpa.model.Building) -> scarpa.ecs.Store fails { scarp
 /// so a caller can derive against a type edit before mutating the building.
 pub fn derive_instances(types: [ElementType], levels: [scarpa.datums.Level], instances: [FamilyInstance], indices: [u64]) -> scarpa.ecs.Store fails { scarpa.model.ModelError } {
     derive_closure(types, levels, instances, indices)?
+}
+
+/// Additive (RQ-083 geometry-only derive): the derived geometry rows of the
+/// given closed instance subset when every instance in it is a Wall, Column
+/// or Slab instance and no affected instance hosts an opening instance — bit
+/// for bit the geometry rows `derive_instances` produces for the same
+/// declarations in declaration order (both call `wall_geometry`,
+/// `column_geometry` and `slab_geometry`). The caller owns the preconditions
+/// (no Opening or Room instance in the subset, no hosted openings on any
+/// affected wall); any other type kind fails typed.
+pub fn derive_geometry_rows(types: [ElementType], levels: [scarpa.datums.Level], instances: [FamilyInstance], indices: [u64]) -> Vec<scarpa.ecs.Entry<scarpa.geometry.Component>> fails { scarpa.model.ModelError } {
+    let rows: Vec<scarpa.ecs.Entry<scarpa.geometry.Component>> = []
+    let type_map = Map.new<str, u64>()
+    for i in 0..types.len() { type_map.insert(ElementType.id(types[i]), i) }
+    for k in 0..indices.len() {
+        let instance = instances[indices[k]]
+        let .Some(type_index) = type_map.lookup(instance.type_id) else { fail unknown("type", instance.type_id) }
+        match types[type_index] {
+            .Wall { value } => {
+                let .Some(level) = scarpa.datums.find_level(levels, instance.level_id) else { fail unknown("level", instance.level_id) }
+                rows.push(wall_geometry(instance, value, level.elevation_um)?)
+            },
+            .Column { value } => {
+                let .Some(level) = scarpa.datums.find_level(levels, instance.level_id) else { fail unknown("level", instance.level_id) }
+                rows.push(column_geometry(instance, value, level.elevation_um)?)
+            },
+            .Slab { value } => {
+                let .Some(level) = scarpa.datums.find_level(levels, instance.level_id) else { fail unknown("level", instance.level_id) }
+                rows.push(slab_geometry(instance, value, level.elevation_um)?)
+            },
+            _ => fail invalid("geometry-only derive requires a wall, column or slab instance (${instance.id})"),
+        }
+    }
+    rows
 }
 
 /// Splice one derived component table for an incremental edit: the declared
