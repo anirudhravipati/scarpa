@@ -71,6 +71,19 @@ def mask_string(s):
     return out, out != s
 
 
+# The two runs are told apart by their --out directory (out_ref / out_nat);
+# absolute paths inside a report under its own out dir are the same artefact
+# path, so each side's out root is normalized to <OUT> before comparing.
+OUT_ROOTS = ['', '']
+
+
+def norm_out(s, idx):
+    root = OUT_ROOTS[idx]
+    if root and root in s:
+        return s.replace(root, '<OUT>')
+    return s
+
+
 def _self_test(seed):
     """Comparator self-test: timing-only perturbations must compare EQUAL,
     any non-timing change must compare DIFFERENT. Uses `seed` report.json as
@@ -118,8 +131,10 @@ def _self_test(seed):
                     fails.append('%s: md equal=%s want %s (%s)' % (name, not md_d, want_equal, md_d[:2]))
 
     def bump_ms(rep):
-        rep['timing']['wall_ms'] += 1
-        rep['captures'][0]['capture_ms'] += 5
+        if 'wall_ms' in rep.get('timing', {}):
+            rep['timing']['wall_ms'] += 1
+        if rep.get('captures'):
+            rep['captures'][0]['capture_ms'] = rep['captures'][0].get('capture_ms', 0) + 5
         for c in rep['checks']:
             c['observed'] = c['observed'].replace('0.567', '0.999').replace('0.933', '1.111') \
                 .replace('2546.0 ms', '3111.1 ms').replace("'ms': 40300", "'ms': 41000")
@@ -128,7 +143,10 @@ def _self_test(seed):
         rep['checks'][0]['result'] = 'FAIL'
 
     def change_number(rep):
-        rep['captures'][0]['bytes'] = 11
+        if rep.get('captures'):
+            rep['captures'][0]['bytes'] = rep['captures'][0].get('bytes', 0) + 1
+        else:
+            rep['checks'][0]['requirement'] = rep['checks'][0]['requirement'] + ' (tampered)'
 
     run_case('identical', lambda r: None, None, True)
     run_case('timing-only json', bump_ms, None, True)
@@ -189,10 +207,11 @@ def walk(a, b, path, timing, diffs):
             timing.append((path, fmt(a), fmt(b)))
         return
     if isinstance(a, str) and isinstance(b, str):
-        if a == b:
+        na, nb = norm_out(a, 0), norm_out(b, 1)
+        if na == nb:
             return
-        ma, ca = mask_string(a)
-        mb, cb = mask_string(b)
+        ma, ca = mask_string(na)
+        mb, cb = mask_string(nb)
         if ma == mb and (ca or cb):
             timing.append((path, fmt(a, 160), fmt(b, 160)))
         else:
@@ -258,6 +277,8 @@ def mask_md_line(line, section):
 
 
 def compare_md(path_a, path_b):
+    OUT_ROOTS[0] = os.path.dirname(os.path.abspath(path_a))
+    OUT_ROOTS[1] = os.path.dirname(os.path.abspath(path_b))
     la = open(path_a, encoding='utf-8').read().splitlines()
     lb = open(path_b, encoding='utf-8').read().splitlines()
     timing, diffs = [], []
@@ -279,8 +300,11 @@ def compare_md(path_a, path_b):
             continue
         if xa == xb:
             continue
-        ma, _ = mask_md_line(xa, section)
-        mb, _ = mask_md_line(xb, section)
+        xa_n, xb_n = norm_out(xa, 0), norm_out(xb, 1)
+        if xa_n == xb_n:
+            continue
+        ma, _ = mask_md_line(xa_n, section)
+        mb, _ = mask_md_line(xb_n, section)
         if ma == mb:
             timing.append((i + 1, fmt(xa, 160), fmt(xb, 160)))
         else:
@@ -308,6 +332,8 @@ def main():
             return 2
     ra = json.load(open(args.a, encoding='utf-8'))
     rb = json.load(open(args.b, encoding='utf-8'))
+    OUT_ROOTS[0] = os.path.dirname(os.path.abspath(args.a))
+    OUT_ROOTS[1] = os.path.dirname(os.path.abspath(args.b))
     rows, timing, diffs = compare_checks(ra, rb)
     # the rest of the report (everything except the checks list, which was
     # compared per row above) must be equal too
