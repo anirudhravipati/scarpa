@@ -356,8 +356,11 @@ fn legacy_commit(mut session: Session, command: scarpa.sdk.Command, check: Commi
 /// unchanged.
 fn commit_with_check(mut session: Session, command: scarpa.sdk.Command, check: CommitCheck) -> scarpa.sdk.ChangeSummary fails { scarpa.sdk.SdkError } {
     if !session.caps.can_commit || !session.caps.can_read { fail .Forbidden { operation: "commit", capability: "commit" } }
-    if command is .MoveInstance { edit } && edit.instance_id.trim().is_empty() {
-        fail .InvalidCommand { command: "move-instance", detail: "instance_id must be nonempty and not whitespace-only" }
+    match command {
+        .MoveInstance { edit } => if edit.instance_id.trim().is_empty() {
+            fail .InvalidCommand { command: "move-instance", detail: "instance_id must be nonempty and not whitespace-only" }
+        },
+        _ => {},
     }
     ensure_graph(mut session)
     if !session.graph.usable() {
@@ -408,8 +411,8 @@ fn commit_with_check(mut session: Session, command: scarpa.sdk.Command, check: C
 /// and the new history tail (undone entries past the cursor are dropped by
 /// truncating to the applied prefix before the push).
 fn record_and_push(mut session: Session, name: str, command: scarpa.sdk.Command, summary: scarpa.sdk.ChangeSummary) -> ChangeRecord {
+    let inverse = inverse_of(command, summary.detail)
     let record = change_record(command, summary)
-    let inverse = inverse_of(command, summary.detail.clone())
     session.entries.truncate(session.applied)
     session.entries.push(EditEntry { name: name.clone(), command: command.clone(), inverse: inverse, record: record.clone() })
     session.applied = session.applied + 1u64
