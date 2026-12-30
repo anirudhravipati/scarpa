@@ -56,7 +56,8 @@ foreach ($path in $LayoutJson) {
     $pairs = @(
         @('tooltip', 'top-strip'), @('tooltip', 'status-bar'),
         @('legend', 'status-bar'),
-        @('tooltip', 'legend'), @('clip-control', 'status-bar')
+        @('tooltip', 'legend'), @('clip-control', 'status-bar'),
+        @('top-strip', 'status-bar')
     )
     foreach ($p in $pairs) {
         $a = RectOf $p[0]; $b = RectOf $p[1]
