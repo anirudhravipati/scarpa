@@ -1352,10 +1352,12 @@ the top strip). **The interactive winit window is not
 built** (`scarpa view BUILDING.json [VIEW]` exits 1 typed
 `interactive viewer window not implemented yet …`) and `winit` is not a
 dependency of the viewer crate. Viewer v1b adds the instanced/merged renderer
-(RQ-171: instanced draws per type, CPU AABB cull, 1–3 LOD shells per type,
-compute compaction + indirect draws above the measured 3 000 000-instance
-threshold; pixel-identical to the merged reference on all 17 WARP golden
-states) and the linework card v1 (RQ-172, P10-14, WARP golden
+(RQ-171: instanced draws per type, CPU AABB cull, 1–2 LOD shells per Scene
+type — 1 for a box item, 2 for a larger item (exact + bounding box); the
+bench's synthetic cylinder type has 3 — compute compaction + indirect draws above the
+measured 3 000 000-instance threshold; 17 goldens unchanged (0 px), 7 of
+them draw instanced types; LOD shells are an approximation, not
+golden-covered) and the linework card v1 (RQ-172, P10-14, WARP golden
 `linework-card-v1.png`); RQ-171 targets are recorded as measured, not a check:
 1M triangles p95 5.86 ms (≤ 16.7 met), 5M triangles p95 21.03 ms (≤ 33 met),
 100k instances 3 draw calls (≤ 50 met), 10k model→first frame 1.05 s (≤ 1 s,

@@ -623,7 +623,10 @@ triangles p95 ≤ 16.7 ms — met (5.86); 5M triangles p95 ≤ 33 ms — met (21
 — **not met** (1.05 s). The harness report's own re-run of the instanced bench
 on the final build (`viewer.artefacts.RQ-171.measured`, not asserted as a
 check; 60 frames after 10 warm-up) measures 5.859 ms / 21.054 ms / 3 draw
-calls / 1.080 s — the same verdicts (run-to-run variation). `first_frame_ms`
+calls / 1.080 s — the same verdicts (run-to-run variation); the `met`
+booleans there are host-load sensitive — the 5M row is 21.054 ms p95 here
+(≤ 33 ms, met) and missed its target (`met` false) on a busy-host review
+run. `first_frame_ms`
 is the whole cold path from the synthetic model's
 creation through `prepare_render` (DX12 device creation, font atlas, buffer
 uploads) to the first submitted frame waited on; `load_to_first_frame_ms`
@@ -632,13 +635,23 @@ The merged path is close to instanced in this bench because edges stay in the
 merged buffer on both paths (the pixel-parity rule: instanced draws cover the
 fills only), so instancing saves the fill draws (5M: 21.0 vs 25.1 ms p95) and
 replaces per-item draws on models with repeated types (S1: 34 draw calls = 30
-instanced + 4) rather than the edge pass. `mesh_build_ms` is larger on the
+instanced + 4) rather than the edge pass. The 5M row is vertex-bound and
+fill-light (each 1 m box is ~0.67 px across): it measures vertex throughput,
+not fill. Draw calls are 2 per instanced type + 4 shared passes (S1: 34); a
+hover/selection state adds 2 (tint + edge) → 36. The frame bench's 3 draws
+are one type's 2 instanced fills plus the merged edge pass. `mesh_build_ms` is larger on the
 instanced path (types + padded instance data; 5M: 1610 vs 556 ms) and is
 included in `first_frame_ms`. Cleaner frames on the canonical states
 (`--frames 120`, P10-03) are unchanged from the table above: the synthetic
 box grid is the stress case. GPU cull threshold sweep (compute compaction +
 indirect draws above 3 000 000 instances): `bench-gpucull-{gpu,cpu}.json` in
-the same directory. **Not built:** streamed SCN1 chunks; the interactive
+the same directory. Golden clause: the 17 goldens are unchanged (0 px) and 7
+of them draw instanced types (S1, S5, S6, S7, both S13 states, E1; the
+other 10 have `instanced_types` 0) — every instanced type in those states is
+a 2-triangle quad with one exact shell, so the golden clause is met for the
+exact instanced shell; LOD shells are an approximation, not golden-covered,
+and no golden state selects a coarser shell. **Not built:** streamed SCN1
+chunks; the interactive
 window (RQ-037) — there is no window frame time.
 
 **RQ-172 linework card v1 (P10-14 — correctness instrument, not a performance
@@ -662,7 +675,9 @@ the same result and golden sha256):
 Software rasterisation; the figures say what a harness check costs, not how
 fast the renderer is. Result on the same run: coverage error max 0.007537 px
 (worst weight 0.35 mm; 0.0034 / 0.0037 / 0.0051 / 0.0075 px for 0.13 / 0.18 /
-0.25 / 0.35 mm; limit 0.5 px, all 64 080 compared pixels, no edge exclusion)
+0.25 / 0.35 mm; limit 0.5 px, all 64 080 compared pixels of the card's
+345 600 — the other pixels lie outside the coverage boxes and are not
+compared, and no assertion covers them — no edge exclusion)
 and channel error max 1/255 (limit 2/255, 2 880 polygon-edge pixels excluded);
 controls `msaa_only` 0.319647 px / 80 per 255 and `defect` 0.662144 px / 110
 per 255, both flagged. Raw record:

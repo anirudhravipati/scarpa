@@ -3119,9 +3119,12 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
 
     # RQ-171 measurements (artefact, not a P10 check): steady-state frame time
     # on the synthetic box grid through the DLL bench (mode "frame") through
-    # the instanced path (instanced draws per type, 3 pre-tessellated LOD
-    # shells, CPU AABB cull first, compute compaction + indirect draws above
-    # the measured 3 000 000-instance threshold) at 10 000 / 83 334 / 100 000 /
+    # the instanced path (instanced draws per type, 1-2 pre-tessellated LOD
+    # shells per Scene type - 1 for a box item, 2 for a larger item (exact
+    # shell + AABB box); the synthetic bench cylinder type has 3 - CPU AABB
+    # cull first, compute compaction + indirect draws above the measured
+    # 3 000 000-instance
+    # threshold) at 10 000 / 83 334 / 100 000 /
     # 416 667 instances (120 000 / 1 000 008 / 1 200 000 / 5 000 004
     # triangles), 60 frames after 10 warm-up frames, GPU adapter, 1600x1000
     # DPR 1. The first frame is `first_frame_ms`: from the start of the model
@@ -3170,9 +3173,9 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
             'bench': frame_bench,
             'thresholds': targets,
             'measured': measured,
-            'built': 'instanced draws per type, 3 pre-tessellated LOD shells per type (projected-pixel thresholds 48 px / 12 px), CPU AABB cull first; compute compaction + indirect draws above the measured 3 000 000-instance threshold (bench-gpucull: CPU cull p50 first exceeds 16.7 ms at 3M instances; largest within budget 2.5M)',
+            'built': 'instanced draws per type, 1-2 pre-tessellated LOD shells per Scene type (1 for a box item, 2 for a larger item: exact shell + AABB box - coarse: a 32-sided cylinder becomes its box below a 48 px diameter; the synthetic bench cylinder type has 3) at projected-pixel thresholds 48 px / 12 px, CPU AABB cull first; compute compaction + indirect draws above the measured 3 000 000-instance threshold (bench-gpucull: CPU cull p50 first exceeds 16.7 ms at 3M instances; largest within budget 2.5M)',
             'not_built': 'streamed SCN1 chunks',
-            'note': 'RQ-171 targets are recorded as measured, not asserted as a check; see docs/phase10-viewer.md sections 6-8',
+            'note': 'RQ-171 targets are recorded as measured, not asserted as a check; golden clause met for the exact instanced shell - 17 goldens unchanged (0 px), 7 of them draw instanced types (S1, S5, S6, S7, both S13 states, E1; the other 10 have instanced_types: 0); LOD shells are an approximation, not golden-covered, and no golden state selects a coarser shell; the measured[*].met booleans are host-load sensitive (5M row 21.054 ms p95 here, met; missed its target on a busy-host run); see docs/phase10-viewer.md sections 6-8',
         }
     except Exception as exc:  # noqa: BLE001 — recorded as an artefact, never a check result
         viewer['artefacts']['RQ-171'] = {'error': str(exc)}
