@@ -465,6 +465,13 @@ pub struct ChangeSummary {
     pub after_design_hash: str,
     pub design_hash_changed: bool,
     pub detail: ChangeDetail,
+    /// Exact element ids whose rows this command changed, sorted ascending;
+    /// empty when the design hash is unchanged. Computed at the edit, not by
+    /// comparing the two buildings afterwards: `edit-type` and `move-instance`
+    /// carry the ids returned by the incremental re-derive, `edit-layer` on a
+    /// type target compares the derived instance rows, an authored-element
+    /// edit names its element id, and a rename names none.
+    pub affected_ids: Vec<str>,
 }
 
 /// Result of validating a candidate building without committing it. The
@@ -576,6 +583,9 @@ fn apply_command(building: scarpa.model.Building, command: Command) -> (scarpa.m
             let policy = candidate.entities.assembly(edit.entity_id)?.policy
             let after = candidate.design_hash()
             let changed = after != before
+            // An authored-element edit names its own element id when it changed
+            // the design; an unchanged edit lists none.
+            let affected: Vec<str> = if changed { [edit.entity_id.clone()] } else { [] }
             let summary = ChangeSummary {
                 command: command_name,
                 command_version: command_version,
@@ -583,6 +593,7 @@ fn apply_command(building: scarpa.model.Building, command: Command) -> (scarpa.m
                 before_design_hash: before,
                 after_design_hash: after,
                 design_hash_changed: changed,
+                affected_ids: affected,
                 detail: .EditAssembly {
                     entity_id: edit.entity_id,
                     mesh_hash: mesh_hash,
@@ -609,6 +620,8 @@ fn apply_command(building: scarpa.model.Building, command: Command) -> (scarpa.m
                 before_design_hash: before,
                 after_design_hash: after,
                 design_hash_changed: changed,
+                // A rename changes no element id.
+                affected_ids: [],
                 detail: .RenameBuilding { before_name: building.name.clone(), after_name: edit.new_name.clone() },
             }
             (candidate, summary)
@@ -621,7 +634,9 @@ fn apply_command(building: scarpa.model.Building, command: Command) -> (scarpa.m
             // RQ-083 incremental evaluation: only the edited type's own bytes and
             // the derived rows of the instances it touches are rebuilt; the
             // building is bit for bit the one `set_type_parameter` returns.
-            let (candidate, _affected) = scarpa.families.apply_type_parameter_incremental(building, edit.type_id, edit.parameter, edit.value_um)?
+            // The exact changed instance ids come back from the re-derive and
+            // are carried on the summary; no later diff of the two buildings.
+            let (candidate, affected) = scarpa.families.apply_type_parameter_incremental(building, edit.type_id, edit.parameter, edit.value_um)?
             scarpa.model.validate_building_after_family_edit(candidate)?
             let after = candidate.design_hash()
             let changed = after != before
@@ -632,6 +647,7 @@ fn apply_command(building: scarpa.model.Building, command: Command) -> (scarpa.m
                 before_design_hash: before,
                 after_design_hash: after,
                 design_hash_changed: changed,
+                affected_ids: affected,
                 detail: .EditType {
                     type_id: edit.type_id.clone(),
                     parameter: edit.parameter,
@@ -660,6 +676,16 @@ fn apply_command(building: scarpa.model.Building, command: Command) -> (scarpa.m
             }
             let after = candidate.design_hash()
             let changed = after != before
+            // A layer edit is not incremental: the command re-resolves the whole
+            // model, so a type target's changed instance ids are found by
+            // comparing the derived instance rows; an authored-element target
+            // names its own element id.
+            let affected: Vec<str> = if changed {
+                match target_kind {
+                    .Type => scarpa.families.changed_instance_ids(building, candidate),
+                    .Element => [target_id.clone()],
+                }
+            } else { [] }
             let summary = ChangeSummary {
                 command: command_name,
                 command_version: command_version,
@@ -667,6 +693,7 @@ fn apply_command(building: scarpa.model.Building, command: Command) -> (scarpa.m
                 before_design_hash: before,
                 after_design_hash: after,
                 design_hash_changed: changed,
+                affected_ids: affected,
                 detail: .EditLayer {
                     target_id: target_id.clone(),
                     target_kind: target_kind.key(),
@@ -690,8 +717,9 @@ fn apply_command(building: scarpa.model.Building, command: Command) -> (scarpa.m
             if !found { fail .UnknownId { kind: "instance", id: edit.instance_id.clone() } }
             // RQ-083 incremental evaluation: only the moved instance's host group
             // is re-derived; the building is bit for bit the one `move_instance`
-            // returns.
-            let (candidate, _affected) = scarpa.families.apply_move_instance_incremental(building, edit.instance_id, edit.dx_um, edit.dy_um, edit.dz_um)?
+            // returns. The exact changed instance ids come back from the re-derive
+            // and are carried on the summary; no later diff of the two buildings.
+            let (candidate, affected) = scarpa.families.apply_move_instance_incremental(building, edit.instance_id, edit.dx_um, edit.dy_um, edit.dz_um)?
             scarpa.model.validate_building_after_family_edit(candidate)?
             let after_origin = scarpa.model.Point3 {
                 x_um: scarpa.geometry.checked_add_um(before_origin.x_um, edit.dx_um)?,
@@ -707,6 +735,7 @@ fn apply_command(building: scarpa.model.Building, command: Command) -> (scarpa.m
                 before_design_hash: before,
                 after_design_hash: after,
                 design_hash_changed: changed,
+                affected_ids: affected,
                 detail: .MoveInstance { instance_id: edit.instance_id.clone(), before_origin: before_origin, after_origin: after_origin },
             }
             (candidate, summary)

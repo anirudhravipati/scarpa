@@ -686,7 +686,24 @@ per 255, both flagged. Raw record:
 `docs/phase10-viewer.md` §9.
 
 
-## SCMB v1 D7 — the binary model file (schema v6, digests unchanged)
+## SCMB v1 D7 — the binary model file (recorded on schema 6; sizes moved at schema 7)
+
+> **This section is the schema-6 recording.** The D7 measurement was taken when
+the binary format was schema 6 (20-section header, section 1 the string table
+and 19 field sections 2..20). Schema 7 — added by the spine rebuild; 22
+sections, the keyed `annotations` store in section 21 and the `identity`
+ledger in section 22, sections 14..17 retired and empty — is described in
+[docs/scmb-format.md](scmb-format.md) §7a. The committed `.scarpa` files are now
+schema 7; the files changed size at schema 7, up for most models and down for
+spine-10k: office-archetype 57 972 → 59 965 B, dense-openings 57 996 →
+59 989 B, school 16 459 → 16 931 B, office-archetype-families 26 586 →
+26 819 B, families-materials 26 807 → 27 042 B, ordinary-house 5 607 → 5 729 B,
+archdetail-detail 3 546 → 3 672 B, insulated-wall 1 602 → 1 636 B, wave-field-roof
+1 967 → 1 999 B, spine-10k 404 333 → 395 045 B (the full schema 6 → 7 size and
+SHA-256 table is §11 of docs/scmb-format.md). The encode/decode timings below
+were not re-measured at schema 7 (and the per-file sizes quoted further down
+are the schema-6 bytes); re-run the harness on your own host for current
+numbers.
 
 How long the authored SCMB file takes to decode and re-encode, and what each
 committed fixture weighs against its legacy JSON. **One host's recording, not
@@ -758,3 +775,66 @@ of 21 process medians; timings were taken on a machine that was also running
 other work (the busiest samples of a fixture vary by ~10–20 %); re-run the
 harness on your own host for comparable numbers. The full size table with the
 per-fixture targets is in [docs/scmb-format.md](scmb-format.md) §10.
+
+
+
+## M-spine D7 — the 10k spine rebuild: incremental family edits, undo, the change record
+
+**One host's recording, not a benchmark claim**: Windows 11, AMD Ryzen 7 8845HS,
+**shared with other workers** (runs vary; the evidence files say so on every
+run). Fixture `examples/spine/spine-10k.scarpa` — a committed, pinned
+10,000-instance building whose dominant type is `meet-partition` (9,542 walls).
+Instrument: `build\scarpa-spine.exe bench examples\spine\spine-10k.scarpa edits`
+— in-process `std.sys.Clock.now` around each `scarpa.spine.Session.apply` call,
+per edit, **no serialisation**; the full-rebuild control replays the same edits
+through `set_type_parameter` / `move_instance` + `Building.validate` + the
+before/after design hash. Evidence files: `examples/spine/rq083-edits-20.txt`
+(RQ-083), `examples/spine/rq007-undo.txt` (RQ-007),
+`examples/spine/perf-spine-before.csv` and `perf-spine-after.csv` (process wall
+and in-process rows, instruments named separately).
+
+**RQ-083 — 20 consecutive edits (10 `edit-type` + 10 `move-instance`).**
+Target: **p95 ≤ 100 ms** per edit. Measured session p95 **206.6 / 217.4 /
+220.2 ms** over three runs (p50 183.2 / 200.1 / 184.8 ms, nearest-rank) —
+**status: NOT met** (about 2.1× over the target). The independent Consultant
+run at the merged tree recorded p95 223.7 / 265.0 / 257.1 ms (2.2–2.7× over).
+Against the full-rebuild control the session is **about 9–19 % faster**
+(full-rebuild p50 209.7 / 238.1 / 227.4 ms; (control − incremental) / control =
+12.6 / 16.0 / 18.7 % in these runs, 19.4 / 13.0 / 8.8 % in the Consultant's
+runs). The session building is bit-for-bit equal to the full rebuild; the
+first edit-type changes 9,542 instances, the final design is `35b6dcd368a4`.
+
+- **Per-kind split of the 20 edits** (a later run, `bench … edits` printing the
+  two kinds separately, on the same host while busier than runs 1–3): mixed
+  p50 218.1 / p95 244.7 ms; **edit-type** (n = 10, each changing **9,542
+  instances** of 10,000) p50 239.3 / p95 262.3 ms; **move-instance** (n = 10,
+  each changing **one** instance) p50 195.3 / p95 226.0 ms. The single mixed
+  p95 hides that difference; the control per kind was p50 242.0 (edit-type) and
+  236.1 ms (move-instance).
+- **Breakdown of one `edit-type`** (`bench … breakdown meet-partition length
+  4800000`): design-hash-before 39.0 ms, **incremental-apply 61.3 ms** (9,542
+  affected instances), validate-after-edit 26.9 ms, design-hash-after 50.5 ms,
+  full-rebuild 53.4 ms (matches: yes). On this edit the **scoped derive is
+  slower than a full derive** (61.3 vs 53.4 ms), so the Session's ~9–19 % gain
+  over the control comes from skipping the whole-model family validation after
+  the edit, not from the derive.
+- **No dependency graph.** The affected set is found by reading every declared
+  instance — a **subset re-derive by scan**. RQ-083's dependency-graph part is
+  not built.
+- **Next levers** (not done here): the two whole-model design hashes (39.0 ms
+  before, 50.5 ms after), the post-edit validation (26.9 ms), and the
+  whole-store clone / splice / reindex.
+
+**RQ-007 — undo and redo by named edit.** `bench … undo`: 10 rounds of apply /
+undo / redo / undo of one named edit (round 0 warm-up, rounds 1–9 timed);
+**apply p50 187.6 ms, undo p50 183.6 ms, redo p50 180.6 ms**; every round
+checked that undo restores the recorded base hash, redo the recorded result
+hash, and the redo building equals the full `move_instance` rebuild. History
+is in memory only. (An earlier run, commit 34277a0, recorded apply 251.4 /
+undo 226.8 / redo 221.7 ms on the same host.)
+
+**Before → after (fixed workloads, same host).** In-process p50: open 240.4 →
+201.8 ms, move-wall 295.5 → 208.4 ms, edit-type 236.8 → 237.8 ms (unchanged);
+process wall p50 (Stopwatch around `Process.Start`, includes start-up): open
+331.2 → 322.6 ms, move-wall 1312.8 → 846.0 ms, edit-type 1236.7 → 892.4 ms.
+Rows: `examples/spine/perf-spine-before.csv` / `perf-spine-after.csv`.

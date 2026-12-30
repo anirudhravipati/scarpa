@@ -1,10 +1,12 @@
-RQ-083 acceptance instrument: 20 consecutive edits (10 edit-type + 10 move-instance)
+﻿RQ-083 acceptance instrument: 20 consecutive edits (10 edit-type + 10 move-instance)
 Fixture: examples/spine/spine-10k.scarpa (committed, pinned in tests/spine_tests.blood)
 Instrument: in-process per edit, std.sys.Clock.now() monotonic nanoseconds around each
 scarpa.spine.Session.apply call; no serialisation; host shared (Windows 11).
 Command: build\scarpa-spine.exe bench examples\spine\spine-10k.scarpa edits
 Exe: build\scarpa-spine.exe built from 7dd5f8e (runs 1-2, the commit that adds this
-bench verb) and rebuilt from 52dd65e (run 3; src/ is identical to 7dd5f8e).
+bench verb), rebuilt from 52dd65e (run 3; src/ is identical to 7dd5f8e) and rebuilt
+from the PR #25 review-fix worktree (run 4; src/main.blood now prints the edit-type
+and move-instance samples separately).
 Sequence: edit-type meet-partition length alternating 4900000 / 4800000 um, interleaved
 with move-instance scale-part-000001 dz +300000 / -300000 um; 20 edits, no warm-up.
 
@@ -23,7 +25,8 @@ design 35b6dcd368a4; first edit-type affected 9542 instances; session applied 20
 RQ-083 target: p95 <= 100 ms per edit over 20 consecutive edits.
 Status: NOT met - p95 206.6 / 217.4 / 220.2 ms (about 2.1x over the target).
 Incremental Session p50 183.2 / 200.1 / 184.8 ms vs full-rebuild p50 209.7 / 238.1 /
-227.4 ms (about 12-16% lower). The host is shared with other workers, so the runs vary.
+227.4 ms (about 12-19% lower: (control-inc)/control = 12.6 / 16.0 / 18.7 %). The
+host is shared with other workers, so the runs vary.
 
 Phase breakdown (one in-process edit-type: meet-partition length 4800000 um, same fixture
 and build; each phase measured with std.sys.Clock.now around the call):
@@ -33,3 +36,25 @@ breakdown incremental-apply 61.3 ms (9542 affected instances)
 breakdown validate-after-edit 26.9 ms
 breakdown design-hash-after 50.5 ms (changed)
 breakdown full-rebuild 53.4 ms (matches incremental: yes)
+
+Honest reading (Staff Architect's review of PR #25):
+- No dependency graph. The affected set is a subset re-derive by scan (every declared
+  instance is read to find its host group). RQ-083's dependency-graph part is not built.
+- On this edit the scoped derive (incremental-apply 61.3 ms) is SLOWER than a full derive
+  (full-rebuild 53.4 ms). The 12-19% Session gain over the control comes from skipping the
+  whole-model family validation after the edit, not from the derive.
+- Next levers: the two whole-model design hashes (39.0 ms before, 50.5 ms after), the
+  post-edit validation (26.9 ms), and the whole-store clone / splice / reindex.
+- The 20-edit run mixes two kinds: 10 edit-type edits (the dominant type, 9542 instances
+  changed each) and 10 move-instance edits (1 instance changed each). The single mixed p95
+  above hides the difference; the bench now prints edits-20-edit-type and
+  edits-20-move-instance separately (run 4 below).
+
+Run 4 (per-kind print, shared host busy with other workers, so slower than runs 1-3):
+bench edits-20: p50 218.1 ms; p95 244.7 ms (nearest-rank); max 262.3 ms; runs 20; mixed: 10 edit-type + 10 move-instance
+bench edits-20-edit-type: p50 239.3 ms; p95 262.3 ms (nearest-rank); max 262.3 ms; runs 10
+bench edits-20-move-instance: p50 195.3 ms; p95 226.0 ms (nearest-rank); max 226.0 ms; runs 10
+bench edits-20-full-rebuild: p50 240.7 ms; min 210.4 ms; max 273.2 ms; runs 20; same 20 edits mixed
+bench edits-20-edit-type-full-rebuild: p50 242.0 ms; p95 273.2 ms (nearest-rank); max 273.2 ms; runs 10
+bench edits-20-move-instance-full-rebuild: p50 236.1 ms; p95 267.1 ms (nearest-rank); max 267.1 ms; runs 10
+edits-20 design 35b6dcd368a4 (equals full rebuild: yes); first edit-type affected instances 9542; first move-instance affected instances 1; applied 20

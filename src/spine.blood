@@ -8,9 +8,13 @@
 ///    `base_hash` is the design hash of the building the edit was applied to;
 ///    `result_hash` is the design hash of the building it produced (or, for a
 ///    failed edit reported through `error_record`, a deterministic hash of the
-///    typed error text). `affected_ids` are the exact element ids whose rows
-///    differ between the two buildings, sorted ascending; an edit that changes
-///    nothing lists none.
+///    typed error text). `affected_ids` are the exact element ids the edit
+///    changed, sorted ascending, carried by the SDK change summary
+///    (`ChangeSummary.affected_ids`): the ids the incremental re-derive
+///    returned for `edit-type` and `move-instance`, the derived instance rows
+///    that differ for a type-target `edit-layer`, the named element id for an
+///    authored-element edit, and none for a rename or an edit that changes
+///    nothing. The two buildings are never compared as a whole.
 ///    `args` is a canonical text rendering of the command arguments (fixed
 ///    field order, decimal integers, no locale). A record states only what
 ///    happened; it does not claim intent or causality.
@@ -66,57 +70,21 @@ pub fn command_args(command: scarpa.sdk.Command) -> str {
     }
 }
 
-/// The exact element ids one committed edit changed, sorted ascending.
-/// `before` is the building the edit was applied to and `after` the building
-/// it produced (`CommitResult.building`). When the edit changed no design
-/// value (`changed` false) the list is empty: a no-op edit affects no
-/// element. Derived-instance edits (`edit-type`, `move-instance`, and an
-/// `edit-layer` whose target is a type) report the instances whose derived
-/// rows actually differ between the two buildings: an opening move lists the
-/// opening and the host wall whose cut tree moved, and an instance whose
-/// override shielded it from a type edit is not listed. An authored-element
-/// edit (`edit-layer` on one element, `edit-assembly`) reports its named
-/// element id; a rename reports none.
-pub fn affected_ids(before: scarpa.model.Building, after: scarpa.model.Building, command: scarpa.sdk.Command, changed: bool) -> Vec<str> {
-    let ids: Vec<str> = []
-    if !changed { return ids }
-    match command {
-        .EditType { .. } => return scarpa.families.changed_instance_ids(before, after),
-        .MoveInstance { .. } => return scarpa.families.changed_instance_ids(before, after),
-        .EditLayer { edit } => {
-            let target_id = match edit {
-                .Thickness { target_id, .. } => target_id.clone(),
-                .Material { target_id, .. } => target_id.clone(),
-            }
-            let is_type = false
-            for element_type in after.types {
-                if scarpa.families.ElementType.id(element_type) == target_id { is_type = true }
-            }
-            if is_type {
-                return scarpa.families.changed_instance_ids(before, after)
-            }
-            ids.push(target_id.clone())
-        },
-        // A rename changes no element id.
-        .RenameBuilding { .. } => {},
-        .EditAssembly { edit } => {
-            ids.push(edit.entity_id.clone())
-        },
-    }
-    ids.sort()
-    ids
-}
-
-/// The change record of one committed SDK edit: `before` is the building the
-/// edit was applied to, `after` the committed building
-/// (`CommitResult.building`) and `summary` its `CommitResult.record`.
-pub fn change_record(before: scarpa.model.Building, after: scarpa.model.Building, command: scarpa.sdk.Command, summary: scarpa.sdk.ChangeSummary) -> ChangeRecord {
+/// The change record of one committed SDK edit: `command` is the command
+/// that was committed and `summary` the `CommitResult.record` the SDK
+/// returned. `affected_ids` is carried by `summary` itself
+/// (`ChangeSummary.affected_ids` — the ids produced at the edit: the
+/// incremental re-derive's list for `edit-type` and `move-instance`, the
+/// derived instance rows that differ for a type-target `edit-layer`, the
+/// named element id for an authored-element edit, none for a rename or an
+/// unchanged design). The two buildings are not compared here.
+pub fn change_record(command: scarpa.sdk.Command, summary: scarpa.sdk.ChangeSummary) -> ChangeRecord {
     ChangeRecord {
         command: summary.command.clone(),
         args: command_args(command),
         base_hash: summary.before_design_hash.clone(),
         result_hash: summary.after_design_hash.clone(),
-        affected_ids: affected_ids(before, after, command, summary.design_hash_changed),
+        affected_ids: summary.affected_ids.clone(),
     }
 }
 
@@ -284,7 +252,7 @@ pub fn Session.apply(mut session: Session, name: str, command: scarpa.sdk.Comman
     if result.record.before_design_hash != session.current_hash {
         fail .InvalidCommand { command: "apply", detail: "session hash is stale: cached ${session.current_hash}, sdk applied to ${result.record.before_design_hash}" }
     }
-    let record = change_record(session.building, result.building, command, result.record)
+    let record = change_record(command, result.record)
     let inverse = inverse_of(command, result.record.detail)
     let kept: Vec<EditEntry> = []
     let i: u64 = 0u64
@@ -331,7 +299,7 @@ pub fn Session.undo(mut session: Session, name: str) -> ChangeRecord fails { sca
     if result.record.after_design_hash != entry.record.base_hash {
         fail .UndoConflict { edit: name.clone(), detail: "undo did not restore the base design hash: expected ${entry.record.base_hash}, got ${result.record.after_design_hash}" }
     }
-    let record = change_record(session.building, result.building, inverse, result.record)
+    let record = change_record(inverse, result.record)
     session.building = result.building
     session.current_hash = record.result_hash.clone()
     session.applied = index
@@ -362,7 +330,7 @@ pub fn Session.redo(mut session: Session, name: str) -> ChangeRecord fails { sca
     if result.record.after_design_hash != entry.record.result_hash {
         fail .UndoConflict { edit: name.clone(), detail: "redo divergence: expected design hash ${entry.record.result_hash}, got ${result.record.after_design_hash}" }
     }
-    let record = change_record(session.building, result.building, entry.command, result.record)
+    let record = change_record(entry.command, result.record)
     session.building = result.building
     session.current_hash = record.result_hash.clone()
     session.applied = index + 1u64

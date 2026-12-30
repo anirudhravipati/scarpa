@@ -264,7 +264,7 @@ test "RQ-023 a change record carries command, canonical args, base and result ha
         let caps = scarpa.sdk.Capabilities.committing(building.budget)
         let command = scarpa.sdk.Command.MoveInstance { edit: scarpa.sdk.MoveInstance { instance_id: "meet-part-1-ground", dx_um: 0, dy_um: 0, dz_um: 300_000i64 } }
         let result = scarpa.sdk.commit(caps, building, command)?
-        let record = scarpa.spine.change_record(building, result.building, command, result.record)
+        let record = scarpa.spine.change_record(command, result.record)
         assert record.command == "move-instance"
         assert record.args == "instance_id=meet-part-1-ground;dx_um=0;dy_um=0;dz_um=300000"
         assert record.base_hash == base
@@ -278,7 +278,7 @@ test "RQ-023 a change record carries command, canonical args, base and result ha
         // A no-op edit keeps the design hash and names no affected instance.
         let noop_cmd = scarpa.sdk.Command.MoveInstance { edit: scarpa.sdk.MoveInstance { instance_id: "meet-part-1-ground", dx_um: 0, dy_um: 0, dz_um: 0 } }
         let noop = scarpa.sdk.commit(caps, building, noop_cmd)?
-        let noop_record = scarpa.spine.change_record(building, noop.building, noop_cmd, noop.record)
+        let noop_record = scarpa.spine.change_record(noop_cmd, noop.record)
         assert noop_record.base_hash == base
         assert noop_record.result_hash == base
         assert noop_record.affected_ids.len() == 0u64

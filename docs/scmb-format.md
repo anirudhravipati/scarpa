@@ -1490,10 +1490,11 @@ with `scarpa.scmb_v6.decode_building_v6`, migrates it through
 schema-6 payload's `schema_version` to 5..2 (the relabel test). A schema-6
 header on a schema-7 (22-section) payload is refused by the frozen reader
 (`expected 20 sections (ids 1..20), found 22`).
-`scripts/scmb_v7_regenerate.py` re-encodes every committed binary and verifies
-that old bytes decoded through the pinned schema-6 path and the new schema-7
-bytes decode to the same building (equal `export-json` text, equal `open` line
-and design hash; §11).
+`scripts/scmb_v7_regenerate.py` re-encodes the 21 authored binaries under
+`examples/` (the pinned schema-6 fixture under `tests/fixtures/` is
+deliberately not re-encoded) and verifies that old bytes decoded through the
+pinned schema-6 path and the new schema-7 bytes decode to the same building
+(equal `export-json` text, equal `open` line and design hash; §11).
 
 **JSON.** `Building.from_json` accepts schema 7, migrates schema 6 (resolves
 the declared projection, then `migrate_v6_to_v7`) and refuses a schema newer
@@ -1641,7 +1642,7 @@ The committed `.scarpa` set is **every authored model fixture** — the 8
 `insulated-wall`, the 2 legacy v2 fixtures (`layered-wall.v2`,
 `highrise-topology.v2`) and the 7 design-eval stress fixtures — plus
 `examples/spine/spine-10k.scarpa` (the spine benchmark fixture, also pinned in
-`tests/spine_tests.blood`): 21 files in all (`git ls-files "*.scarpa"`; the
+`tests/spine_tests.blood`): 21 files in all (`git ls-files "examples/*.scarpa"`; the
 `nordic-envelope.v2.json` fixture has no `.scarpa` because `scarpa load`
 reports its unsupported discrete scenario before saving — a CLI-level
 refusal, not a format one). The code is the source of truth; the committed
@@ -1665,8 +1666,11 @@ replaced the script requires the old bytes and the new bytes to export
 byte-identical JSON (`scarpa export-json`) and print the same `scarpa open`
 line including the same design hash — the building decoded through the pinned
 schema-6 path and through the schema-7 reader is the same building. `--check`
-writes nothing and requires every committed file to equal its fresh
-re-encoding (idempotent on the committed schema-7 set). Nothing is inferred
+writes nothing and requires each of the 21 authored binaries under `examples/`
+to equal its fresh re-encoding (idempotent on the committed schema-7 set); the
+pinned schema-6 fixture under `tests/fixtures/` is deliberately not re-encoded
+(it must stay schema 6 so the frozen reader and migration stay tested). Nothing
+is inferred
 from JSON and no clock, randomness or environment enters any byte. The 13
 design digests did not change; `examples/spine/spine-10k.scarpa.json` is
 byte-identical (`ab14afe5…`; `python scripts/spine_fixture.py --check` verifies

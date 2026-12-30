@@ -3,6 +3,18 @@
 /// D1). Additive to the Phase 6 family model: nothing here changes
 /// `scarpa.families.ElementType`, `Building` or any design-fingerprint input.
 ///
+/// ## Status: closed prototype, not wired into the model
+///
+/// No source module imports `scarpa.record`: `Building.types` is still the
+/// closed `scarpa.families.ElementType` enum and evaluation still matches on
+/// its variants. The public surface is the record types of this module only;
+/// every function (`kind_table`, `validate_record`, `from_element_type`,
+/// `to_element_type`, `evaluate`, `record_hash`, ...) is private, so nothing
+/// outside can call it. Only `tests/record_tests.blood` reaches this module.
+/// The cutover — making the record the model and replacing the closed enum
+/// and its variant-match evaluation — is remaining work with its own step
+/// (see `docs/element-record.md`).
+///
 /// ## Contract
 ///
 /// - **Kinds are data.** The five existing element kinds (`wall`, `column`,

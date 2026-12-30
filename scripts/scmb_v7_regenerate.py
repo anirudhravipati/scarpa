@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """Re-encode the committed SCMB binaries from schema 6 to schema 7, deterministically.
 
-Every committed `.scarpa` binary (the set is `git ls-files "*.scarpa"`) is
-decoded and re-encoded through the Scarpa CLI built from the schema-7 source:
+Every authored `.scarpa` binary under `examples/` (the set is
+`git ls-files "examples/*.scarpa"`) is decoded and re-encoded through the
+Scarpa CLI built from the schema-7 source. The pinned schema-6 fixture
+`tests/fixtures/insulated-wall.v6.scarpa` is deliberately NOT re-encoded: it
+must stay schema 6 so the frozen v6 decoder and the migration stay tested
+(`tests/scmb_tests.blood` pins its bytes).
 
     scarpa load OLD.scarpa NEW.scarpa
 
@@ -57,13 +61,20 @@ def sha256_file(path: str) -> str:
 
 
 def committed_binaries() -> list:
+    """The authored binaries under examples/; the pinned `.v6.scarpa` fixture
+    under tests/fixtures/ is deliberately excluded, because write mode would
+    replace its schema-6 bytes with a schema-7 re-encoding."""
     result = subprocess.run(
         ["git", "ls-files", "*.scarpa"],
         check=True,
         capture_output=True,
         text=True,
     )
-    return [line.strip() for line in result.stdout.splitlines() if line.strip()]
+    return [
+        line.strip()
+        for line in result.stdout.splitlines()
+        if line.strip() and line.strip().startswith("examples/") and not line.strip().endswith(".v6.scarpa")
+    ]
 
 
 def run_cli(exe: str, args: list, what: str) -> str:

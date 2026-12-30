@@ -1553,3 +1553,116 @@ successor head. Branch state:
   refused); no binary schema 1 (the legacy v1 shape is JSON-only); no random
   access (the whole file is decoded and validated); `Store.index` is derived
   and rebuilt on decode.
+
+
+## M-spine — 10k spine rebuild: schema 7, incremental family edits, undo, the change record
+
+**Branch** `feature/scarpa-spine` (PR #25; base main `51a44c6`). Docs:
+[docs/sdk.md](docs/sdk.md) (the SDK change summary, incremental edits, undo by
+named edit, change record), [docs/scmb-format.md](docs/scmb-format.md) §7a
+(schema 7), [docs/element-record.md](docs/element-record.md) (the element-record
+prototype and the cutover it still needs),
+[docs/kernel-boundary.md](docs/kernel-boundary.md) (the declared kernel
+boundary), [docs/performance.md](docs/performance.md) (its SCMB D7 section is
+the schema-6 recording; the schema-7 byte sizes are noted there and tabulated
+in docs/scmb-format.md §10–§11).
+
+- **Schema 7.** `scarpa.model.CURRENT_SCHEMA_VERSION = 7`; the SCMB header
+  `format_version` stays 1, `section_count` 22. Sections 1..20 keep their ids
+  and meanings; 14..17 (`dimensions`, `view_markers`, `door_swings`, `leaders`)
+  are retired — the writer emits an empty vector and the reader refuses a
+  non-empty one; section 21 `annotations` is one keyed record per
+  author-declared annotation (dimension, view marker, door swing, leader in
+  that canonical order) and section 22 `identity` is an element-id/flags ledger
+  the writer computes (`AUTHORED` / `ANNOTATION` / `IMPORTED`; `INSTANCE_DERIVED`
+  is never written) and the reader recomputes and requires to match exactly
+  (a consistency check, not a signature or authority channel).
+  `scarpa.model.migrate_v6_to_v7` is explicit; the frozen schema-6 reader
+  `src/scmb_v6.blood` stays beside the v7 codec. `scripts/scmb_v7_regenerate.py`
+  re-encodes the 21 authored binaries under `examples/` (the pinned
+  `tests/fixtures/insulated-wall.v6.scarpa` is deliberately not re-encoded — it
+  must stay schema 6 so the frozen reader and the migration stay tested);
+  `--check` requires each of the 21 to equal its fresh re-encoding and exits 0.
+  Old → new SHA-256 and sizes are in docs/scmb-format.md §11; the 13 design
+  digests did not change, and the rendered/scheduled artifacts were regenerated
+  byte-identically except the titleblock schema label (`schema v7`) and the
+  refreshed greyscale proof.
+- **Committed 10k fixture and bench verbs.** `examples/spine/spine-10k.scarpa`
+  (+ `.json`, `scripts/spine_fixture.py`): a deterministic 10,000-instance
+  building (9,542 `meet-partition` walls — the dominant type — plus office
+  archetype families), pinned in `tests/spine_tests.blood`. New CLI verbs:
+  `scarpa open`, `scarpa move-instance`, `scarpa bench BUILDING WORKLOAD`
+  (`open | edit-type | move-instance | breakdown | undo | edits`; in-process
+  `std.sys.Clock.now`). `scripts/performance-spine.ps1` records process wall
+  and in-process rows separately; baseline `examples/spine/perf-spine-before.csv`.
+- **Incremental family edits, undo by named edit, the change record.**
+  `scarpa.families.apply_type_parameter_incremental` /
+  `apply_move_instance_incremental` re-derive the affected host groups and
+  splice them into the existing store; the candidate is bit-for-bit equal to
+  the full `set_type_parameter` / `move_instance` rebuild. The affected set is
+  found by reading every declared instance — **a subset re-derive by scan;
+  there is no dependency graph**. `scarpa.spine.Session` (`apply` / `undo` /
+  `redo`, in-memory history) refuses typed `UndoConflict` and changes nothing
+  on refusal. `ChangeSummary.affected_ids` carries the exact changed instance
+  ids from the edit itself (the incremental pass's list for `edit-type` and
+  `move-instance`, the differing derived rows for a type-target `edit-layer`,
+  the named element for an authored-element edit, none for a rename) — the
+  change record `ChangeRecord {command, args, base_hash, result_hash,
+  affected_ids}` is built from the summary, never from a whole-model diff of
+  the two buildings.
+- **Element record: a closed prototype, not wired in.** `src/record.blood`
+  (`scarpa.record`) holds 15 public types (aspect-composed `ElementRecord`,
+  kinds as data, a declarative exact i64 formula AST) and zero public
+  functions; no source module imports it, `Building.types` is still the closed
+  `scarpa.families.ElementType` enum and evaluation still matches on its
+  variants; only `tests/record_tests.blood` reaches it. The cutover is
+  remaining work with its own step — see
+  [docs/element-record.md](docs/element-record.md).
+- **Kernel boundary: declared only.** `docs/kernel-boundary.md` (FACT vs
+  DECLARATION) and `src/kernel_boundary.blood` (pure Blood: generational
+  `ShapeHandle`, ABI handshake, result-hash recipe, `KRN1` magic) with
+  `tests/kernel_boundary_tests.blood`; nothing is linked or built and the
+  kernel-host stays a separate program.
+- **RQ-083 measurement and honest reading** (`examples/spine/rq083-edits-20.txt`,
+  host shared with other workers, instrument named in the file): 20 consecutive
+  edits (10 `edit-type`, each changing 9,542 instances; 10 `move-instance`,
+  each changing one instance) → session p95 **206.6 / 217.4 / 220.2 ms** vs the
+  ≤ 100 ms target: **NOT met** (about 2.1× over). Session p50 183.2 / 200.1 /
+  184.8 ms vs full-rebuild control p50 209.7 / 238.1 / 227.4 ms — about
+  **9–19 %** lower (12.6 / 16.0 / 18.7 % in these runs; 19.4 / 13.0 / 8.8 % in
+  the Consultant's independent runs). Breakdown of one `edit-type`:
+  design-hash-before 39.0 ms, incremental-apply 61.3 ms, validate-after-edit
+  26.9 ms, design-hash-after 50.5 ms, full-rebuild 53.4 ms — on this edit the
+  scoped derive is **slower** than a full derive, so the saving comes from
+  skipping whole-model family validation; next levers: the two whole-model
+  design hashes, validation, the whole-store clone / splice / reindex. A
+  later per-kind print (`bench … edits`, run 4 in the evidence file, host
+  busier) reports the mixed, edit-type and move-instance samples separately:
+  mixed p50 218.1 / p95 244.7 ms; edit-type p50 239.3 / p95 262.3 ms (n = 10,
+  each changing 9,542 instances); move-instance p50 195.3 / p95 226.0 ms
+  (n = 10, each changing one instance). `bench … undo`:
+  apply p50 187.6 ms, undo 183.6 ms, redo 180.6 ms.
+- **Design evaluation.** The committed `docs/design-eval/phase10/report.json`
+  is the **merged-tree recording** at merge commit `38c7543` (main `a824eda` +
+  this branch): **57 checks — 57 PASS, 0 FAIL, 0 NOT IMPLEMENTED** (58 with
+  `-SensitivityProbe`). Its 15 Phase 9 sheet goldens were re-pinned for the
+  schema 7 titleblock: the titleblock now prints `schema v7` where the old
+  goldens printed `schema v6`, so each golden differs from its predecessor in
+  that one line of text only — 35 px each (0.001–0.002 % against the 0.10 %
+  budget), checked box by box. AD-S9 accepts the printed schema version
+  (`schema v\d+`, commit 52dd65e) and the refreshed greyscale proof is
+  committed. The earlier schema-6 base report (`e114dc3e…`, 55 checks: 54
+  PASS, 0 FAIL, 1 NOT IMPLEMENTED `P10-06`) was the branch's state before the
+  merge with main; main added P10-13/P10-14 and made P10-06 PASS.
+- **Validation.** `blood check --all-errors` ok; `blood lint src tests` 0
+  findings; `BLOOD_TEST_COHORT=0` + `build/` on PATH, `blood test
+  --all-reaching --engine native --timeout 600` → **VALIDATION_LINE**. 13/13
+  design digests unchanged (`tests/scmb_tests.blood`);
+  `python scripts/scmb_v7_regenerate.py --check --exe build\scarpa-spine.exe`
+  → 21 committed binaries checked, exit 0.
+- **Honest limits.** No dependency graph (scan); incremental edits cover
+  `edit-type` and `move-instance` only (a layer edit re-resolves the whole
+  model); history is in memory only; RQ-083's ≤ 100 ms p95 target is not met;
+  `scarpa.record` is a prototype with no cutover yet; the kernel boundary is
+  a declaration with nothing linked; the committed design-eval report is the
+  merged-tree recording (see above).
