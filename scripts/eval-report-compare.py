@@ -16,7 +16,8 @@ Masked JSON keys (declared list; matched at any depth):
     first_frame_ms, mesh_build_ms, timings_ms, value_ms,
     b1_cold_first_frame_p50_ms, b1_cold_first_frame_p95_ms,
     b1_steady_state_p50_ms, b1_steady_state_p95_ms,
-    measured, timing, wall, wall_ms, pick_latency_* (any key with that prefix)
+    measured, timing, wall, wall_ms, pick_latency_* (any key with that prefix),
+    p50, p95, p99 (the bare keys of the viewer perf summary rows)
 
 Masked timing figures inside strings (observed strings, report.md lines):
 
@@ -46,6 +47,8 @@ MASK_KEYS = {
     'b1_cold_first_frame_p50_ms', 'b1_cold_first_frame_p95_ms',
     'b1_steady_state_p50_ms', 'b1_steady_state_p95_ms',
     'measured', 'timing', 'wall', 'wall_ms',
+    # the perf summary rows repeat the p95 under its bare name
+    'p50', 'p95', 'p99',
 }
 MASK_KEY_PREFIXES = ('pick_latency_',)
 
