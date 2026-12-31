@@ -1,0 +1,5988 @@
+//! Root view of the Scarpa UI-0 drafting shell.
+//!
+//! Layout: QAT/document strip · ribbon tabs + panel · plan viewport with Model/Paper tabs ·
+//! docked Properties/Layers/Proposals/Error Inbox palettes · fixed bottom-left command
+//! line (echo + history + suggestions) · status bar in AutoCAD order.
+//!
+//! Blood owns the plan. This shell keeps only display state, drafts, selection, camera,
+//! undo snapshots and the Error Inbox; every committed edit is a `scarpa.command/1`
+//! envelope executed against the working copy by `CoreClient`.
+
+use std::collections::VecDeque;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+use gpui::{
+    AnyElement, App, AsyncApp, ClickEvent, ClipboardItem, Context, CursorStyle, Entity, FontWeight,
+    Hsla, KeyBinding, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent,
+    PathPromptOptions, Pixels, Point, Render, ScrollDelta, ScrollEvent, SharedString, Subscription,
+    Window, actions, canvas, div, point, prelude::*, px,
+};
+use serde_json::{Value, json};
+
+use crate::camera::{Camera, ScreenRect};
+use crate::command_line::{CommandEvent, CommandLine};
+use crate::commands;
+use crate::core_link::{
+    CoreClient, Report, affected_ids_from_message, locate_core, status_word, strip_error_prefix,
+};
+use crate::drafting::{
+    self, CursorOpts, CursorState, Guide, PolarGuide, SnapResult, parse_point_input,
+};
+use crate::model::{
+    Layer, PlanModel, Pt, Shape, ViewMode, arc_from_three_points, flatten_entity, fmt_mm, mm_to_um,
+    norm_deg, sample_arc, sample_ellipse, sample_spline, text_bbox,
+};
+use crate::theme::{Theme, ThemeMode, hex, hex_a, hex_string, parse_hex};
+use crate::viewport::{MarqueePaint, PaintInput, PreviewStroke, paint_plan};
+
+pub const PICK_RADIUS_PX: f64 = 6.0;
+pub const SNAP_RADIUS_PX: f64 = 10.0;
+pub const ALIGN_RADIUS_PX: f64 = 8.0;
+pub const FIT_MARGIN_PX: f32 = 40.0;
+const DEFAULT_TEXT_HEIGHT_MM: f64 = 2.8;
+const DEFAULT_OFFSET_MM: f64 = 10.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RibbonTab {
+    Home,
+    Insert,
+    Annotate,
+    View,
+    Output,
+}
+
+impl RibbonTab {
+    fn label(self) -> &'static str {
+        match self {
+            RibbonTab::Home => "Home",
+            RibbonTab::Insert => "Insert",
+            RibbonTab::Annotate => "Annotate",
+            RibbonTab::View => "View",
+            RibbonTab::Output => "Output",
+        }
+    }
+
+    fn all() -> [RibbonTab; 5] {
+        [RibbonTab::Home, RibbonTab::Insert, RibbonTab::Annotate, RibbonTab::View, RibbonTab::Output]
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PaletteKind {
+    Properties,
+    Layers,
+    Proposals,
+    Inbox,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InboxFilter {
+    All,
+    Errors,
+    Warnings,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToggleKind {
+    Grid,
+    Snap,
+    Ortho,
+    Polar,
+    Osnap,
+    Otrack,
+    Dyn,
+    Lineweight,
+    Cycle,
+    Isolate,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tone {
+    Command,
+    Info,
+    Normal,
+    Error,
+    Success,
+}
+
+#[derive(Clone, Debug)]
+pub struct EchoLine {
+    pub text: String,
+    pub tone: Tone,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Severity {
+    Error,
+    Warning,
+    Info,
+}
+
+impl Severity {
+    fn label(self) -> &'static str {
+        match self {
+            Severity::Error => "ERROR",
+            Severity::Warning => "WARN",
+            Severity::Info => "NOTE",
+        }
+    }
+
+    fn tone(self) -> Tone {
+        match self {
+            Severity::Error => Tone::Error,
+            Severity::Warning => Tone::Info,
+            Severity::Info => Tone::Normal,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct InboxEntry {
+    pub seq: u64,
+    pub severity: Severity,
+    pub source: String,
+    pub message: String,
+    pub status: String,
+    pub affected: Vec<String>,
+    pub time: String,
+}
+
+#[derive(Clone)]
+struct Snapshot {
+    name: String,
+    bytes: Vec<u8>,
+    plan: Arc<PlanModel>,
+    report: Report,
+    selection: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ArcMode {
+    ThreePoint,
+    CenterStartEnd,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ModifyKind {
+    Move,
+    Copy,
+    Rotate,
+}
+
+#[derive(Clone, Debug)]
+enum ActiveTool {
+    Line { base: Option<Pt> },
+    Pline { pts: Vec<Pt> },
+    Arc { mode: ArcMode, pts: Vec<Pt> },
+    Circle { center: Option<Pt> },
+    Ellipse { center: Option<Pt>, major: Option<Pt> },
+    Spline { pts: Vec<Pt> },
+    Rect { first: Option<Pt> },
+    Text { pos: Option<Pt>, height: Option<f64> },
+    Move { base: Option<Pt> },
+    Copy { base: Option<Pt> },
+    Rotate { base: Option<Pt> },
+    ErasePick,
+    Trim { cutter: Option<String> },
+    Extend { boundary: Option<String> },
+    Offset { distance: Option<f64>, target: Option<String> },
+    Pan,
+    SelectForModify { kind: ModifyKind },
+}
+
+#[derive(Clone, Debug)]
+struct CyclePicker {
+    /// Window-space click position (converted to viewport-local at render).
+    x: f32,
+    y: f32,
+    ids: Vec<String>,
+}
+
+#[derive(Clone, Debug)]
+struct MarqueeState {
+    start: Point<Pixels>,
+    current: Point<Pixels>,
+    active: bool,
+    additive: bool,
+}
+
+#[derive(Clone, Debug)]
+pub enum UiAction {
+    New,
+    OpenDialog,
+    Save,
+    SaveAs,
+    Plot,
+    Undo,
+    Redo,
+    ThemeToggle,
+    SetTab(RibbonTab),
+    RunCmd(&'static str),
+    ZoomExtents,
+    ZoomIn,
+    ZoomOut,
+    Toggle(ToggleKind),
+    PolarStep(f64),
+    SetViewMode(ViewMode),
+    Palette(PaletteKind),
+    HistoryToggle,
+    RegisterToggle,
+    InboxAck(u64),
+    InboxClear,
+    InboxFilter(InboxFilter),
+    InboxRow(u64),
+    LayerCurrent(String),
+    LayerToggleVisible(String),
+    LayerToggleLocked(String),
+    SelectEntity(String),
+    ZoomEntity(String),
+    AcceptOne(String),
+    AcceptAll,
+    CyclePick(String),
+    CopyRegister,
+    CleanToggle,
+}
+
+#[derive(Default)]
+pub struct ShellOptions {
+    pub open_path: Option<PathBuf>,
+    pub theme_mode: Option<ThemeMode>,
+    pub demo: bool,
+    pub demo_tool: Option<String>,
+    pub app_start: Option<Instant>,
+    /// Initial ribbon tab (screenshot/demo helper; defaults to Home).
+    pub tab: Option<String>,
+}
+
+/// Fallback plan if the core cannot be reached at startup; replaced immediately on boot.
+fn fallback_plan() -> PlanModel {
+    PlanModel {
+        name: "untitled".into(),
+        paper_w_mm: 420.0,
+        paper_h_mm: 297.0,
+        layers: vec![Layer {
+            name: "0".into(),
+            color: 0x1b222a,
+            lineweight_mm: 0.25,
+            linetype: "continuous".into(),
+            visible: true,
+            locked: false,
+        }],
+        entities: Vec::new(),
+        next_id: 1,
+    }
+}
+
+fn utc_clock() -> String {
+    let secs = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+    format!("{:02}:{:02}:{:02}Z", (secs / 3600) % 24, (secs / 60) % 60, secs % 60)
+}
+
+fn parse_bool_arg(rest: &str, current: bool) -> Result<bool, String> {
+    match rest.trim().to_ascii_lowercase().as_str() {
+        "" | "toggle" => Ok(!current),
+        "on" | "1" | "true" | "yes" | "show" => Ok(true),
+        "off" | "0" | "false" | "no" | "hide" => Ok(false),
+        other => Err(format!("expected on, off or toggle — got '{other}'")),
+    }
+}
+
+fn mdeg_norm(deg: f64) -> i64 {
+    (norm_deg(deg) * 1000.0).round() as i64 % 360_000
+}
+
+fn mdeg_signed(deg: f64) -> i64 {
+    (deg * 1000.0).round() as i64
+}
+
+fn fmt_pt(p: Pt) -> String {
+    format!("{},{}", fmt_mm(p.x), fmt_mm(p.y))
+}
+
+fn sanitize_stem(name: &str) -> String {
+    let s: String = name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
+        .collect();
+    if s.is_empty() { "plan".into() } else { s }
+}
+
+fn axis_select_candidates(model: &PlanModel, p: Pt, tol_world: f64) -> Vec<String> {
+    model.hit_candidates(p, tol_world).into_iter().map(|e| e.id.clone()).collect()
+}
+
+fn split_tokens(s: &str) -> Vec<&str> {
+    s.split_whitespace().collect()
+}
+
+/// Smoothly centre a world box without changing zoom.
+fn center_on_bounds(camera: &mut Camera, min: Pt, max: Pt) {
+    camera.center = Pt::new((min.x + max.x) * 0.5, (min.y + max.y) * 0.5);
+}
+
+pub struct Shell {
+    theme: Theme,
+    core: CoreClient,
+    work_plan: PathBuf,
+    doc_path: Option<PathBuf>,
+    plan: Arc<PlanModel>,
+    report: Report,
+    dirty: bool,
+    selection: Vec<String>,
+    hover: Option<String>,
+    inbox: Vec<InboxEntry>,
+    next_inbox_seq: u64,
+    inbox_filter: InboxFilter,
+    undo_stack: Vec<Snapshot>,
+    redo_stack: Vec<Snapshot>,
+    camera: Camera,
+    camera_fitted: bool,
+    viewport: Option<ScreenRect>,
+    pointer: Option<Point<Pixels>>,
+    /// Cursor point after running snaps / ortho / polar / tracking / grid snap.
+    pointer_world: Option<Pt>,
+    snapped: Option<SnapResult>,
+    tracking_points: Vec<Pt>,
+    tracking_guides: Vec<Guide>,
+    polar_guide: Option<PolarGuide>,
+    active_tool: Option<ActiveTool>,
+    last_command: Option<String>,
+    history: VecDeque<EchoLine>,
+    show_grid: bool,
+    snap: bool,
+    ortho: bool,
+    polar: bool,
+    polar_step: f64,
+    osnap: bool,
+    otrack: bool,
+    dyn_input: bool,
+    lineweights: bool,
+    sel_cycle: bool,
+    isolate_proposed: bool,
+    clean_screen: bool,
+    view_mode: ViewMode,
+    ribbon_tab: RibbonTab,
+    open_properties: bool,
+    open_layers: bool,
+    open_proposals: bool,
+    open_inbox: bool,
+    current_layer: String,
+    history_open: bool,
+    register_popup: bool,
+    cycle_picker: Option<CyclePicker>,
+    marquee: Option<MarqueeState>,
+    pan_drag: Option<Point<Pixels>>,
+    shift_held: bool,
+    frames: u64,
+    app_start: Instant,
+    boot_open_ms: u64,
+    first_frame_ms: Option<u64>,
+    demo: bool,
+    demo_tool: Option<String>,
+    demo_applied: bool,
+    catalog_entries: usize,
+    /// Custom keyboard focus ring index over chrome controls (Tab / Shift+Tab from the
+    /// empty command line). `None` = the command line owns the focus (primary top rule).
+    kb_focus: Option<usize>,
+    pub command: Entity<CommandLine>,
+    _sub: Subscription,
+}
+
+thread_local! {
+    /// The button id currently wearing the keyboard focus ring during render.
+    static KB_FOCUS_ID: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+#[derive(Clone, Copy, Debug)]
+enum FocusKey {
+    New,
+    Open,
+    Save,
+    Plot,
+    Undo,
+    Redo,
+    Theme,
+    Register,
+    Tab(RibbonTab),
+    Toggle(ToggleKind),
+    Clean,
+    Palette(PaletteKind),
+}
+
+/// Keyboard focus order over the shell chrome. Tab / Shift+Tab on an empty command line
+/// steps through these; Enter activates the focused control; Esc returns to the line.
+/// Drawing/modify tools stay keyboard-reachable through the command line and F-keys.
+fn focus_items(clean_screen: bool) -> Vec<(&'static str, &'static str, FocusKey)> {
+    let mut v = vec![
+        ("qat-new", "New", FocusKey::New),
+        ("qat-open", "Open", FocusKey::Open),
+        ("qat-save", "Save", FocusKey::Save),
+        ("qat-plot", "Plot", FocusKey::Plot),
+        ("qat-undo", "Undo", FocusKey::Undo),
+        ("qat-redo", "Redo", FocusKey::Redo),
+        ("title-theme", "Theme switch", FocusKey::Theme),
+        ("title-register", "Register chip", FocusKey::Register),
+    ];
+    if !clean_screen {
+        v.push(("ribbon-tab-Home", "Home ribbon tab", FocusKey::Tab(RibbonTab::Home)));
+        v.push(("ribbon-tab-View", "View ribbon tab", FocusKey::Tab(RibbonTab::View)));
+        v.push(("ribbon-tab-Output", "Output ribbon tab", FocusKey::Tab(RibbonTab::Output)));
+        v.push(("ribbon-tab-Insert", "Insert ribbon tab", FocusKey::Tab(RibbonTab::Insert)));
+        v.push(("ribbon-tab-Annotate", "Annotate ribbon tab", FocusKey::Tab(RibbonTab::Annotate)));
+    }
+    v.extend([
+        ("st-grid", "Grid toggle", FocusKey::Toggle(ToggleKind::Grid)),
+        ("st-snap", "Snap toggle", FocusKey::Toggle(ToggleKind::Snap)),
+        ("st-ortho", "Ortho toggle", FocusKey::Toggle(ToggleKind::Ortho)),
+        ("st-polar", "Polar tracking toggle", FocusKey::Toggle(ToggleKind::Polar)),
+        ("st-osnap", "OSNAP toggle", FocusKey::Toggle(ToggleKind::Osnap)),
+        ("st-otrack", "OTracking toggle", FocusKey::Toggle(ToggleKind::Otrack)),
+        ("st-dyn", "Dynamic Input toggle", FocusKey::Toggle(ToggleKind::Dyn)),
+        ("st-lwt", "Lineweight toggle", FocusKey::Toggle(ToggleKind::Lineweight)),
+        ("st-cycle", "Selection Cycling toggle", FocusKey::Toggle(ToggleKind::Cycle)),
+        ("st-isolate", "Isolate Proposed toggle", FocusKey::Toggle(ToggleKind::Isolate)),
+        ("st-clean", "Clean Screen toggle", FocusKey::Clean),
+    ]);
+    if !clean_screen {
+        v.push(("palette-header-PROPERTIES", "Properties palette", FocusKey::Palette(PaletteKind::Properties)));
+        v.push(("palette-header-LAYERS", "Layers palette", FocusKey::Palette(PaletteKind::Layers)));
+        v.push(("palette-header-PROPOSALS", "Proposals palette", FocusKey::Palette(PaletteKind::Proposals)));
+        v.push(("palette-header-ERROR INBOX", "Error Inbox palette", FocusKey::Palette(PaletteKind::Inbox)));
+    }
+    v
+}
+
+fn focus_action(key: FocusKey) -> UiAction {
+    match key {
+        FocusKey::New => UiAction::New,
+        FocusKey::Open => UiAction::OpenDialog,
+        FocusKey::Save => UiAction::Save,
+        FocusKey::Plot => UiAction::Plot,
+        FocusKey::Undo => UiAction::Undo,
+        FocusKey::Redo => UiAction::Redo,
+        FocusKey::Theme => UiAction::ThemeToggle,
+        FocusKey::Register => UiAction::RegisterToggle,
+        FocusKey::Tab(tab) => UiAction::SetTab(tab),
+        FocusKey::Toggle(kind) => UiAction::Toggle(kind),
+        FocusKey::Clean => UiAction::CleanToggle,
+        FocusKey::Palette(kind) => UiAction::Palette(kind),
+    }
+}
+
+impl Shell {
+    // ------------------------------------------------------------ lifecycle ----
+
+    pub fn new(cx: &mut Context<Self>, opts: ShellOptions) -> Self {
+        let theme = Theme::for_mode(opts.theme_mode.unwrap_or(ThemeMode::Dark));
+        let command = cx.new(|cx| CommandLine::new(theme, cx));
+        let sub = cx.subscribe(&command, |shell, _emitter, event: &CommandEvent, cx| match event {
+            CommandEvent::Submitted(raw) => shell.on_submit(raw.clone(), cx),
+            CommandEvent::Cancelled => shell.on_cancel(cx),
+            CommandEvent::ToggleHistory => {
+                shell.history_open = !shell.history_open;
+                shell.refresh(cx);
+            }
+            CommandEvent::FocusStep(back) => shell.kb_focus_step(*back, cx),
+        });
+        let app_start = opts.app_start.unwrap_or_else(Instant::now);
+        let (exe, core_err) = match locate_core() {
+            Ok(p) => (p, None),
+            Err(e) => (PathBuf::from("scarpa-loop.exe"), Some(e)),
+        };
+        let core = CoreClient::new(exe);
+        let work_plan = core.work_plan();
+        let mut shell = Self {
+            theme,
+            core,
+            work_plan,
+            doc_path: None,
+            plan: Arc::new(fallback_plan()),
+            report: Report::default(),
+            dirty: false,
+            selection: Vec::new(),
+            hover: None,
+            inbox: Vec::new(),
+            next_inbox_seq: 1,
+            inbox_filter: InboxFilter::All,
+            undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
+            camera: Camera::new(Pt::new(210.0, 148.5), 1.7),
+            camera_fitted: false,
+            viewport: None,
+            pointer: None,
+            pointer_world: None,
+            snapped: None,
+            tracking_points: Vec::new(),
+            tracking_guides: Vec::new(),
+            polar_guide: None,
+            active_tool: None,
+            last_command: None,
+            history: VecDeque::new(),
+            show_grid: true,
+            snap: false,
+            ortho: false,
+            polar: false,
+            polar_step: 45.0,
+            osnap: true,
+            otrack: true,
+            dyn_input: true,
+            lineweights: true,
+            sel_cycle: true,
+            isolate_proposed: false,
+            clean_screen: false,
+            view_mode: ViewMode::Model,
+            ribbon_tab: RibbonTab::Home,
+            open_properties: true,
+            open_layers: true,
+            open_proposals: true,
+            open_inbox: true,
+            current_layer: "0".into(),
+            history_open: false,
+            register_popup: false,
+            cycle_picker: None,
+            marquee: None,
+            pan_drag: None,
+            shift_held: false,
+            frames: 0,
+            app_start,
+            boot_open_ms: 0,
+            first_frame_ms: None,
+            demo: opts.demo,
+            demo_tool: opts.demo_tool.clone(),
+            demo_applied: false,
+            catalog_entries: 0,
+            kb_focus: None,
+            command,
+            _sub: sub,
+        };
+        if let Some(e) = core_err {
+            shell.report_error("core", e, vec![]);
+        }
+        if let Some(tab) = &opts.tab {
+            shell.ribbon_tab = match tab.to_ascii_lowercase().as_str() {
+                "view" => RibbonTab::View,
+                "output" | "plot" => RibbonTab::Output,
+                "insert" => RibbonTab::Insert,
+                "annotate" => RibbonTab::Annotate,
+                _ => RibbonTab::Home,
+            };
+        }
+        shell.boot(opts, cx);
+        shell
+    }
+
+    fn boot(&mut self, opts: ShellOptions, cx: &mut Context<Self>) {
+        let t0 = Instant::now();
+        if self.core.ensure_work_dir().is_err() {
+            self.report_error("core", "cannot create the UI work directory", vec![]);
+        }
+        match self.core.load_catalog() {
+            Ok(n) => self.catalog_entries = n,
+            Err(e) => {
+                self.catalog_entries = 0;
+                self.report_error("core catalog", e, vec![]);
+            }
+        }
+        if let Some(path) = opts.open_path {
+            self.open_plan_path(&path, cx);
+        } else if !self.core.supports("drawing.line.create") && !self.core.supports("import-sensed") {
+            // Catalog might be unavailable; still attempt blank creation for the honest error.
+            self.new_blank(cx);
+        } else {
+            self.new_blank(cx);
+        }
+        self.boot_open_ms = t0.elapsed().as_millis() as u64;
+        println!("scarpa-ui: boot + plan load {} ms (catalog {} entries, core {})", self.boot_open_ms, self.catalog_entries, self.core.exe.display());
+        self.refresh(cx);
+    }
+
+    fn load_working(&mut self) -> Result<(PlanModel, Report), String> {
+        let text = self.core.export_plan_text(&self.work_plan)?;
+        let model = PlanModel::from_json(&text)?;
+        let report = self.core.report(&self.work_plan)?;
+        Ok((model, report))
+    }
+
+    pub fn new_blank(&mut self, cx: &mut Context<Self>) {
+        self.active_tool = None;
+        self.marquee = None;
+        self.cycle_picker = None;
+        if let Err(e) = self.core.import_blank(&self.work_plan) {
+            self.report_error("new", e, vec![]);
+            return;
+        }
+        match self.load_working() {
+            Ok((plan, report)) => {
+                self.plan = Arc::new(plan);
+                self.report = report;
+                self.doc_path = None;
+                self.dirty = false;
+                self.selection.clear();
+                self.hover = None;
+                self.undo_stack.clear();
+                self.redo_stack.clear();
+                self.inbox.clear();
+                self.current_layer = "0".into();
+                self.view_mode = ViewMode::Model;
+                self.camera_fitted = false;
+                self.fit_camera();
+                self.echo("NEW: blank A3 plan created — SAVE path\\plan.scarpa to keep it".to_string(), Tone::Success);
+            }
+            Err(e) => self.report_error("new", e, vec![]),
+        }
+        self.refresh(cx);
+    }
+
+    pub fn open_plan_path(&mut self, path: &Path, cx: &mut Context<Self>) {
+        self.active_tool = None;
+        self.marquee = None;
+        self.cycle_picker = None;
+        if let Err(e) = self.core.ensure_work_dir() {
+            self.report_error("OPEN", e, vec![]);
+            self.refresh(cx);
+            return;
+        }
+        if let Err(e) = fs::copy(path, &self.work_plan) {
+            self.report_error("OPEN", format!("cannot read {}: {e}", path.display()), vec![]);
+            self.refresh(cx);
+            return;
+        }
+        match self.load_working() {
+            Ok((plan, report)) => {
+                self.plan = Arc::new(plan);
+                self.report = report;
+                self.doc_path = Some(path.to_path_buf());
+                self.dirty = false;
+                self.selection.clear();
+                self.hover = None;
+                self.undo_stack.clear();
+                self.redo_stack.clear();
+                self.inbox.clear();
+                self.current_layer = if self.plan.layer("0").is_some() {
+                    "0".into()
+                } else {
+                    self.plan.layers.first().map(|l| l.name.clone()).unwrap_or_else(|| "0".into())
+                };
+                self.view_mode = ViewMode::Model;
+                self.camera_fitted = false;
+                self.fit_camera();
+                let summary = format!(
+                    "OPEN: {} — {} confirmed, {} proposed · register {}",
+                    path.display(),
+                    self.report.confirmed,
+                    self.report.proposed,
+                    self.report.register.chip()
+                );
+                self.echo(summary, Tone::Success);
+            }
+            Err(e) => self.report_error("OPEN", e, vec![]),
+        }
+        self.refresh(cx);
+    }
+
+    fn fit_camera(&mut self) -> bool {
+        let Some(v) = self.viewport else {
+            self.camera_fitted = false;
+            return false;
+        };
+        let bounds = if self.view_mode == ViewMode::Paper {
+            Some(self.plan.paper_bounds())
+        } else {
+            self.plan.bounds().or_else(|| Some(self.plan.paper_bounds()))
+        };
+        if let Some((min, max)) = bounds {
+            self.camera = Camera::fit(min, max, v, FIT_MARGIN_PX);
+            self.camera_fitted = true;
+            return true;
+        }
+        false
+    }
+
+    pub fn set_viewport(&mut self, rect: ScreenRect, cx: &mut Context<Self>) {
+        if self.viewport == Some(rect) {
+            return;
+        }
+        self.viewport = Some(rect);
+        if !self.camera_fitted {
+            self.fit_camera();
+            if self.demo && !self.demo_applied {
+                self.demo_applied = true;
+                self.apply_demo(cx);
+            }
+        }
+        cx.notify();
+    }
+
+    fn apply_demo(&mut self, cx: &mut Context<Self>) {
+        let Some(v) = self.viewport else { return };
+        let model = self.plan.clone();
+        // Choose a selection target: a non-trivial entity (proposed first, else a polyline/circle/line).
+        let largest_circle = |exclude: &[String]| -> Option<(String, Pt, f64)> {
+            model
+                .entities
+                .iter()
+                .filter_map(|e| match &e.shape {
+                    Shape::Circle { center, radius } if !exclude.contains(&e.id) => Some((e.id.clone(), *center, *radius)),
+                    _ => None,
+                })
+                .max_by(|a, b| a.2.partial_cmp(&b.2).unwrap_or(std::cmp::Ordering::Equal))
+        };
+        let sel = model
+            .proposed_entities()
+            .first()
+            .map(|e| e.id.clone())
+            .or_else(|| largest_circle(&[]).map(|c| c.0))
+            .or_else(|| model.entities.iter().find(|e| e.kind() == "polyline").map(|e| e.id.clone()))
+            .or_else(|| model.entities.first().map(|e| e.id.clone()));
+        if let Some(mode) = &self.demo_tool {
+            // Start a tool with a first point so ghost + dynamic boxes + snaps are visible.
+            let m = mode.to_ascii_uppercase();
+            self.start_tool(match m.as_str() {
+                "CIRCLE" | "C" => "CIRCLE",
+                "PLINE" | "PL" => "PLINE",
+                "RECTANG" | "REC" => "RECTANG",
+                "LINE" | "L" => "LINE",
+                "ARC" | "A" => "ARC",
+                "SPLINE" | "SPL" => "SPLINE",
+                "ELLIPSE" | "EL" => "ELLIPSE",
+                _ => "LINE",
+            });
+            // Feed a first point at a prominent circle centre / polyline vertex / first endpoint.
+            let first = model
+                .entities
+                .iter()
+                .find_map(|e| match &e.shape {
+                    Shape::Circle { center, .. } => Some(*center),
+                    _ => None,
+                })
+                .or_else(|| match model.entities.first().map(|e| &e.shape) {
+                    Some(Shape::Line { a, .. }) => Some(*a),
+                    Some(Shape::Polyline { pts, .. }) => pts.first().copied(),
+                    _ => None,
+                });
+            if let Some(p) = first {
+                self.tool_accept_point(p, cx);
+            }
+            // Park the pointer at a nearby world point.
+            let target = match self.active_tool.clone() {
+                Some(ActiveTool::Circle { center: Some(c) }) => Pt::new(c.x + 28.0, c.y + 16.0),
+                _ => first.map(|p| Pt::new(p.x + 60.0, p.y + 35.0)).unwrap_or(Pt::new(120.0, 90.0)),
+            };
+            let (sx, sy) = self.camera.world_to_screen(target, &v);
+            self.pointer = Some(point(px(sx), px(sy)));
+            self.pointer_world = Some(target);
+            self.update_pointer_at(self.pointer.unwrap(), false);
+        } else {
+            if let Some(id) = sel {
+                self.selection = vec![id];
+            }
+            // Park the pointer on a stroke that is unambiguously the hovered entity (topmost at that point).
+            let tol = PICK_RADIUS_PX / self.camera.px_per_mm;
+            let mut hover_target: Option<Pt> = None;
+            for e in model.entities.iter().rev() {
+                if self.selection.contains(&e.id) {
+                    continue;
+                }
+                let cand = match &e.shape {
+                    Shape::Circle { center, radius } => Pt::new(center.x + radius, center.y),
+                    Shape::Line { a, b } => a.lerp(*b, 0.5),
+                    _ => continue,
+                };
+                if model.hit_test(cand, tol * 0.6).map(|id| id == e.id).unwrap_or(false) {
+                    hover_target = Some(cand);
+                    break;
+                }
+            }
+            if let Some(w) = hover_target {
+                let (sx, sy) = self.camera.world_to_screen(w, &v);
+                self.pointer = Some(point(px(sx), px(sy)));
+                self.update_pointer_at(self.pointer.unwrap(), false);
+            }
+        }
+        self.refresh(cx);
+    }
+
+    // -------------------------------------------------------------- echo/inbox ----
+
+    fn echo(&mut self, text: impl Into<String>, tone: Tone) {
+        self.history.push_back(EchoLine { text: text.into(), tone });
+        while self.history.len() > 400 {
+            self.history.pop_front();
+        }
+    }
+
+    fn push_inbox(&mut self, severity: Severity, source: impl Into<String>, message: String, affected_hint: Vec<String>) {
+        let mut affected = affected_ids_from_message(&message);
+        for id in affected_hint {
+            if !affected.contains(&id) {
+                affected.push(id);
+            }
+        }
+        let status = status_word(&message).to_string();
+        let seq = self.next_inbox_seq;
+        self.next_inbox_seq += 1;
+        self.inbox.push(InboxEntry {
+            seq,
+            severity,
+            source: source.into(),
+            message,
+            status,
+            affected,
+            time: utc_clock(),
+        });
+    }
+
+    fn report_error(&mut self, source: impl Into<String>, message: impl Into<String>, affected_hint: Vec<String>) {
+        let source = source.into();
+        let message = message.into();
+        self.push_inbox(Severity::Error, source.clone(), message.clone(), affected_hint);
+        let line = if source == "command line" {
+            format!("{message}")
+        } else {
+            format!("{source}: {message}")
+        };
+        self.echo(line, Tone::Error);
+    }
+
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        let prompt = if let Some(i) = self.kb_focus {
+            let items = focus_items(self.clean_screen);
+            items
+                .get(i)
+                .map(|(_, label, _)| format!("Keyboard focus ▸ {label} [Enter activates · Tab next · Esc returns]:"))
+                .unwrap_or_else(|| self.tool_prompt())
+        } else {
+            self.tool_prompt()
+        };
+        let active = self.active_tool.is_some() || self.kb_focus.is_some();
+        let theme = self.theme;
+        self.command.update(cx, |c, cx| {
+            if c.prompt != prompt || c.active_prompt != active || c.theme != theme {
+                c.set_prompt(prompt, active, theme);
+                cx.notify();
+            }
+        });
+        cx.notify();
+    }
+
+    // --------------------------------------------------------- command events ----
+
+    fn kb_focus_step(&mut self, back: bool, cx: &mut Context<Self>) {
+        if self.active_tool.is_some() {
+            return;
+        }
+        let items = focus_items(self.clean_screen);
+        let n = items.len();
+        if n == 0 {
+            return;
+        }
+        self.kb_focus = Some(match self.kb_focus {
+            None => if back { n - 1 } else { 0 },
+            Some(i) => if back { (i + n - 1) % n } else { (i + 1) % n },
+        });
+        let label = items[self.kb_focus.unwrap()].1;
+        self.echo(format!("Keyboard focus: {label} — Enter activates, Tab moves, Esc returns to the command line."), Tone::Info);
+        self.refresh(cx);
+    }
+
+    fn kb_focus_activate(&mut self, cx: &mut Context<Self>) {
+        let Some(i) = self.kb_focus else { return };
+        let items = focus_items(self.clean_screen);
+        let Some((id, label, key)) = items.get(i).copied() else {
+            self.kb_focus = None;
+            self.refresh(cx);
+            return;
+        };
+        self.echo(format!("> {label} ({id})"), Tone::Command);
+        let action = focus_action(key);
+        self.on_ui(action, cx);
+        if let Some(i) = self.kb_focus {
+            let len = focus_items(self.clean_screen).len();
+            self.kb_focus = if len == 0 { None } else { Some(i.min(len - 1)) };
+        }
+        self.refresh(cx);
+    }
+
+    fn on_submit(&mut self, raw: String, cx: &mut Context<Self>) {
+        let trimmed = raw.trim().to_string();
+        if self.kb_focus.is_some() {
+            if trimmed.is_empty() {
+                self.kb_focus_activate(cx);
+                return;
+            }
+            // Typing a command takes over from the focus ring immediately.
+            self.kb_focus = None;
+        }
+        if trimmed.is_empty() {
+            // Enter or Space on an empty line: confirm/finish an active tool, else repeat the last command.
+            if self.active_tool.is_some() {
+                self.tool_enter(cx);
+                self.refresh(cx);
+                return;
+            }
+            if let Some(last) = self.last_command.clone() {
+                self.echo(format!("> {last}"), Tone::Command);
+                self.execute_command_line(&last, cx);
+            } else {
+                self.echo("Type HELP to see commands and aliases.", Tone::Normal);
+            }
+            self.refresh(cx);
+            return;
+        }
+        if self.active_tool.is_some() {
+            self.on_tool_input(&raw, cx);
+            self.refresh(cx);
+            return;
+        }
+        self.echo(format!("> {}", raw.trim()), Tone::Command);
+        self.last_command = Some(raw.trim().to_string());
+        self.execute_command_line(&raw, cx);
+        self.refresh(cx);
+    }
+
+    fn on_cancel(&mut self, cx: &mut Context<Self>) {
+        if self.kb_focus.take().is_some() {
+            self.echo("Keyboard focus: returned to the command line.", Tone::Normal);
+            self.refresh(cx);
+            return;
+        }
+        if self.cycle_picker.take().is_some() {
+            self.echo("Selection cycling closed.", Tone::Normal);
+        } else if self.active_tool.is_some() {
+            self.cancel_tool("cancelled", cx);
+        } else if self.marquee.take().is_some() {
+            self.echo("Selection cancelled.", Tone::Normal);
+        } else if !self.selection.is_empty() {
+            self.selection.clear();
+            self.echo("SELECT: cleared.", Tone::Normal);
+        } else if self.register_popup {
+            self.register_popup = false;
+        } else if self.history_open {
+            self.history_open = false;
+        } else {
+            self.echo("Nothing to cancel.", Tone::Normal);
+        }
+        self.refresh(cx);
+    }
+
+    fn cancel_tool(&mut self, why: &str, cx: &mut Context<Self>) {
+        let name = self.active_tool.as_ref().map(tool_name).unwrap_or("Command");
+        self.active_tool = None;
+        self.snapped = None;
+        self.polar_guide = None;
+        self.tracking_guides.clear();
+        self.tracking_points.clear();
+        self.marquee = None;
+        self.pan_drag = None;
+        self.echo(format!("{name}: {why}."), Tone::Normal);
+        self.refresh(cx);
+    }
+
+    // -------------------------------------------------------------- commits ----
+
+    fn write_working(&self, bytes: &[u8]) -> Result<(), String> {
+        let tmp = self.core.work_dir.join("working.next.scarpa");
+        fs::write(&tmp, bytes).map_err(|e| format!("cannot stage working plan: {e}"))?;
+        if self.work_plan.exists() {
+            let _ = fs::remove_file(&self.work_plan);
+        }
+        fs::rename(&tmp, &self.work_plan).map_err(|e| format!("cannot replace working plan: {e}"))
+    }
+
+    /// Run a chain of commands atomically, snapshot for undo, reload the display model.
+    /// Returns the affected ids on success; reports failures into the Error Inbox.
+    fn apply_edit(
+        &mut self,
+        base_name: &str,
+        cmds: Vec<(String, Value)>,
+        selection_after: Option<Vec<String>>,
+        success_template: &str,
+    ) -> Option<Vec<String>> {
+        if cmds.is_empty() {
+            return None;
+        }
+        let outcome = match self.core.exec_chain(&self.work_plan, &cmds) {
+            Ok(o) => o,
+            Err(msg) => {
+                let affected = match self.selection.clone() {
+                    s if !s.is_empty() => s,
+                    _ => Vec::new(),
+                };
+                self.report_error(base_name, msg, affected);
+                return None;
+            }
+        };
+        let old_bytes = fs::read(&self.work_plan).unwrap_or_default();
+        let snapshot = Snapshot {
+            name: base_name.to_string(),
+            bytes: old_bytes,
+            plan: self.plan.clone(),
+            report: self.report.clone(),
+            selection: self.selection.clone(),
+        };
+        if let Err(e) = self.write_working(&outcome.bytes) {
+            self.report_error(base_name, e, vec![]);
+            return None;
+        }
+        let reloaded = match self.load_working() {
+            Ok(x) => x,
+            Err(e) => {
+                // Roll back to the snapshot bytes so the working plan never drifts from the model.
+                let _ = self.write_working(&snapshot.bytes);
+                self.report_error(base_name, format!("reload after edit failed: {e}"), vec![]);
+                return None;
+            }
+        };
+        let affected = outcome.affected_ids.clone();
+        let mut snapshot = snapshot;
+        if !affected.is_empty() {
+            snapshot.name = format!("{base_name} {}", affected.join(", "));
+        }
+        self.undo_stack.push(snapshot);
+        self.redo_stack.clear();
+        self.plan = Arc::new(reloaded.0);
+        self.report = reloaded.1;
+        self.dirty = true;
+        self.hover = None;
+        let selected = selection_after.unwrap_or_else(|| affected.clone());
+        // Only keep ids that still exist.
+        self.selection = selected.into_iter().filter(|id| self.plan.entity(id).is_some()).collect();
+        for w in outcome.warnings {
+            self.push_inbox(Severity::Warning, base_name, w, vec![]);
+        }
+        let detail = if affected.is_empty() { "done".to_string() } else { affected.join(", ") };
+        let line = success_template.replace("{ids}", &detail);
+        self.echo(line, Tone::Success);
+        Some(affected)
+    }
+
+    fn do_undo(&mut self, cx: &mut Context<Self>) {
+        let Some(prev) = self.undo_stack.pop() else {
+            self.echo("UNDO: nothing to undo.", Tone::Normal);
+            self.refresh(cx);
+            return;
+        };
+        let cur = Snapshot {
+            name: prev.name.clone(),
+            bytes: fs::read(&self.work_plan).unwrap_or_default(),
+            plan: self.plan.clone(),
+            report: self.report.clone(),
+            selection: self.selection.clone(),
+        };
+        match self.write_working(&prev.bytes) {
+            Ok(()) => {
+                self.redo_stack.push(cur);
+                self.plan = prev.plan;
+                self.report = prev.report;
+                self.selection = prev.selection;
+                self.dirty = true;
+                self.active_tool = None;
+                self.echo(format!("UNDO: {} undone.", prev.name), Tone::Info);
+            }
+            Err(e) => {
+                self.undo_stack.push(prev);
+                self.report_error("UNDO", e, vec![]);
+            }
+        }
+        self.refresh(cx);
+    }
+
+    fn do_redo(&mut self, cx: &mut Context<Self>) {
+        let Some(next) = self.redo_stack.pop() else {
+            self.echo("REDO: nothing to redo.", Tone::Normal);
+            self.refresh(cx);
+            return;
+        };
+        let cur = Snapshot {
+            name: next.name.clone(),
+            bytes: fs::read(&self.work_plan).unwrap_or_default(),
+            plan: self.plan.clone(),
+            report: self.report.clone(),
+            selection: self.selection.clone(),
+        };
+        match self.write_working(&next.bytes) {
+            Ok(()) => {
+                self.undo_stack.push(cur);
+                self.plan = next.plan;
+                self.report = next.report;
+                self.selection = next.selection;
+                self.dirty = true;
+                self.active_tool = None;
+                self.echo(format!("REDO: {}.", next.name), Tone::Info);
+            }
+            Err(e) => {
+                self.redo_stack.push(next);
+                self.report_error("REDO", e, vec![]);
+            }
+        }
+        self.refresh(cx);
+    }
+
+    fn save_to(&mut self, path: &Path, cx: &mut Context<Self>) {
+        let bytes = match fs::read(&self.work_plan) {
+            Ok(b) => b,
+            Err(e) => {
+                self.report_error("SAVE", format!("cannot read working plan: {e}"), vec![]);
+                self.refresh(cx);
+                return;
+            }
+        };
+        match fs::write(path, &bytes) {
+            Ok(()) => {
+                self.doc_path = Some(path.to_path_buf());
+                self.dirty = false;
+                self.echo(format!("SAVE: {} ({} bytes)", path.display(), bytes.len()), Tone::Success);
+            }
+            Err(e) => self.report_error("SAVE", format!("cannot write {}: {e}", path.display()), vec![]),
+        }
+        self.refresh(cx);
+    }
+
+    fn plot_to_svg(&mut self, out_arg: Option<&str>, paper: Option<&str>, cx: &mut Context<Self>) {
+        let out: PathBuf = if let Some(p) = out_arg {
+            PathBuf::from(p.trim().trim_matches('"'))
+        } else if let Some(doc) = &self.doc_path {
+            let stem = doc.file_stem().and_then(|s| s.to_str()).unwrap_or("plan");
+            let dir = doc.parent().map(|p| p.to_path_buf()).unwrap_or_default();
+            dir.join(format!("{stem}-plot.svg"))
+        } else {
+            std::env::current_dir()
+                .unwrap_or_else(|_| self.core.work_dir.clone())
+                .join(format!("{}-plot.svg", sanitize_stem(&self.plan.name)))
+        };
+        let mut args = vec![
+            "render".to_string(),
+            self.work_plan.to_string_lossy().to_string(),
+            out.to_string_lossy().to_string(),
+        ];
+        if let Some(p) = paper {
+            args.push("--paper".into());
+            args.push(p.to_string());
+        }
+        match self.core.run(&args) {
+            Ok((true, _, _)) => {
+                self.echo(format!("PLOT: SVG written to {}", out.display()), Tone::Success);
+            }
+            Ok((false, _, stderr)) => {
+                self.report_error("PLOT", strip_error_prefix(&stderr), vec![]);
+            }
+            Err(e) => self.report_error("PLOT", e, vec![]),
+        }
+        self.refresh(cx);
+    }
+
+    // ------------------------------------------------------------ tools state ----
+
+    fn start_tool(&mut self, token: &str) {
+        let Some(spec) = commands::resolve(token) else {
+            self.report_error("command line", format!("unknown command '{token}'"), vec![]);
+            return;
+        };
+        let tool = match spec.name {
+            "LINE" => ActiveTool::Line { base: None },
+            "PLINE" => ActiveTool::Pline { pts: Vec::new() },
+            "ARC" => ActiveTool::Arc { mode: ArcMode::ThreePoint, pts: Vec::new() },
+            "CIRCLE" => ActiveTool::Circle { center: None },
+            "ELLIPSE" => ActiveTool::Ellipse { center: None, major: None },
+            "SPLINE" => ActiveTool::Spline { pts: Vec::new() },
+            "RECTANG" => ActiveTool::Rect { first: None },
+            "TEXT" => ActiveTool::Text { pos: None, height: None },
+            "MOVE" => {
+                if self.selection.is_empty() {
+                    ActiveTool::SelectForModify { kind: ModifyKind::Move }
+                } else {
+                    ActiveTool::Move { base: None }
+                }
+            }
+            "COPY" => {
+                if self.selection.is_empty() {
+                    ActiveTool::SelectForModify { kind: ModifyKind::Copy }
+                } else {
+                    ActiveTool::Copy { base: None }
+                }
+            }
+            "ROTATE" => {
+                if self.selection.is_empty() {
+                    ActiveTool::SelectForModify { kind: ModifyKind::Rotate }
+                } else {
+                    ActiveTool::Rotate { base: None }
+                }
+            }
+            "ERASE" => ActiveTool::ErasePick,
+            "TRIM" => ActiveTool::Trim { cutter: None },
+            "EXTEND" => ActiveTool::Extend { boundary: None },
+            "OFFSET" => ActiveTool::Offset { distance: None, target: None },
+            "PAN" => ActiveTool::Pan,
+            other => {
+                self.report_error("command line", format!("{other} is not an interactive tool — type it on the command line"), vec![]);
+                return;
+            }
+        };
+        self.active_tool = Some(tool);
+        self.cycle_picker = None;
+        self.marquee = None;
+        self.snapped = None;
+        self.polar_guide = None;
+        self.tracking_guides.clear();
+        self.tracking_points.clear();
+    }
+
+    fn tool_needs_point(&self) -> bool {
+        match &self.active_tool {
+            Some(ActiveTool::Line { .. })
+            | Some(ActiveTool::Pline { .. })
+            | Some(ActiveTool::Arc { .. })
+            | Some(ActiveTool::Circle { .. })
+            | Some(ActiveTool::Ellipse { .. })
+            | Some(ActiveTool::Spline { .. })
+            | Some(ActiveTool::Rect { .. })
+            | Some(ActiveTool::Move { .. })
+            | Some(ActiveTool::Copy { .. })
+            | Some(ActiveTool::Rotate { .. }) => true,
+            Some(ActiveTool::Text { pos: None, .. }) => true,
+            Some(ActiveTool::Offset { target: Some(_), .. }) => true,
+            _ => false,
+        }
+    }
+
+    fn tool_base(&self) -> Option<Pt> {
+        match &self.active_tool {
+            Some(ActiveTool::Line { base }) => *base,
+            Some(ActiveTool::Pline { pts }) => pts.last().copied(),
+            Some(ActiveTool::Arc { pts, .. }) => pts.last().copied(),
+            Some(ActiveTool::Circle { center }) => *center,
+            Some(ActiveTool::Ellipse { center, .. }) => *center,
+            Some(ActiveTool::Spline { pts }) => pts.last().copied(),
+            Some(ActiveTool::Rect { first }) => *first,
+            Some(ActiveTool::Text { pos, .. }) => *pos,
+            Some(ActiveTool::Move { base }) | Some(ActiveTool::Copy { base }) | Some(ActiveTool::Rotate { base }) => *base,
+            _ => None,
+        }
+    }
+
+    fn tool_prompt(&self) -> String {
+        match &self.active_tool {
+            None => "Command:".into(),
+            Some(ActiveTool::Line { base: None }) => "LINE ▸ First point [0.000,0.000]:".into(),
+            Some(ActiveTool::Line { base: Some(_) }) => "LINE ▸ Next point [Enter finishes]:".into(),
+            Some(ActiveTool::Pline { pts }) if pts.is_empty() => "PLINE ▸ Start point [0.000,0.000]:".into(),
+            Some(ActiveTool::Pline { .. }) => "PLINE ▸ Next point [Enter finishes · C closes]:".into(),
+            Some(ActiveTool::Arc { mode: ArcMode::ThreePoint, pts }) if pts.is_empty() => {
+                "ARC ▸ Start point [0.000,0.000] · C for centre-start-end:".into()
+            }
+            Some(ActiveTool::Arc { mode: ArcMode::ThreePoint, pts }) if pts.len() == 1 => {
+                "ARC ▸ Second point on arc [use cursor]:".into()
+            }
+            Some(ActiveTool::Arc { mode: ArcMode::ThreePoint, .. }) => "ARC ▸ End point [use cursor]:".into(),
+            Some(ActiveTool::Arc { mode: ArcMode::CenterStartEnd, pts }) if pts.is_empty() => {
+                "ARC ▸ Centre point [0.000,0.000]:".into()
+            }
+            Some(ActiveTool::Arc { mode: ArcMode::CenterStartEnd, pts }) if pts.len() == 1 => {
+                "ARC ▸ Start point [use cursor]:".into()
+            }
+            Some(ActiveTool::Arc { mode: ArcMode::CenterStartEnd, .. }) => "ARC ▸ End point (CCW) [use cursor]:".into(),
+            Some(ActiveTool::Circle { center: None }) => "CIRCLE ▸ Centre point [0.000,0.000]:".into(),
+            Some(ActiveTool::Circle { center: Some(_) }) => "CIRCLE ▸ Radius [type a number or pick]:".into(),
+            Some(ActiveTool::Ellipse { center: None, .. }) => "ELLIPSE ▸ Centre point [0.000,0.000]:".into(),
+            Some(ActiveTool::Ellipse { center: Some(_), major: None }) => {
+                "ELLIPSE ▸ End of major axis [use cursor]:".into()
+            }
+            Some(ActiveTool::Ellipse { major: Some(_), .. }) => "ELLIPSE ▸ Distance to minor axis [use cursor]:".into(),
+            Some(ActiveTool::Spline { pts }) if pts.is_empty() => "SPLINE ▸ First control point [0.000,0.000]:".into(),
+            Some(ActiveTool::Spline { pts }) if pts.len() == 1 => "SPLINE ▸ Next control point [use cursor]:".into(),
+            Some(ActiveTool::Spline { .. }) => "SPLINE ▸ Next control point [Enter finishes]:".into(),
+            Some(ActiveTool::Rect { first: None }) => "RECTANG ▸ First corner [0.000,0.000]:".into(),
+            Some(ActiveTool::Rect { first: Some(_) }) => "RECTANG ▸ Opposite corner [use cursor]:".into(),
+            Some(ActiveTool::Text { pos: None, .. }) => "TEXT ▸ Insertion point [0.000,0.000]:".into(),
+            Some(ActiveTool::Text { height: None, .. }) => {
+                format!("TEXT ▸ Height [{DEFAULT_TEXT_HEIGHT_MM:.3}] mm:")
+            }
+            Some(ActiveTool::Text { .. }) => "TEXT ▸ Text string [type and Enter]:".into(),
+            Some(ActiveTool::Move { base: None }) => "MOVE ▸ Base point [use cursor]:".into(),
+            Some(ActiveTool::Move { base: Some(_) }) => "MOVE ▸ Second point [@dx,dy or pick]:".into(),
+            Some(ActiveTool::Copy { base: None }) => "COPY ▸ Base point [use cursor]:".into(),
+            Some(ActiveTool::Copy { base: Some(_) }) => "COPY ▸ Second point [@dx,dy or pick]:".into(),
+            Some(ActiveTool::Rotate { base: None }) => "ROTATE ▸ Base point [use cursor]:".into(),
+            Some(ActiveTool::Rotate { base: Some(_) }) => "ROTATE ▸ Rotation angle [0.000°]:".into(),
+            Some(ActiveTool::ErasePick) => "ERASE ▸ Pick object to erase [click or id]:".into(),
+            Some(ActiveTool::Trim { cutter: None }) => "TRIM ▸ Pick cutting edge [click or id]:".into(),
+            Some(ActiveTool::Trim { cutter: Some(_) }) => "TRIM ▸ Pick object to trim [click or id]:".into(),
+            Some(ActiveTool::Extend { boundary: None }) => "EXTEND ▸ Pick boundary edge [click or id]:".into(),
+            Some(ActiveTool::Extend { boundary: Some(_) }) => "EXTEND ▸ Pick object to extend [click or id]:".into(),
+            Some(ActiveTool::Offset { distance: None, .. }) => {
+                format!("OFFSET ▸ Distance [{DEFAULT_OFFSET_MM:.3}] mm:")
+            }
+            Some(ActiveTool::Offset { target: None, .. }) => "OFFSET ▸ Select object to offset [click or id]:".into(),
+            Some(ActiveTool::Offset { target: Some(_), .. }) => "OFFSET ▸ Click side to offset [Left/Right]:".into(),
+            Some(ActiveTool::Pan) => "PAN ▸ Drag to pan · Esc exits:".into(),
+            Some(ActiveTool::SelectForModify { kind }) => {
+                format!("{} ▸ Select objects, then Enter [{} selected]:", modify_name(*kind), self.selection.len())
+            }
+        }
+    }
+
+    fn current_cursor(&self) -> Option<Pt> {
+        self.pointer_world
+    }
+
+    fn on_tool_input(&mut self, raw: &str, cx: &mut Context<Self>) {
+        let Some(tool) = self.active_tool.clone() else { return };
+        let input = raw.trim();
+        if input.is_empty() {
+            return;
+        }
+        let base = self.tool_base();
+        let cursor = self.current_cursor();
+        let parse_pt = |s: &str| parse_point_input(s, base, cursor);
+        match tool {
+            ActiveTool::Text { pos: Some(p), height: None } => {
+                match input.parse::<f64>() {
+                    Ok(h) if h.is_finite() && h > 0.0 && mm_to_um(h) > 0 => {
+                        self.active_tool = Some(ActiveTool::Text { pos: Some(p), height: Some(h) });
+                    }
+                    Ok(_) => self.report_error("TEXT", "text height must be a positive number of millimetres", vec![]),
+                    Err(_) => self.report_error("TEXT", format!("'{input}' is not a height — type a positive number"), vec![]),
+                }
+                return;
+            }
+            ActiveTool::Text { pos: Some(p), height: Some(h) } => {
+                let text = raw.trim().to_string();
+                let height_um = mm_to_um(h);
+                if text.is_empty() || height_um <= 0 {
+                    self.report_error("TEXT", "text string is empty", vec![]);
+                    return;
+                }
+                let cmds = vec![(
+                    "drawing.text.create".into(),
+                    json!({"layer": self.current_layer, "position_um": [mm_to_um(p.x), mm_to_um(p.y)], "height_um": height_um, "rotation_mdeg": 0, "text": text}),
+                )];
+                if self.apply_edit("TEXT", cmds, None, "TEXT: {ids} added").is_some() {
+                    self.active_tool = None;
+                }
+                return;
+            }
+            ActiveTool::Circle { center: Some(c) } => {
+                // A bare positive number is the radius; anything with a comma/polar is a point.
+                if !input.contains(',') && !input.contains('<') && !input.starts_with('@') {
+                    if let Ok(r) = input.parse::<f64>() {
+                        self.commit_circle(c, r);
+                        return;
+                    }
+                }
+                match parse_pt(input) {
+                    Ok(p) => self.tool_accept_point(p, cx),
+                    Err(e) => self.report_error("CIRCLE", e, vec![]),
+                }
+                return;
+            }
+            ActiveTool::Ellipse { center: Some(c), major: Some(m) } => {
+                if !input.contains(',') && !input.contains('<') && !input.starts_with('@') {
+                    if let Ok(b) = input.parse::<f64>() {
+                        self.commit_ellipse(c, m, Some(b));
+                        return;
+                    }
+                }
+                match parse_pt(input) {
+                    Ok(p) => self.tool_accept_point(p, cx),
+                    Err(e) => self.report_error("ELLIPSE", e, vec![]),
+                }
+                return;
+            }
+            ActiveTool::Rotate { base: Some(b) } => {
+                if !input.contains(',') && !input.contains('<') {
+                    if let Ok(deg) = input.parse::<f64>() {
+                        if deg.is_finite() {
+                            self.commit_rotation(b, deg);
+                            return;
+                        }
+                    }
+                }
+                match parse_pt(input) {
+                    Ok(p) => self.commit_rotation(b, p.sub(b).angle_deg()),
+                    Err(e) => self.report_error("ROTATE", e, vec![]),
+                }
+                return;
+            }
+            ActiveTool::Offset { distance: None, target } => {
+                match input.parse::<f64>() {
+                    Ok(d) if d.is_finite() && d > 0.0 && mm_to_um(d) > 0 => {
+                        self.active_tool = Some(ActiveTool::Offset { distance: Some(d), target });
+                    }
+                    Ok(_) => self.report_error("OFFSET", "offset distance must be a positive number of millimetres", vec![]),
+                    Err(_) => self.report_error("OFFSET", format!("'{input}' is not a distance — type a positive number in mm"), vec![]),
+                }
+                return;
+            }
+            ActiveTool::Offset { distance: Some(d), target: Some(id) } => {
+                let side = match input.to_ascii_lowercase().as_str() {
+                    "l" | "left" => Some("left"),
+                    "r" | "right" => Some("right"),
+                    _ => {
+                        // A typed point also picks a side.
+                        match parse_point_input(input, None, None) {
+                            Ok(p) => self.offset_side_for(&id, p).map(|s| if s == "left" { "left" } else { "right" }),
+                            Err(_) => None,
+                        }
+                    }
+                };
+                match side {
+                    Some(s) => self.commit_offset(&id, d, s),
+                    None => self.report_error("OFFSET", "type L (left) or R (right), or pick a side point", vec![]),
+                }
+                return;
+            }
+            ActiveTool::Offset { distance, target: None } => {
+                self.tool_pick_named(input, cx);
+                return;
+            }
+            ActiveTool::ErasePick => {
+                self.tool_pick_named(input, cx);
+                return;
+            }
+            ActiveTool::Trim { cutter } | ActiveTool::Extend { boundary: cutter } => {
+                let _ = cutter;
+                self.tool_pick_named(input, cx);
+                return;
+            }
+            ActiveTool::Pan => {
+                self.echo("PAN: drag with the left or middle button — Esc exits.", Tone::Normal);
+                return;
+            }
+            ActiveTool::SelectForModify { .. } => {
+                // Typed selectors work while selecting objects for a modify command.
+                match self.plan.select_by(input) {
+                    Ok(ids) => {
+                        for id in ids {
+                            if !self.selection.contains(&id) {
+                                self.selection.push(id);
+                            }
+                        }
+                        self.echo(format!("SELECT: {} object(s) selected — Enter confirms", self.selection.len()), Tone::Info);
+                    }
+                    Err(e) => self.report_error("SELECT", e, vec![]),
+                }
+                return;
+            }
+            ActiveTool::Pline { pts } => {
+                if input.eq_ignore_ascii_case("C") || input.eq_ignore_ascii_case("CLOSE") {
+                    self.finish_pline(pts, true);
+                    return;
+                }
+                match parse_pt(input) {
+                    Ok(p) => self.tool_accept_point(p, cx),
+                    Err(e) => self.report_error("PLINE", e, vec![]),
+                }
+                return;
+            }
+            ActiveTool::Spline { pts } => {
+                if input.eq_ignore_ascii_case("C") || input.eq_ignore_ascii_case("CLOSE") {
+                    self.finish_spline(pts, true);
+                    return;
+                }
+                match parse_pt(input) {
+                    Ok(p) => self.tool_accept_point(p, cx),
+                    Err(e) => self.report_error("SPLINE", e, vec![]),
+                }
+                return;
+            }
+            ActiveTool::Arc { mode, pts } => {
+                if pts.is_empty() && (input.eq_ignore_ascii_case("C") || input.eq_ignore_ascii_case("CE") || input.eq_ignore_ascii_case("CENTER")) {
+                    self.active_tool = Some(ActiveTool::Arc { mode: ArcMode::CenterStartEnd, pts: Vec::new() });
+                    return;
+                }
+                match parse_pt(input) {
+                    Ok(p) => {
+                        self.active_tool = Some(ActiveTool::Arc { mode, pts });
+                        self.tool_accept_point(p, cx);
+                    }
+                    Err(e) => self.report_error("ARC", e, vec![]),
+                }
+                return;
+            }
+            _ => {}
+        }
+        // Tools that take a generic point.
+        match parse_pt(input) {
+            Ok(p) => self.tool_accept_point(p, cx),
+            Err(e) => {
+                let name = self.active_tool.as_ref().map(tool_name).unwrap_or("Command");
+                self.report_error(name, e, vec![]);
+            }
+        }
+    }
+
+    fn offset_side_for(&self, id: &str, p: Pt) -> Option<&'static str> {
+        let e = self.plan.entity(id)?;
+        match &e.shape {
+            Shape::Line { a, b } => {
+                let ab = b.sub(*a);
+                let ap = p.sub(*a);
+                let cross = ab.x * ap.y - ab.y * ap.x;
+                Some(if cross >= 0.0 { "left" } else { "right" })
+            }
+            Shape::Circle { center, radius } | Shape::Arc { center, radius, .. } => {
+                Some(if p.distance(*center) >= *radius { "left" } else { "right" })
+            }
+            Shape::Polyline { pts, closed, .. } => {
+                let _ = closed;
+                let mut best = (f64::INFINITY, "left");
+                for w in pts.windows(2) {
+                    let ab = w[1].sub(w[0]);
+                    let ap = p.sub(w[0]);
+                    let len = ab.len();
+                    if len < 1e-12 {
+                        continue;
+                    }
+                    let t = ((ap.x * ab.x + ap.y * ab.y) / (len * len)).clamp(0.0, 1.0);
+                    let q = w[0].add(ab.scale(t));
+                    let d = p.distance(q);
+                    if d < best.0 {
+                        let cross = ab.x * ap.y - ab.y * ap.x;
+                        best = (d, if cross >= 0.0 { "left" } else { "right" });
+                    }
+                }
+                Some(best.1)
+            }
+            _ => None,
+        }
+    }
+
+    fn tool_enter(&mut self, cx: &mut Context<Self>) {
+        let Some(tool) = self.active_tool.clone() else { return };
+        let cursor = self.current_cursor();
+        let default_first = || cursor.unwrap_or(Pt::new(0.0, 0.0));
+        match tool {
+            ActiveTool::Line { .. } => {
+                self.active_tool = None;
+                self.echo("LINE: finished.", Tone::Normal);
+            }
+            ActiveTool::Pline { pts } => {
+                if pts.len() >= 2 {
+                    self.finish_pline(pts, false);
+                } else {
+                    self.report_error("PLINE", "a polyline needs at least two points — cancelled", vec![]);
+                    self.active_tool = None;
+                }
+            }
+            ActiveTool::Spline { pts } => {
+                if pts.len() >= 2 {
+                    self.finish_spline(pts, false);
+                } else {
+                    self.report_error("SPLINE", "a spline needs at least two control points — cancelled", vec![]);
+                    self.active_tool = None;
+                }
+            }
+            ActiveTool::Arc { mode, pts } => {
+                if pts.is_empty() {
+                    self.active_tool = Some(ActiveTool::Arc { mode, pts: Vec::new() });
+                    self.tool_accept_point(default_first(), cx);
+                } else {
+                    let last = *pts.last().unwrap();
+                    self.active_tool = Some(ActiveTool::Arc { mode, pts });
+                    self.tool_accept_point(cursor.unwrap_or(last), cx);
+                }
+            }
+            ActiveTool::Circle { center } => {
+                if center.is_none() {
+                    self.tool_accept_point(default_first(), cx);
+                } else if let Some(c) = center {
+                    self.tool_accept_point(cursor.unwrap_or(c), cx);
+                }
+            }
+            ActiveTool::Ellipse { center, major } => {
+                if center.is_none() {
+                    self.tool_accept_point(default_first(), cx);
+                } else if let Some(p) = cursor.or_else(|| self.plan.selection_bounds(&self.selection).map(|(a, b)| a.lerp(b, 0.25))) {
+                    self.active_tool = Some(ActiveTool::Ellipse { center, major });
+                    self.tool_accept_point(p, cx);
+                }
+            }
+            ActiveTool::Rect { first } => {
+                if first.is_none() {
+                    self.tool_accept_point(default_first(), cx);
+                } else if let Some(p) = cursor {
+                    self.tool_accept_point(p, cx);
+                }
+            }
+            ActiveTool::Text { pos: None, .. } => {
+                self.tool_accept_point(default_first(), cx);
+                if let Some(ActiveTool::Text { pos: Some(_), height: None }) = &self.active_tool {
+                    self.active_tool = Some(ActiveTool::Text { pos: match &self.active_tool { Some(ActiveTool::Text { pos, .. }) => *pos, _ => None }, height: Some(DEFAULT_TEXT_HEIGHT_MM) });
+                }
+            }
+            ActiveTool::Text { pos: Some(p), height: None } => {
+                self.active_tool = Some(ActiveTool::Text { pos: Some(p), height: Some(DEFAULT_TEXT_HEIGHT_MM) });
+                self.echo(format!("TEXT: height {DEFAULT_TEXT_HEIGHT_MM:.3} mm — type the string and press Enter"), Tone::Info);
+            }
+            ActiveTool::Text { pos: Some(_), height: Some(_) } => {
+                self.echo("TEXT: type the text string and press Enter (Esc cancels).", Tone::Normal);
+            }
+            ActiveTool::Move { base: None } | ActiveTool::Copy { base: None } | ActiveTool::Rotate { base: None } => {
+                if let Some(p) = cursor {
+                    self.tool_accept_point(p, cx);
+                }
+            }
+            ActiveTool::Move { base: Some(_) } | ActiveTool::Copy { base: Some(_) } => {
+                self.echo("MOVE: pick a second point or type @dx,dy — Esc cancels.", Tone::Normal);
+            }
+            ActiveTool::Rotate { base: Some(_) } => {
+                self.echo("ROTATE: type an angle in degrees or pick a direction point.", Tone::Normal);
+            }
+            ActiveTool::Offset { distance: None, target } => {
+                self.active_tool = Some(ActiveTool::Offset { distance: Some(DEFAULT_OFFSET_MM), target });
+                self.echo(format!("OFFSET: distance {DEFAULT_OFFSET_MM:.3} mm"), Tone::Info);
+            }
+            ActiveTool::SelectForModify { kind } => {
+                if self.selection.is_empty() {
+                    self.active_tool = None;
+                    self.echo(format!("{}: no objects selected — cancelled.", modify_name(kind)), Tone::Normal);
+                } else {
+                    self.active_tool = Some(match kind {
+                        ModifyKind::Move => ActiveTool::Move { base: None },
+                        ModifyKind::Copy => ActiveTool::Copy { base: None },
+                        ModifyKind::Rotate => ActiveTool::Rotate { base: None },
+                    });
+                    self.echo(format!("{}: {} object(s) selected — pick the base point.", modify_name(kind), self.selection.len()), Tone::Info);
+                }
+            }
+            ActiveTool::Offset { target: Some(_), .. } => {
+                self.echo("OFFSET: click the side to offset to, or type L (left) / R (right).", Tone::Normal);
+            }
+            ActiveTool::ErasePick | ActiveTool::Trim { .. } | ActiveTool::Extend { .. } | ActiveTool::Offset { target: None, .. } | ActiveTool::Pan => {
+                self.cancel_tool("cancelled", cx);
+            }
+        }
+    }
+
+    fn tool_pick_named(&mut self, token: &str, cx: &mut Context<Self>) {
+        let id = token.trim();
+        if self.plan.entity(id).is_none() {
+            let name = self.active_tool.as_ref().map(tool_name).unwrap_or("Command");
+            self.report_error(name, format!("no entity '{id}' in this plan"), vec![]);
+            return;
+        }
+        let pick = self.current_cursor().or_else(|| self.plan.entity(id).and_then(|e| flatten_entity(e).first().copied())).unwrap_or_default();
+        self.tool_pick_entity(id.to_string(), pick, cx);
+    }
+
+    fn tool_pick_entity(&mut self, id: String, pick_pt: Pt, cx: &mut Context<Self>) {
+        let Some(tool) = self.active_tool.clone() else {
+            self.selection = vec![id];
+            self.refresh(cx);
+            return;
+        };
+        match tool {
+            ActiveTool::ErasePick => {
+                let cmds = vec![("drawing.erase".into(), json!({"id": id}))];
+                let sel_after: Vec<String> = self.selection.iter().filter(|s| **s != id).cloned().collect();
+                if self.apply_edit("ERASE", cmds, Some(sel_after), "ERASE: {ids} erased").is_some() {
+                    self.active_tool = None;
+                }
+            }
+            ActiveTool::Trim { cutter: None } => {
+                if self.plan.entity(&id).is_none() {
+                    self.report_error("TRIM", format!("no entity '{id}'"), vec![]);
+                    return;
+                }
+                self.active_tool = Some(ActiveTool::Trim { cutter: Some(id.clone()) });
+                self.echo(format!("TRIM: cutting edge {id} — pick the object to trim"), Tone::Info);
+            }
+            ActiveTool::Trim { cutter: Some(c) } => {
+                let cmds = vec![(
+                    "drawing.trim".into(),
+                    json!({"target_id": id, "cutter_id": c, "pick_um": [mm_to_um(pick_pt.x), mm_to_um(pick_pt.y)]}),
+                )];
+                if self.apply_edit("TRIM", cmds, None, "TRIM: {ids}").is_some() {
+                    self.active_tool = None;
+                }
+            }
+            ActiveTool::Extend { boundary: None } => {
+                if self.plan.layer(&self.plan.entity(&id).map(|e| e.layer.clone()).unwrap_or_default()).map(|l| l.locked).unwrap_or(false) {
+                    // still allow boundary pick on locked layer? keep simple: allow
+                }
+                self.active_tool = Some(ActiveTool::Extend { boundary: Some(id.clone()) });
+                self.echo(format!("EXTEND: boundary edge {id} — pick the line to extend near the end to move"), Tone::Info);
+            }
+            ActiveTool::Extend { boundary: Some(b) } => {
+                let cmds = vec![(
+                    "drawing.extend".into(),
+                    json!({"id": id, "boundary_id": b, "pick_um": [mm_to_um(pick_pt.x), mm_to_um(pick_pt.y)]}),
+                )];
+                if self.apply_edit("EXTEND", cmds, None, "EXTEND: {ids}").is_some() {
+                    self.active_tool = None;
+                }
+            }
+            ActiveTool::Offset { distance, target: None } => {
+                if self.plan.entity(&id).is_none() {
+                    self.report_error("OFFSET", format!("no entity '{id}'"), vec![]);
+                    return;
+                }
+                self.active_tool = Some(ActiveTool::Offset { distance, target: Some(id.clone()) });
+                self.echo(format!("OFFSET: {id} — click the side to offset to (or type L / R)"), Tone::Info);
+            }
+            _ => {}
+        }
+    }
+
+    fn tool_accept_point(&mut self, pt: Pt, cx: &mut Context<Self>) {
+        let Some(tool) = self.active_tool.clone() else { return };
+        match tool {
+            ActiveTool::Line { base } => match base {
+                None => {
+                    self.active_tool = Some(ActiveTool::Line { base: Some(pt) });
+                }
+                Some(b) => {
+                    if pt.distance(b) < 1e-6 {
+                        self.report_error("LINE", "line has zero length — pick a different point", vec![]);
+                        return;
+                    }
+                    let cmds = vec![(
+                        "drawing.line.create".into(),
+                        json!({"layer": self.current_layer, "a_um": [mm_to_um(b.x), mm_to_um(b.y)], "b_um": [mm_to_um(pt.x), mm_to_um(pt.y)]}),
+                    )];
+                    if self.apply_edit("LINE", cmds, None, "LINE: {ids} added · next point or Enter to finish").is_some() {
+                        self.active_tool = Some(ActiveTool::Line { base: Some(pt) });
+                    }
+                }
+            },
+            ActiveTool::Pline { mut pts } => {
+                if pts.last().map(|p| p.distance(pt) < 1e-6).unwrap_or(false) {
+                    self.echo("PLINE: point equals the previous vertex — ignored.", Tone::Normal);
+                    return;
+                }
+                pts.push(pt);
+                self.active_tool = Some(ActiveTool::Pline { pts });
+            }
+            ActiveTool::Arc { mode, mut pts } => {
+                pts.push(pt);
+                let needed = 3;
+                if pts.len() < needed {
+                    self.active_tool = Some(ActiveTool::Arc { mode, pts });
+                    return;
+                }
+                match mode {
+                    ArcMode::ThreePoint => {
+                        let (p1, p2, p3) = (pts[0], pts[1], pts[2]);
+                        match arc_from_three_points(p1, p2, p3) {
+                            Some((c, r, s, sw)) => self.commit_arc(c, r, s, sw),
+                            None => {
+                                self.report_error("ARC", "the three points are collinear — no arc; pick the end point again", vec![]);
+                                pts.truncate(2);
+                                self.active_tool = Some(ActiveTool::Arc { mode, pts });
+                            }
+                        }
+                    }
+                    ArcMode::CenterStartEnd => {
+                        let (c, st, en) = (pts[0], pts[1], pts[2]);
+                        let r = c.distance(st);
+                        if r < 1e-6 || c.distance(en) < 1e-6 {
+                            self.report_error("ARC", "radius has zero length — pick a different point", vec![]);
+                            return;
+                        }
+                        let start = st.sub(c).angle_deg();
+                        let end = en.sub(c).angle_deg();
+                        let sweep = norm_deg(end - start);
+                        if sweep < 1e-6 {
+                            self.report_error("ARC", "the end point lies on the start ray — pick a different end point", vec![]);
+                            pts.truncate(2);
+                            self.active_tool = Some(ActiveTool::Arc { mode, pts });
+                            return;
+                        }
+                        self.commit_arc(c, r, start, sweep);
+                    }
+                }
+            }
+            ActiveTool::Circle { center: None } => {
+                self.active_tool = Some(ActiveTool::Circle { center: Some(pt) });
+            }
+            ActiveTool::Circle { center: Some(c) } => {
+                self.commit_circle(c, c.distance(pt));
+            }
+            ActiveTool::Ellipse { center: None, .. } => {
+                self.active_tool = Some(ActiveTool::Ellipse { center: Some(pt), major: None });
+            }
+            ActiveTool::Ellipse { center: Some(c), major: None } => {
+                if c.distance(pt) < 1e-6 {
+                    self.report_error("ELLIPSE", "major axis has zero length — pick a different point", vec![]);
+                    return;
+                }
+                self.active_tool = Some(ActiveTool::Ellipse { center: Some(c), major: Some(pt) });
+            }
+            ActiveTool::Ellipse { center: Some(c), major: Some(m) } => {
+                self.commit_ellipse(c, m, Some(c.distance(pt)));
+            }
+            ActiveTool::Spline { mut pts } => {
+                if pts.last().map(|p| p.distance(pt) < 1e-6).unwrap_or(false) {
+                    self.echo("SPLINE: point equals the previous control point — ignored.", Tone::Normal);
+                    return;
+                }
+                pts.push(pt);
+                self.active_tool = Some(ActiveTool::Spline { pts });
+            }
+            ActiveTool::Rect { first: None } => {
+                self.active_tool = Some(ActiveTool::Rect { first: Some(pt) });
+            }
+            ActiveTool::Rect { first: Some(a) } => {
+                self.commit_rect(a, pt);
+            }
+            ActiveTool::Text { pos: None, .. } => {
+                self.active_tool = Some(ActiveTool::Text { pos: Some(pt), height: None });
+            }
+            ActiveTool::Text { .. } => {}
+            ActiveTool::Move { base } | ActiveTool::Copy { base } => {
+                let is_copy = matches!(tool, ActiveTool::Copy { .. });
+                match base {
+                    None => {
+                        self.active_tool = Some(if is_copy { ActiveTool::Copy { base: Some(pt) } } else { ActiveTool::Move { base: Some(pt) } });
+                    }
+                    Some(b) => self.commit_move_copy(is_copy, b, pt),
+                }
+            }
+            ActiveTool::Rotate { base } => match base {
+                None => {
+                    self.active_tool = Some(ActiveTool::Rotate { base: Some(pt) });
+                }
+                Some(b) => self.commit_rotation(b, pt.sub(b).angle_deg()),
+            },
+            ActiveTool::Offset { distance: Some(d), target: Some(id) } => {
+                if let Some(side) = self.offset_side_for(&id, pt) {
+                    self.commit_offset(&id, d, side);
+                } else {
+                    self.report_error("OFFSET", "cannot determine the side for this entity kind", vec![id]);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn finish_pline(&mut self, mut pts: Vec<Pt>, closed: bool) {
+        if pts.len() >= 2 && closed && pts.first().map(|f| f.distance(*pts.last().unwrap()) < 1e-9).unwrap_or(false) {
+            pts.pop();
+        }
+        if pts.len() < 2 {
+            self.report_error("PLINE", "a polyline needs at least two distinct points — cancelled", vec![]);
+            self.active_tool = None;
+            return;
+        }
+        let points_um: Vec<[i64; 2]> = pts.iter().map(|p| [mm_to_um(p.x), mm_to_um(p.y)]).collect();
+        let cmds = vec![(
+            "drawing.polyline.create".into(),
+            json!({"layer": self.current_layer, "points_um": points_um, "closed": closed}),
+        )];
+        let msg = if closed { "PLINE: {ids} added (closed polyline)" } else { "PLINE: {ids} added" };
+        if self.apply_edit("PLINE", cmds, None, msg).is_some() {
+            self.active_tool = None;
+        }
+    }
+
+    fn finish_spline(&mut self, mut pts: Vec<Pt>, closed: bool) {
+        if pts.len() >= 2 && closed && pts.first().map(|f| f.distance(*pts.last().unwrap()) < 1e-9).unwrap_or(false) {
+            pts.pop();
+        }
+        if pts.len() < 2 || (closed && pts.len() < 3) {
+            self.report_error("SPLINE", "a closed spline needs at least three control points — cancelled", vec![]);
+            self.active_tool = None;
+            return;
+        }
+        let points_um: Vec<[i64; 2]> = pts.iter().map(|p| [mm_to_um(p.x), mm_to_um(p.y)]).collect();
+        let degree = (pts.len() - 1).min(3) as i64;
+        let cmds = vec![(
+            "drawing.spline.create".into(),
+            json!({"layer": self.current_layer, "control_points_um": points_um, "degree": degree, "closed": closed}),
+        )];
+        if self.apply_edit("SPLINE", cmds, None, "SPLINE: {ids} added").is_some() {
+            self.active_tool = None;
+        }
+    }
+
+    fn commit_arc(&mut self, center: Pt, radius: f64, start_deg: f64, sweep_deg: f64) {
+        let r_um = mm_to_um(radius);
+        let sw = mdeg_signed(sweep_deg);
+        if r_um <= 0 || sw == 0 {
+            self.report_error("ARC", "arc radius and sweep must be non-zero", vec![]);
+            return;
+        }
+        let cmds = vec![(
+            "drawing.arc.create".into(),
+            json!({
+                "layer": self.current_layer,
+                "center_um": [mm_to_um(center.x), mm_to_um(center.y)],
+                "radius_um": r_um,
+                "start_mdeg": mdeg_norm(start_deg),
+                "sweep_mdeg": sw
+            }),
+        )];
+        if self.apply_edit("ARC", cmds, None, "ARC: {ids} added").is_some() {
+            self.active_tool = None;
+        }
+    }
+
+    fn commit_circle(&mut self, center: Pt, radius: f64) {
+        let r_um = mm_to_um(radius);
+        if r_um <= 0 || !radius.is_finite() {
+            self.report_error("CIRCLE", "circle radius must be positive", vec![]);
+            return;
+        }
+        let cmds = vec![(
+            "drawing.circle.create".into(),
+            json!({"layer": self.current_layer, "center_um": [mm_to_um(center.x), mm_to_um(center.y)], "radius_um": r_um}),
+        )];
+        if self.apply_edit("CIRCLE", cmds, None, "CIRCLE: {ids} added").is_some() {
+            self.active_tool = None;
+        }
+    }
+
+    fn commit_ellipse(&mut self, center: Pt, major_pt: Pt, minor: Option<f64>) {
+        let a = center.distance(major_pt);
+        let Some(b) = minor else {
+            self.report_error("ELLIPSE", "minor radius is missing", vec![]);
+            return;
+        };
+        let a_um = mm_to_um(a);
+        let mut b_um = mm_to_um(b);
+        if a_um <= 0 || b_um <= 0 || !b.is_finite() {
+            self.report_error("ELLIPSE", "ellipse radii must be positive", vec![]);
+            return;
+        }
+        if b_um > a_um {
+            if b_um - a_um <= 1 {
+                b_um = a_um;
+            } else {
+                self.report_error("ELLIPSE", "minor radius exceeds the major radius — pick closer to the major axis", vec![]);
+                return;
+            }
+        }
+        let rot = mdeg_signed(major_pt.sub(center).angle_deg());
+        let cmds = vec![(
+            "drawing.ellipse.create".into(),
+            json!({
+                "layer": self.current_layer,
+                "center_um": [mm_to_um(center.x), mm_to_um(center.y)],
+                "major_radius_um": a_um,
+                "minor_radius_um": b_um,
+                "rotation_mdeg": rot,
+                "start_mdeg": 0,
+                "sweep_mdeg": 360000
+            }),
+        )];
+        if self.apply_edit("ELLIPSE", cmds, None, "ELLIPSE: {ids} added").is_some() {
+            self.active_tool = None;
+        }
+    }
+
+    fn commit_rect(&mut self, a: Pt, b: Pt) {
+        if (b.x - a.x).abs() < 1e-6 || (b.y - a.y).abs() < 1e-6 {
+            self.report_error("RECTANG", "rectangle needs a non-zero width and height", vec![]);
+            return;
+        }
+        let corners = [a, Pt::new(b.x, a.y), b, Pt::new(a.x, b.y)];
+        let points_um: Vec<[i64; 2]> = corners.iter().map(|p| [mm_to_um(p.x), mm_to_um(p.y)]).collect();
+        let cmds = vec![(
+            "drawing.polyline.create".into(),
+            json!({"layer": self.current_layer, "points_um": points_um, "closed": true}),
+        )];
+        if self.apply_edit("RECTANG", cmds, None, "RECTANG: {ids} added (closed polyline)").is_some() {
+            self.active_tool = None;
+        }
+    }
+
+    fn commit_move_copy(&mut self, is_copy: bool, base: Pt, second: Pt) {
+        let dx = second.x - base.x;
+        let dy = second.y - base.y;
+        if dx.abs() < 1e-6 && dy.abs() < 1e-6 {
+            self.report_error(if is_copy { "COPY" } else { "MOVE" }, "displacement is zero — pick a different second point", vec![]);
+            return;
+        }
+        let ids = self.selection.clone();
+        if ids.is_empty() {
+            self.active_tool = None;
+            self.report_error(if is_copy { "COPY" } else { "MOVE" }, "no objects are selected", vec![]);
+            return;
+        }
+        let name = if is_copy { "drawing.copy" } else { "drawing.move" };
+        let cmds: Vec<(String, Value)> = ids
+            .iter()
+            .map(|id| (name.to_string(), json!({"id": id, "dx_um": mm_to_um(dx), "dy_um": mm_to_um(dy)})))
+            .collect();
+        let label = if is_copy { "COPY" } else { "MOVE" };
+        let template = format!("{label}: {{ids}} {} by ({:.3}, {:.3}) mm", if is_copy { "copied" } else { "moved" }, dx, dy);
+        let sel_after = if is_copy { None } else { Some(ids) };
+        if self.apply_edit(label, cmds, sel_after, &template).is_some() {
+            self.active_tool = None;
+        }
+    }
+
+    fn commit_rotation(&mut self, base: Pt, angle_deg: f64) {
+        if !angle_deg.is_finite() {
+            self.report_error("ROTATE", "rotation angle must be a finite number", vec![]);
+            return;
+        }
+        let ids = self.selection.clone();
+        if ids.is_empty() {
+            self.active_tool = None;
+            self.report_error("ROTATE", "no objects are selected", vec![]);
+            return;
+        }
+        let cmds: Vec<(String, Value)> = ids
+            .iter()
+            .map(|id| {
+                (
+                    "drawing.rotate".to_string(),
+                    json!({"id": id, "center_um": [mm_to_um(base.x), mm_to_um(base.y)], "angle_mdeg": mdeg_signed(angle_deg)}),
+                )
+            })
+            .collect();
+        let template = format!("ROTATE: {{ids}} rotated by {angle_deg:.3}° about ({}, {})", fmt_mm(base.x), fmt_mm(base.y));
+        if self.apply_edit("ROTATE", cmds, Some(ids), &template).is_some() {
+            self.active_tool = None;
+        }
+    }
+
+    fn commit_offset(&mut self, id: &str, distance: f64, side: &str) {
+        let d_um = mm_to_um(distance);
+        if d_um <= 0 {
+            self.report_error("OFFSET", "offset distance must be positive", vec![id.to_string()]);
+            return;
+        }
+        let cmds = vec![(
+            "drawing.offset".into(),
+            json!({"id": id, "distance_um": d_um, "side": side}),
+        )];
+        let template = format!("OFFSET: {{ids}} created ({distance:.3} mm {side} of {id})");
+        if self.apply_edit("OFFSET", cmds, None, &template).is_some() {
+            self.active_tool = None;
+        }
+    }
+
+    fn erase_ids(&mut self, ids: Vec<String>) {
+        let cmds: Vec<(String, Value)> = ids.iter().map(|id| ("drawing.erase".to_string(), json!({"id": id}))).collect();
+        let sel_after: Vec<String> = self.selection.iter().filter(|s| !ids.contains(s)).cloned().collect();
+        self.apply_edit("ERASE", cmds, Some(sel_after), "ERASE: {ids} erased");
+    }
+
+    fn accept_ids(&mut self, ids: Vec<String>, all: bool) {
+        let cmds = if all {
+            vec![("drawing.accept".into(), json!({"all": true}))]
+        } else {
+            vec![("drawing.accept".into(), json!({"ids": ids}))]
+        };
+        let template = if all { "ACCEPT: {ids} confirmed as issued (PROPOSED → issued)" } else { "ACCEPT: {ids} confirmed as issued" };
+        // Accepting everything clears the selection so the confirmed drawing is not buried under grips.
+        let sel_after = if all { Some(Vec::new()) } else { None };
+        if self.apply_edit("ACCEPT", cmds, sel_after, template).is_some() {
+            self.tracking_points.clear();
+        }
+    }
+
+    // --------------------------------------------------- command interpreter ----
+
+    fn execute_command_line(&mut self, raw: &str, cx: &mut Context<Self>) {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        let mut split = trimmed.splitn(2, char::is_whitespace);
+        let token = split.next().unwrap_or("");
+        let rest = split.next().unwrap_or("").trim();
+        let Some(spec) = commands::resolve(token) else {
+            self.report_error("command line", format!("unknown command '{token}' — type HELP for the list"), vec![]);
+            return;
+        };
+        let name = spec.name;
+        match name {
+            "LINE" => self.cmd_line(rest),
+            "PLINE" => self.cmd_pline(rest),
+            "ARC" => self.cmd_arc(rest),
+            "CIRCLE" => self.cmd_circle(rest),
+            "ELLIPSE" => self.cmd_ellipse(rest),
+            "SPLINE" => self.cmd_spline(rest),
+            "RECTANG" => self.cmd_rect(rest),
+            "TEXT" => self.cmd_text(rest),
+            "MOVE" | "COPY" => self.cmd_move_copy(name, rest),
+            "ROTATE" => self.cmd_rotate(rest),
+            "ERASE" => self.cmd_erase(rest),
+            "TRIM" => self.cmd_trim(rest),
+            "EXTEND" => self.cmd_extend(rest),
+            "OFFSET" => self.cmd_offset(rest),
+            "UNDO" => self.do_undo(cx),
+            "REDO" => self.do_redo(cx),
+            "ZOOM" => self.cmd_zoom(rest),
+            "PAN" => self.start_tool("PAN"),
+            "SELECT" => self.cmd_select(rest),
+            "LAYER" => self.cmd_layer(rest, cx),
+            "ACCEPT" => self.cmd_accept(rest),
+            "THEME" => self.cmd_theme(rest, cx),
+            "PROPERTIES" => {
+                self.clean_screen = false;
+                self.open_properties = true;
+                self.echo("PROPERTIES: palette opened — select an entity to inspect its fields.", Tone::Info);
+            }
+            "SAVE" => {
+                if rest.is_empty() {
+                    self.ui_save(cx);
+                } else {
+                    self.save_to(Path::new(rest.trim_matches('"')), cx);
+                }
+            }
+            "OPEN" => {
+                if rest.is_empty() {
+                    self.report_error("OPEN", "OPEN needs a path — OPEN path\\plan.scarpa", vec![]);
+                } else {
+                    self.open_plan_path(Path::new(rest.trim_matches('"')), cx);
+                }
+            }
+            "NEW" => self.new_blank(cx),
+            "PLOT" => self.cmd_plot(rest, cx),
+            "HELP" => self.cmd_help(rest),
+            "GRID" => self.cmd_toggle(rest, ToggleKind::Grid, cx),
+            "SNAP" => self.cmd_toggle(rest, ToggleKind::Snap, cx),
+            "ORTHO" => self.cmd_toggle(rest, ToggleKind::Ortho, cx),
+            "OSNAP" => self.cmd_toggle(rest, ToggleKind::Osnap, cx),
+            "OTRACK" => self.cmd_toggle(rest, ToggleKind::Otrack, cx),
+            "DYN" => self.cmd_toggle(rest, ToggleKind::Dyn, cx),
+            "LWT" => self.cmd_toggle(rest, ToggleKind::Lineweight, cx),
+            "CYCLE" => self.cmd_toggle(rest, ToggleKind::Cycle, cx),
+            "ISOLATE" => self.cmd_toggle(rest, ToggleKind::Isolate, cx),
+            "CLEAN" => {
+                let want = match parse_bool_arg(rest, self.clean_screen) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        self.report_error("CLEAN", e, vec![]);
+                        return;
+                    }
+                };
+                self.clean_screen = want;
+                self.echo(format!("CLEAN SCREEN: {}", if want { "on — ribbon and palettes hidden" } else { "off" }), Tone::Info);
+            }
+            "POLAR" => self.cmd_polar(rest, cx),
+            _ => self.report_error("command line", format!("{name} is not wired in this UI slice"), vec![]),
+        }
+    }
+
+    fn parse_points(&mut self, cmd: &str, tokens: &[&str]) -> Option<Vec<Pt>> {
+        let mut pts = Vec::new();
+        for t in tokens {
+            match parse_point_input(t, None, None) {
+                Ok(p) => pts.push(p),
+                Err(e) => {
+                    self.report_error(cmd, e, vec![]);
+                    return None;
+                }
+            }
+        }
+        Some(pts)
+    }
+
+    fn cmd_line(&mut self, rest: &str) {
+        let tokens = split_tokens(rest);
+        if tokens.is_empty() {
+            self.start_tool("LINE");
+            self.reset_tool_aids();
+            return;
+        }
+        let Some(pts) = self.parse_points("LINE", &tokens) else { return };
+        if pts.len() == 1 {
+            self.active_tool = Some(ActiveTool::Line { base: Some(pts[0]) });
+            self.echo("LINE: first point set — pick or type the next point.", Tone::Info);
+            return;
+        }
+        let mut cmds = Vec::new();
+        for w in pts.windows(2) {
+            if w[0].distance(w[1]) < 1e-6 {
+                self.report_error("LINE", "line has zero length", vec![]);
+                return;
+            }
+            cmds.push((
+                "drawing.line.create".to_string(),
+                json!({"layer": self.current_layer, "a_um": [mm_to_um(w[0].x), mm_to_um(w[0].y)], "b_um": [mm_to_um(w[1].x), mm_to_um(w[1].y)]}),
+            ));
+        }
+        self.apply_edit("LINE", cmds, None, "LINE: {ids} added");
+    }
+
+    fn cmd_pline(&mut self, rest: &str) {
+        let mut tokens = split_tokens(rest);
+        if tokens.is_empty() {
+            self.active_tool = Some(ActiveTool::Pline { pts: Vec::new() });
+            self.reset_tool_aids();
+            return;
+        }
+        let mut closed = false;
+        if let Some(last) = tokens.last() {
+            if last.eq_ignore_ascii_case("C") || last.eq_ignore_ascii_case("CLOSE") {
+                closed = true;
+                tokens.pop();
+            }
+        }
+        let Some(pts) = self.parse_points("PLINE", &tokens) else { return };
+        if pts.len() < 2 {
+            self.report_error("PLINE", "PLINE needs at least two points", vec![]);
+            return;
+        }
+        self.finish_pline(pts, closed);
+    }
+
+    fn cmd_arc(&mut self, rest: &str) {
+        let tokens = split_tokens(rest);
+        if tokens.is_empty() {
+            self.active_tool = Some(ActiveTool::Arc { mode: ArcMode::ThreePoint, pts: Vec::new() });
+            self.reset_tool_aids();
+            return;
+        }
+        if tokens[0].eq_ignore_ascii_case("C") || tokens[0].eq_ignore_ascii_case("CE") || tokens[0].eq_ignore_ascii_case("CENTER") {
+            if tokens.len() != 4 {
+                self.report_error("ARC", "centre mode expects: ARC C center start end", vec![]);
+                return;
+            }
+            let Some(pts) = self.parse_points("ARC", &tokens[1..]) else { return };
+            let (c, st, en) = (pts[0], pts[1], pts[2]);
+            let r = c.distance(st);
+            if r < 1e-6 || c.distance(en) < 1e-6 {
+                self.report_error("ARC", "arc radius has zero length", vec![]);
+                return;
+            }
+            let start = st.sub(c).angle_deg();
+            let sweep = norm_deg(en.sub(c).angle_deg() - start);
+            if sweep < 1e-6 {
+                self.report_error("ARC", "end point lies on the start ray", vec![]);
+                return;
+            }
+            self.commit_arc(c, r, start, sweep);
+            return;
+        }
+        if tokens.len() != 3 {
+            self.report_error("ARC", "ARC expects three points, or: ARC C center start end", vec![]);
+            return;
+        }
+        let Some(pts) = self.parse_points("ARC", &tokens) else { return };
+        match arc_from_three_points(pts[0], pts[1], pts[2]) {
+            Some((c, r, s, sw)) => self.commit_arc(c, r, s, sw),
+            None => self.report_error("ARC", "the three points are collinear — no arc", vec![]),
+        }
+    }
+
+    fn cmd_circle(&mut self, rest: &str) {
+        let tokens = split_tokens(rest);
+        if tokens.is_empty() {
+            self.active_tool = Some(ActiveTool::Circle { center: None });
+            self.reset_tool_aids();
+            return;
+        }
+        if tokens.len() != 2 {
+            self.report_error("CIRCLE", "CIRCLE expects a centre and a radius: CIRCLE x,y r", vec![]);
+            return;
+        }
+        let Some(pts) = self.parse_points("CIRCLE", &tokens[..1]) else { return };
+        let c = pts[0];
+        let radius = if let Ok(r) = tokens[1].parse::<f64>() {
+            r
+        } else if let Ok(p) = parse_point_input(tokens[1], None, None) {
+            c.distance(p)
+        } else {
+            self.report_error("CIRCLE", format!("'{}' is not a radius or point", tokens[1]), vec![]);
+            return;
+        };
+        self.commit_circle(c, radius);
+    }
+
+    fn cmd_ellipse(&mut self, rest: &str) {
+        let tokens = split_tokens(rest);
+        if tokens.is_empty() {
+            self.active_tool = Some(ActiveTool::Ellipse { center: None, major: None });
+            self.reset_tool_aids();
+            return;
+        }
+        if tokens.len() != 3 {
+            self.report_error("ELLIPSE", "ELLIPSE expects: center major-axis-end minor-radius", vec![]);
+            return;
+        }
+        let Some(pts) = self.parse_points("ELLIPSE", &tokens[..2]) else { return };
+        let (c, m) = (pts[0], pts[1]);
+        let minor = if let Ok(b) = tokens[2].parse::<f64>() {
+            Some(b)
+        } else if let Ok(p) = parse_point_input(tokens[2], None, None) {
+            Some(c.distance(p))
+        } else {
+            self.report_error("ELLIPSE", format!("'{}' is not a minor radius or point", tokens[2]), vec![]);
+            return;
+        };
+        self.commit_ellipse(c, m, minor);
+    }
+
+    fn cmd_spline(&mut self, rest: &str) {
+        let mut tokens = split_tokens(rest);
+        if tokens.is_empty() {
+            self.active_tool = Some(ActiveTool::Spline { pts: Vec::new() });
+            self.reset_tool_aids();
+            return;
+        }
+        let mut closed = false;
+        if tokens.len() >= 3 {
+            if let Some(last) = tokens.last() {
+                if last.eq_ignore_ascii_case("C") || last.eq_ignore_ascii_case("CLOSE") {
+                    closed = true;
+                    tokens.pop();
+                }
+            }
+        }
+        let Some(pts) = self.parse_points("SPLINE", &tokens) else { return };
+        self.finish_spline(pts, closed);
+    }
+
+    fn cmd_rect(&mut self, rest: &str) {
+        let tokens = split_tokens(rest);
+        if tokens.is_empty() {
+            self.active_tool = Some(ActiveTool::Rect { first: None });
+            self.reset_tool_aids();
+            return;
+        }
+        if tokens.len() != 2 {
+            self.report_error("RECTANG", "RECTANG expects two corners: RECTANG x1,y1 x2,y2", vec![]);
+            return;
+        }
+        let Some(pts) = self.parse_points("RECTANG", &tokens) else { return };
+        self.commit_rect(pts[0], pts[1]);
+    }
+
+    fn cmd_text(&mut self, rest: &str) {
+        if rest.trim().is_empty() {
+            self.active_tool = Some(ActiveTool::Text { pos: None, height: None });
+            self.reset_tool_aids();
+            return;
+        }
+        let mut it = rest.trim().splitn(2, char::is_whitespace);
+        let pos_tok = it.next().unwrap_or("");
+        let tail = it.next().unwrap_or("").trim();
+        let pos = match parse_point_input(pos_tok, None, None) {
+            Ok(p) => p,
+            Err(e) => {
+                self.report_error("TEXT", e, vec![]);
+                return;
+            }
+        };
+        if tail.is_empty() {
+            self.report_error("TEXT", "TEXT expects text after the insertion point", vec![]);
+            return;
+        }
+        let tail_tokens: Vec<&str> = tail.split_whitespace().collect();
+        let mut height = DEFAULT_TEXT_HEIGHT_MM;
+        let mut text_start = 0;
+        if tail_tokens.len() >= 2 {
+            if let Ok(h) = tail_tokens[0].parse::<f64>() {
+                if h.is_finite() && h > 0.0 && mm_to_um(h) > 0 {
+                    height = h;
+                    text_start = 1;
+                }
+            }
+        }
+        // Preserve the original spacing of the text portion when no height token was consumed.
+        let text = if text_start == 1 {
+            tail_tokens[1..].join(" ")
+        } else {
+            // If the first token was a number-like text and there are no more tokens, keep it as text.
+            if tail_tokens.len() == 1 && tail_tokens[0].parse::<f64>().is_ok() {
+                tail_tokens.join(" ")
+            } else {
+                tail_tokens.join(" ")
+            }
+        };
+        let height_um = mm_to_um(height);
+        if text.is_empty() || height_um <= 0 {
+            self.report_error("TEXT", "text string or height is empty", vec![]);
+            return;
+        }
+        let cmds = vec![(
+            "drawing.text.create".into(),
+            json!({"layer": self.current_layer, "position_um": [mm_to_um(pos.x), mm_to_um(pos.y)], "height_um": height_um, "rotation_mdeg": 0, "text": text}),
+        )];
+        self.apply_edit("TEXT", cmds, None, "TEXT: {ids} added");
+    }
+
+    fn cmd_move_copy(&mut self, name: &'static str, rest: &str) {
+        let is_copy = name == "COPY";
+        let tokens = split_tokens(rest);
+        if tokens.is_empty() {
+            self.start_tool(name);
+            self.reset_tool_aids();
+            return;
+        }
+        if tokens.len() != 1 {
+            self.report_error(name, format!("{name} expects one displacement: {name} dx,dy (or @dx,dy), or run {name} with no arguments"), vec![]);
+            return;
+        }
+        if self.selection.is_empty() {
+            self.report_error(name, "nothing is selected — select objects first (click, window, or SELECT kind:...)", vec![]);
+            return;
+        }
+        let delta = match parse_point_input(tokens[0], Some(Pt::new(0.0, 0.0)), None) {
+            Ok(p) => p,
+            Err(e) => {
+                self.report_error(name, e, vec![]);
+                return;
+            }
+        };
+        let dx = delta.x;
+        let dy = delta.y;
+        if dx.abs() < 1e-9 && dy.abs() < 1e-9 {
+            self.report_error(name, "displacement is zero", vec![]);
+            return;
+        }
+        let backend = if is_copy { "drawing.copy" } else { "drawing.move" };
+        let ids = self.selection.clone();
+        let cmds: Vec<(String, Value)> = ids
+            .iter()
+            .map(|id| (backend.to_string(), json!({"id": id, "dx_um": mm_to_um(dx), "dy_um": mm_to_um(dy)})))
+            .collect();
+        let template = format!("{name}: {{ids}} {} by ({:.3}, {:.3}) mm", if is_copy { "copied" } else { "moved" }, dx, dy);
+        let sel_after = if is_copy { None } else { Some(ids) };
+        self.apply_edit(name, cmds, sel_after, &template);
+    }
+
+    fn cmd_rotate(&mut self, rest: &str) {
+        let tokens = split_tokens(rest);
+        if tokens.is_empty() {
+            self.start_tool("ROTATE");
+            self.reset_tool_aids();
+            return;
+        }
+        if self.selection.is_empty() {
+            self.report_error("ROTATE", "nothing is selected — select objects first", vec![]);
+            return;
+        }
+        let angle: f64 = match tokens[0].parse::<f64>() {
+            Ok(a) if a.is_finite() => a,
+            _ => {
+                self.report_error("ROTATE", format!("'{}' is not an angle in degrees", tokens[0]), vec![]);
+                return;
+            }
+        };
+        let base = if tokens.len() >= 2 {
+            match parse_point_input(tokens[1], None, None) {
+                Ok(p) => p,
+                Err(e) => {
+                    self.report_error("ROTATE", e, vec![]);
+                    return;
+                }
+            }
+        } else {
+            match self.plan.selection_bounds(&self.selection) {
+                Some((a, b)) => Pt::new((a.x + b.x) * 0.5, (a.y + b.y) * 0.5),
+                None => Pt::new(0.0, 0.0),
+            }
+        };
+        let ids = self.selection.clone();
+        let cmds: Vec<(String, Value)> = ids
+            .iter()
+            .map(|id| ("drawing.rotate".to_string(), json!({"id": id, "center_um": [mm_to_um(base.x), mm_to_um(base.y)], "angle_mdeg": mdeg_signed(angle)})))
+            .collect();
+        let template = format!("ROTATE: {{ids}} rotated by {angle:.3}° about ({}, {})", fmt_mm(base.x), fmt_mm(base.y));
+        self.apply_edit("ROTATE", cmds, Some(ids), &template);
+    }
+
+    fn cmd_erase(&mut self, rest: &str) {
+        let tokens = split_tokens(rest);
+        if tokens.is_empty() {
+            if self.selection.is_empty() {
+                self.active_tool = Some(ActiveTool::ErasePick);
+                self.reset_tool_aids();
+            } else {
+                let ids = self.selection.clone();
+                self.erase_ids(ids);
+            }
+            return;
+        }
+        let mut ids = Vec::new();
+        for t in tokens {
+            match self.plan.entity(t) {
+                Some(e) => ids.push(e.id.clone()),
+                None => {
+                    self.report_error("ERASE", format!("no entity '{t}' in this plan"), vec![t.to_string()]);
+                    return;
+                }
+            }
+        }
+        self.erase_ids(ids);
+    }
+
+    fn cmd_trim(&mut self, rest: &str) {
+        let tokens = split_tokens(rest);
+        if tokens.is_empty() {
+            self.active_tool = Some(ActiveTool::Trim { cutter: None });
+            self.reset_tool_aids();
+            return;
+        }
+        if tokens.len() != 3 {
+            self.report_error("TRIM", "TRIM expects: target_id cutter_id pickx,picky", vec![]);
+            return;
+        }
+        let pick = match parse_point_input(tokens[2], None, None) {
+            Ok(p) => p,
+            Err(e) => {
+                self.report_error("TRIM", e, vec![]);
+                return;
+            }
+        };
+        let cmds = vec![(
+            "drawing.trim".into(),
+            json!({"target_id": tokens[0], "cutter_id": tokens[1], "pick_um": [mm_to_um(pick.x), mm_to_um(pick.y)]}),
+        )];
+        self.apply_edit("TRIM", cmds, None, "TRIM: {ids}");
+    }
+
+    fn cmd_extend(&mut self, rest: &str) {
+        let tokens = split_tokens(rest);
+        if tokens.is_empty() {
+            self.active_tool = Some(ActiveTool::Extend { boundary: None });
+            self.reset_tool_aids();
+            return;
+        }
+        if tokens.len() != 3 {
+            self.report_error("EXTEND", "EXTEND expects: id boundary_id pickx,picky", vec![]);
+            return;
+        }
+        let pick = match parse_point_input(tokens[2], None, None) {
+            Ok(p) => p,
+            Err(e) => {
+                self.report_error("EXTEND", e, vec![]);
+                return;
+            }
+        };
+        let cmds = vec![(
+            "drawing.extend".into(),
+            json!({"id": tokens[0], "boundary_id": tokens[1], "pick_um": [mm_to_um(pick.x), mm_to_um(pick.y)]}),
+        )];
+        self.apply_edit("EXTEND", cmds, None, "EXTEND: {ids}");
+    }
+
+    fn cmd_offset(&mut self, rest: &str) {
+        let tokens = split_tokens(rest);
+        if tokens.is_empty() {
+            self.active_tool = Some(ActiveTool::Offset { distance: None, target: None });
+            self.reset_tool_aids();
+            return;
+        }
+        if tokens.len() != 3 {
+            self.report_error("OFFSET", "OFFSET expects: distance id left|right", vec![]);
+            return;
+        }
+        let d: f64 = match tokens[0].parse::<f64>() {
+            Ok(d) if d.is_finite() && d > 0.0 => d,
+            _ => {
+                self.report_error("OFFSET", format!("'{}' is not a positive distance", tokens[0]), vec![]);
+                return;
+            }
+        };
+        let side = match tokens[2].to_ascii_lowercase().as_str() {
+            "l" | "left" => "left",
+            "r" | "right" => "right",
+            _ => {
+                self.report_error("OFFSET", "side must be left or right", vec![]);
+                return;
+            }
+        };
+        if self.plan.entity(tokens[1]).is_none() {
+            self.report_error("OFFSET", format!("no entity '{}' in this plan", tokens[1]), vec![tokens[1].to_string()]);
+            return;
+        }
+        let cmds = vec![("drawing.offset".into(), json!({"id": tokens[1], "distance_um": mm_to_um(d), "side": side}))];
+        let template = format!("OFFSET: {{ids}} created ({d:.3} mm {side} of {})", tokens[1]);
+        self.apply_edit("OFFSET", cmds, None, &template);
+    }
+
+    fn zoom_center(&mut self, factor: f64) {
+        let Some(v) = self.viewport else {
+            self.echo("ZOOM: viewport not measured yet.", Tone::Error);
+            return;
+        };
+        let (cx_, cy_) = v.centre();
+        self.camera.zoom_at(factor, cx_ as f32, cy_ as f32, &v);
+        self.echo(format!("ZOOM: {} ({})", if factor > 1.0 { "in" } else { "out" }, self.camera.scale_label()), Tone::Info);
+    }
+
+    fn cmd_zoom(&mut self, rest: &str) {
+        let arg = rest.trim().to_ascii_uppercase();
+        match arg.as_str() {
+            "" | "E" | "EXTENTS" | "EXTENT" | "ALL" => {
+                if self.fit_camera() {
+                    self.echo(format!("ZOOM: extents ({})", self.camera.scale_label()), Tone::Info);
+                } else {
+                    self.echo("ZOOM: viewport not measured yet.", Tone::Error);
+                }
+            }
+            "IN" | "I" => self.zoom_center(1.25),
+            "OUT" | "O" => self.zoom_center(0.8),
+            other => match other.parse::<f64>() {
+                Ok(f) if f.is_finite() && f > 0.0 => self.zoom_center(f),
+                _ => self.report_error("ZOOM", "ZOOM expects E, IN, OUT or a positive factor", vec![]),
+            },
+        }
+    }
+
+    fn cmd_select(&mut self, rest: &str) {
+        if rest.trim().is_empty() {
+            self.selection.clear();
+            self.echo("SELECT: cleared.", Tone::Normal);
+            return;
+        }
+        let tokens = split_tokens(rest);
+        let mut ids = Vec::new();
+        let mut err: Option<String> = None;
+        // A single selector may be "layer:walls" or "kind:line"; multiple plain ids are allowed.
+        if tokens.len() == 1 {
+            match self.plan.select_by(tokens[0]) {
+                Ok(v) => ids = v,
+                Err(e) => err = Some(e),
+            }
+        } else {
+            for t in &tokens {
+                match self.plan.select_by(t) {
+                    Ok(v) => {
+                        for id in v {
+                            if !ids.contains(&id) {
+                                ids.push(id);
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        err = Some(e);
+                        break;
+                    }
+                }
+            }
+        }
+        match err {
+            Some(e) => self.report_error("SELECT", e, vec![]),
+            None => {
+                let n = ids.len();
+                self.selection = ids;
+                self.echo(format!("SELECT: {n} object(s) selected — grips visible, Esc clears"), Tone::Info);
+            }
+        }
+    }
+
+    fn cmd_layer(&mut self, rest: &str, cx: &mut Context<Self>) {
+        let tokens = split_tokens(rest);
+        if tokens.is_empty() || tokens[0].eq_ignore_ascii_case("LIST") {
+            let mut lines = Vec::new();
+            for l in &self.plan.layers {
+                let cur = if l.name == self.current_layer { " [current]" } else { "" };
+                lines.push(format!(
+                    "{} · {} entities · {} · {}{}",
+                    l.name,
+                    self.plan.layer_entity_count(&l.name),
+                    hex_string(l.color),
+                    if l.visible { "on" } else { "off" },
+                    if l.locked { " · locked" } else { "" }
+                ));
+                let _ = cur;
+            }
+            self.clean_screen = false;
+            self.open_layers = true;
+            self.echo(format!("LAYER: current = {} — {}", self.current_layer, lines.join(" | ")), Tone::Info);
+            return;
+        }
+        let sub = tokens[0].to_ascii_uppercase();
+        match sub.as_str() {
+            "NEW" | "CREATE" => {
+                if tokens.len() < 2 {
+                    self.report_error("LAYER", "LAYER NEW needs a layer name", vec![]);
+                    return;
+                }
+                let name = tokens[1];
+                if self.plan.layer(name).is_some() {
+                    self.report_error("LAYER", format!("layer '{name}' already exists"), vec![]);
+                    return;
+                }
+                let mut args = json!({"name": name});
+                let mut idx = 2;
+                if let Some(tok) = tokens.get(idx) {
+                    if let Some(c) = parse_hex(tok) {
+                        args["color"] = json!(format!("#{:06X}", c));
+                        idx += 1;
+                    }
+                }
+                if let Some(tok) = tokens.get(idx) {
+                    if let Ok(lw) = tok.parse::<f64>() {
+                        if lw.is_finite() && (0.0..=10.0).contains(&lw) {
+                            args["lineweight_mm"] = json!(lw);
+                            idx += 1;
+                        }
+                    }
+                }
+                if let Some(tok) = tokens.get(idx) {
+                    let lt = tok.to_ascii_lowercase();
+                    if ["continuous", "dashed", "center", "hidden", "dotted"].contains(&lt.as_str()) {
+                        args["linetype"] = json!(lt);
+                    }
+                }
+                if self.apply_edit("LAYER NEW", vec![("layer.create".into(), args)], Some(self.selection.clone()), "LAYER: {ids}").is_some() {
+                    self.current_layer = name.to_string();
+                    self.open_layers = true;
+                    self.echo(format!("LAYER: '{name}' created and made current for drawing"), Tone::Info);
+                }
+            }
+            "SET" | "ON" | "OFF" | "LOCK" | "UNLOCK" => {
+                if tokens.len() < 2 {
+                    self.report_error("LAYER", format!("LAYER {sub} needs a layer name"), vec![]);
+                    return;
+                }
+                let name = tokens[1];
+                if self.plan.layer(name).is_none() {
+                    self.report_error("LAYER", format!("layer '{name}' does not exist"), vec![]);
+                    return;
+                }
+                let mut args = json!({"name": name});
+                match sub.as_str() {
+                    "ON" => { args["visible"] = json!(true); }
+                    "OFF" => { args["visible"] = json!(false); }
+                    "LOCK" => { args["locked"] = json!(true); }
+                    "UNLOCK" => { args["locked"] = json!(false); }
+                    _ => {
+                        for tok in &tokens[2..] {
+                            let Some((k, v)) = tok.split_once('=') else {
+                                self.report_error("LAYER", format!("expected key=value — got '{tok}' (color, lineweight_mm, linetype, visible, locked)"), vec![]);
+                                return;
+                            };
+                            match k.to_ascii_lowercase().as_str() {
+                                "color" => match parse_hex(v) {
+                                    Some(c) => args["color"] = json!(format!("#{:06X}", c)),
+                                    None => {
+                                        self.report_error("LAYER", format!("'{v}' is not a #RRGGBB colour"), vec![]);
+                                        return;
+                                    }
+                                },
+                                "lineweight_mm" | "lw" | "lineweight" => match v.parse::<f64>() {
+                                    Ok(lw) if (0.0..=10.0).contains(&lw) => args["lineweight_mm"] = json!(lw),
+                                    _ => {
+                                        self.report_error("LAYER", format!("'{v}' is not a lineweight between 0 and 10 mm"), vec![]);
+                                        return;
+                                    }
+                                },
+                                "linetype" => {
+                                    let lt = v.to_ascii_lowercase();
+                                    if !["continuous", "dashed", "center", "hidden", "dotted"].contains(&lt.as_str()) {
+                                        self.report_error("LAYER", "linetype must be continuous, dashed, center, hidden or dotted", vec![]);
+                                        return;
+                                    }
+                                    args["linetype"] = json!(lt);
+                                }
+                                "visible" | "on" => args["visible"] = json!(v != "0" && !v.eq_ignore_ascii_case("false") && !v.eq_ignore_ascii_case("off")),
+                                "locked" | "lock" => args["locked"] = json!(v != "0" && !v.eq_ignore_ascii_case("false") && !v.eq_ignore_ascii_case("off")),
+                                other => {
+                                    self.report_error("LAYER", format!("unknown layer field '{other}'"), vec![]);
+                                    return;
+                                }
+                            }
+                        }
+                        if tokens.len() < 3 {
+                            self.report_error("LAYER", "LAYER SET needs at least one key=value field", vec![]);
+                            return;
+                        }
+                    }
+                }
+                let tpl = format!("LAYER: {name} updated");
+                if self.apply_edit("LAYER", vec![("layer.set".into(), args)], Some(self.selection.clone()), &tpl).is_some() {
+                    self.open_layers = true;
+                }
+            }
+            other => self.report_error("LAYER", format!("unknown LAYER option '{other}' — use list, new, set, on, off, lock, unlock"), vec![]),
+        }
+        let _ = cx;
+    }
+
+    fn cmd_accept(&mut self, rest: &str) {
+        let tokens = split_tokens(rest);
+        let proposed = self.plan.proposed_entities();
+        if tokens.is_empty() || (tokens.len() == 1 && tokens[0].eq_ignore_ascii_case("all")) {
+            if proposed.is_empty() {
+                self.echo("ACCEPT: no proposed entities in this plan — nothing to confirm.", Tone::Normal);
+                return;
+            }
+            self.accept_ids(Vec::new(), true);
+            return;
+        }
+        let mut ids = Vec::new();
+        for t in tokens {
+            match self.plan.entity(t) {
+                Some(e) if e.is_proposed() => ids.push(e.id.clone()),
+                Some(_) => {
+                    self.report_error("ACCEPT", format!("entity '{t}' is already confirmed, not PROPOSED"), vec![t.to_string()]);
+                    return;
+                }
+                None => {
+                    self.report_error("ACCEPT", format!("no entity '{t}' in this plan"), vec![t.to_string()]);
+                    return;
+                }
+            }
+        }
+        self.accept_ids(ids, false);
+    }
+
+    fn cmd_theme(&mut self, rest: &str, cx: &mut Context<Self>) {
+        let mode = match rest.trim().to_ascii_lowercase().as_str() {
+            "" | "toggle" => self.theme.mode.toggle(),
+            other => match ThemeMode::parse(other) {
+                Some(m) => m,
+                None => {
+                    self.report_error("THEME", "THEME expects dark, light or toggle", vec![]);
+                    return;
+                }
+            },
+        };
+        self.theme = Theme::for_mode(mode);
+        self.echo(format!("THEME: {} {} (tokens from DESIGN.md)", mode.label(), match mode { ThemeMode::Dark => "dark", ThemeMode::Light => "light" }), Tone::Info);
+        let _ = cx;
+    }
+
+    fn cmd_toggle(&mut self, rest: &str, kind: ToggleKind, cx: &mut Context<Self>) {
+        let current = self.toggle_value(kind);
+        let want = match parse_bool_arg(rest, current) {
+            Ok(b) => b,
+            Err(e) => {
+                self.report_error(toggle_name(kind), e, vec![]);
+                return;
+            }
+        };
+        self.set_toggle(kind, want);
+        self.echo(format!("{}: {}", toggle_name(kind), if want { "on" } else { "off" }), Tone::Info);
+        let _ = cx;
+    }
+
+    fn cmd_polar(&mut self, rest: &str, _cx: &mut Context<Self>) {
+        let tokens = split_tokens(rest);
+        if tokens.is_empty() {
+            self.polar = !self.polar;
+            self.echo(format!("POLAR: {} ({}° tracking)", if self.polar { "on" } else { "off" }, self.polar_step), Tone::Info);
+            return;
+        }
+        // Optional ON/OFF/TOGGLE first, then optional 15/30/45/90 preset.
+        let mut idx = 0;
+        let first = tokens[0].to_ascii_lowercase();
+        if ["on", "off", "toggle", "1", "0", "true", "false"].contains(&first.as_str()) {
+            match parse_bool_arg(&first, self.polar) {
+                Ok(b) => self.polar = b,
+                Err(e) => {
+                    self.report_error("POLAR", e, vec![]);
+                    return;
+                }
+            }
+            idx = 1;
+        }
+        if let Some(tok) = tokens.get(idx) {
+            match tok.trim_end_matches('°').parse::<f64>() {
+                Ok(step) if [15.0, 30.0, 45.0, 90.0].contains(&step) => {
+                    self.polar_step = step;
+                    self.polar = true;
+                }
+                _ => {
+                    self.report_error("POLAR", "POLAR presets are 15, 30, 45 or 90 degrees", vec![]);
+                    return;
+                }
+            }
+        }
+        self.echo(format!("POLAR: {} ({}° tracking)", if self.polar { "on" } else { "off" }, self.polar_step), Tone::Info);
+    }
+
+    fn cmd_plot(&mut self, rest: &str, cx: &mut Context<Self>) {
+        // A path may contain spaces; only `--paper WxH` is a separate option. Surrounding
+        // double quotes are accepted and stripped.
+        let text = rest.trim();
+        let (out, paper): (Option<String>, Option<String>) = if text.is_empty() {
+            (None, None)
+        } else if let Some(pos) = text.find("--paper") {
+            let before = text[..pos].trim().trim_matches('"').trim().to_string();
+            let after_tokens = split_tokens(&text[pos + "--paper".len()..]);
+            let Some(pat) = after_tokens.first() else {
+                self.report_error("PLOT", "--paper needs WxH in millimetres, e.g. --paper 420x297", vec![]);
+                return;
+            };
+            (if before.is_empty() { None } else { Some(before) }, Some(pat.to_string()))
+        } else {
+            (Some(text.trim_matches('"').trim().to_string()), None)
+        };
+        self.plot_to_svg(out.as_deref(), paper.as_deref(), cx);
+    }
+
+    fn cmd_help(&mut self, rest: &str) {
+        if rest.trim().is_empty() {
+            let lines = commands::help_lines();
+            let n = commands::COMMANDS.len();
+            for l in lines {
+                self.echo(l, Tone::Normal);
+            }
+            self.history_open = true;
+            self.echo(format!("HELP: {n} commands and aliases listed in History (F2 closes)."), Tone::Info);
+        } else {
+            let token = rest.split_whitespace().next().unwrap_or("");
+            match commands::resolve(token) {
+                Some(c) => self.echo(commands::help_for(c), Tone::Info),
+                None => self.report_error("HELP", format!("unknown command '{token}'"), vec![]),
+            }
+        }
+    }
+
+    fn reset_tool_aids(&mut self) {
+        self.snapped = None;
+        self.polar_guide = None;
+        self.tracking_guides.clear();
+        self.tracking_points.clear();
+        self.cycle_picker = None;
+        self.marquee = None;
+    }
+
+    // ---------------------------------------------------------- UI action hub ----
+
+    fn toggle_value(&self, kind: ToggleKind) -> bool {
+        match kind {
+            ToggleKind::Grid => self.show_grid,
+            ToggleKind::Snap => self.snap,
+            ToggleKind::Ortho => self.ortho,
+            ToggleKind::Polar => self.polar,
+            ToggleKind::Osnap => self.osnap,
+            ToggleKind::Otrack => self.otrack,
+            ToggleKind::Dyn => self.dyn_input,
+            ToggleKind::Lineweight => self.lineweights,
+            ToggleKind::Cycle => self.sel_cycle,
+            ToggleKind::Isolate => self.isolate_proposed,
+        }
+    }
+
+    fn set_toggle(&mut self, kind: ToggleKind, want: bool) {
+        match kind {
+            ToggleKind::Grid => self.show_grid = want,
+            ToggleKind::Snap => self.snap = want,
+            ToggleKind::Ortho => self.ortho = want,
+            ToggleKind::Polar => self.polar = want,
+            ToggleKind::Osnap => self.osnap = want,
+            ToggleKind::Otrack => {
+                self.otrack = want;
+                if !want {
+                    self.tracking_guides.clear();
+                }
+            }
+            ToggleKind::Dyn => self.dyn_input = want,
+            ToggleKind::Lineweight => self.lineweights = want,
+            ToggleKind::Cycle => self.sel_cycle = want,
+            ToggleKind::Isolate => self.isolate_proposed = want,
+        }
+    }
+
+    fn ui_toggle(&mut self, kind: ToggleKind, cx: &mut Context<Self>) {
+        let want = !self.toggle_value(kind);
+        self.set_toggle(kind, want);
+        self.echo(format!("{}: {}", toggle_name(kind), if want { "on" } else { "off" }), Tone::Info);
+        if kind == ToggleKind::Dyn {
+            // reflect in the dynamic-input overlay immediately
+            cx.notify();
+        }
+        self.refresh(cx);
+    }
+
+    fn set_theme(&mut self, mode: ThemeMode, cx: &mut Context<Self>) {
+        self.theme = Theme::for_mode(mode);
+        self.echo(format!("THEME: {} {} — tokens from DESIGN.md", mode.label(), match mode { ThemeMode::Dark => "dark", ThemeMode::Light => "light" }), Tone::Info);
+        self.refresh(cx);
+    }
+
+    fn set_view_mode(&mut self, mode: ViewMode, cx: &mut Context<Self>) {
+        if self.view_mode == mode {
+            return;
+        }
+        self.view_mode = mode;
+        self.camera_fitted = false;
+        self.fit_camera();
+        self.echo(
+            match mode {
+                ViewMode::Model => format!("MODEL: true-size model space ({})", self.camera.scale_label()),
+                ViewMode::Paper => format!("PAPER: sheet {} × {} mm — geometry at paper coordinates", fmt_mm(self.plan.paper_w_mm), fmt_mm(self.plan.paper_h_mm)),
+            },
+            Tone::Info,
+        );
+        self.refresh(cx);
+    }
+
+    fn ui_save(&mut self, cx: &mut Context<Self>) {
+        if let Some(p) = self.doc_path.clone() {
+            self.save_to(&p, cx);
+        } else {
+            self.ui_save_as_dialog(cx);
+        }
+    }
+
+    fn ui_save_as_dialog(&mut self, cx: &mut Context<Self>) {
+        let dir = self
+            .doc_path
+            .as_ref()
+            .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+            .or_else(|| std::env::current_dir().ok())
+            .unwrap_or_else(|| self.core.work_dir.clone());
+        let suggested = self
+            .doc_path
+            .as_ref()
+            .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
+            .unwrap_or_else(|| format!("{}.scarpa", sanitize_stem(&self.plan.name)));
+        let rx = cx.prompt_for_new_path(&dir, Some(&suggested));
+        cx.spawn(async move |this: gpui::WeakEntity<Shell>, cx: &mut AsyncApp| {
+            match rx.await {
+                Ok(Ok(Some(path))) => {
+                    let _ = this.update(cx, |this, cx| this.save_to(&path, cx));
+                }
+                Ok(Ok(None)) => {}
+                Ok(Err(e)) => {
+                    let _ = this.update(cx, |this, cx| {
+                        this.echo(format!("SAVE: dialog failed ({e}) — type SAVE path\\plan.scarpa instead."), Tone::Error);
+                        this.refresh(cx);
+                    });
+                }
+                Err(_) => {}
+            }
+        })
+        .detach();
+    }
+
+    fn ui_open_dialog(&mut self, cx: &mut Context<Self>) {
+        let start_dir = self
+            .doc_path
+            .as_ref()
+            .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+            .or_else(|| std::env::current_dir().ok());
+        let _ = start_dir;
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Open .scarpa plan".into()),
+        });
+        cx.spawn(async move |this: gpui::WeakEntity<Shell>, cx: &mut AsyncApp| {
+            match rx.await {
+                Ok(Ok(Some(paths))) => {
+                    if let Some(path) = paths.into_iter().next() {
+                        let _ = this.update(cx, |this, cx| this.open_plan_path(&path, cx));
+                    }
+                }
+                Ok(Ok(None)) => {}
+                Ok(Err(e)) => {
+                    let _ = this.update(cx, |this, cx| {
+                        this.echo(format!("OPEN: dialog failed ({e}) — type OPEN path\\plan.scarpa instead."), Tone::Error);
+                        this.refresh(cx);
+                    });
+                }
+                Err(_) => {}
+            }
+        })
+        .detach();
+    }
+
+    fn inbox_row_click(&mut self, seq: u64, cx: &mut Context<Self>) {
+        let Some(entry) = self.inbox.iter().find(|e| e.seq == seq).cloned() else { return };
+        let existing: Vec<String> = entry.affected.iter().filter(|id| self.plan.entity(id).is_some()).cloned().collect();
+        if existing.is_empty() {
+            self.echo(format!("Inbox #{}: no plan entity to highlight for this item.", entry.seq), Tone::Normal);
+        } else {
+            self.selection = existing.clone();
+            if let Some((mn, mx)) = self.plan.selection_bounds(&existing) {
+                center_on_bounds(&mut self.camera, mn, mx);
+            }
+            self.echo(format!("Inbox #{}: highlighted {} — grips and primary outline show the target.", entry.seq, existing.join(", ")), Tone::Info);
+        }
+        self.refresh(cx);
+    }
+
+    fn on_ui(&mut self, action: UiAction, cx: &mut Context<Self>) {
+        match action {
+            UiAction::New => self.new_blank(cx),
+            UiAction::OpenDialog => self.ui_open_dialog(cx),
+            UiAction::Save => self.ui_save(cx),
+            UiAction::SaveAs => self.ui_save_as_dialog(cx),
+            UiAction::Plot => self.plot_to_svg(None, None, cx),
+            UiAction::Undo => self.do_undo(cx),
+            UiAction::Redo => self.do_redo(cx),
+            UiAction::ThemeToggle => {
+                let m = self.theme.mode.toggle();
+                self.set_theme(m, cx);
+            }
+            UiAction::SetTab(tab) => {
+                self.ribbon_tab = tab;
+                if self.clean_screen {
+                    self.clean_screen = false;
+                }
+                self.refresh(cx);
+            }
+            UiAction::RunCmd(name) => {
+                // Ribbon tool buttons use the same typed command path the agent/human share.
+                match name {
+                    "LINE" | "PLINE" | "ARC" | "CIRCLE" | "ELLIPSE" | "SPLINE" | "RECTANG" | "TEXT" | "PAN" => {
+                        self.start_tool(name);
+                    }
+                    _ => self.execute_command_line(name, cx),
+                }
+                self.refresh(cx);
+            }
+            UiAction::ZoomExtents => {
+                if self.fit_camera() {
+                    self.echo(format!("ZOOM: extents ({})", self.camera.scale_label()), Tone::Info);
+                }
+                self.refresh(cx);
+            }
+            UiAction::ZoomIn => {
+                self.zoom_center(1.25);
+                self.refresh(cx);
+            }
+            UiAction::ZoomOut => {
+                self.zoom_center(0.8);
+                self.refresh(cx);
+            }
+            UiAction::Toggle(kind) => self.ui_toggle(kind, cx),
+            UiAction::PolarStep(step) => {
+                self.polar_step = step;
+                self.polar = true;
+                self.echo(format!("POLAR: on — {step:.0}° tracking"), Tone::Info);
+                self.refresh(cx);
+            }
+            UiAction::SetViewMode(mode) => self.set_view_mode(mode, cx),
+            UiAction::Palette(kind) => {
+                if self.clean_screen {
+                    self.clean_screen = false;
+                }
+                match kind {
+                    PaletteKind::Properties => self.open_properties = !self.open_properties,
+                    PaletteKind::Layers => self.open_layers = !self.open_layers,
+                    PaletteKind::Proposals => self.open_proposals = !self.open_proposals,
+                    PaletteKind::Inbox => self.open_inbox = !self.open_inbox,
+                }
+                self.refresh(cx);
+            }
+            UiAction::HistoryToggle => {
+                self.history_open = !self.history_open;
+                self.refresh(cx);
+            }
+            UiAction::RegisterToggle => {
+                self.register_popup = !self.register_popup;
+                self.refresh(cx);
+            }
+            UiAction::InboxAck(seq) => {
+                self.inbox.retain(|e| e.seq != seq);
+                self.refresh(cx);
+            }
+            UiAction::InboxClear => {
+                let n = self.inbox.len();
+                self.inbox.clear();
+                self.echo(format!("INBOX: {n} item(s) cleared after review."), Tone::Info);
+                self.refresh(cx);
+            }
+            UiAction::InboxFilter(f) => {
+                self.inbox_filter = f;
+                self.refresh(cx);
+            }
+            UiAction::InboxRow(seq) => self.inbox_row_click(seq, cx),
+            UiAction::LayerCurrent(name) => {
+                if self.plan.layer(&name).is_some() {
+                    self.current_layer = name.clone();
+                    self.echo(format!("LAYER: current = {name} (new geometry is drawn on it)"), Tone::Info);
+                }
+                self.refresh(cx);
+            }
+            UiAction::LayerToggleVisible(name) => {
+                if let Some(l) = self.plan.layer(&name).cloned() {
+                    let msg_dummy = String::new();
+                    let _ = msg_dummy;
+                    if !self.core.supports("layer.set") {
+                        self.report_error("LAYER", self.core.missing_message("layer.set"), vec![]);
+                    } else {
+                        let args = json!({"name": name, "visible": !l.visible});
+                        let tpl = format!("LAYER: {name} {}", if l.visible { "turned off (hidden)" } else { "turned on" });
+                        self.apply_edit("LAYER", vec![("layer.set".into(), args)], Some(self.selection.clone()), &tpl);
+                    }
+                }
+                self.refresh(cx);
+            }
+            UiAction::LayerToggleLocked(name) => {
+                if let Some(l) = self.plan.layer(&name).cloned() {
+                    if !self.core.supports("layer.set") {
+                        self.report_error("LAYER", self.core.missing_message("layer.set"), vec![]);
+                    } else {
+                        let args = json!({"name": name, "locked": !l.locked});
+                        let tpl = format!("LAYER: {name} {}", if l.locked { "unlocked" } else { "locked" });
+                        self.apply_edit("LAYER", vec![("layer.set".into(), args)], Some(self.selection.clone()), &tpl);
+                    }
+                }
+                self.refresh(cx);
+            }
+            UiAction::SelectEntity(id) => {
+                if self.plan.entity(&id).is_some() {
+                    self.selection = vec![id.clone()];
+                    self.echo(format!("SELECT: {id} (from palette) — grips visible"), Tone::Info);
+                }
+                self.refresh(cx);
+            }
+            UiAction::ZoomEntity(id) => {
+                if let Some(e) = self.plan.entity(&id) {
+                    let (mn, mx) = crate::model::entity_aabb(e);
+                    self.selection = vec![id.clone()];
+                    center_on_bounds(&mut self.camera, mn, mx);
+                    self.echo(format!("SELECT: {id} — view centred on its extent"), Tone::Info);
+                }
+                self.refresh(cx);
+            }
+            UiAction::AcceptOne(id) => {
+                self.accept_ids(vec![id], false);
+                self.refresh(cx);
+            }
+            UiAction::AcceptAll => {
+                self.cmd_accept("all");
+                self.refresh(cx);
+            }
+            UiAction::CyclePick(id) => {
+                self.cycle_picker = None;
+                if self.plan.entity(&id).is_some() {
+                    self.selection = vec![id.clone()];
+                    self.echo(format!("SELECT: {id} (selection cycling)"), Tone::Info);
+                }
+                self.refresh(cx);
+            }
+            UiAction::CopyRegister => {
+                let line = self.report.register.full_line();
+                cx.write_to_clipboard(ClipboardItem::new_string(line.clone()));
+                self.echo(format!("REGISTER copied to clipboard: {line}"), Tone::Success);
+                self.refresh(cx);
+            }
+            UiAction::CleanToggle => {
+                self.clean_screen = !self.clean_screen;
+                self.echo(format!("CLEAN SCREEN: {}", if self.clean_screen { "on — ribbon and palettes hidden" } else { "off" }), Tone::Info);
+                self.refresh(cx);
+            }
+        }
+        if let Some(i) = self.kb_focus {
+            let len = focus_items(self.clean_screen).len();
+            self.kb_focus = if len == 0 { None } else { Some(i.min(len - 1)) };
+        }
+    }
+
+    // --------------------------------------------------- pointer / wheel / keys ----
+
+    fn cursor_opts(&self, shift_held: bool) -> CursorOpts {
+        let effective_ortho = self.ortho != shift_held;
+        CursorOpts {
+            osnap: self.osnap,
+            snap: self.snap,
+            ortho: effective_ortho,
+            polar: self.polar && !effective_ortho,
+            polar_step_deg: self.polar_step,
+            otrack: self.otrack,
+            grid_step: self.camera.adaptive_step(10.0),
+            snap_tol: SNAP_RADIUS_PX / self.camera.px_per_mm,
+            align_tol: ALIGN_RADIUS_PX / self.camera.px_per_mm,
+        }
+    }
+
+    fn update_pointer_at(&mut self, pos: Point<Pixels>, shift_held: bool) {
+        let Some(v) = self.viewport else {
+            self.pointer = Some(pos);
+            return;
+        };
+        self.pointer = Some(pos);
+        let sx = pos.x.as_f32();
+        let sy = pos.y.as_f32();
+        let raw = self.camera.screen_to_world(sx, sy, &v);
+        let needs_point = self.tool_needs_point();
+        if needs_point {
+            let base = self.tool_base();
+            let opts = self.cursor_opts(shift_held);
+            let tracking = self.tracking_points.clone();
+            let state: CursorState = drafting::resolve_cursor(&self.plan, raw, base, &tracking, &opts);
+            self.pointer_world = Some(state.point);
+            self.snapped = state.snap.clone();
+            self.polar_guide = state.polar_guide.clone();
+            self.tracking_guides = state.tracking_guide.clone().into_iter().collect();
+            if let Some(s) = &state.snap {
+                if self.otrack && base.is_some() {
+                    let p = s.point;
+                    if !self.tracking_points.iter().any(|t| t.distance(p) < 1e-6) {
+                        self.tracking_points.push(p);
+                        if self.tracking_points.len() > 4 {
+                            self.tracking_points.remove(0);
+                        }
+                    }
+                }
+            }
+            self.hover = None;
+        } else {
+            self.pointer_world = Some(raw);
+            self.snapped = None;
+            self.polar_guide = None;
+            self.tracking_guides.clear();
+            // Hover only while idle or selecting objects for a modify command.
+            let hoverable = matches!(self.active_tool, None | Some(ActiveTool::SelectForModify { .. }));
+            self.hover = if hoverable {
+                let tol = PICK_RADIUS_PX / self.camera.px_per_mm;
+                self.plan.hit_test(raw, tol).map(|s| s.to_string())
+            } else {
+                None
+            };
+        }
+    }
+
+    fn on_mouse_move(&mut self, ev: &MouseMoveEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        self.shift_held = ev.modifiers.shift;
+        let pos = ev.position;
+        let Some(v) = self.viewport else {
+            self.pointer = Some(pos);
+            return;
+        };
+        if let Some(last) = self.pan_drag {
+            self.camera.pan_by_screen(pos.x.as_f32() - last.x.as_f32(), pos.y.as_f32() - last.y.as_f32());
+            self.pan_drag = Some(pos);
+            self.pointer = Some(pos);
+            let raw = self.camera.screen_to_world(pos.x.as_f32(), pos.y.as_f32(), &v);
+            self.pointer_world = Some(raw);
+            self.hover = None;
+            self.refresh(cx);
+            return;
+        }
+        if let Some(m) = &mut self.marquee {
+            m.current = pos;
+            let dx = pos.x.as_f32() - m.start.x.as_f32();
+            let dy = pos.y.as_f32() - m.start.y.as_f32();
+            if (dx * dx + dy * dy).sqrt() > 4.0 {
+                m.active = true;
+            }
+            self.pointer = Some(pos);
+            let raw = self.camera.screen_to_world(pos.x.as_f32(), pos.y.as_f32(), &v);
+            self.pointer_world = Some(raw);
+            self.hover = None;
+            self.refresh(cx);
+            return;
+        }
+        self.update_pointer_at(pos, self.shift_held);
+        self.refresh(cx);
+    }
+
+    fn on_mouse_down_left(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // Clicking the drawing keeps the command line as the typing surface.
+        let focus = self.command.read(cx).focus_handle().clone();
+        window.focus(&focus, cx);
+        let pos = ev.position;
+        let shift = ev.modifiers.shift;
+        self.update_pointer_at(pos, shift);
+        self.register_popup = false;
+        let Some(v) = self.viewport else { return };
+        let raw = self.camera.screen_to_world(pos.x.as_f32(), pos.y.as_f32(), &v);
+
+        if self.cycle_picker.is_some() {
+            self.cycle_picker = None;
+        }
+
+        match self.active_tool.clone() {
+            Some(ActiveTool::Pan) => {
+                self.pan_drag = Some(pos);
+                self.hover = None;
+            }
+            Some(ActiveTool::SelectForModify { .. }) => {
+                let tol = PICK_RADIUS_PX / self.camera.px_per_mm;
+                let cands = axis_select_candidates(&self.plan, raw, tol);
+                if let Some(id) = cands.first() {
+                    if shift {
+                        if let Some(i) = self.selection.iter().position(|s| s == id) {
+                            self.selection.remove(i);
+                        } else {
+                            self.selection.push(id.clone());
+                        }
+                    } else {
+                        self.selection = vec![id.clone()];
+                    }
+                    self.echo(format!("SELECT: {} object(s) selected — Enter confirms", self.selection.len()), Tone::Info);
+                }
+            }
+            Some(ActiveTool::ErasePick) | Some(ActiveTool::Trim { cutter: None }) | Some(ActiveTool::Extend { boundary: None }) => {
+                let tol = PICK_RADIUS_PX / self.camera.px_per_mm;
+                let pick_pt = raw;
+                match self.plan.hit_test(pick_pt, tol).map(|s| s.to_string()) {
+                    Some(id) => self.tool_pick_entity(id, pick_pt, cx),
+                    None => self.echo("No object under the pickbox — click closer to a stroke (Esc cancels).", Tone::Normal),
+                }
+            }
+            Some(ActiveTool::Trim { cutter: Some(_) }) | Some(ActiveTool::Extend { boundary: Some(_) }) => {
+                let tol = PICK_RADIUS_PX / self.camera.px_per_mm;
+                let pick_pt = raw;
+                match self.plan.hit_test(pick_pt, tol).map(|s| s.to_string()) {
+                    Some(id) => self.tool_pick_entity(id, pick_pt, cx),
+                    None => self.echo("No object under the pickbox — click closer to the object (Esc cancels).", Tone::Normal),
+                }
+            }
+            Some(ActiveTool::Offset { distance, target: None }) => {
+                let tol = PICK_RADIUS_PX / self.camera.px_per_mm;
+                match self.plan.hit_test(raw, tol).map(|s| s.to_string()) {
+                    Some(id) => self.tool_pick_entity(id, raw, cx),
+                    None => self.echo("No object under the pickbox — click the object to offset (Esc cancels).", Tone::Normal),
+                }
+            }
+            Some(ActiveTool::Offset { distance: Some(_), target: Some(_) }) => {
+                let pt = self.current_cursor().unwrap_or(raw);
+                self.tool_accept_point(pt, cx);
+            }
+            Some(ActiveTool::Text { pos: Some(_), .. }) => {
+                // Text height/string are typed; clicks are ignored so focus stays on the line.
+                self.echo("TEXT: type the height/string in the command line (Esc cancels).", Tone::Normal);
+            }
+            Some(_) if self.tool_needs_point() => {
+                let pt = self.current_cursor().unwrap_or(raw);
+                self.tool_accept_point(pt, cx);
+            }
+            Some(_) => {}
+            None => {
+                // Idle: defer click selection vs marquee until mouse-up/move.
+                self.marquee = Some(MarqueeState { start: pos, current: pos, active: false, additive: shift });
+            }
+        }
+        self.refresh(cx);
+    }
+
+    fn on_mouse_down_middle(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let focus = self.command.read(cx).focus_handle().clone();
+        window.focus(&focus, cx);
+        self.pan_drag = Some(ev.position);
+        self.pointer = Some(ev.position);
+        self.hover = None;
+        self.marquee = None;
+        self.register_popup = false;
+        self.refresh(cx);
+    }
+
+    fn finish_idle_click(&mut self, pos: Point<Pixels>, shift: bool, cx: &mut Context<Self>) {
+        let Some(v) = self.viewport else { return };
+        let raw = self.camera.screen_to_world(pos.x.as_f32(), pos.y.as_f32(), &v);
+        let tol = PICK_RADIUS_PX / self.camera.px_per_mm;
+        let cands: Vec<String> = self.plan.hit_candidates(raw, tol).into_iter().map(|e| e.id.clone()).collect();
+        if cands.is_empty() {
+            if !shift && !self.selection.is_empty() {
+                self.selection.clear();
+                self.echo("SELECT: cleared.", Tone::Normal);
+            }
+            self.cycle_picker = None;
+            return;
+        }
+        if cands.len() > 1 && self.sel_cycle && !shift {
+            self.cycle_picker = Some(CyclePicker { x: pos.x.as_f32(), y: pos.y.as_f32(), ids: cands.clone() });
+            self.echo(format!("SELECT: {} overlapping objects — choose one from the selection cycling list.", cands.len()), Tone::Info);
+            return;
+        }
+        let id = cands[0].clone();
+        if shift {
+            if let Some(i) = self.selection.iter().position(|s| *s == id) {
+                self.selection.remove(i);
+            } else {
+                self.selection.push(id.clone());
+            }
+            self.echo(format!("SELECT: {} object(s) selected (Shift add/remove).", self.selection.len()), Tone::Info);
+        } else {
+            self.selection = vec![id.clone()];
+            self.echo(format!("SELECT: {id} — grips visible; Shift-click adds/removes."), Tone::Info);
+        }
+    }
+
+    fn on_mouse_up(&mut self, ev: &MouseUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.pan_drag.take().is_some() {
+            self.update_pointer_at(ev.position, ev.modifiers.shift);
+            self.refresh(cx);
+            return;
+        }
+        if let Some(m) = self.marquee.take() {
+            if m.active {
+                let Some(v) = self.viewport else { return };
+                let a = self.camera.screen_to_world(m.start.x.as_f32(), m.start.y.as_f32(), &v);
+                let b = self.camera.screen_to_world(m.current.x.as_f32(), m.current.y.as_f32(), &v);
+                let crossing = m.current.x < m.start.x;
+                let ids = self.plan.marquee_select(a, b, crossing);
+                let n = ids.len();
+                if m.additive {
+                    for id in ids {
+                        if !self.selection.contains(&id) {
+                            self.selection.push(id);
+                        }
+                    }
+                } else {
+                    self.selection = ids;
+                }
+                self.echo(
+                    format!(
+                        "SELECT: {n} object(s) {} ({})",
+                        if m.additive { "added" } else { "selected" },
+                        if crossing { "crossing — touches" } else { "window — encloses" }
+                    ),
+                    Tone::Info,
+                );
+            } else {
+                self.finish_idle_click(ev.position, m.additive, cx);
+            }
+            self.refresh(cx);
+        }
+    }
+
+    fn on_mouse_exit(&mut self, _ev: &MouseExitEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        // Keep an in-progress marquee/pan intact if the button capture continues; otherwise clear.
+        if self.pan_drag.is_none() {
+            self.pointer = None;
+            if self.marquee.is_none() {
+                self.hover = None;
+                self.snapped = None;
+                self.polar_guide = None;
+                self.tracking_guides.clear();
+                self.pointer_world = None;
+            }
+        }
+        cx.notify();
+    }
+
+    fn on_scroll(&mut self, ev: &ScrollEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        let Some(v) = self.viewport else { return };
+        let notches = match ev.delta {
+            ScrollDelta::Lines(p) => f64::from(p.y),
+            ScrollDelta::Pixels(p) => f64::from(p.y) / 40.0,
+        };
+        if notches == 0.0 || !notches.is_finite() {
+            return;
+        }
+        self.camera.zoom_at(1.15_f64.powf(notches), ev.position.x.as_f32(), ev.position.y.as_f32(), &v);
+        self.update_pointer_at(ev.position, self.shift_held);
+        self.refresh(cx);
+    }
+
+    // Keyboard shortcuts land here from the root on_action handlers (bound to the command line context).
+    fn shortcut_toggle(&mut self, kind: ToggleKind, cx: &mut Context<Self>) {
+        self.ui_toggle(kind, cx);
+    }
+
+    // ------------------------------------------------------------- previews ----
+
+    fn current_preview(&self) -> Vec<PreviewStroke> {
+        let Some(tool) = &self.active_tool else { return Vec::new() };
+        let Some(cur) = self.current_cursor() else { return Vec::new() };
+        let mut out = Vec::new();
+        match tool {
+            ActiveTool::Line { base: Some(b) } => out.push(PreviewStroke { pts: vec![*b, cur], closed: false }),
+            ActiveTool::Pline { pts } => {
+                if !pts.is_empty() {
+                    let mut v = pts.clone();
+                    v.push(cur);
+                    out.push(PreviewStroke { pts: v, closed: false });
+                }
+            }
+            ActiveTool::Arc { mode, pts } => match mode {
+                ArcMode::ThreePoint => {
+                    if pts.len() == 1 {
+                        out.push(PreviewStroke { pts: vec![pts[0], cur], closed: false });
+                    } else if pts.len() == 2 {
+                        if let Some((c, r, s, sw)) = arc_from_three_points(pts[0], pts[1], cur) {
+                            out.push(PreviewStroke { pts: sample_arc(c, r, s, sw, 48), closed: false });
+                        } else {
+                            out.push(PreviewStroke { pts: vec![pts[0], pts[1], cur], closed: false });
+                        }
+                    }
+                }
+                ArcMode::CenterStartEnd => {
+                    if pts.len() == 1 {
+                        out.push(PreviewStroke { pts: vec![pts[0], cur], closed: false });
+                    } else if pts.len() == 2 {
+                        let c = pts[0];
+                        let r = c.distance(pts[1]);
+                        let start = pts[1].sub(c).angle_deg();
+                        let sweep = norm_deg(cur.sub(c).angle_deg() - start);
+                        let sw = if sweep < 1e-6 { 360.0 } else { sweep };
+                        out.push(PreviewStroke { pts: sample_arc(c, r, start, sw, 48), closed: false });
+                    }
+                }
+            },
+            ActiveTool::Circle { center: Some(c) } => {
+                let r = c.distance(cur);
+                if r > 1e-6 {
+                    out.push(PreviewStroke { pts: sample_arc(*c, r, 0.0, 360.0, 64), closed: false });
+                } else {
+                    out.push(PreviewStroke { pts: vec![*c, cur], closed: false });
+                }
+            }
+            ActiveTool::Ellipse { center: Some(c), major: None } => out.push(PreviewStroke { pts: vec![*c, cur], closed: false }),
+            ActiveTool::Ellipse { center: Some(c), major: Some(m) } => {
+                let a = c.distance(*m);
+                let rot = m.sub(*c).angle_deg();
+                let b = c.distance(cur).min(a).max(1e-6);
+                out.push(PreviewStroke { pts: sample_ellipse(*c, a, b, rot, 0.0, 360.0, 72), closed: false });
+            }
+            ActiveTool::Spline { pts } => {
+                let mut all = pts.clone();
+                all.push(cur);
+                if all.len() >= 2 {
+                    let degree = (all.len() - 1).min(3);
+                    out.push(PreviewStroke { pts: sample_spline(&all, degree, false, 56), closed: false });
+                }
+            }
+            ActiveTool::Rect { first: Some(a) } => {
+                let b = cur;
+                out.push(PreviewStroke { pts: vec![*a, Pt::new(b.x, a.y), b, Pt::new(a.x, b.y)], closed: true });
+            }
+            ActiveTool::Text { pos: Some(p), height } => {
+                let h = height.unwrap_or(DEFAULT_TEXT_HEIGHT_MM);
+                let (a, b) = text_bbox(*p, h, "TEXT");
+                out.push(PreviewStroke { pts: vec![a, Pt::new(b.x, a.y), b, Pt::new(a.x, b.y)], closed: true });
+            }
+            ActiveTool::Move { base: Some(b) } | ActiveTool::Copy { base: Some(b) } => {
+                let d = cur.sub(*b);
+                for id in &self.selection {
+                    if let Some(e) = self.plan.entity(id) {
+                        let pts: Vec<Pt> = flatten_entity(e).into_iter().map(|p| p.add(d)).collect();
+                        if pts.len() >= 2 {
+                            out.push(PreviewStroke { pts, closed: false });
+                        }
+                    }
+                }
+            }
+            ActiveTool::Rotate { base: Some(b) } => {
+                let ang = cur.sub(*b).angle_deg().to_radians();
+                let (cs, sn) = (ang.cos(), ang.sin());
+                for id in &self.selection {
+                    if let Some(e) = self.plan.entity(id) {
+                        let pts: Vec<Pt> = flatten_entity(e)
+                            .into_iter()
+                            .map(|p| {
+                                let v = p.sub(*b);
+                                Pt::new(b.x + v.x * cs - v.y * sn, b.y + v.x * sn + v.y * cs)
+                            })
+                            .collect();
+                        if pts.len() >= 2 {
+                            out.push(PreviewStroke { pts, closed: false });
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        out
+    }
+
+    fn typed_command_text(&self, cx: &App) -> String {
+        self.command.read(cx).text.clone()
+    }
+
+    // ------------------------------------------------------------- rendering ----
+
+    fn selected_entity_for_props(&self) -> Option<&crate::model::Entity> {
+        if self.selection.len() == 1 {
+            self.plan.entity(&self.selection[0])
+        } else {
+            None
+        }
+    }
+}
+
+fn tool_name(t: &ActiveTool) -> &'static str {
+    match t {
+        ActiveTool::Line { .. } => "LINE",
+        ActiveTool::Pline { .. } => "PLINE",
+        ActiveTool::Arc { .. } => "ARC",
+        ActiveTool::Circle { .. } => "CIRCLE",
+        ActiveTool::Ellipse { .. } => "ELLIPSE",
+        ActiveTool::Spline { .. } => "SPLINE",
+        ActiveTool::Rect { .. } => "RECTANG",
+        ActiveTool::Text { .. } => "TEXT",
+        ActiveTool::Move { .. } => "MOVE",
+        ActiveTool::Copy { .. } => "COPY",
+        ActiveTool::Rotate { .. } => "ROTATE",
+        ActiveTool::ErasePick => "ERASE",
+        ActiveTool::Trim { .. } => "TRIM",
+        ActiveTool::Extend { .. } => "EXTEND",
+        ActiveTool::Offset { .. } => "OFFSET",
+        ActiveTool::Pan => "PAN",
+        ActiveTool::SelectForModify { kind } => modify_name(*kind),
+    }
+}
+
+fn modify_name(k: ModifyKind) -> &'static str {
+    match k {
+        ModifyKind::Move => "MOVE",
+        ModifyKind::Copy => "COPY",
+        ModifyKind::Rotate => "ROTATE",
+    }
+}
+
+fn toggle_name(k: ToggleKind) -> &'static str {
+    match k {
+        ToggleKind::Grid => "GRID",
+        ToggleKind::Snap => "SNAP",
+        ToggleKind::Ortho => "ORTHO",
+        ToggleKind::Polar => "POLAR",
+        ToggleKind::Osnap => "OSNAP",
+        ToggleKind::Otrack => "OTRACK",
+        ToggleKind::Dyn => "DYN",
+        ToggleKind::Lineweight => "LWT",
+        ToggleKind::Cycle => "CYCLE",
+        ToggleKind::Isolate => "ISOLATE",
+    }
+}
+
+actions!(
+    scarpa_shell,
+    [
+        KeyGrid,
+        KeySnap,
+        KeyOrtho,
+        KeyPolar,
+        KeyOsnap,
+        KeyOtrack,
+        KeyDyn,
+        KeyUndo,
+        KeyRedo,
+        KeySave,
+        KeyOpen,
+        KeyNew,
+        KeyPlot,
+        KeyClean,
+        KeyZoomExtents,
+        KeyHelp,
+    ]
+);
+
+/// Global drafting shortcuts, bound while the command line has focus (it is the typing
+/// surface for the shell). F-keys match AutoCAD: F3 OSNAP, F7 Grid, F8 Ortho, F9 Snap,
+/// F10 Polar, F11 OTracking, F12 Dynamic Input; Ctrl+0 Clean Screen.
+pub fn bind_shortcuts(cx: &mut App) {
+    let ctx = Some(crate::command_line::KEY_CONTEXT);
+    cx.bind_keys([
+        KeyBinding::new("f3", KeyOsnap, ctx),
+        KeyBinding::new("f7", KeyGrid, ctx),
+        KeyBinding::new("f8", KeyOrtho, ctx),
+        KeyBinding::new("f9", KeySnap, ctx),
+        KeyBinding::new("f10", KeyPolar, ctx),
+        KeyBinding::new("f11", KeyOtrack, ctx),
+        KeyBinding::new("f12", KeyDyn, ctx),
+        KeyBinding::new("f1", KeyHelp, ctx),
+        KeyBinding::new("ctrl-z", KeyUndo, ctx),
+        KeyBinding::new("ctrl-y", KeyRedo, ctx),
+        KeyBinding::new("ctrl-shift-z", KeyRedo, ctx),
+        KeyBinding::new("ctrl-s", KeySave, ctx),
+        KeyBinding::new("ctrl-o", KeyOpen, ctx),
+        KeyBinding::new("ctrl-n", KeyNew, ctx),
+        KeyBinding::new("ctrl-p", KeyPlot, ctx),
+        KeyBinding::new("ctrl-0", KeyClean, ctx),
+        KeyBinding::new("ctrl-e", KeyZoomExtents, ctx),
+    ]);
+}
+
+impl Shell {
+    fn act_grid(&mut self, _: &KeyGrid, _w: &mut Window, cx: &mut Context<Self>) {
+        self.ui_toggle(ToggleKind::Grid, cx);
+    }
+    fn act_snap(&mut self, _: &KeySnap, _w: &mut Window, cx: &mut Context<Self>) {
+        self.ui_toggle(ToggleKind::Snap, cx);
+    }
+    fn act_ortho(&mut self, _: &KeyOrtho, _w: &mut Window, cx: &mut Context<Self>) {
+        self.ui_toggle(ToggleKind::Ortho, cx);
+    }
+    fn act_polar(&mut self, _: &KeyPolar, _w: &mut Window, cx: &mut Context<Self>) {
+        self.ui_toggle(ToggleKind::Polar, cx);
+    }
+    fn act_osnap(&mut self, _: &KeyOsnap, _w: &mut Window, cx: &mut Context<Self>) {
+        self.ui_toggle(ToggleKind::Osnap, cx);
+    }
+    fn act_otrack(&mut self, _: &KeyOtrack, _w: &mut Window, cx: &mut Context<Self>) {
+        self.ui_toggle(ToggleKind::Otrack, cx);
+    }
+    fn act_dyn(&mut self, _: &KeyDyn, _w: &mut Window, cx: &mut Context<Self>) {
+        self.ui_toggle(ToggleKind::Dyn, cx);
+    }
+    fn act_undo(&mut self, _: &KeyUndo, _w: &mut Window, cx: &mut Context<Self>) {
+        self.do_undo(cx);
+    }
+    fn act_redo(&mut self, _: &KeyRedo, _w: &mut Window, cx: &mut Context<Self>) {
+        self.do_redo(cx);
+    }
+    fn act_save(&mut self, _: &KeySave, _w: &mut Window, cx: &mut Context<Self>) {
+        self.ui_save(cx);
+    }
+    fn act_open(&mut self, _: &KeyOpen, _w: &mut Window, cx: &mut Context<Self>) {
+        self.ui_open_dialog(cx);
+    }
+    fn act_new(&mut self, _: &KeyNew, _w: &mut Window, cx: &mut Context<Self>) {
+        self.new_blank(cx);
+    }
+    fn act_plot(&mut self, _: &KeyPlot, _w: &mut Window, cx: &mut Context<Self>) {
+        self.plot_to_svg(None, None, cx);
+    }
+    fn act_clean(&mut self, _: &KeyClean, _w: &mut Window, cx: &mut Context<Self>) {
+        self.clean_screen = !self.clean_screen;
+        self.echo(format!("CLEAN SCREEN: {}", if self.clean_screen { "on — ribbon and palettes hidden" } else { "off" }), Tone::Info);
+        self.refresh(cx);
+    }
+    fn act_zoom_extents(&mut self, _: &KeyZoomExtents, _w: &mut Window, cx: &mut Context<Self>) {
+        if self.fit_camera() {
+            self.echo(format!("ZOOM: extents ({})", self.camera.scale_label()), Tone::Info);
+        }
+        self.refresh(cx);
+    }
+    fn act_help(&mut self, _: &KeyHelp, _w: &mut Window, cx: &mut Context<Self>) {
+        self.echo("> HELP", Tone::Command);
+        self.cmd_help("");
+        self.refresh(cx);
+    }
+}
+
+// ---------------------------------------------------------------- UI helpers ----
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BtnKind {
+    Qat,
+    QatPrimary,
+    Ribbon,
+    RibbonToggle(bool),
+    Tab(bool),
+    StatusToggle(bool),
+    Segment(bool),
+    Small,
+    SmallPrimary,
+    SmallDanger,
+    SmallToggle(bool),
+    LayerName(bool),
+}
+
+fn selected_fg(theme: Theme) -> Hsla {
+    if theme.is_dark() { hex(theme.primary) } else { hex(theme.ink) }
+}
+
+fn semantic_chip(theme: Theme, color: u32) -> (Hsla, Hsla, Hsla) {
+    let fg = if theme.is_dark() { hex(color) } else { hex(theme.ink) };
+    (hex_a(color, 0.14), hex_a(color, 0.65), fg)
+}
+
+fn ui_btn(
+    entity: &Entity<Shell>,
+    theme: Theme,
+    id: impl Into<String>,
+    label: impl Into<SharedString>,
+    action: UiAction,
+    kind: BtnKind,
+    enabled: bool,
+    aria: Option<String>,
+) -> gpui::Stateful<gpui::Div> {
+    let id: String = id.into();
+    let focused = KB_FOCUS_ID.with(|f| f.borrow().as_deref() == Some(id.as_str()));
+    let label: SharedString = label.into();
+    let label_string = label.to_string();
+    let aria_label = aria.unwrap_or_else(|| label_string.clone());
+    let (h, pad_x, fs, mono, weight, bg, fg, border, radius) = match kind {
+        BtnKind::Qat => (24.0, 8.0, 12.0, false, FontWeight::MEDIUM, hex_a(theme.panel, 0.0), hex(theme.ink), hex_a(theme.border, 0.0), 3.0),
+        BtnKind::QatPrimary => (24.0, 9.0, 12.0, false, FontWeight::SEMIBOLD, hex_a(theme.primary, 0.16), selected_fg(theme), hex_a(theme.primary, 0.7), 3.0),
+        BtnKind::Ribbon => (24.0, 8.0, 11.5, false, FontWeight::MEDIUM, hex_a(theme.panel, 0.0), hex(theme.ink), hex_a(theme.border, 0.0), 3.0),
+        BtnKind::RibbonToggle(on) => {
+            if on {
+                (24.0, 8.0, 11.5, false, FontWeight::SEMIBOLD, hex_a(theme.primary, 0.15), selected_fg(theme), hex_a(theme.primary, 0.65), 3.0)
+            } else {
+                (24.0, 8.0, 11.5, false, FontWeight::MEDIUM, hex_a(theme.panel, 0.0), hex(theme.ink_muted), hex_a(theme.border, 0.0), 3.0)
+            }
+        }
+        BtnKind::Tab(on) => {
+            if on {
+                (26.0, 11.0, 12.0, false, FontWeight::SEMIBOLD, hex(theme.panel), selected_fg(theme), hex(theme.primary), 0.0)
+            } else {
+                (26.0, 11.0, 12.0, false, FontWeight::MEDIUM, hex_a(theme.panel, 0.0), hex(theme.ink_muted), hex_a(theme.border, 0.0), 0.0)
+            }
+        }
+        BtnKind::StatusToggle(on) => {
+            if on {
+                (19.0, 3.0, 9.5, true, FontWeight::SEMIBOLD, hex_a(theme.primary, 0.16), selected_fg(theme), hex_a(theme.primary, 0.6), 2.0)
+            } else {
+                (19.0, 3.0, 9.5, true, FontWeight::NORMAL, hex_a(theme.panel_raised, 0.0), hex(theme.ink_muted), hex_a(theme.border, 0.0), 2.0)
+            }
+        }
+        BtnKind::Segment(on) => {
+            if on {
+                (19.0, 4.0, 9.5, true, FontWeight::SEMIBOLD, hex(theme.panel_raised), selected_fg(theme), hex_a(theme.primary, 0.7), 2.0)
+            } else {
+                (19.0, 4.0, 9.5, true, FontWeight::NORMAL, hex_a(theme.panel_raised, 0.0), hex(theme.ink_muted), hex_a(theme.border, 0.0), 2.0)
+            }
+        }
+        BtnKind::Small => (20.0, 5.0, 10.0, false, FontWeight::MEDIUM, hex(theme.panel_raised), hex(theme.ink), hex(theme.border), 2.0),
+        BtnKind::SmallPrimary => (20.0, 6.0, 10.0, false, FontWeight::SEMIBOLD, hex_a(theme.primary, 0.16), selected_fg(theme), hex_a(theme.primary, 0.7), 2.0),
+        BtnKind::SmallDanger => (20.0, 5.0, 10.0, false, FontWeight::MEDIUM, hex_a(theme.error, 0.10), if theme.is_dark() { hex(theme.error) } else { hex(theme.ink) }, hex_a(theme.error, 0.6), 2.0),
+        BtnKind::SmallToggle(on) => {
+            if on {
+                (20.0, 5.0, 10.0, false, FontWeight::SEMIBOLD, hex_a(theme.primary, 0.16), selected_fg(theme), hex_a(theme.primary, 0.65), 2.0)
+            } else {
+                (20.0, 5.0, 10.0, false, FontWeight::MEDIUM, hex(theme.panel_raised), hex(theme.ink_muted), hex(theme.border), 2.0)
+            }
+        }
+        BtnKind::LayerName(on) => {
+            if on {
+                (18.0, 3.0, 10.5, true, FontWeight::SEMIBOLD, hex_a(theme.primary, 0.15), selected_fg(theme), hex_a(theme.primary, 0.65), 2.0)
+            } else {
+                (18.0, 3.0, 10.5, true, FontWeight::MEDIUM, hex_a(theme.panel, 0.0), hex(theme.ink), hex_a(theme.border, 0.0), 2.0)
+            }
+        }
+    };
+    let is_tab = matches!(kind, BtnKind::Tab(_));
+    let is_layername = matches!(kind, BtnKind::LayerName(_));
+    let is_selected = matches!(
+        kind,
+        BtnKind::RibbonToggle(true) | BtnKind::Tab(true) | BtnKind::StatusToggle(true) | BtnKind::Segment(true) | BtnKind::SmallPrimary | BtnKind::SmallToggle(true) | BtnKind::QatPrimary | BtnKind::LayerName(true)
+    );
+    let hover_bg = if is_selected { hex_a(theme.primary, 0.24) } else { hex(theme.panel_raised) };
+    let hover_border = if is_selected { hex_a(theme.primary, 0.9) } else { hex(theme.border) };
+    let press_bg = if is_selected { hex_a(theme.primary, 0.30) } else { hex(theme.border) };
+    let mut d = div()
+        .id(id)
+        .flex()
+        .flex_none()
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .gap(px(4.0))
+        .h(px(h))
+        .px(px(pad_x))
+        .rounded(px(radius))
+        .bg(bg)
+        .text_color(fg)
+        .font_family(if mono { "IBM Plex Mono" } else { "IBM Plex Sans" })
+        .text_size(px(fs))
+        .font_weight(weight)
+        .role(gpui::accesskit::Role::Button)
+        .aria_label(aria_label)
+        .tab_stop(true);
+    if is_tab {
+        d = d.border_b(px(if focused { 3.0 } else { 2.0 })).border_color(if focused { hex(theme.primary) } else { border });
+        if focused {
+            d = d.bg(hex_a(theme.primary, 0.14));
+        }
+    } else if focused {
+        // Visible focus ring: 2 px primary at full strength (paired with the prompt reading
+        // "Keyboard focus ▸ <control>" so state is never carried by colour alone).
+        d = d.border_2().border_color(hex(theme.primary));
+        if !is_selected {
+            d = d.bg(hex_a(theme.primary, 0.10));
+        }
+    } else {
+        d = d.border_1().border_color(border);
+    }
+    d = d.child(label);
+    if enabled {
+        d.cursor(CursorStyle::PointingHand)
+            .hover(move |s| s.bg(hover_bg).border_color(hover_border))
+            .active(move |s| s.bg(press_bg))
+            .on_click(make_click(entity, action))
+    } else {
+        d.text_color(hex_a(theme.ink_muted, 0.55))
+    }
+}
+
+fn make_click(entity: &Entity<Shell>, action: UiAction) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+    let e = entity.clone();
+    move |_ev, window, cx| {
+        let focus = e.read(cx).command.read(cx).focus_handle().clone();
+        e.update(cx, |this, cx| {
+            if this.kb_focus.is_some() {
+                // A mouse click hands focus back to the command line / clicked control.
+                this.kb_focus = None;
+            }
+            this.on_ui(action.clone(), cx);
+        });
+        window.focus(&focus, cx);
+    }
+}
+
+fn vsep(theme: Theme) -> AnyElement {
+    div().w(px(1.0)).h(px(14.0)).flex_none().bg(hex(theme.border)).mx(px(1.0)).into_any_element()
+}
+
+fn on_word(on: bool) -> &'static str {
+    if on { "on" } else { "off" }
+}
+
+fn panel_title(theme: Theme, text: impl Into<SharedString>) -> AnyElement {
+    div()
+        .text_size(px(11.0))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(hex(theme.ink_muted))
+        .child(text.into())
+        .into_any_element()
+}
+
+fn small_note(theme: Theme, text: impl Into<SharedString>) -> AnyElement {
+    div()
+        .w_full()
+        .min_w(px(0.0))
+        .text_size(px(10.0))
+        .line_height(px(14.0))
+        .text_color(hex(theme.ink_muted))
+        .child(text.into())
+        .into_any_element()
+}
+
+// ------------------------------------------------------------- title + QAT ----
+
+fn render_title(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
+    let t = shell.theme;
+    let mode = t.mode;
+    let dirty_label = if shell.dirty { "modified" } else if shell.doc_path.is_some() { "saved" } else { "unsaved" };
+    let dirty_color = if shell.dirty { hex(t.warning) } else if shell.doc_path.is_some() { hex(t.success) } else { hex(t.ink_muted) };
+    let doc_name = shell
+        .doc_path
+        .as_ref()
+        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
+        .unwrap_or_else(|| format!("{}.scarpa", shell.plan.name));
+    let reg = shell.report.register.chip();
+
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .w_full()
+        .h(px(30.0))
+        .px(px(6.0))
+        .gap(px(2.0))
+        .bg(hex(t.chrome))
+        .border_b_1()
+        .border_color(hex(t.border))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(6.0))
+                .mr(px(6.0))
+                .flex_none()
+                .child(div().text_size(px(12.5)).font_weight(FontWeight::BOLD).text_color(hex(t.ink)).child("SCARPA"))
+                .child(div().text_size(px(10.5)).text_color(hex(t.ink_muted)).child("paper loop")),
+        )
+        .child(ui_btn(entity, t, "qat-new", "New", UiAction::New, BtnKind::Qat, true, Some("New blank A3 plan (Ctrl+N)".into())))
+        .child(ui_btn(entity, t, "qat-open", "Open", UiAction::OpenDialog, BtnKind::Qat, true, Some("Open a .scarpa plan (Ctrl+O)".into())))
+        .child(ui_btn(entity, t, "qat-save", "Save", UiAction::Save, BtnKind::Qat, true, Some("Save the plan (Ctrl+S)".into())))
+        .child(ui_btn(entity, t, "qat-plot", "Plot", UiAction::Plot, BtnKind::QatPrimary, true, Some("Plot to SVG via scarpa-loop render (Ctrl+P)".into())))
+        .child(vsep(t))
+        .child(ui_btn(entity, t, "qat-undo", "Undo", UiAction::Undo, BtnKind::Qat, !shell.undo_stack.is_empty(), Some("Undo the last edit (Ctrl+Z)".into())))
+        .child(ui_btn(entity, t, "qat-redo", "Redo", UiAction::Redo, BtnKind::Qat, !shell.redo_stack.is_empty(), Some("Redo the last undone edit (Ctrl+Y)".into())))
+        .child(vsep(t))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(6.0))
+                .min_w(px(0.0))
+                .child(div().text_size(px(12.0)).font_weight(FontWeight::MEDIUM).text_color(hex(t.ink)).max_w(px(230.0)).truncate().child(doc_name))
+                .child(
+                    div()
+                        .flex_none()
+                        .px(px(5.0))
+                        .py(px(1.0))
+                        .rounded(px(2.0))
+                        .bg(hex(t.panel_raised))
+                        .text_size(px(10.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(dirty_color)
+                        .child(dirty_label),
+                ),
+        )
+        .child(div().flex_1())
+        .child(
+            div().text_size(px(10.5)).text_color(hex(t.ink_muted)).mr(px(4.0)).child(format!(
+                "{} confirmed · {} proposed",
+                shell.plan.confirmed_count(),
+                shell.plan.proposed_count()
+            )),
+        )
+        .child(ui_btn(entity, t, "title-theme", format!("Theme: {}", mode.label()), UiAction::ThemeToggle, BtnKind::Small, true, Some(format!("Colour theme: {} {}. Switch theme.", mode.label(), if t.is_dark() { "dark" } else { "light" }))))
+        .child(ui_btn(entity, t, "title-register", format!("REG  {reg}"), UiAction::RegisterToggle, BtnKind::Small, true, Some(format!("Register: {}. Open register breakdown.", shell.report.register.full_line()))))
+        .into_any_element()
+}
+
+// ------------------------------------------------------------------ ribbon ----
+
+fn ribbon_group(theme: Theme, title: &'static str, rows: Vec<AnyElement>, after_sep: bool) -> AnyElement {
+    let mut g = div()
+        .flex()
+        .flex_col()
+        .justify_between()
+        .h_full()
+        .px(px(8.0))
+        .py(px(4.0))
+        .gap(px(2.0))
+        .flex_none();
+    for r in rows {
+        g = g.child(r);
+    }
+    g = g.child(
+        div()
+            .text_size(px(9.0))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(hex(theme.ink_muted))
+            .child(title),
+    );
+    let mut wrap = div().flex().flex_row().items_stretch().h_full().flex_none().child(g);
+    if after_sep {
+        wrap = wrap.child(div().w(px(1.0)).h_full().bg(hex(theme.border)).my(px(6.0)));
+    }
+    wrap.into_any_element()
+}
+
+fn row(children: Vec<AnyElement>) -> AnyElement {
+    div().flex().flex_row().items_center().gap(px(3.0)).children(children).into_any_element()
+}
+
+fn tool_btn(entity: &Entity<Shell>, t: Theme, id: &'static str, label: &'static str, cmd: &'static str, aria: &'static str) -> AnyElement {
+    ui_btn(entity, t, id, label, UiAction::RunCmd(cmd), BtnKind::Ribbon, true, Some(aria.into())).into_any_element()
+}
+
+fn toggle_btn(entity: &Entity<Shell>, t: Theme, id: &'static str, base: &'static str, kind: ToggleKind, on: bool, aria: String) -> AnyElement {
+    let label = format!("{base} {}", on_word(on));
+    ui_btn(entity, t, id, label, UiAction::Toggle(kind), BtnKind::RibbonToggle(on), true, Some(aria)).into_any_element()
+}
+
+fn render_ribbon(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
+    let t = shell.theme;
+    let tab = shell.ribbon_tab;
+
+    let tab_row = div()
+        .flex()
+        .flex_row()
+        .items_end()
+        .w_full()
+        .h(px(26.0))
+        .px(px(6.0))
+        .gap(px(1.0))
+        .bg(hex(t.chrome))
+        .border_b_1()
+        .border_color(hex(t.border))
+        .children(RibbonTab::all().into_iter().map(|tb| {
+            ui_btn(
+                entity,
+                t,
+                format!("ribbon-tab-{}", tb.label()),
+                tb.label(),
+                UiAction::SetTab(tb),
+                BtnKind::Tab(tab == tb),
+                true,
+                Some(format!("{} ribbon tab{}", tb.label(), if tab == tb { ", active" } else { "" })),
+            )
+            .into_any_element()
+        }))
+        .child(div().flex_1())
+        .child(
+            div()
+                .pb(px(6.0))
+                .pr(px(4.0))
+                .text_size(px(10.0))
+                .text_color(hex(t.ink_muted))
+                .child("only wired buttons are shown · commands match the registry"),
+        );
+
+    let panel_body: AnyElement = match tab {
+        RibbonTab::Home => {
+            let draw = ribbon_group(
+                t,
+                "DRAW",
+                vec![
+                    row(vec![
+                        tool_btn(entity, t, "rb-line", "Line", "LINE", "Draw line segments (L)"),
+                        tool_btn(entity, t, "rb-pline", "Polyline", "PLINE", "Draw a polyline (PL)"),
+                        tool_btn(entity, t, "rb-arc", "Arc", "ARC", "Draw an arc (A)"),
+                        tool_btn(entity, t, "rb-circle", "Circle", "CIRCLE", "Draw a circle (C)"),
+                    ]),
+                    row(vec![
+                        tool_btn(entity, t, "rb-ellipse", "Ellipse", "ELLIPSE", "Draw an ellipse (EL)"),
+                        tool_btn(entity, t, "rb-spline", "Spline", "SPLINE", "Draw a spline (SPL)"),
+                        tool_btn(entity, t, "rb-rect", "Rectangle", "RECTANG", "Draw a rectangle as a closed polyline (REC)"),
+                        tool_btn(entity, t, "rb-text", "Text", "TEXT", "Draw single-line text (TXT)"),
+                    ]),
+                ],
+                true,
+            );
+            let modify = ribbon_group(
+                t,
+                "MODIFY",
+                vec![
+                    row(vec![
+                        tool_btn(entity, t, "rb-move", "Move", "MOVE", "Move the selection (M)"),
+                        tool_btn(entity, t, "rb-copy", "Copy", "COPY", "Copy the selection (CO)"),
+                        tool_btn(entity, t, "rb-rotate", "Rotate", "ROTATE", "Rotate the selection (RO)"),
+                        tool_btn(entity, t, "rb-erase", "Erase", "ERASE", "Erase selected or picked objects (E)"),
+                    ]),
+                    row(vec![
+                        tool_btn(entity, t, "rb-trim", "Trim", "TRIM", "Trim at an intersection (TR)"),
+                        tool_btn(entity, t, "rb-extend", "Extend", "EXTEND", "Extend to a boundary edge (EX)"),
+                        tool_btn(entity, t, "rb-offset", "Offset", "OFFSET", "Offset an entity (O / F)"),
+                    ]),
+                ],
+                true,
+            );
+            let layers = ribbon_group(
+                t,
+                "LAYERS & PROPERTIES",
+                vec![
+                    row(vec![
+                        tool_btn(entity, t, "rb-layers", "Layers", "LAYER", "Open Layers palette and list layers (LA)"),
+                        tool_btn(entity, t, "rb-props", "Properties", "PROPERTIES", "Open Properties palette (PR)"),
+                    ]),
+                    row({
+                        let mut r = Vec::new();
+                        if shell.plan.proposed_count() > 0 {
+                            r.push(ui_btn(entity, t, "rb-accept", format!("Accept proposed ({})", shell.plan.proposed_count()), UiAction::AcceptAll, BtnKind::Ribbon, true, Some("Confirm all PROPOSED entities as issued (undoable)".into())).into_any_element());
+                        } else {
+                            r.push(small_note(t, "No PROPOSED entities to accept in this plan."));
+                        }
+                        r
+                    }),
+                ],
+                false,
+            );
+            row(vec![draw, modify, layers])
+        }
+        RibbonTab::View => {
+            let zoom = ribbon_group(
+                t,
+                "ZOOM · PAN",
+                vec![
+                    row(vec![
+                        ui_btn(entity, t, "rb-zext", "Extents", UiAction::ZoomExtents, BtnKind::Ribbon, true, Some("Zoom to extents (ZOOM E)".into())).into_any_element(),
+                        ui_btn(entity, t, "rb-zin", "In", UiAction::ZoomIn, BtnKind::Ribbon, true, Some("Zoom in".into())).into_any_element(),
+                        ui_btn(entity, t, "rb-zout", "Out", UiAction::ZoomOut, BtnKind::Ribbon, true, Some("Zoom out".into())).into_any_element(),
+                    ]),
+                    row(vec![tool_btn(entity, t, "rb-pan", "Pan", "PAN", "Pan: drag with left or middle button (P)")]),
+                ],
+                true,
+            );
+            let drafting = ribbon_group(
+                t,
+                "DRAFTING AIDS",
+                vec![
+                    row(vec![
+                        toggle_btn(entity, t, "rb-grid", "Grid", ToggleKind::Grid, shell.show_grid, "Grid display (F7)".into()),
+                        toggle_btn(entity, t, "rb-snap", "Snap", ToggleKind::Snap, shell.snap, "Snap to grid (F9)".into()),
+                        toggle_btn(entity, t, "rb-ortho", "Ortho", ToggleKind::Ortho, shell.ortho, "Ortho constraint, Shift overrides (F8)".into()),
+                        toggle_btn(entity, t, "rb-polar", "Polar", ToggleKind::Polar, shell.polar, "Polar tracking (F10)".into()),
+                        toggle_btn(entity, t, "rb-osnap", "OSNAP", ToggleKind::Osnap, shell.osnap, "Running object snaps (F3)".into()),
+                    ]),
+                    row(vec![
+                        toggle_btn(entity, t, "rb-otrack", "OTracking", ToggleKind::Otrack, shell.otrack, "Object snap tracking (F11)".into()),
+                        toggle_btn(entity, t, "rb-dyn", "Dynamic", ToggleKind::Dyn, shell.dyn_input, "Dynamic input boxes (F12)".into()),
+                        toggle_btn(entity, t, "rb-lwt", "Lineweight", ToggleKind::Lineweight, shell.lineweights, "Display lineweights".into()),
+                        toggle_btn(entity, t, "rb-cycle", "Cycling", ToggleKind::Cycle, shell.sel_cycle, "Selection cycling".into()),
+                        toggle_btn(entity, t, "rb-isolate", "Isolate", ToggleKind::Isolate, shell.isolate_proposed, "Isolate PROPOSED (ghost everything else)".into()),
+                    ]),
+                ],
+                true,
+            );
+            let polar = ribbon_group(
+                t,
+                "POLAR PRESET",
+                vec![row(vec![
+                    ui_btn(entity, t, "rb-p15", "15°", UiAction::PolarStep(15.0), BtnKind::RibbonToggle(shell.polar && (shell.polar_step - 15.0).abs() < 0.01), true, Some("Polar tracking preset 15 degrees".into())).into_any_element(),
+                    ui_btn(entity, t, "rb-p30", "30°", UiAction::PolarStep(30.0), BtnKind::RibbonToggle(shell.polar && (shell.polar_step - 30.0).abs() < 0.01), true, Some("Polar tracking preset 30 degrees".into())).into_any_element(),
+                    ui_btn(entity, t, "rb-p45", "45°", UiAction::PolarStep(45.0), BtnKind::RibbonToggle(shell.polar && (shell.polar_step - 45.0).abs() < 0.01), true, Some("Polar tracking preset 45 degrees".into())).into_any_element(),
+                    ui_btn(entity, t, "rb-p90", "90°", UiAction::PolarStep(90.0), BtnKind::RibbonToggle(shell.polar && (shell.polar_step - 90.0).abs() < 0.01), true, Some("Polar tracking preset 90 degrees".into())).into_any_element(),
+                ])],
+                true,
+            );
+            let display = ribbon_group(
+                t,
+                "DISPLAY",
+                vec![
+                    row(vec![
+                        ui_btn(entity, t, "rb-model", "Model", UiAction::SetViewMode(ViewMode::Model), BtnKind::RibbonToggle(shell.view_mode == ViewMode::Model), true, Some("Model space — true-size plan on the dark field".into())).into_any_element(),
+                        ui_btn(entity, t, "rb-paper", "Paper", UiAction::SetViewMode(ViewMode::Paper), BtnKind::RibbonToggle(shell.view_mode == ViewMode::Paper), true, Some("Paper sheet — white page at paper coordinates".into())).into_any_element(),
+                    ]),
+                    row(vec![
+                        ui_btn(entity, t, "rb-theme", "Theme", UiAction::ThemeToggle, BtnKind::Ribbon, true, Some(format!("Switch theme; current {}", t.mode.label())).into()).into_any_element(),
+                        ui_btn(entity, t, "rb-clean", if shell.clean_screen { "Clean Screen on" } else { "Clean Screen off" }, UiAction::CleanToggle, BtnKind::RibbonToggle(shell.clean_screen), true, Some("Clean Screen hides ribbon and palettes (Ctrl+0)".into())).into_any_element(),
+                    ]),
+                ],
+                false,
+            );
+            row(vec![zoom, drafting, polar, display])
+        }
+        RibbonTab::Output => {
+            let output = ribbon_group(
+                t,
+                "PLOT & SAVE",
+                vec![
+                    row(vec![
+                        ui_btn(entity, t, "rb-plot", "Plot SVG", UiAction::Plot, BtnKind::QatPrimary, true, Some("Plot the plan to SVG through scarpa-loop render (Ctrl+P)".into())).into_any_element(),
+                        ui_btn(entity, t, "rb-save", "Save", UiAction::Save, BtnKind::Ribbon, true, Some("Save the plan (Ctrl+S)".into())).into_any_element(),
+                        ui_btn(entity, t, "rb-saveas", "Save As…", UiAction::SaveAs, BtnKind::Ribbon, true, Some("Save the plan to a new .scarpa path".into())).into_any_element(),
+                    ]),
+                    row(vec![ui_btn(entity, t, "rb-copyreg", "Copy register line", UiAction::CopyRegister, BtnKind::Ribbon, true, Some("Copy the register line from scarpa-loop report to the clipboard".into())).into_any_element()]),
+                ],
+                true,
+            );
+            row(vec![
+                output,
+                div()
+                    .flex()
+                    .flex_col()
+                    .justify_center()
+                    .px(px(12.0))
+                    .gap(px(3.0))
+                    .child(panel_title(t, "PLOT PATH · NOT YET"))
+                    .child(small_note(t, "Plot writes <name>-plot.svg beside the plan, or type PLOT out.svg [--paper WxH] for a chosen path. PDF / DXF export, plot styles and sheet layouts arrive in UI-2 — no dead buttons are shown."))
+                    .into_any_element(),
+            ])
+        }
+        RibbonTab::Insert => honest_tab(t, "Insert", "Blocks, xrefs and image/PDF underlays are planned for UI-2. No insert buttons are wired in UI-0; the ribbon shows this note instead of dead controls."),
+        RibbonTab::Annotate => honest_tab(t, "Annotate", "Dimensions, leaders and hatches are planned for UI-2. The single-line Text tool is on Home and on the command line (TEXT/TXT)."),
+    };
+
+    div()
+        .flex()
+        .flex_col()
+        .w_full()
+        .flex_none()
+        .child(tab_row)
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_stretch()
+                .w_full()
+                .h(px(70.0))
+                .bg(hex(t.panel))
+                .border_b_1()
+                .border_color(hex(t.border))
+                .overflow_hidden()
+                .child(panel_body),
+        )
+        .into_any_element()
+}
+
+fn honest_tab(t: Theme, title: &'static str, note: &'static str) -> AnyElement {
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .h_full()
+        .px(px(16.0))
+        .gap(px(12.0))
+        .child(panel_title(t, title))
+        .child(div().max_w(px(720.0)).text_size(px(11.5)).line_height(px(17.0)).text_color(hex(t.ink)).child(note))
+        .into_any_element()
+}
+
+// ---------------------------------------------------------------- viewport ----
+
+fn dyn_field(t: Theme, prefix: &'static str, value: String, highlight: bool) -> AnyElement {
+    let border = if highlight { hex(t.primary) } else { hex(t.border) };
+    let bg = if highlight { hex_a(t.primary, 0.22) } else { hex(t.panel_raised) };
+    div()
+        .flex()
+        .flex_none()
+        .flex_row()
+        .items_center()
+        .gap(px(4.0))
+        .px(px(5.0))
+        .py(px(2.0))
+        .rounded(px(2.0))
+        .bg(bg)
+        .border_1()
+        .border_color(border)
+        .font_family("IBM Plex Mono")
+        .text_size(px(12.0))
+        .text_color(hex(t.ink))
+        .child(div().text_size(px(10.0)).text_color(hex(t.ink_muted)).child(prefix))
+        .child(value)
+        .into_any_element()
+}
+
+fn render_viewport(shell: &Shell, _entity: &Entity<Shell>, cx: &mut Context<Shell>) -> AnyElement {
+    let t = shell.theme;
+    let model = shell.plan.clone();
+    let camera = shell.camera;
+    let selection = shell.selection.clone();
+    let hover = shell.hover.clone();
+    let pointer = shell.pointer.map(|p| (p.x.as_f32(), p.y.as_f32()));
+    let show_grid = shell.show_grid;
+    let lineweights = shell.lineweights;
+    let on_paper = shell.view_mode == ViewMode::Paper;
+    let isolate = shell.isolate_proposed;
+    let snap = shell.snapped.clone();
+    let polar = shell.polar_guide.clone();
+    let tracking = shell.tracking_guides.clone();
+    let preview = shell.current_preview();
+    let panning = shell.pan_drag.is_some();
+    let marquee_paint = shell.marquee.as_ref().filter(|m| m.active).map(|m| MarqueePaint {
+        a: (m.start.x.as_f32(), m.start.y.as_f32()),
+        b: (m.current.x.as_f32(), m.current.y.as_f32()),
+        crossing: m.current.x < m.start.x,
+    });
+
+    let prepaint_shell = cx.entity().downgrade();
+    let canvas_el = canvas(
+        move |bounds, _window, cx| {
+            let rect = ScreenRect::from_bounds(bounds);
+            let _ = prepaint_shell.update(cx, |shell, cx| shell.set_viewport(rect, cx));
+        },
+        move |bounds, _state, window, cx| {
+            let input = PaintInput {
+                model: &model,
+                camera,
+                theme: t,
+                selection: &selection,
+                hover: hover.as_deref(),
+                pointer,
+                show_grid,
+                lineweights,
+                on_paper,
+                isolate_proposed: isolate,
+                marquee: marquee_paint,
+                snap: snap.as_ref(),
+                polar: polar.as_ref(),
+                tracking: &tracking,
+                preview: &preview,
+                panning,
+            };
+            paint_plan(window, bounds, &input, cx);
+        },
+    )
+    .size_full();
+
+    let cursor_style = if panning { CursorStyle::ClosedHand } else { CursorStyle::Crosshair };
+
+    let mut wrapper = div()
+        .id("plan-viewport")
+        .relative()
+        .flex_1()
+        .min_h(px(0.0))
+        .w_full()
+        .overflow_hidden()
+        .bg(hex(if on_paper { t.chrome } else { t.canvas }))
+        .cursor(cursor_style)
+        .on_mouse_move(cx.listener(Shell::on_mouse_move))
+        .on_mouse_down(MouseButton::Left, cx.listener(Shell::on_mouse_down_left))
+        .on_mouse_down(MouseButton::Middle, cx.listener(Shell::on_mouse_down_middle))
+        .on_mouse_up(MouseButton::Left, cx.listener(Shell::on_mouse_up))
+        .on_mouse_up(MouseButton::Middle, cx.listener(Shell::on_mouse_up))
+        .on_mouse_exit(cx.listener(Shell::on_mouse_exit))
+        .on_scroll(cx.listener(Shell::on_scroll))
+        .child(canvas_el);
+
+    if let Some(v) = shell.viewport {
+        // Snap name chip beside the painted snap marker.
+        if let Some(s) = &shell.snapped {
+            let (sx, sy) = camera.world_to_screen(s.point, &v);
+            let lx = sx - v.x;
+            let ly = sy - v.y;
+            let label = format!("{} · {}", s.kind.name(), s.entity);
+            let w_est = 7.2 * label.chars().count() as f32 + 20.0;
+            let left = (lx + 14.0).clamp(6.0, (v.w - w_est - 6.0).max(6.0));
+            let top = (ly - 30.0).clamp(6.0, (v.h - 26.0).max(6.0));
+            let (bg, border, fg) = semantic_chip(t, t.warning);
+            wrapper = wrapper.child(
+                div()
+                    .absolute()
+                    .left(px(left))
+                    .top(px(top))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(4.0))
+                    .px(px(6.0))
+                    .py(px(2.0))
+                    .rounded(px(2.0))
+                    .bg(bg)
+                    .border_1()
+                    .border_color(border)
+                    .text_size(px(10.5))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(fg)
+                    .child(format!("SNAP  {label}")),
+            );
+        }
+
+        // Dynamic input boxes near the cursor while a draw point is expected.
+        if shell.dyn_input && shell.tool_needs_point() {
+            if let (Some(base), Some(pos), Some(pw)) = (shell.tool_base(), shell.pointer, shell.pointer_world) {
+                if v.contains(pos.x.as_f32(), pos.y.as_f32()) {
+                    let typed = shell.typed_command_text(cx);
+                    let (len, ang, len_hl, ang_hl) = drafting::dynamic_values(base, Some(pw), &typed);
+                    let lx = pos.x.as_f32() - v.x;
+                    let ly = pos.y.as_f32() - v.y;
+                    let left = if lx + 18.0 + 190.0 > v.w { (lx - 200.0).max(6.0) } else { lx + 18.0 };
+                    let top = if ly + 18.0 + 34.0 > v.h { (ly - 44.0).max(6.0) } else { ly + 18.0 };
+                    wrapper = wrapper.child(
+                        div()
+                            .absolute()
+                            .left(px(left))
+                            .top(px(top))
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(4.0))
+                            .child(dyn_field(t, "L", format!("{len} mm"), len_hl))
+                            .child(dyn_field(t, "∠", ang, ang_hl)),
+                    );
+                }
+            }
+        }
+
+        // Marquee word label (colour + word, never colour alone).
+        if let Some(m) = &shell.marquee {
+            if m.active {
+                let crossing = m.current.x < m.start.x;
+                let lx = m.start.x.as_f32().min(m.current.x.as_f32()) - v.x + 8.0;
+                let ly = m.start.y.as_f32().min(m.current.y.as_f32()) - v.y + 8.0;
+                let left = lx.clamp(6.0, (v.w - 190.0).max(6.0));
+                let top = ly.clamp(6.0, (v.h - 28.0).max(6.0));
+                let color = if crossing { t.marquee_crossing } else { t.marquee_window };
+                let (bg, border, fg) = semantic_chip(t, color);
+                wrapper = wrapper.child(
+                    div()
+                        .absolute()
+                        .left(px(left))
+                        .top(px(top))
+                        .px(px(6.0))
+                        .py(px(2.0))
+                        .rounded(px(2.0))
+                        .bg(bg)
+                        .border_1()
+                        .border_color(border)
+                        .text_size(px(10.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(fg)
+                        .child(if crossing { "CROSSING — touches" } else { "WINDOW — encloses" }),
+                );
+            }
+        }
+    }
+
+    wrapper.into_any_element()
+}
+
+fn render_view_tabs(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
+    let t = shell.theme;
+    let right_text = if let Some(s) = &shell.snapped {
+        format!("SNAP {} · {}", s.kind.name(), s.entity)
+    } else if let Some(h) = &shell.hover {
+        format!("HOVER {h}")
+    } else if !shell.selection.is_empty() {
+        format!("SEL {}", shell.selection.join(", "))
+    } else {
+        "Wheel: zoom at cursor · Middle-drag or PAN: pan · drag empty space: window/crossing select".into()
+    };
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(2.0))
+        .w_full()
+        .h(px(22.0))
+        .px(px(6.0))
+        .flex_none()
+        .bg(hex(t.chrome))
+        .border_t_1()
+        .border_color(hex(t.border))
+        .child(ui_btn(entity, t, "viewtab-model", "Model", UiAction::SetViewMode(ViewMode::Model), BtnKind::Segment(shell.view_mode == ViewMode::Model), true, Some("Model tab — true-size plan on the canvas field".into())))
+        .child(ui_btn(entity, t, "viewtab-paper", "Paper", UiAction::SetViewMode(ViewMode::Paper), BtnKind::Segment(shell.view_mode == ViewMode::Paper), true, Some(format!("Paper tab — white sheet {} × {} mm", fmt_mm(shell.plan.paper_w_mm), fmt_mm(shell.plan.paper_h_mm)))))
+        .child(div().flex_1())
+        .child(div().text_size(px(10.5)).text_color(hex(t.ink_muted)).truncate().child(right_text))
+        .into_any_element()
+}
+
+// ------------------------------------------------------------- command dock ----
+
+fn tone_color(t: Theme, tone: Tone) -> Hsla {
+    match tone {
+        Tone::Command => hex(t.ink_muted),
+        Tone::Info => {
+            if t.is_dark() { hex(t.info) } else { hex(t.ink) }
+        }
+        Tone::Normal => hex(t.ink),
+        Tone::Error => {
+            if t.is_dark() { hex(t.error) } else { hex(t.accent) }
+        }
+        Tone::Success => {
+            if t.is_dark() { hex(t.success) } else { hex(t.ink) }
+        }
+    }
+}
+
+fn render_command_dock(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
+    let t = shell.theme;
+    let mut dock = div().flex().flex_col().w_full().flex_none().bg(hex(t.panel)).border_t_1().border_color(hex(t.border));
+
+    if shell.history_open {
+        let mut rows: Vec<AnyElement> = Vec::new();
+        rows.push(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .w_full()
+                .px(px(8.0))
+                .h(px(22.0))
+                .bg(hex(t.panel_raised))
+                .border_b_1()
+                .border_color(hex(t.border))
+                .child(panel_title(t, "COMMAND HISTORY — latest first · F2 or Esc closes"))
+                .child(ui_btn(entity, t, "history-close", "Close", UiAction::HistoryToggle, BtnKind::Small, true, Some("Close command history".into())))
+                .into_any_element(),
+        );
+        for (i, line) in shell.history.iter().rev().take(80).enumerate() {
+            rows.push(
+                div()
+                    .id(("history-row", i))
+                    .w_full()
+                    .px(px(8.0))
+                    .py(px(1.0))
+                    .font_family("IBM Plex Mono")
+                    .text_size(px(11.5))
+                    .text_color(tone_color(t, line.tone))
+                    .child(line.text.clone())
+                    .into_any_element(),
+            );
+        }
+        dock = dock.child(
+            div()
+                .id("history-scroll")
+                .flex()
+                .flex_col()
+                .w_full()
+                .max_h(px(150.0))
+                .overflow_y_scroll()
+                .bg(hex(t.panel))
+                .children(rows),
+        );
+    }
+
+    // Echo strip: last two lines plus History toggle.
+    let tail: Vec<&EchoLine> = shell.history.iter().rev().take(2).collect();
+    let mut echo_col = div().flex().flex_col().flex_1().min_w(px(0.0));
+    for line in tail.into_iter().rev() {
+        echo_col = echo_col.child(
+            div()
+                .w_full()
+                .h(px(17.0))
+                .truncate()
+                .font_family("IBM Plex Mono")
+                .text_size(px(11.5))
+                .text_color(tone_color(t, line.tone))
+                .child(line.text.clone()),
+        );
+    }
+    let echo_strip = div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(8.0))
+        .w_full()
+        .px(px(8.0))
+        .py(px(3.0))
+        .bg(hex(t.panel))
+        .border_t_1()
+        .border_color(hex(t.border))
+        .child(echo_col)
+        .child(ui_btn(entity, t, "history-toggle", format!("History (F2) {}", if shell.history_open { "on" } else { "off" }), UiAction::HistoryToggle, BtnKind::SmallToggle(shell.history_open), true, Some("Show or hide command history (F2)".into())));
+
+    dock.child(echo_strip).child(shell.command.clone()).into_any_element()
+}
+
+// ---------------------------------------------------------------- palettes ----
+
+fn palette_section(
+    entity: &Entity<Shell>,
+    t: Theme,
+    kind: PaletteKind,
+    title: &'static str,
+    meta: String,
+    open: bool,
+    cap_h: f32,
+    content: AnyElement,
+) -> AnyElement {
+    let header = div()
+        .id(format!("palette-header-{title}"))
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(5.0))
+        .w_full()
+        .h(px(23.0))
+        .px(px(6.0))
+        .flex_none()
+        .bg(hex(t.panel))
+        .border_b_1()
+        .border_color(hex(t.border))
+        .cursor(CursorStyle::PointingHand)
+        .hover(|s| s.bg(hex(t.panel_raised)))
+        .role(gpui::accesskit::Role::Button)
+        .aria_label(format!("{title} palette, {}. Click to {}.", if open { "expanded" } else { "collapsed" }, if open { "collapse" } else { "expand" }))
+        .tab_stop(true)
+        .on_click(make_click(entity, UiAction::Palette(kind)))
+        .child(div().text_size(px(10.5)).font_weight(FontWeight::SEMIBOLD).text_color(hex(t.ink)).child(title))
+        .child(
+            div()
+                .px(px(4.0))
+                .py(px(1.0))
+                .rounded(px(2.0))
+                .bg(hex(t.panel_raised))
+                .text_size(px(9.5))
+                .font_family("IBM Plex Mono")
+                .text_color(hex(t.ink_muted))
+                .child(meta),
+        )
+        .child(div().flex_1())
+        .child(div().text_size(px(12.0)).text_color(hex(t.ink_muted)).child(if open { "–" } else { "+" }));
+    let mut sec = div().flex().flex_col().w_full().child(header);
+    if open {
+        sec = sec.child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(4.0))
+                .w_full()
+                .px(px(6.0))
+                .py(px(3.0))
+                .bg(hex(t.panel))
+                .border_b_1()
+                .border_color(hex(t.border))
+                .child(
+                    // Each palette scrolls inside its own bounded body so all four headers stay visible.
+                    div()
+                        .id(format!("palette-body-{title}"))
+                        .flex()
+                        .flex_col()
+                        .w_full()
+                        .max_h(px(cap_h))
+                        .overflow_y_scroll()
+                        .child(content),
+                ),
+        );
+    }
+    sec.into_any_element()
+}
+
+fn prop_row(t: Theme, label: &'static str, value: impl Into<SharedString>) -> AnyElement {
+    div()
+        .flex()
+        .flex_row()
+        .items_start()
+        .gap(px(6.0))
+        .w_full()
+        .child(div().w(px(72.0)).flex_none().text_size(px(10.0)).text_color(hex(t.ink_muted)).child(label))
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .font_family("IBM Plex Mono")
+                .text_size(px(10.5))
+                .line_height(px(14.0))
+                .text_color(hex(t.ink))
+                .child(value.into()),
+        )
+        .into_any_element()
+}
+
+fn swatch(color: u32, t: Theme, size: f32) -> AnyElement {
+    div()
+        .w(px(size))
+        .h(px(size))
+        .flex_none()
+        .rounded(px(2.0))
+        .bg(hex(color))
+        .border_1()
+        .border_color(hex(t.border))
+        .into_any_element()
+}
+
+fn properties_content(shell: &Shell, t: Theme) -> AnyElement {
+    if shell.selection.is_empty() {
+        return div()
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
+            .w_full()
+            .child(div().text_size(px(11.5)).font_weight(FontWeight::MEDIUM).text_color(hex(t.ink)).child("No selection"))
+            .child(small_note(t, "Select an entity in the drawing — click, drag a window (left→right) or crossing (right→left), Shift-click, or type SELECT kind:line — to inspect its fields and layer."))
+            .into_any_element();
+    }
+    if shell.selection.len() > 1 {
+        let layers: Vec<String> = {
+            let mut v: Vec<String> = shell
+                .selection
+                .iter()
+                .filter_map(|id| shell.plan.entity(id))
+                .map(|e| e.layer.clone())
+                .collect();
+            v.sort();
+            v.dedup();
+            v
+        };
+        let ids = if shell.selection.len() > 8 {
+            format!("{} … (+{})", shell.selection[..8].join(", "), shell.selection.len() - 8)
+        } else {
+            shell.selection.join(", ")
+        };
+        return div()
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
+            .w_full()
+            .child(div().text_size(px(11.5)).font_weight(FontWeight::SEMIBOLD).text_color(hex(t.ink)).child(format!("{} objects selected", shell.selection.len())))
+            .child(prop_row(t, "IDs", ids))
+            .child(prop_row(t, "Layers", layers.join(", ")))
+            .child(small_note(t, "MOVE / COPY / ROTATE / ERASE act on the whole selection. Properties shows one entity's fields at a time — click a single object to inspect it."))
+            .into_any_element();
+    }
+    let Some(e) = shell.selected_entity_for_props() else {
+        return small_note(t, "The selected entity is not in this plan (reopen the plan or clear the selection with Esc).");
+    };
+    let layer = shell.plan.layer(&e.layer);
+    let layer_text = match layer {
+        Some(l) => format!("{}  {}  {} mm  {}", e.layer, hex_string(l.color), fmt_mm(l.lineweight_mm), l.linetype),
+        None => format!("{} (layer missing from export)", e.layer),
+    };
+    let mut rows: Vec<AnyElement> = Vec::new();
+    rows.push(prop_row(t, "ID", e.id.clone()));
+    rows.push(prop_row(t, "Kind", e.kind()));
+    rows.push(prop_row(t, "Layer", layer_text));
+    let state_text = if e.is_proposed() { "PROPOSED — dashed ghost, never issued".to_string() } else { "confirmed / issued".to_string() };
+    rows.push(
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(6.0))
+            .w_full()
+            .child(div().w(px(72.0)).flex_none().text_size(px(10.0)).text_color(hex(t.ink_muted)).child("State"))
+            .child(swatch(if e.is_proposed() { t.proposed } else { layer.map(|l| l.color).unwrap_or(t.ink) }, t, 10.0))
+            .child(div().flex_1().min_w(px(0.0)).font_family("IBM Plex Mono").text_size(px(10.5)).text_color(if e.is_proposed() { if t.is_dark() { hex(0xc4b5fd) } else { hex(t.ink) } } else { hex(t.ink) }).child(state_text))
+            .into_any_element(),
+    );
+    rows.push(prop_row(t, "Provenance", if e.provenance.is_empty() { "not recorded".to_string() } else { e.provenance.clone() }));
+    match &e.shape {
+        Shape::Line { a, b } => {
+            rows.push(prop_row(t, "Start mm", format!("{}, {}", fmt_mm(a.x), fmt_mm(a.y))));
+            rows.push(prop_row(t, "End mm", format!("{}, {}", fmt_mm(b.x), fmt_mm(b.y))));
+            rows.push(prop_row(t, "Length mm", format!("{}  DERIVED", fmt_mm(a.distance(*b)))));
+        }
+        Shape::Polyline { pts, bulges_mdeg, closed } => {
+            rows.push(prop_row(t, "Vertices", format!("{} · {}", pts.len(), if *closed { "closed" } else { "open" })));
+            let bulged = bulges_mdeg.iter().filter(|b| **b != 0).count();
+            if bulged > 0 {
+                rows.push(prop_row(t, "Bulge segs", format!("{bulged} included-angle arcs")));
+            }
+            let flat = flatten_entity(e);
+            let len: f64 = flat.windows(2).map(|w| w[0].distance(w[1])).sum();
+            rows.push(prop_row(t, "Length mm", format!("{}  DERIVED", fmt_mm(len))));
+        }
+        Shape::Arc { center, radius, start_deg, sweep_deg } => {
+            rows.push(prop_row(t, "Centre mm", format!("{}, {}", fmt_mm(center.x), fmt_mm(center.y))));
+            rows.push(prop_row(t, "Radius mm", fmt_mm(*radius)));
+            rows.push(prop_row(t, "Start / sweep", format!("{:.2}° / {:.2}°", start_deg, sweep_deg)));
+            let len = radius * sweep_deg.abs().to_radians();
+            rows.push(prop_row(t, "Arc length", format!("{} mm  DERIVED", fmt_mm(len))));
+        }
+        Shape::Circle { center, radius } => {
+            rows.push(prop_row(t, "Centre mm", format!("{}, {}", fmt_mm(center.x), fmt_mm(center.y))));
+            rows.push(prop_row(t, "Radius mm", fmt_mm(*radius)));
+            rows.push(prop_row(t, "Diameter mm", format!("{}  DERIVED", fmt_mm(radius * 2.0))));
+        }
+        Shape::Ellipse { center, major, minor, rotation_deg, start_deg, sweep_deg } => {
+            rows.push(prop_row(t, "Centre mm", format!("{}, {}", fmt_mm(center.x), fmt_mm(center.y))));
+            rows.push(prop_row(t, "Major / minor", format!("{} / {} mm", fmt_mm(*major), fmt_mm(*minor))));
+            rows.push(prop_row(t, "Rotation", format!("{:.2}°", rotation_deg)));
+            rows.push(prop_row(t, "Start / sweep", format!("{:.2}° / {:.2}°", start_deg, sweep_deg)));
+        }
+        Shape::Spline { control_points, degree, closed } => {
+            rows.push(prop_row(t, "Controls", format!("{} · degree {} · {}", control_points.len(), degree, if *closed { "closed" } else { "open" })));
+            let pts = flatten_entity(e);
+            let len: f64 = pts.windows(2).map(|w| w[0].distance(w[1])).sum();
+            rows.push(prop_row(t, "Length mm", format!("{}  DERIVED (sampled)", fmt_mm(len))));
+        }
+        Shape::Text { position, height, rotation_deg, text } => {
+            rows.push(prop_row(t, "Text", text.clone()));
+            rows.push(prop_row(t, "Insertion mm", format!("{}, {}", fmt_mm(position.x), fmt_mm(position.y))));
+            rows.push(prop_row(t, "Height mm", fmt_mm(*height)));
+            rows.push(prop_row(t, "Rotation", format!("{:.2}°", rotation_deg)));
+        }
+    }
+    rows.push(small_note(t, "Geometry from export-json · DERIVED lengths are display only."));
+    div().flex().flex_col().gap(px(2.0)).w_full().children(rows).into_any_element()
+}
+
+fn layers_content(shell: &Shell, entity: &Entity<Shell>, t: Theme) -> AnyElement {
+    let editable = shell.core.supports("layer.set");
+    let mut col = div().flex().flex_col().gap(px(4.0)).w_full();
+    if !editable {
+        col = col.child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .px(px(5.0))
+                .py(px(3.0))
+                .rounded(px(2.0))
+                .bg(hex(t.panel_raised))
+                .border_1()
+                .border_color(hex(t.border))
+                .child(div().text_size(px(10.0)).font_weight(FontWeight::SEMIBOLD).text_color(hex(t.ink)).child("Visibility / lock toggles need layer.set"))
+                .child(small_note(t, &format!("{} — layers are read-only in this build; making a layer current still works.", shell.core.missing_message("layer.set").split(" — ").next().unwrap_or("layer.set is not available"))))
+                .into_any_element(),
+        );
+    }
+    let mut rows: Vec<AnyElement> = Vec::new();
+    for l in &shell.plan.layers {
+        let current = l.name == shell.current_layer;
+        let count = shell.plan.layer_entity_count(&l.name);
+        let name_label = format!("{}  ·  {}", l.name, count);
+        let name_btn = ui_btn(
+            entity,
+            t,
+            format!("layer-current-{}", l.name),
+            name_label,
+            UiAction::LayerCurrent(l.name.clone()),
+            BtnKind::LayerName(current),
+            true,
+            Some(format!("Make layer '{}' current ({} entities). {} colour {}, lineweight {} mm, {}; {}, {}.", l.name, count, if current { "Current layer." } else { "" }, hex_string(l.color), fmt_mm(l.lineweight_mm), l.linetype, if l.visible { "visible" } else { "hidden" }, if l.locked { "locked" } else { "unlocked" })),
+        );
+        let mut row_children: Vec<AnyElement> = vec![
+            swatch(l.color, t, 11.0),
+            // Override the button's flex_none so the name fills the row while keeping its states.
+            div().flex_1().min_w(px(0.0)).flex().flex_row().child(name_btn.flex_1().min_w(px(0.0)).justify_start()).into_any_element(),
+        ];
+        if editable {
+            row_children.push(
+                ui_btn(
+                    entity,
+                    t,
+                    format!("layer-vis-{}", l.name),
+                    if l.visible { "on" } else { "off" },
+                    UiAction::LayerToggleVisible(l.name.clone()),
+                    BtnKind::SmallToggle(l.visible),
+                    true,
+                    Some(format!("Layer '{}' visibility: {}. Toggle via layer.set.", l.name, if l.visible { "visible" } else { "hidden" })),
+                )
+                .into_any_element(),
+            );
+            row_children.push(
+                ui_btn(
+                    entity,
+                    t,
+                    format!("layer-lock-{}", l.name),
+                    if l.locked { "unlock" } else { "lock" },
+                    UiAction::LayerToggleLocked(l.name.clone()),
+                    BtnKind::SmallToggle(l.locked),
+                    true,
+                    Some(format!("Layer '{}' is {}. Toggle lock via layer.set.", l.name, if l.locked { "locked" } else { "unlocked" })),
+                )
+                .into_any_element(),
+            );
+        } else {
+            row_children.push(div().flex_none().font_family("IBM Plex Mono").text_size(px(10.0)).text_color(hex(t.ink_muted)).child(format!("{} · {}", if l.visible { "visible" } else { "hidden" }, if l.locked { "locked" } else { "unlocked" })).into_any_element());
+        }
+        if current {
+            row_children.push(
+                div()
+                    .flex_none()
+                    .px(px(4.0))
+                    .py(px(1.0))
+                    .rounded(px(2.0))
+                    .bg(hex_a(t.primary, 0.18))
+                    .border_1()
+                    .border_color(hex_a(t.primary, 0.6))
+                    .text_size(px(9.5))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(selected_fg(t))
+                    .child("CURRENT")
+                    .into_any_element(),
+            );
+        }
+        rows.push(div().flex().flex_row().items_center().gap(px(4.0)).w_full().children(row_children).into_any_element());
+    }
+    col = col.child(div().flex().flex_col().gap(px(1.0)).w_full().children(rows));
+    col.child(small_note(t, "Click a name to make it current · create: LAYER NEW name")).into_any_element()
+}
+
+fn proposals_content(shell: &Shell, entity: &Entity<Shell>, t: Theme) -> AnyElement {
+    let proposed = shell.plan.proposed_entities();
+    let mut col = div().flex().flex_col().gap(px(5.0)).w_full();
+    col = col.child(
+        div()
+            .flex()
+            .flex_row()
+            .items_start()
+            .gap(px(5.0))
+            .w_full()
+            .child(div().mt(px(2.0)).flex_none().child(swatch(t.proposed, t, 10.0)))
+            .child(div().flex_1().min_w(px(0.0)).text_size(px(10.0)).line_height(px(14.0)).text_color(hex(t.ink)).child(format!("PROPOSED = dashed purple ghost, never issued · report: {}", shell.report.proposed)))
+            .into_any_element(),
+    );
+    if proposed.is_empty() {
+        col = col
+            .child(div().text_size(px(11.0)).font_weight(FontWeight::MEDIUM).text_color(hex(t.ink)).child("No proposed changes in this plan"))
+            .child(small_note(t, &format!("{} confirmed entities in report. Agent proposal cards (ghost preview, Accept / Reject / Edit) arrive in UI-1.", shell.report.confirmed)));
+        return col.into_any_element();
+    }
+    let can_accept = shell.core.supports("drawing.accept");
+    let n = proposed.len();
+    let mut rows: Vec<AnyElement> = Vec::new();
+    for e in proposed.iter().take(14) {
+        let label = format!("{} · {} · {}", e.id, e.kind(), e.layer);
+        rows.push(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(4.0))
+                .w_full()
+                .child(
+                    ui_btn(entity, t, format!("proposal-row-{}", e.id), label, UiAction::SelectEntity(e.id.clone()), BtnKind::Small, true, Some(format!("Select proposed entity {} ({}, layer {})", e.id, e.kind(), e.layer)))
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .justify_start(),
+                )
+                .when(can_accept, |d| {
+                    d.child(ui_btn(entity, t, format!("proposal-accept-{}", e.id), "Accept", UiAction::AcceptOne(e.id.clone()), BtnKind::SmallPrimary, true, Some(format!("Confirm proposed entity {} as issued (undoable)", e.id))))
+                })
+                .into_any_element(),
+        );
+    }
+    if n > 14 {
+        rows.push(small_note(t, &format!("… {} more proposed entities in this plan", n - 14)).into_any_element());
+    }
+    col = col.child(div().flex().flex_col().gap(px(3.0)).w_full().children(rows));
+    col = col.child(
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(6.0))
+            .w_full()
+            .when(can_accept, |d| {
+                d.child(ui_btn(entity, t, "proposal-accept-all", format!("Accept all proposed ({n})"), UiAction::AcceptAll, BtnKind::SmallPrimary, true, Some(format!("Confirm all {n} PROPOSED entities as issued — one undoable edit"))))
+            })
+            .child(small_note(t, "Reject / Edit arrive with proposal review in UI-1.")),
+    );
+    col.into_any_element()
+}
+
+fn inbox_content(shell: &Shell, entity: &Entity<Shell>, t: Theme) -> AnyElement {
+    let total = shell.inbox.len();
+    let errors = shell.inbox.iter().filter(|e| e.severity == Severity::Error).count();
+    let warnings = shell.inbox.iter().filter(|e| e.severity == Severity::Warning).count();
+    let filter = shell.inbox_filter;
+    let chip = |id: &'static str, label: String, f: InboxFilter, active: bool, aria: String| -> AnyElement {
+        ui_btn(entity, t, id, label, UiAction::InboxFilter(f), BtnKind::SmallToggle(active), true, Some(aria)).into_any_element()
+    };
+    let mut col = div().flex().flex_col().gap(px(5.0)).w_full();
+    col = col.child(
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(4.0))
+            .w_full()
+            .child(chip("inbox-f-all", format!("All {total}"), InboxFilter::All, filter == InboxFilter::All, "Show all Error Inbox items".into()))
+            .child(chip("inbox-f-err", format!("Errors {errors}"), InboxFilter::Errors, filter == InboxFilter::Errors, "Show errors only".into()))
+            .child(chip("inbox-f-warn", format!("Warnings {warnings}"), InboxFilter::Warnings, filter == InboxFilter::Warnings, "Show warnings only".into()))
+            .child(div().flex_1())
+            .child(ui_btn(entity, t, "inbox-clear", "Clear all", UiAction::InboxClear, BtnKind::SmallDanger, total > 0, Some("Acknowledge and clear all reviewed inbox items".into()))),
+    );
+    let entries: Vec<&InboxEntry> = shell
+        .inbox
+        .iter()
+        .filter(|e| match filter {
+            InboxFilter::All => true,
+            InboxFilter::Errors => e.severity == Severity::Error,
+            InboxFilter::Warnings => e.severity != Severity::Error,
+        })
+        .collect();
+    if entries.is_empty() {
+        let (title, hint) = if total == 0 {
+            ("No errors or skipped items in this plan", "Failed commands, CLI errors and skipped imports land here as rows — never a toast.")
+        } else {
+            ("No items match this filter", "Switch the filter to All to see the remaining inbox items.")
+        };
+        col = col
+            .child(div().text_size(px(11.0)).font_weight(FontWeight::MEDIUM).text_color(hex(t.ink)).child(title))
+            .child(small_note(t, hint));
+        return col.into_any_element();
+    }
+    let mut rows: Vec<AnyElement> = Vec::new();
+    for e in entries {
+        let color = match e.severity {
+            Severity::Error => t.error,
+            Severity::Warning => t.warning,
+            Severity::Info => t.info,
+        };
+        let (bg, border, fg) = semantic_chip(t, color);
+        let affected_existing: Vec<String> = e.affected.iter().filter(|id| shell.plan.entity(id).is_some()).cloned().collect();
+        let clickable = !affected_existing.is_empty();
+        let mut msg = div()
+            .id(format!("inbox-row-{}", e.seq))
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .w_full()
+            .cursor(if clickable { CursorStyle::PointingHand } else { CursorStyle::Arrow })
+            .when(clickable, |d| d.hover(|s| s.bg(hex(t.panel_raised))).on_click(make_click(entity, UiAction::InboxRow(e.seq))))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(5.0))
+                    .w_full()
+                    .child(
+                        div()
+                            .flex_none()
+                            .px(px(4.0))
+                            .py(px(1.0))
+                            .rounded(px(2.0))
+                            .bg(bg)
+                            .border_1()
+                            .border_color(border)
+                            .text_size(px(9.5))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(fg)
+                            .child(e.severity.label()),
+                    )
+                    .child(div().flex_1().min_w(px(0.0)).truncate().font_family("IBM Plex Mono").text_size(px(10.0)).text_color(hex(t.ink_muted)).child(e.source.clone()))
+                    .child(div().flex_none().font_family("IBM Plex Mono").text_size(px(9.5)).text_color(hex(t.ink_muted)).child(format!("#{} {}", e.seq, e.time))),
+            )
+            .child(div().w_full().min_w(px(0.0)).text_size(px(10.5)).line_height(px(14.0)).text_color(hex(t.ink)).child(e.message.clone()));
+        let footer = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(5.0))
+            .w_full()
+            .child(
+                div()
+                    .flex_none()
+                    .font_family("IBM Plex Mono")
+                    .text_size(px(10.0))
+                    .text_color(hex(t.ink_muted))
+                    .child(format!("status: {}", e.status)),
+            )
+            .when(!e.affected.is_empty(), |d| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .px(px(4.0))
+                        .py(px(1.0))
+                        .rounded(px(2.0))
+                        .bg(hex(t.panel_raised))
+                        .font_family("IBM Plex Mono")
+                        .text_size(px(10.0))
+                        .text_color(hex(t.ink))
+                        .child(format!("id: {}", e.affected.join(", "))),
+                )
+            })
+            .child(div().flex_1())
+            .child(ui_btn(entity, t, format!("inbox-ack-{}", e.seq), "Ack", UiAction::InboxAck(e.seq), BtnKind::Small, true, Some(format!("Acknowledge inbox item #{}", e.seq))));
+        rows.push(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(3.0))
+                .w_full()
+                .px(px(6.0))
+                .py(px(5.0))
+                .rounded(px(2.0))
+                .border_1()
+                .border_color(hex(t.border))
+                .bg(hex(t.panel))
+                .child(msg)
+                .child(footer)
+                .into_any_element(),
+        );
+    }
+    col = col.child(div().flex().flex_col().gap(px(3.0)).w_full().children(rows));
+    col.child(small_note(t, "Rows stay until acknowledged or cleared. Click a row with an id to select and highlight it.")).into_any_element()
+}
+
+fn render_palettes(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
+    let t = shell.theme;
+    let proposed = shell.plan.proposed_count();
+    let errors = shell.inbox.iter().filter(|e| e.severity == Severity::Error).count();
+    let warnings = shell.inbox.len() - errors;
+    let props_meta = if shell.selection.is_empty() {
+        "none".to_string()
+    } else if shell.selection.len() == 1 {
+        shell.selection[0].clone()
+    } else {
+        format!("{} selected", shell.selection.len())
+    };
+    let layers_meta = format!("{} · current {}", shell.plan.layers.len(), shell.current_layer);
+    let proposals_meta = match &shell.report.raw {
+        _ => format!("{proposed} proposed"),
+    };
+    let inbox_meta = format!("{errors} err · {warnings} warn");
+
+    div()
+        .id("palettes-scroll")
+        .flex()
+        .flex_col()
+        .w(px(288.0))
+        .flex_none()
+        .h_full()
+        .bg(hex(t.panel))
+        .border_l_1()
+        .border_color(hex(t.border))
+        .overflow_y_scroll()
+        .child(palette_section(entity, t, PaletteKind::Properties, "PROPERTIES", props_meta, shell.open_properties, 178.0, properties_content(shell, t)))
+        .child(palette_section(entity, t, PaletteKind::Layers, "LAYERS", layers_meta, shell.open_layers, 178.0, layers_content(shell, entity, t)))
+        .child(palette_section(entity, t, PaletteKind::Proposals, "PROPOSALS", proposals_meta, shell.open_proposals, 104.0, proposals_content(shell, entity, t)))
+        .child(palette_section(entity, t, PaletteKind::Inbox, "ERROR INBOX", inbox_meta, shell.open_inbox, 106.0, inbox_content(shell, entity, t)))
+        .into_any_element()
+}
+
+// ------------------------------------------------------ overlays and status ----
+
+fn render_cycle_picker(shell: &Shell, entity: &Entity<Shell>) -> Option<AnyElement> {
+    let picker = shell.cycle_picker.as_ref()?;
+    let v = shell.viewport?;
+    let t = shell.theme;
+    let lx = (picker.x - v.x + 14.0).clamp(6.0, (v.w - 286.0).max(6.0));
+    let ly = (picker.y - v.y + 10.0).clamp(6.0, (v.h - 190.0).max(6.0));
+    let mut rows: Vec<AnyElement> = Vec::new();
+    for (i, id) in picker.ids.iter().take(10).enumerate() {
+        let Some(e) = shell.plan.entity(id) else { continue };
+        let label = format!("{:<6} {:<9} layer {}", e.id, e.kind(), e.layer);
+        let mut r = div()
+            .id(("cycle-row", i))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(6.0))
+            .w_full()
+            .h(px(24.0))
+            .px(px(8.0))
+            .cursor(CursorStyle::PointingHand)
+            .hover(|s| s.bg(hex(t.panel_raised)))
+            .role(gpui::accesskit::Role::Button)
+            .aria_label(format!("Select {} ({}, layer {})", e.id, e.kind(), e.layer))
+            .on_click(make_click(entity, UiAction::CyclePick(e.id.clone())))
+            .child(div().flex_1().min_w(px(0.0)).truncate().font_family("IBM Plex Mono").text_size(px(11.0)).text_color(hex(t.ink)).child(label));
+        if e.is_proposed() {
+            r = r.child(div().flex_none().text_size(px(10.0)).font_weight(FontWeight::SEMIBOLD).text_color(if t.is_dark() { hex(0xc4b5fd) } else { hex(t.ink) }).child("PROPOSED"));
+        } else {
+            r = r.child(div().flex_none().text_size(px(10.0)).text_color(hex(t.ink_muted)).child("issued"));
+        }
+        rows.push(r.into_any_element());
+    }
+    Some(
+        div()
+            .id("cycle-picker")
+            .occlude()
+            .absolute()
+            .left(px(lx))
+            .top(px(ly))
+            .w(px(280.0))
+            .flex()
+            .flex_col()
+            .bg(hex(t.panel))
+            .border_1()
+            .border_color(hex_a(t.primary, 0.8))
+            .rounded(px(3.0))
+            .overflow_hidden()
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .w_full()
+                    .h(px(24.0))
+                    .px(px(8.0))
+                    .bg(hex(t.panel_raised))
+                    .border_b_1()
+                    .border_color(hex(t.border))
+                    .child(div().text_size(px(10.5)).font_weight(FontWeight::SEMIBOLD).text_color(hex(t.ink)).child(format!("SELECTION CYCLING · {} overlapping", picker.ids.len())))
+                    .child(div().flex_1())
+                    .child(div().text_size(px(10.0)).text_color(hex(t.ink_muted)).child("Esc closes")),
+            )
+            .children(rows)
+            .into_any_element(),
+    )
+}
+
+fn render_register_popup(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
+    let t = shell.theme;
+    let errors = shell.inbox.iter().filter(|e| e.severity == Severity::Error).count();
+    let warnings = shell.inbox.len() - errors;
+    let reg = &shell.report.register;
+    div()
+        .id("register-popup")
+        .occlude()
+        .absolute()
+        .right(px(12.0))
+        .bottom(px(38.0))
+        .w(px(470.0))
+        .flex()
+        .flex_col()
+        .gap(px(6.0))
+        .px(px(12.0))
+        .py(px(10.0))
+        .rounded(px(4.0))
+        .bg(hex(t.panel))
+        .border_1()
+        .border_color(hex_a(t.primary, 0.75))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .w_full()
+                .child(panel_title(t, "REGISTER — from scarpa-loop report"))
+                .child(div().flex_1())
+                .child(ui_btn(entity, t, "register-close", "Close", UiAction::RegisterToggle, BtnKind::Small, true, Some("Close register breakdown".into()))),
+        )
+        .child(div().font_family("IBM Plex Mono").text_size(px(11.5)).line_height(px(17.0)).text_color(hex(t.ink)).child(reg.full_line()))
+        .child(div().w_full().h(px(1.0)).bg(hex(t.border)))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .gap(px(8.0))
+                .text_size(px(11.0))
+                .text_color(hex(t.ink))
+                .child(format!("Error Inbox: {errors} error · {warnings} warning"))
+                .child(format!("PROPOSED entities: {} (ghost)", shell.report.proposed))
+                .child(format!("Confirmed: {}", shell.report.confirmed))
+                .child(format!("Total: {}", shell.report.total)),
+        )
+        .child(small_note(t, &format!("Not claimed: {}. PROPOSED objects are drawn as dashed #7C3AED ghosts and are never printed as issued. Counts refresh after every committed edit.", if reg.not_claimed.is_empty() { "—" } else { &reg.not_claimed })))
+        .into_any_element()
+}
+
+fn render_status(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
+    let t = shell.theme;
+    let coord = match shell.pointer_world {
+        Some(w) => format!("{}, {} mm", fmt_mm(w.x), fmt_mm(w.y)),
+        None => "—, — mm".to_string(),
+    };
+    let scale = shell.camera.scale_label();
+    let polar_on = shell.polar;
+    let polar_label = format!("Polar {:.0}° {}", shell.polar_step, on_word(polar_on));
+    let reg = {
+        let r = &shell.report.register;
+        format!("FACTS {} · DERIV {} · EST {} · PROP {}", r.facts, r.derived, r.estimates, r.proposed)
+    };
+    let mode = t.mode;
+
+    let toggle_aria = |name: &str, on: bool, key: &str| format!("{name}: {}. Toggle ({key}).", on_word(on));
+
+    div()
+        .flex()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .w_full()
+        .min_h(px(25.0))
+        .px(px(3.0))
+        .py(px(1.0))
+        .gap(px(0.0))
+        .flex_none()
+        .bg(hex(t.chrome))
+        .border_t_1()
+        .border_color(hex(t.border))
+        .child(
+            div()
+                .flex_none()
+                .px(px(4.0))
+                .font_family("IBM Plex Mono")
+                .text_size(px(10.0))
+                .text_color(hex(if shell.pointer_world.is_some() { t.ink } else { t.ink_muted }))
+                .child(coord),
+        )
+        .child(vsep(t))
+        .child(ui_btn(entity, t, "st-model", "Model", UiAction::SetViewMode(ViewMode::Model), BtnKind::Segment(shell.view_mode == ViewMode::Model), true, Some("Model space tab: true-size plan. Active uses tab styling and bold word.".into())))
+        .child(ui_btn(entity, t, "st-paper", "Paper", UiAction::SetViewMode(ViewMode::Paper), BtnKind::Segment(shell.view_mode == ViewMode::Paper), true, Some(format!("Paper tab: white sheet {} × {} mm.", fmt_mm(shell.plan.paper_w_mm), fmt_mm(shell.plan.paper_h_mm)))))
+        .child(vsep(t))
+        .child(ui_btn(entity, t, "st-grid", format!("Grid {}", on_word(shell.show_grid)), UiAction::Toggle(ToggleKind::Grid), BtnKind::StatusToggle(shell.show_grid), true, Some(toggle_aria("Grid display", shell.show_grid, "F7"))))
+        .child(ui_btn(entity, t, "st-snap", format!("Snap {}", on_word(shell.snap)), UiAction::Toggle(ToggleKind::Snap), BtnKind::StatusToggle(shell.snap), true, Some(toggle_aria("Snap to grid", shell.snap, "F9"))))
+        .child(ui_btn(entity, t, "st-ortho", format!("Ortho {}", on_word(shell.ortho)), UiAction::Toggle(ToggleKind::Ortho), BtnKind::StatusToggle(shell.ortho), true, Some(format!("Ortho: {}. Shift temporarily overrides. Toggle (F8).", on_word(shell.ortho)))))
+        .child(ui_btn(entity, t, "st-polar", polar_label, UiAction::Toggle(ToggleKind::Polar), BtnKind::StatusToggle(polar_on), true, Some(format!("Polar tracking at {:.0} degrees: {}. Toggle (F10); presets 15/30/45/90 in the View ribbon.", shell.polar_step, on_word(polar_on)))))
+        .child(ui_btn(entity, t, "st-osnap", format!("OSNAP {}", on_word(shell.osnap)), UiAction::Toggle(ToggleKind::Osnap), BtnKind::StatusToggle(shell.osnap), true, Some(toggle_aria("Running object snaps (endpoint, midpoint, centre, intersection, perpendicular, nearest)", shell.osnap, "F3"))))
+        .child(ui_btn(entity, t, "st-otrack", format!("OTracking {}", on_word(shell.otrack)), UiAction::Toggle(ToggleKind::Otrack), BtnKind::StatusToggle(shell.otrack), true, Some(toggle_aria("Object snap tracking", shell.otrack, "F11"))))
+        .child(ui_btn(entity, t, "st-dyn", format!("Dynamic Input {}", on_word(shell.dyn_input)), UiAction::Toggle(ToggleKind::Dyn), BtnKind::StatusToggle(shell.dyn_input), true, Some(toggle_aria("Dynamic input boxes", shell.dyn_input, "F12"))))
+        .child(ui_btn(entity, t, "st-lwt", format!("Lineweight {}", on_word(shell.lineweights)), UiAction::Toggle(ToggleKind::Lineweight), BtnKind::StatusToggle(shell.lineweights), true, Some(toggle_aria("Display lineweights", shell.lineweights, "LWT command"))))
+        .child(ui_btn(entity, t, "st-cycle", format!("Selection Cycling {}", on_word(shell.sel_cycle)), UiAction::Toggle(ToggleKind::Cycle), BtnKind::StatusToggle(shell.sel_cycle), true, Some(toggle_aria("Selection cycling picker on overlapping clicks", shell.sel_cycle, "CYCLE command"))))
+        .child(vsep(t))
+        .child(div().flex_none().px(px(4.0)).font_family("IBM Plex Mono").text_size(px(10.5)).text_color(hex(t.ink_muted)).child(scale))
+        .child(vsep(t))
+        .child(ui_btn(entity, t, "st-isolate", format!("Isolate Proposed {}", on_word(shell.isolate_proposed)), UiAction::Toggle(ToggleKind::Isolate), BtnKind::StatusToggle(shell.isolate_proposed), true, Some(toggle_aria("Isolate PROPOSED: ghost all confirmed geometry", shell.isolate_proposed, "ISOLATE command"))))
+        .child(ui_btn(entity, t, "st-register", reg, UiAction::RegisterToggle, BtnKind::StatusToggle(shell.register_popup), true, Some(format!("Register chip: {}. Click for breakdown and Error Inbox counts.", shell.report.register.full_line()))))
+        .child(ui_btn(entity, t, "st-theme", format!("Theme: {}", mode.label()), UiAction::ThemeToggle, BtnKind::StatusToggle(false), true, Some(format!("Workspace theme: {} {}. Click to switch to {} {}.", mode.label(), if t.is_dark() { "dark" } else { "light" }, mode.toggle().label(), if t.is_dark() { "light" } else { "dark" }))))
+        .child(ui_btn(entity, t, "st-clean", format!("Clean Screen {}", on_word(shell.clean_screen)), UiAction::CleanToggle, BtnKind::StatusToggle(shell.clean_screen), true, Some(toggle_aria("Clean Screen: hide ribbon and palettes", shell.clean_screen, "Ctrl+0"))))
+        .into_any_element()
+}
+
+impl Render for Shell {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.frames == 0 {
+            let ms = self.app_start.elapsed().as_millis() as u64;
+            self.first_frame_ms = Some(ms);
+            println!("scarpa-ui: first frame after {} ms (boot+plan load {} ms)", ms, self.boot_open_ms);
+        }
+        self.frames += 1;
+
+        // Publish the current keyboard-focus target for `ui_btn`'s 2 px focus ring.
+        let focus_id = self
+            .kb_focus
+            .and_then(|i| focus_items(self.clean_screen).get(i).map(|(id, _, _)| id.to_string()));
+        KB_FOCUS_ID.with(|f| *f.borrow_mut() = focus_id);
+
+        let entity = cx.entity();
+        let t = self.theme;
+        let title = render_title(self, &entity);
+        let ribbon = if self.clean_screen { None } else { Some(render_ribbon(self, &entity)) };
+        let viewport = render_viewport(self, &entity, cx);
+        let view_tabs = render_view_tabs(self, &entity);
+        let dock = render_command_dock(self, &entity);
+        let picker = render_cycle_picker(self, &entity);
+        let left = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w(px(0.0))
+            .h_full()
+            .relative()
+            .child(viewport)
+            .child(view_tabs)
+            .child(dock)
+            .when_some(picker, |d, p| d.child(p));
+        let palettes = if self.clean_screen { None } else { Some(render_palettes(self, &entity)) };
+        let main = div()
+            .flex()
+            .flex_row()
+            .flex_1()
+            .min_h(px(0.0))
+            .w_full()
+            .overflow_hidden()
+            .child(left)
+            .when_some(palettes, |d, p| d.child(p));
+        let status = render_status(self, &entity);
+        let popup = if self.register_popup { Some(render_register_popup(self, &entity)) } else { None };
+
+        div()
+            .relative()
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(hex(t.canvas))
+            .text_color(hex(t.ink))
+            .font_family("IBM Plex Sans")
+            .text_size(px(12.0))
+            .on_action(cx.listener(Self::act_grid))
+            .on_action(cx.listener(Self::act_snap))
+            .on_action(cx.listener(Self::act_ortho))
+            .on_action(cx.listener(Self::act_polar))
+            .on_action(cx.listener(Self::act_osnap))
+            .on_action(cx.listener(Self::act_otrack))
+            .on_action(cx.listener(Self::act_dyn))
+            .on_action(cx.listener(Self::act_undo))
+            .on_action(cx.listener(Self::act_redo))
+            .on_action(cx.listener(Self::act_save))
+            .on_action(cx.listener(Self::act_open))
+            .on_action(cx.listener(Self::act_new))
+            .on_action(cx.listener(Self::act_plot))
+            .on_action(cx.listener(Self::act_clean))
+            .on_action(cx.listener(Self::act_zoom_extents))
+            .on_action(cx.listener(Self::act_help))
+            .child(title)
+            .when_some(ribbon, |d, r| d.child(r))
+            .child(main)
+            .child(status)
+            .when_some(popup, |d, p| d.child(p))
+    }
+}
+
+impl Drop for Shell {
+    fn drop(&mut self) {
+        self.core.cleanup();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::drafting::SnapKind;
+    use gpui::{Modifiers, TestAppContext, VisualTestContext};
+
+    fn screen_of(shell: &Entity<Shell>, vcx: &VisualTestContext, w: Pt) -> Point<Pixels> {
+        shell.read_with(vcx, |s, _| {
+            let v = s.viewport.expect("viewport measured");
+            let (x, y) = s.camera.world_to_screen(w, &v);
+            point(px(x), px(y))
+        })
+    }
+
+    async fn open_test_shell(cx: &mut TestAppContext, plan: Option<PathBuf>) -> (Entity<Shell>, VisualTestContext) {
+        let window = cx
+            .update(|cx| {
+                let _ = crate::load_fonts(cx);
+                crate::command_line::bind_keys(cx);
+                crate::shell::bind_shortcuts(cx);
+                cx.open_window(Default::default(), move |window, cx| {
+                    let shell = cx.new(|cx| {
+                        Shell::new(
+                            cx,
+                            ShellOptions { open_path: plan.clone(), app_start: Some(Instant::now()), ..Default::default() },
+                        )
+                    });
+                    let focus = shell.read(cx).command.read(cx).focus_handle().clone();
+                    window.focus(&focus, cx);
+                    shell
+                })
+            })
+            .await
+            .unwrap();
+        let handle = window.into();
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        let shell = window.root(&mut vcx).unwrap();
+        vcx.run_until_parked();
+        (shell, vcx)
+    }
+
+    fn example_plan() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/architects/scarpa-jointed-threshold.scarpa")
+    }
+
+    fn type_line(vcx: &mut VisualTestContext, text: &str) {
+        vcx.simulate_input(text);
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+    }
+
+    fn echo_tail(shell: &Entity<Shell>, vcx: &VisualTestContext) -> String {
+        shell.read_with(vcx, |s, _| s.history.back().map(|e| e.text.clone()).unwrap_or_default())
+    }
+
+    fn count(shell: &Entity<Shell>, vcx: &VisualTestContext) -> usize {
+        shell.read_with(vcx, |s, _| s.plan.entities.len())
+    }
+
+    /// Headless gpui window driven by typed command lines: every edit goes through the
+    /// real Blood binary (`scarpa.command/1` exec), then export-json + report.
+    #[gpui::test]
+    async fn typed_commands_edit_through_blood_and_undo(cx: &mut TestAppContext) {
+        let plan = example_plan();
+        let window = cx
+            .update(|cx| {
+                let _ = crate::load_fonts(cx);
+                crate::command_line::bind_keys(cx);
+                crate::shell::bind_shortcuts(cx);
+                cx.open_window(Default::default(), move |window, cx| {
+                    let shell = cx.new(|cx| {
+                        Shell::new(
+                            cx,
+                            ShellOptions { open_path: Some(plan.clone()), app_start: Some(Instant::now()), ..Default::default() },
+                        )
+                    });
+                    let focus = shell.read(cx).command.read(cx).focus_handle().clone();
+                    window.focus(&focus, cx);
+                    shell
+                })
+            })
+            .await
+            .unwrap();
+        let handle = window.into();
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        let shell = window.root(&mut vcx).unwrap();
+        vcx.run_until_parked();
+
+        let base = count(&shell, &vcx);
+        assert_eq!(base, 271, "example opens with 271 entities");
+        assert!(shell.read_with(&vcx, |s, _| s.inbox.is_empty()));
+
+        // Draw a circle and inspect the result.
+        type_line(&mut vcx, "CIRCLE 200,150 10");
+        assert_eq!(count(&shell, &vcx), base + 1);
+        let (sel, echo, kind, radius) = shell.read_with(&vcx, |s, _| {
+            let e = s.plan.entity(&s.selection[0]).cloned();
+            (s.selection.clone(), s.history.back().map(|e| e.text.clone()).unwrap_or_default(), e.as_ref().map(|e| e.kind().to_string()), e.map(|e| match e.shape { Shape::Circle { radius, .. } => radius, _ => 0.0 }).unwrap_or(0.0))
+        });
+        assert_eq!(sel.len(), 1);
+        assert!((radius - 10.0).abs() < 1e-6);
+        assert_eq!(kind.as_deref(), Some("circle"));
+        assert!(echo.contains("CIRCLE: e272 added"), "{echo}");
+
+        // Undo names the edit; redo restores it.
+        type_line(&mut vcx, "U");
+        assert_eq!(count(&shell, &vcx), base);
+        let undo_echo = echo_tail(&shell, &vcx);
+        assert!(undo_echo.contains("UNDO: CIRCLE e272 undone"), "{undo_echo}");
+        type_line(&mut vcx, "REDO");
+        assert_eq!(count(&shell, &vcx), base + 1);
+        assert!(echo_tail(&shell, &vcx).contains("REDO: CIRCLE e272"));
+
+        // Unknown command lands in the Error Inbox (not a toast) and leaves the plan alone.
+        type_line(&mut vcx, "BADCOMMAND");
+        let (inbox_len, sev, status, msg) = shell.read_with(&vcx, |s, _| {
+            let e = s.inbox.last().cloned();
+            (s.inbox.len(), e.as_ref().map(|x| x.severity), e.as_ref().map(|x| x.status.clone()), e.as_ref().map(|x| x.message.clone()))
+        });
+        assert_eq!(inbox_len, 1);
+        assert_eq!(sev, Some(Severity::Error));
+        assert_eq!(status.as_deref(), Some("failed"));
+        assert!(msg.unwrap().contains("BADCOMMAND"));
+        assert_eq!(count(&shell, &vcx), base + 1);
+
+        // Select by kind, then COPY, ROTATE, MOVE, OFFSET through the new backend commands.
+        type_line(&mut vcx, "SELECT kind:circle");
+        let n_circles = shell.read_with(&vcx, |s, _| s.selection.len());
+        assert_eq!(n_circles, 26, "25 circles in the example + e272");
+        type_line(&mut vcx, "COPY 20,0");
+        assert_eq!(count(&shell, &vcx), base + 27, "271 + e272 + 26 copies");
+        let copied = shell.read_with(&vcx, |s, _| s.selection.clone());
+        assert_eq!(copied.len(), 26);
+        type_line(&mut vcx, "ROTATE 90");
+        assert!(echo_tail(&shell, &vcx).contains("ROTATE:"));
+        type_line(&mut vcx, "MOVE 0,5");
+        assert!(echo_tail(&shell, &vcx).contains("MOVE:"));
+        let before_offset = count(&shell, &vcx);
+        type_line(&mut vcx, "OFFSET 5 e272 left");
+        assert_eq!(count(&shell, &vcx), before_offset + 1, "offset creates one new entity");
+        let off = shell.read_with(&vcx, |s, _| s.selection.first().and_then(|id| s.plan.entity(id)).map(|e| match &e.shape { Shape::Circle { radius, .. } => (e.id.clone(), *radius), _ => (e.id.clone(), 0.0) }));
+        let (off_id, off_r) = off.expect("offset entity selected");
+        assert!((off_r - 15.0).abs() < 1e-6, "circle r=10 offset left by 5 -> r=15, got {off_r} ({off_id})");
+        type_line(&mut vcx, "OFFSET 2 e272 right");
+        let inner_r = shell.read_with(&vcx, |s, _| s.selection.first().and_then(|id| s.plan.entity(id)).map(|e| match &e.shape { Shape::Circle { radius, .. } => *radius, _ => 0.0 })).unwrap_or(0.0);
+        assert!((inner_r - 8.0).abs() < 1e-6, "circle r=10 offset right by 2 -> r=8, got {inner_r}");
+
+        // Erase the last created circle, then undo the erase.
+        let off_count = count(&shell, &vcx);
+        type_line(&mut vcx, &format!("ERASE {off_id}"));
+        assert_eq!(count(&shell, &vcx), off_count - 1);
+        type_line(&mut vcx, "U");
+        assert_eq!(count(&shell, &vcx), off_count);
+        assert!(echo_tail(&shell, &vcx).contains("undone"));
+
+        // Layers: create + layer.set visibility/lock; new geometry uses the current layer.
+        let layers_before = shell.read_with(&vcx, |s, _| s.plan.layers.len());
+        type_line(&mut vcx, "LAYER NEW drafting #7AA2F7 0.35 dashed");
+        assert_eq!(shell.read_with(&vcx, |s, _| s.plan.layers.len()), layers_before + 1);
+        assert_eq!(shell.read_with(&vcx, |s, _| s.current_layer.clone()), "drafting");
+        let lay = shell.read_with(&vcx, |s, _| s.plan.layer("drafting").cloned()).unwrap();
+        assert_eq!(lay.color, 0x7aa2f7);
+        assert!((lay.lineweight_mm - 0.35).abs() < 1e-9);
+        assert_eq!(lay.linetype, "dashed");
+        type_line(&mut vcx, "CIRCLE 50,50 12");
+        let new_lay = shell.read_with(&vcx, |s, _| s.selection.first().and_then(|id| s.plan.entity(id)).map(|e| e.layer.clone()));
+        assert_eq!(new_lay.as_deref(), Some("drafting"), "new circle is on the current layer");
+        type_line(&mut vcx, "LAYER SET drafting color=#FF9E64 visible=false locked=true");
+        let lay = shell.read_with(&vcx, |s, _| s.plan.layer("drafting").cloned()).unwrap();
+        assert_eq!(lay.color, 0xff9e64);
+        assert!(!lay.visible);
+        assert!(lay.locked);
+        type_line(&mut vcx, "LAYER ON drafting");
+        assert!(shell.read_with(&vcx, |s, _| s.plan.layer("drafting").cloned()).unwrap().visible);
+        // A locked current layer refuses edits (typed backend error); unlock before drawing again.
+        let locked_count = count(&shell, &vcx);
+        type_line(&mut vcx, "CIRCLE 20,20 5");
+        assert_eq!(count(&shell, &vcx), locked_count, "locked layer blocks edits");
+        assert!(shell.read_with(&vcx, |s, _| s.inbox.last().map(|e| e.message.contains("locked")).unwrap_or(false)), "locked-layer refusal lands in Error Inbox");
+        type_line(&mut vcx, "LAYER UNLOCK drafting");
+        assert!(!shell.read_with(&vcx, |s, _| s.plan.layer("drafting").cloned()).unwrap().locked);
+
+        // Interactive LINE tool chains segments; empty Enter finishes the tool.
+        let n0 = count(&shell, &vcx);
+        type_line(&mut vcx, "LINE");
+        assert!(shell.read_with(&vcx, |s, _| matches!(s.active_tool, Some(ActiveTool::Line { base: None }))));
+        type_line(&mut vcx, "10,250");
+        type_line(&mut vcx, "60,250");
+        assert_eq!(count(&shell, &vcx), n0 + 1, "first segment committed immediately");
+        type_line(&mut vcx, "90,270");
+        assert_eq!(count(&shell, &vcx), n0 + 2, "second segment chains from 60,250");
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        assert!(shell.read_with(&vcx, |s, _| s.active_tool.is_none()), "Enter ends the LINE tool");
+
+        // Interactive CIRCLE tool by typed centre + radius, and TEXT tool stages.
+        let n1 = count(&shell, &vcx);
+        type_line(&mut vcx, "CIRCLE");
+        type_line(&mut vcx, "300,60");
+        type_line(&mut vcx, "15");
+        assert_eq!(count(&shell, &vcx), n1 + 1);
+        assert!(shell.read_with(&vcx, |s, _| s.active_tool.is_none()));
+        type_line(&mut vcx, "TEXT");
+        type_line(&mut vcx, "30,270");
+        type_line(&mut vcx, "5");
+        type_line(&mut vcx, "Health check");
+        let text = shell.read_with(&vcx, |s, _| s.selection.first().and_then(|id| s.plan.entity(id)).map(|e| match &e.shape { Shape::Text { text, height, .. } => (text.clone(), *height), _ => (String::new(), 0.0) }));
+        assert_eq!(text, Some(("Health check".to_string(), 5.0)));
+
+        // Save, open, and plot through the core; paths with spaces are accepted unquoted.
+        let tmp = std::env::temp_dir().join(format!("scarpa-ui-test-{}", std::process::id()));
+        let _ = fs::create_dir_all(&tmp);
+        let save_path = tmp.join("saved plan.scarpa");
+        let svg_path = tmp.join("saved plan plot.svg");
+        type_line(&mut vcx, &format!("SAVE {}", save_path.display()));
+        assert!(save_path.is_file(), "SAVE wrote {}", save_path.display());
+        assert!(!shell.read_with(&vcx, |s, _| s.dirty));
+        type_line(&mut vcx, &format!("PLOT {}", svg_path.display()));
+        assert!(svg_path.is_file(), "PLOT wrote {}", svg_path.display());
+        assert!(echo_tail(&shell, &vcx).contains("PLOT: SVG written"));
+        type_line(&mut vcx, "NEW");
+        assert_eq!(count(&shell, &vcx), 0, "NEW creates a blank plan");
+        type_line(&mut vcx, &format!("OPEN {}", save_path.display()));
+        assert_eq!(count(&shell, &vcx), n1 + 2, "OPEN restores the saved plan (CIRCLE + TEXT added after n1)");
+        assert_eq!(shell.read_with(&vcx, |s, _| s.doc_path.clone()), Some(save_path.clone()));
+
+        // ZOOM / GRID / SELECT / Esc semantics.
+        type_line(&mut vcx, "GRID OFF");
+        assert!(!shell.read_with(&vcx, |s, _| s.show_grid));
+        type_line(&mut vcx, "SELECT kind:circle");
+        let sel_before = shell.read_with(&vcx, |s, _| s.selection.len());
+        assert!(sel_before > 0);
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        assert!(shell.read_with(&vcx, |s, _| s.selection.is_empty()), "Esc with nothing running clears the selection");
+
+        // F-key shortcuts are bound in the command-line context and dispatch to the shell.
+        let before_flags = shell.read_with(&vcx, |s, _| (s.ortho, s.show_grid, s.osnap));
+        vcx.simulate_keystrokes("f8");
+        vcx.run_until_parked();
+        assert_eq!(shell.read_with(&vcx, |s, _| s.ortho), !before_flags.0, "F8 toggles Ortho");
+        vcx.simulate_keystrokes("f8");
+        vcx.simulate_keystrokes("f7");
+        vcx.run_until_parked();
+        assert_eq!(shell.read_with(&vcx, |s, _| (s.ortho, s.show_grid)), (before_flags.0, !before_flags.1));
+
+        // TRIM and EXTEND through the backend envelope; Esc cancels an active draw tool.
+        type_line(&mut vcx, "NEW");
+        type_line(&mut vcx, "LINE 20,20 100,20");
+        let e1 = shell.read_with(&vcx, |s, _| s.selection[0].clone());
+        type_line(&mut vcx, "LINE 60,0 60,80");
+        let e2 = shell.read_with(&vcx, |s, _| s.selection[0].clone());
+        type_line(&mut vcx, &format!("TRIM {e1} {e2} 80,20"));
+        assert!(shell.read_with(&vcx, |s, _| s.inbox.is_empty()), "TRIM should succeed");
+        assert!(echo_tail(&shell, &vcx).starts_with("TRIM:"), "{}", echo_tail(&shell, &vcx));
+        type_line(&mut vcx, "LINE 20,100 40,100");
+        let e3 = shell.read_with(&vcx, |s, _| s.selection[0].clone());
+        type_line(&mut vcx, "LINE 80,80 80,140");
+        let e4 = shell.read_with(&vcx, |s, _| s.selection[0].clone());
+        type_line(&mut vcx, &format!("EXTEND {e3} {e4} 35,100"));
+        assert!(shell.read_with(&vcx, |s, _| s.inbox.is_empty()), "EXTEND should succeed");
+        let end = shell.read_with(&vcx, |s, _| s.plan.entity(&e3).map(|e| match &e.shape { Shape::Line { b, .. } => *b, _ => Pt::default() }));
+        assert_eq!(end, Some(Pt::new(80.0, 100.0)), "e3 extends to the x=80 boundary");
+        type_line(&mut vcx, "CIRCLE");
+        assert!(shell.read_with(&vcx, |s, _| s.active_tool.is_some()));
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        assert!(shell.read_with(&vcx, |s, _| s.active_tool.is_none()), "Esc cancels the active tool");
+
+        // Keyboard focus ring: Tab on an empty line enters the chrome order; Tab moves,
+        // Esc returns to the command line; typing + Tab autocompletes commands.
+        vcx.simulate_keystrokes("tab");
+        vcx.run_until_parked();
+        assert_eq!(shell.read_with(&vcx, |s, _| s.kb_focus), Some(0), "Tab from empty line focuses New");
+        let prompt = shell.read_with(&vcx, |s, app| s.command.read(app).prompt.clone());
+        assert!(prompt.contains("Keyboard focus") && prompt.contains("New"), "prompt: {prompt}");
+        vcx.simulate_keystrokes("tab tab tab");
+        vcx.run_until_parked();
+        assert_eq!(shell.read_with(&vcx, |s, _| s.kb_focus), Some(3), "three Tabs reach Plot");
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        assert!(shell.read_with(&vcx, |s, _| s.kb_focus.is_none()), "Esc leaves keyboard focus mode");
+        vcx.simulate_input("pl");
+        vcx.simulate_keystrokes("tab");
+        vcx.run_until_parked();
+        assert_eq!(shell.read_with(&vcx, |s, app| s.command.read(app).text.clone()), "PLINE ", "Tab completes PLINE from PL");
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        assert!(shell.read_with(&vcx, |s, app| s.command.read(app).text.is_empty()), "Esc clears the typed line first");
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    fn click_world(shell: &Entity<Shell>, vcx: &mut VisualTestContext, w: Pt) {
+        let p = screen_of(shell, vcx, w);
+        vcx.simulate_click(p, Modifiers::default());
+        vcx.run_until_parked();
+    }
+
+    fn move_world(shell: &Entity<Shell>, vcx: &mut VisualTestContext, w: Pt) {
+        let p = screen_of(shell, vcx, w);
+        vcx.simulate_mouse_move(p, None, Modifiers::default());
+        vcx.run_until_parked();
+    }
+
+    /// Headless gpui pointer test: click-drawn line, running endpoint snap, ortho override,
+    /// polar tracking, selection cycling and window/crossing marquee selection.
+    #[gpui::test]
+    async fn pointer_drawing_snaps_polar_and_marquee(cx: &mut TestAppContext) {
+        let (shell, mut vcx) = open_test_shell(cx, None).await;
+        let (n0, vp) = shell.read_with(&vcx, |s, _| (s.plan.entities.len(), s.viewport));
+        assert_eq!(n0, 0, "blank startup plan");
+        assert!(vp.is_some(), "viewport bounds are measured during prepaint");
+
+        // LINE tool by pointer: click first point, move, click second point.
+        type_line(&mut vcx, "LINE");
+        click_world(&shell, &mut vcx, Pt::new(60.0, 60.0));
+        let base = shell.read_with(&vcx, |s, _| match s.active_tool { Some(ActiveTool::Line { base }) => base, _ => None });
+        let base = base.expect("first click sets LINE base point");
+        assert!((base.x - 60.0).abs() < 0.15 && (base.y - 60.0).abs() < 0.15, "base {base:?}");
+        let ghost = shell.read_with(&vcx, |s, _| s.current_preview().len());
+        assert_eq!(ghost, 1, "rubber-band ghost starts at the base point");
+        move_world(&shell, &mut vcx, Pt::new(140.0, 60.0));
+        let ghost_end = shell.read_with(&vcx, |s, _| s.current_preview().first().and_then(|p| p.pts.last().copied()));
+        assert_eq!(ghost, 1, "rubber-band ghost follows the pointer");
+        let ge = ghost_end.expect("preview stroke");
+        assert!((ge.x - 140.0).abs() < 0.15 && (ge.y - 60.0).abs() < 0.15, "ghost end {ge:?}");
+        click_world(&shell, &mut vcx, Pt::new(140.0, 60.0));
+        assert_eq!(count(&shell, &vcx), 1, "second click commits the line through Blood");
+        let (a, b) = shell.read_with(&vcx, |s, _| match &s.plan.entities[0].shape {
+            Shape::Line { a, b } => (*a, *b),
+            _ => (Pt::default(), Pt::default()),
+        });
+        assert!((a.x - 60.0).abs() < 0.15 && (a.y - 60.0).abs() < 0.15, "a {a:?}");
+        assert!((b.x - 140.0).abs() < 0.15 && (b.y - 60.0).abs() < 0.15, "b {b:?}");
+        assert!(echo_tail(&shell, &vcx).contains("LINE: e1 added"));
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        assert!(shell.read_with(&vcx, |s, _| s.active_tool.is_none()), "Enter finishes LINE");
+
+        // Running OSNAP: a click near the endpoint (60,60) snaps to Endpoint; second point
+        // near (140,60) snaps to its Endpoint (creating an overlapping duplicate line e2).
+        type_line(&mut vcx, "LINE");
+        click_world(&shell, &mut vcx, Pt::new(57.5, 61.0));
+        let (snap, base) = shell.read_with(&vcx, |s, _| {
+            let k = s.snapped.as_ref().map(|x| x.kind);
+            let b = match s.active_tool { Some(ActiveTool::Line { base }) => base, _ => None };
+            (k, b)
+        });
+        assert_eq!(snap, Some(SnapKind::Endpoint), "endpoint marker acquired near the line end");
+        let base = base.unwrap();
+        assert!((base.x - 60.0).abs() < 0.01 && (base.y - 60.0).abs() < 0.01, "base snapped to endpoint, got {base:?}");
+        let p = screen_of(&shell, &vcx, Pt::new(142.5, 62.5));
+        vcx.simulate_mouse_move(p, None, Modifiers::default());
+        vcx.run_until_parked();
+        let snap = shell.read_with(&vcx, |s, _| s.snapped.as_ref().map(|x| (x.kind, x.point)));
+        assert_eq!(snap.map(|x| x.0), Some(SnapKind::Endpoint));
+        let (_, sp) = snap.unwrap();
+        assert!((sp.x - 140.0).abs() < 0.01 && (sp.y - 60.0).abs() < 0.01, "snap point {sp:?}");
+        click_world(&shell, &mut vcx, Pt::new(142.5, 62.5));
+        assert_eq!(count(&shell, &vcx), 2, "snapped second point commits duplicate line e2");
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        assert!(shell.read_with(&vcx, |s, _| s.active_tool.is_none()));
+
+        // Ortho (F8) constrains the rubber band to the dominant axis.
+        type_line(&mut vcx, "LINE");
+        click_world(&shell, &mut vcx, Pt::new(250.0, 160.0));
+        vcx.simulate_keystrokes("f8");
+        vcx.run_until_parked();
+        assert!(shell.read_with(&vcx, |s, _| s.ortho));
+        move_world(&shell, &mut vcx, Pt::new(300.0, 175.0));
+        let base = shell.read_with(&vcx, |s, _| match s.active_tool { Some(ActiveTool::Line { base }) => base, _ => None }).unwrap();
+        let pw = shell.read_with(&vcx, |s, _| s.pointer_world).unwrap();
+        assert!((pw.y - base.y).abs() < 0.05, "ortho keeps y at base: base {base:?}, cursor {pw:?}");
+        assert!((pw.x - 300.0).abs() < 0.3, "ortho keeps x free: {pw:?}");
+        vcx.simulate_keystrokes("f8");
+        vcx.run_until_parked();
+
+        // Polar tracking (F10, default 45°): a near-45° cursor is pulled onto the 45° ray.
+        vcx.simulate_keystrokes("f10");
+        vcx.run_until_parked();
+        assert!(shell.read_with(&vcx, |s, _| s.polar));
+        move_world(&shell, &mut vcx, Pt::new(300.0, 208.0)); // dx=50, dy=48 -> 43.83°
+        let (pw, guide) = shell.read_with(&vcx, |s, _| (s.pointer_world, s.polar_guide.clone()));
+        let pw = pw.unwrap();
+        let dx = (pw.x - base.x).abs();
+        let dy = (pw.y - base.y).abs();
+        assert!((dx - dy).abs() < 0.8, "polar pulls onto 45° ray: base {base:?}, cursor {pw:?}, dx {dx}, dy {dy}");
+        let g = guide.expect("polar guide is present");
+        assert!((g.angle_deg - 45.0).abs() < 1e-6, "guide angle {}", g.angle_deg);
+        vcx.simulate_keystrokes("f10");
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        assert!(shell.read_with(&vcx, |s, _| s.active_tool.is_none() && !s.polar));
+
+        // Selection cycling: clicking the overlapped line opens the picker list (2 entities).
+        click_world(&shell, &mut vcx, Pt::new(100.0, 60.0));
+        let picker = shell.read_with(&vcx, |s, _| s.cycle_picker.clone()).expect("selection cycling picker");
+        assert_eq!(picker.ids.len(), 2, "both overlapping lines offered: {:?}", picker.ids);
+        assert!(picker.ids.contains(&"e1".to_string()) && picker.ids.contains(&"e2".to_string()));
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        assert!(shell.read_with(&vcx, |s, _| s.cycle_picker.is_none()));
+        type_line(&mut vcx, "CYCLE OFF");
+        click_world(&shell, &mut vcx, Pt::new(100.0, 60.0));
+        let sel = shell.read_with(&vcx, |s, _| s.selection.clone());
+        assert_eq!(sel, vec!["e2".to_string()], "without cycling the topmost entity is picked");
+        type_line(&mut vcx, "CYCLE ON");
+
+        // Window marquee left→right requires enclosure: a box cutting the lines selects nothing.
+        let drag = |vcx: &mut VisualTestContext, from: Point<Pixels>, to: Point<Pixels>| {
+            vcx.simulate_mouse_move(from, None, Modifiers::default());
+            vcx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
+            let mid = point(px((from.x.as_f32() + to.x.as_f32()) * 0.5), px((from.y.as_f32() + to.y.as_f32()) * 0.5));
+            vcx.simulate_mouse_move(mid, Some(MouseButton::Left), Modifiers::default());
+            vcx.simulate_mouse_move(to, Some(MouseButton::Left), Modifiers::default());
+            vcx.simulate_mouse_up(to, MouseButton::Left, Modifiers::default());
+            vcx.run_until_parked();
+        };
+        let a = screen_of(&shell, &vcx, Pt::new(100.0, 50.0));
+        let b = screen_of(&shell, &vcx, Pt::new(130.0, 70.0));
+        drag(&mut vcx, a, b);
+        assert!(shell.read_with(&vcx, |s, _| s.selection.is_empty()), "window marquee must enclose; cut lines are not selected");
+        let last = echo_tail(&shell, &vcx);
+        assert!(last.contains("window — encloses"), "{last}");
+        // Crossing marquee right→left selects the lines it touches.
+        drag(&mut vcx, b, a);
+        let sel = shell.read_with(&vcx, |s, _| s.selection.clone());
+        assert_eq!(sel.len(), 2, "crossing marquee selects both touched lines: {sel:?}");
+        let last = echo_tail(&shell, &vcx);
+        assert!(last.contains("crossing — touches"), "{last}");
+        // A window that fully encloses both lines selects them.
+        let c = screen_of(&shell, &vcx, Pt::new(50.0, 48.0));
+        let d = screen_of(&shell, &vcx, Pt::new(150.0, 72.0));
+        drag(&mut vcx, c, d);
+        let sel = shell.read_with(&vcx, |s, _| s.selection.clone());
+        assert_eq!(sel.len(), 2, "enclosing window selects both lines: {sel:?}");
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        assert!(shell.read_with(&vcx, |s, _| s.selection.is_empty()));
+
+        // Middle-button drag pans the camera by the screen delta.
+        let center_before = shell.read_with(&vcx, |s, _| (s.camera.center, s.camera.px_per_mm));
+        let start = point(px(vp.unwrap().x + vp.unwrap().w * 0.5), px(vp.unwrap().y + vp.unwrap().h * 0.5));
+        let end = point(px(start.x.as_f32() + 24.0), px(start.y.as_f32() + 12.0));
+        vcx.simulate_mouse_move(start, None, Modifiers::default());
+        vcx.simulate_mouse_down(start, MouseButton::Middle, Modifiers::default());
+        vcx.simulate_mouse_move(end, Some(MouseButton::Middle), Modifiers::default());
+        vcx.simulate_mouse_up(end, MouseButton::Middle, Modifiers::default());
+        vcx.run_until_parked();
+        let center_after = shell.read_with(&vcx, |s, _| s.camera.center);
+        assert!((center_before.0.x - center_after.x - 24.0 / center_before.1).abs() < 1e-3, "pan x: {:?} -> {:?}", center_before.0, center_after);
+        assert!((center_after.y - center_before.0.y - 12.0 / center_before.1).abs() < 1e-3, "pan y: {:?} -> {:?}", center_before.0, center_after);
+
+        // UI action hub (the closures behind ribbon/QAT/status/palette buttons): tabs, theme,
+        // toggles, zoom, selection, Clean Screen, inbox ack/clear.
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::SetTab(RibbonTab::View), cx));
+        assert_eq!(shell.read_with(&vcx, |s, _| s.ribbon_tab), RibbonTab::View);
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::ThemeToggle, cx));
+        assert_eq!(shell.read_with(&vcx, |s, _| s.theme.mode), ThemeMode::Light);
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::Toggle(ToggleKind::Grid), cx));
+        assert!(!shell.read_with(&vcx, |s, _| s.show_grid));
+        let scale_before = shell.read_with(&vcx, |s, _| s.camera.px_per_mm);
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::ZoomIn, cx));
+        assert!(shell.read_with(&vcx, |s, _| s.camera.px_per_mm) > scale_before, "ZoomIn increases scale");
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::CleanToggle, cx));
+        assert!(shell.read_with(&vcx, |s, _| s.clean_screen));
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::CleanToggle, cx));
+        assert!(!shell.read_with(&vcx, |s, _| s.clean_screen));
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::SelectEntity("e1".into()), cx));
+        assert_eq!(shell.read_with(&vcx, |s, _| s.selection.clone()), vec!["e1".to_string()]);
+        // Error Inbox click highlights affected entities; Ack removes one row; Clear empties the list.
+        let seq = shell.update(&mut vcx, |s, cx| {
+            s.report_error("test", "simulated failure on e1", vec![]);
+            s.refresh(cx);
+            s.inbox.last().map(|e| e.seq).unwrap()
+        });
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::SelectEntity("e2".into()), cx));
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::InboxRow(seq), cx));
+        assert_eq!(shell.read_with(&vcx, |s, _| s.selection.clone()), vec!["e1".to_string()], "inbox row click selects affected id");
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::InboxAck(seq), cx));
+        assert!(shell.read_with(&vcx, |s, _| s.inbox.is_empty()), "Ack removes the row");
+    }
+}

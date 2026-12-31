@@ -1,0 +1,80 @@
+param(
+    [Parameter(Mandatory=$true)][string]$Exe,
+    [string]$Plan = "",
+    [Parameter(Mandatory=$true)][string]$OutPng,
+    [Parameter(Mandatory=$true)][string[]]$Commands,
+    [string]$ExtraArgs = "--demo",
+    [int]$WaitBeforeType = 2400,
+    [int]$WaitAfterType = 700,
+    [int]$SmokeMs = 12000
+)
+Add-Type -AssemblyName System.Drawing
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class Win32Type {
+    [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+}
+"@
+[void][Win32Type]::SetProcessDPIAware()
+$WM_CHAR = 0x0102; $WM_KEYDOWN = 0x0100; $WM_KEYUP = 0x0101
+
+function Send-Text([IntPtr]$h, [string]$text) {
+    foreach ($ch in $text.ToCharArray()) {
+        [void][Win32Type]::PostMessage($h, $WM_CHAR, [IntPtr][int]$ch, [IntPtr]1)
+        Start-Sleep -Milliseconds 12
+    }
+}
+function Send-Enter([IntPtr]$h) {
+    [void][Win32Type]::PostMessage($h, $WM_KEYDOWN, [IntPtr]0x0D, [IntPtr]0x001C0001)
+    Start-Sleep -Milliseconds 30
+    [void][Win32Type]::PostMessage($h, $WM_KEYUP, [IntPtr]0x0D, [IntPtr]0xC01C0001)
+}
+
+$argList = @()
+if ($Plan -ne "") { $argList += "`"$Plan`"" }
+$argList += @('--smoke', "$SmokeMs") + ($ExtraArgs -split ' ' | Where-Object { $_ -ne '' })
+$p = Start-Process -FilePath $Exe -ArgumentList $argList -PassThru
+$deadline = (Get-Date).AddSeconds(12)
+$hwnd = [IntPtr]::Zero
+while ((Get-Date) -lt $deadline) {
+    $p.Refresh()
+    if ($p.MainWindowHandle -ne [IntPtr]::Zero) { $hwnd = $p.MainWindowHandle; break }
+    Start-Sleep -Milliseconds 100
+}
+if ($hwnd -eq [IntPtr]::Zero) { Write-Output "NO_WINDOW_HANDLE"; if (-not $p.HasExited) { $p.Kill() }; exit 1 }
+[void][Win32Type]::SetForegroundWindow($hwnd)
+Start-Sleep -Milliseconds $WaitBeforeType
+foreach ($cmd in $Commands) {
+    if ($cmd -match '^<(TAB|ESC|F7|F8|F9|F10|F11|F12|F2|ENTER)>$') {
+        $name = $Matches[1]
+        $vk = switch ($name) { 'TAB' { 0x09 } 'ESC' { 0x1B } 'ENTER' { 0x0D } 'F2' { 0x71 } 'F7' { 0x76 } 'F8' { 0x77 } 'F9' { 0x78 } 'F10' { 0x79 } 'F11' { 0x7A } 'F12' { 0x7B } }
+        [void][Win32Type]::PostMessage($hwnd, $WM_KEYDOWN, [IntPtr]$vk, [IntPtr]0x00000001)
+        Start-Sleep -Milliseconds 30
+        [void][Win32Type]::PostMessage($hwnd, $WM_KEYUP, [IntPtr]$vk, [IntPtr]0xC0000001)
+        Start-Sleep -Milliseconds 380
+        continue
+    }
+    Send-Text $hwnd $cmd
+    Start-Sleep -Milliseconds 120
+    Send-Enter $hwnd
+    Start-Sleep -Milliseconds 420
+}
+Start-Sleep -Milliseconds $WaitAfterType
+$rect = New-Object Win32Type+RECT
+[void][Win32Type]::GetWindowRect($hwnd, [ref]$rect)
+$w = $rect.Right - $rect.Left
+$h = $rect.Bottom - $rect.Top
+$bmp = New-Object System.Drawing.Bitmap $w, $h
+$g = [System.Drawing.Graphics]::FromImage($bmp)
+$g.CopyFromScreen($rect.Left, $rect.Top, 0, 0, (New-Object System.Drawing.Size $w, $h))
+$bmp.Save($OutPng, [System.Drawing.Imaging.ImageFormat]::Png)
+$g.Dispose(); $bmp.Dispose()
+Write-Output "saved=$OutPng bytes=$((Get-Item $OutPng).Length)"
+if (-not $p.WaitForExit(20000)) { Write-Output "KILLED_AFTER_CAPTURE"; $p.Kill() }
+$p.Refresh()
+Write-Output "exit=$($p.ExitCode)"

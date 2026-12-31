@@ -1929,3 +1929,353 @@ test "property rotate command quarter turn preserves length and area" {
         }
     }
 }
+
+// ------------------------------------------ true flattening sagitta bounds ----
+// Independent dense reference sampling via the public spline/ellipse
+// definitions (Cox-de Boor basis for clamped splines, uniform periodic basis
+// for closed splines, parametric ellipse formula) so the flattening acceptance
+// is checked against the actual curve, not its internal sample points.
+
+fn make_spline_entity(id: str, cps: Vec<Vec<i64>>, degree: i64, closed: bool) -> scarpa.loop.plan.Entity {
+    let e = empty_entity(id, "spline", "0")
+    e.control_points_um = cps.clone()
+    e.degree = degree
+    e.closed = closed
+    e
+}
+
+fn uniform_basis(k: i64, d: i64, t: f64) -> f64 {
+    if d == 0 {
+        let lo = k.to_f64()
+        let hi = (k + 1).to_f64()
+        if t >= lo && t < hi { 1.0 } else { 0.0 }
+    } else {
+        let kf = k.to_f64()
+        let df = d.to_f64()
+        let left = (t - kf) / df * uniform_basis(k, d - 1, t)
+        let right = ((k + d + 1).to_f64() - t) / df * uniform_basis(k + 1, d - 1, t)
+        left + right
+    }
+}
+
+fn eval_closed_spline_ref(e: scarpa.loop.plan.Entity, u: f64) -> scarpa.loop.exact2d.PtF {
+    let n = e.control_points_um.len().to_i64()
+    let p = e.degree
+    let t = if u >= 1.0 || u < 0.0 { 0.0 } else { u * n.to_f64() }
+    let i = std.f64.floor(t).to_i64()
+    let x = 0.0
+    let y = 0.0
+    for off in 0..(p + 1).to_u64() {
+        let k = i - p + off.to_i64()
+        let idx = ((k % n) + n) % n
+        let cp = e.control_points_um[idx.to_u64()]
+        let w = uniform_basis(k, p, t)
+        x += w * cp[0].to_f64()
+        y += w * cp[1].to_f64()
+    }
+    ptf(x, y)
+}
+
+fn eval_ellipse_ref(e: scarpa.loop.plan.Entity, t_mdeg: f64) -> scarpa.loop.exact2d.PtF {
+    let cx = e.center_um[0].to_f64()
+    let cy = e.center_um[1].to_f64()
+    let a = e.major_radius_um.to_f64()
+    let b = e.minor_radius_um.to_f64()
+    let rot = norm_angle_mdeg(e.rotation_mdeg).to_f64() * std.f64.PI / 180_000.0
+    let t = t_mdeg * std.f64.PI / 180_000.0
+    let lx = a * std.f64.cos(t)
+    let ly = b * std.f64.sin(t)
+    let cr = std.f64.cos(rot)
+    let sr = std.f64.sin(rot)
+    ptf(cx + cr * lx - sr * ly, cy + sr * lx + cr * ly)
+}
+
+fn dense_open_samples(e: scarpa.loop.plan.Entity, count: u64) -> Vec<scarpa.loop.exact2d.PtF> {
+    let out: Vec<scarpa.loop.exact2d.PtF> = []
+    for i in 0..count {
+        let u = i.to_f64() / (count - 1u64).to_f64()
+        out.push(eval_open_spline(e, u))
+    }
+    out
+}
+
+fn dense_closed_samples(e: scarpa.loop.plan.Entity, count: u64) -> Vec<scarpa.loop.exact2d.PtF> {
+    let out: Vec<scarpa.loop.exact2d.PtF> = []
+    for i in 0..count + 1u64 {
+        let u = i.to_f64() / count.to_f64()
+        out.push(eval_closed_spline_ref(e, u))
+    }
+    out
+}
+
+fn dense_ellipse_samples(e: scarpa.loop.plan.Entity, count: u64) -> Vec<scarpa.loop.exact2d.PtF> {
+    let out: Vec<scarpa.loop.exact2d.PtF> = []
+    let full = e.sweep_mdeg == 360000 || e.sweep_mdeg == -360000
+    let start = e.start_mdeg.to_f64()
+    let sweep = e.sweep_mdeg.to_f64()
+    if full {
+        for i in 0..count + 1u64 {
+            let u = i.to_f64() / count.to_f64()
+            out.push(eval_ellipse_ref(e, start + sweep * u))
+        }
+    } else {
+        for i in 0..count {
+            let u = i.to_f64() / (count - 1u64).to_f64()
+            out.push(eval_ellipse_ref(e, start + sweep * u))
+        }
+    }
+    out
+}
+
+fn dist_point_chord(
+    px: f64,
+    py: f64,
+    a: scarpa.loop.exact2d.PtF,
+    b: scarpa.loop.exact2d.PtF,
+) -> f64 {
+    dist_point_segment_f(px, py, a.x, a.y, b.x, b.y)
+}
+
+/// Maximum distance from the dense reference samples to the flattened chord
+/// chain, asserted to be the true (global-minimum) distance. The fast path
+/// walks chords in curve order (distance to any chord is an upper bound on the
+/// true distance, so a fast maximum <= bound is sound); if the fast walk sees
+/// an over-bound point, fall back to an exhaustive scan before failing.
+fn max_dev_to_flat_chain(
+    ref: Vec<scarpa.loop.exact2d.PtF>,
+    flat: Vec<scarpa.loop.exact2d.PtF>,
+) -> f64 {
+    if flat.len() < 2u64 || ref.len() == 0u64 {
+        return 0.0
+    }
+    let limit = scarpa.loop.plan.CURVE_FLATTEN_SAGITTA_UM + 0.05
+    let chords = flat.len() - 1u64
+    let cursor = 0u64
+    let max_fast = 0.0
+    let over = false
+    for idx in 0..ref.len() {
+        let q = ref[idx]
+        let d0 = dist_point_chord(q.x, q.y, flat[cursor], flat[cursor + 1u64])
+        let d = d0
+        while cursor + 1u64 < chords {
+            let dn = dist_point_chord(q.x, q.y, flat[cursor + 1u64], flat[cursor + 2u64])
+            if dn <= d {
+                cursor += 1u64
+                d = dn
+            } else {
+                break
+            }
+        }
+        if d > max_fast { max_fast = d }
+        if max_fast > limit {
+            over = true
+            break
+        }
+    }
+    if !over {
+        return max_fast
+    }
+    let max_full = 0.0
+    for idx in 0..ref.len() {
+        let q = ref[idx]
+        let d = dist_to_ptf_chain(q.x, q.y, flat)
+        if d > max_full { max_full = d }
+    }
+    max_full
+}
+
+fn check_flattened_chain(
+    flat: Vec<scarpa.loop.exact2d.PtF>,
+    ref: Vec<scarpa.loop.exact2d.PtF>,
+    closed: bool,
+) {
+    assert flat.len() >= 2u64
+    assert ref.len() >= 2u64
+    // The chain starts at the true curve start; open chains end at the true
+    // endpoint and closed chains close exactly with no extra closing chord.
+    assert closef(flat[0].x, ref[0].x, 0.000001)
+    assert closef(flat[0].y, ref[0].y, 0.000001)
+    if closed {
+        assert flat.len() >= 3u64
+        assert flat[flat.len() - 1u64].x == flat[0].x
+        assert flat[flat.len() - 1u64].y == flat[0].y
+        let last = flat.len() - 1u64
+        let close_chord = std.f64.hypot(flat[last].x - flat[last - 1u64].x, flat[last].y - flat[last - 1u64].y)
+        assert close_chord > 0.0
+    } else {
+        let last_r = ref[ref.len() - 1u64]
+        assert closef(flat[flat.len() - 1u64].x, last_r.x, 0.000001)
+        assert closef(flat[flat.len() - 1u64].y, last_r.y, 0.000001)
+    }
+    let max_dev = max_dev_to_flat_chain(ref, flat)
+    assert max_dev <= scarpa.loop.plan.CURVE_FLATTEN_SAGITTA_UM + 0.05
+}
+
+fn flatten_bound_ok(
+    e: scarpa.loop.plan.Entity,
+    ref: Vec<scarpa.loop.exact2d.PtF>,
+    closed: bool,
+) fails { scarpa.loop.plan.PlanError } {
+    let flat = scarpa.loop.plan.flatten_entity_points_um_checked(e)?
+    check_flattened_chain(flat, ref, closed)
+}
+
+fn flatten_typed_refusal(err: scarpa.loop.plan.PlanError) {
+    let reason = scarpa.loop.plan.error_reason(err)
+    assert reason.contains("Unsupported (curve flatten)")
+    assert reason.contains("cannot flatten")
+}
+
+fn rand_high_curvature_open_cubic(seed: u64) -> Vec<Vec<i64>> {
+    let mode = rng_range(seed, 0, 0, 2)
+    let tx = rng_signed(seed, 1, 6_000)
+    let ty = rng_signed(seed, 2, 6_000)
+    let sx: i64 = if rng_bool(seed, 3) { 1 } else { -1 }
+    let sy: i64 = if rng_bool(seed, 4) { 1 } else { -1 }
+    let d1 = rng_range(seed, 5, 60, 4_000)
+    let d2 = rng_range(seed, 6, 60, 4_000)
+    let d3 = rng_range(seed, 7, 60, 4_000)
+    let pts: Vec<Vec<i64>> = []
+    if mode == 0 {
+        // Hook with a pointed end, the same high-curvature shape class as the
+        // review-002 counterexample.
+        pts.push([tx, ty])
+        pts.push([tx, ty + sy * d1])
+        pts.push([tx + sx * d2, ty])
+        pts.push([tx + sx * d2, ty])
+    } else if mode == 1 {
+        // S/Z cubic with strong direction reversals.
+        pts.push([tx, ty])
+        pts.push([tx + sx * d1, ty + sy * d2])
+        pts.push([tx - sx * d2, ty - sy * d1])
+        pts.push([tx + sx * d3, ty - sy * d3])
+    } else {
+        // Five control points (two clamped cubic spans), alternating turns.
+        pts.push([tx, ty])
+        pts.push([tx + sx * d1, ty + sy * d2])
+        pts.push([tx - sx * d2, ty + sy * d1])
+        pts.push([tx + sx * d3, ty - sy * d2])
+        pts.push([tx - sx * d1, ty - sy * d3])
+    }
+    pts
+}
+
+fn rand_high_curvature_closed_cubic(seed: u64) -> Vec<Vec<i64>> {
+    let n = rng_range(seed, 0, 4, 6)
+    let cx = rng_signed(seed, 1, 3_000)
+    let cy = rng_signed(seed, 2, 3_000)
+    let big = rng_range(seed, 3, 800, 6_000)
+    let small = rng_range(seed, 4, 40, 600)
+    let twist = rng_range(seed, 5, 0, 6_000).to_f64() * 0.001
+    let pts: Vec<Vec<i64>> = []
+    for k in 0..n.to_u64() {
+        let angle = twist + 2.0 * std.f64.PI * k.to_f64() / n.to_f64()
+        let extra = rng_range(seed, 10 + k, 0, 300)
+        let rad = if k % 2u64 == 0u64 { big } else { small + extra }
+        let px = cx + std.f64.round(rad.to_f64() * std.f64.cos(angle)).to_i64()
+        let py = cy + std.f64.round(rad.to_f64() * std.f64.sin(angle)).to_i64()
+        pts.push([px, py])
+    }
+    pts
+}
+
+test "property spline flattening true sagitta counterexample and high curvature" {
+    // Regression for review-002 P1: control points (0,0),(0,118),(100,0),
+    // (100,0) (integer analogue of the reported 118.52 case). The old 4-point
+    // acceptance sample saw max 49.781 um <= 50 um and accepted one chord, but
+    // the true cubic Bezier peak is (4/9)*118 = 52.444 um > 50 um. Integers
+    // 113..118 all pass the old 0.25/0.5/0.75 sample and all exceed the bound.
+    for h_off in 0..6u64 {
+        let h = 113 + h_off.to_i64()
+        let cps: Vec<Vec<i64>> = [[0, 0], [0, h], [100, 0], [100, 0]]
+        let e = make_spline_entity("e1", cps, 3, false)
+        let plan = plan_of([e])?
+        let ent = plan.entities[0].clone()
+        let ref = dense_open_samples(ent, 1024)
+        flatten_bound_ok(ent, ref, false)?
+    }
+    // Seeded random high-curvature open cubics (4 and 5 control points).
+    for i in 0..8u64 {
+        let seed = 95_000u64 + i
+        let cps = rand_high_curvature_open_cubic(seed)
+        let e = make_spline_entity("e1", cps, 3, false)
+        let plan = plan_of([e])?
+        let ent = plan.entities[0].clone()
+        let ref = dense_open_samples(ent, 1024)
+        flatten_bound_ok(ent, ref, false)?
+    }
+    // Seeded random high-curvature closed periodic cubics: flattened chain
+    // closes exactly on its start point and stays within the true sagitta
+    // bound to the dense independent periodic-spline reference.
+    for i in 0..8u64 {
+        let seed = 97_000u64 + i
+        let cps = rand_high_curvature_closed_cubic(seed)
+        let e = make_spline_entity("e1", cps, 3, true)
+        let plan = plan_of([e])?
+        let ent = plan.entities[0].clone()
+        let ref = dense_closed_samples(ent, 1024)
+        flatten_bound_ok(ent, ref, true)?
+    }
+    // A huge high-curvature cubic whose flattening cap cannot be met must
+    // either meet the true bound or return typed Unsupported (never a silent
+    // bound violation).
+    let huge_cps: Vec<Vec<i64>> = [
+        [0, 0], [0, 100_000_000_000_000], [100_000_000_000_000, 0], [100_000_000_000_000, 0],
+    ]
+    let huge_spline = make_spline_entity("e1", huge_cps, 3, false)
+    let huge_plan = plan_of([huge_spline])?
+    let huge_ent = huge_plan.entities[0].clone()
+    match (try { scarpa.loop.plan.flatten_entity_points_um_checked(huge_ent)? }) {
+        .Ok(flat) => {
+            let ref = dense_open_samples(huge_ent, 256)
+            check_flattened_chain(flat, ref, false)
+        },
+        .Err(err) => flatten_typed_refusal(err),
+    }
+}
+
+test "property ellipse and arc flattening true sagitta bound" {
+    for i in 0..8u64 {
+        let seed = 99_000u64 + (i + 1000u64)
+        let a = rng_range(seed, 0, 1_000, 30_000)
+        let lo_b = a / 40
+        let bmin = if lo_b < 1 { 1 } else { lo_b }
+        let b = rng_range(seed, 1, bmin, a)
+        let e = empty_entity("e1", "ellipse", "0")
+        e.center_um = [rng_signed(seed, 2, 10_000), rng_signed(seed, 3, 10_000)]
+        e.major_radius_um = a
+        e.minor_radius_um = b
+        e.rotation_mdeg = rng_signed(seed, 4, 720_000)
+        e.start_mdeg = rng_signed(seed, 5, 720_000)
+        e.sweep_mdeg = if rng_bool(seed, 6) { 360000 } else { -360000 }
+        let plan = plan_of([e])?
+        let ent = plan.entities[0].clone()
+        let ref = dense_ellipse_samples(ent, 1024)
+        flatten_bound_ok(ent, ref, true)?
+        // Partial elliptical arc: exact endpoints, no closing chord, same bound.
+        let arc_ent = ent.clone()
+        let mag = rng_range(seed, 7, 1, 359_999)
+        arc_ent.sweep_mdeg = if rng_bool(seed, 8) { mag } else { -mag }
+        let arc_plan = plan_of([arc_ent])?
+        let arc_entity = arc_plan.entities[0].clone()
+        let arc_ref = dense_ellipse_samples(arc_entity, 1024)
+        flatten_bound_ok(arc_entity, arc_ref, false)?
+    }
+    // A huge full ellipse exceeds the flattening cap: typed Unsupported, never
+    // a silent bound-violating chord chain.
+    let huge = empty_entity("e1", "ellipse", "0")
+    huge.center_um = [0, 0]
+    huge.major_radius_um = 1_000_000_000_000_000
+    huge.minor_radius_um = 1_000_000_000_000_000
+    huge.sweep_mdeg = 360000
+    let huge_plan = plan_of([huge])?
+    let huge_ent = huge_plan.entities[0].clone()
+    match (try { scarpa.loop.plan.flatten_entity_points_um_checked(huge_ent)? }) {
+        .Ok(flat) => {
+            // If a future implementation succeeds, it must still meet the bound.
+            let ref = dense_ellipse_samples(huge_ent, 256)
+            check_flattened_chain(flat, ref, true)
+        },
+        .Err(err) => flatten_typed_refusal(err),
+    }
+}

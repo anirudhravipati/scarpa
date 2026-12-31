@@ -1,0 +1,21 @@
+[package]
+name = "scarpa-ui"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Scarpa UI-0 — native gpui drafting shell for the paper loop (Tokyonight/Catppuccin, 2D viewport, command line, drawing tools)"
+license = "Apache-2.0"
+
+[dependencies]
+gpui = "=0.3.0"
+gpui_platform = "=0.3.0"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+gpui = { version = "=0.3.0", features = ["test-support"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
