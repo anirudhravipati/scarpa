@@ -1176,13 +1176,23 @@ fits row 2 at any width down to 320 px). Before any pick ray is cast the
 session's viewport is refreshed from the frame's layout, so the CPU ray, the
 hover sampling and the cursor readout use the viewport the frame is drawn
 in (the window's `hover_agree` holds after a selection changes the layout,
-P10-15). Known limit: at and below 320 px wide a cut view's clip text
-overprints the cursor readout on row 1 (cursor `[76, 203, 93, 10]` against
-clip `[128, 203, 153, 12]` at 320 × 240; clear at 640 × 400). It is a
+P10-15). Known limit: below about 640 px wide the layout does not reserve the
+clip cell's width when placing the other status texts, so a cut view's clip
+text overprints them on both rows — row 1, the cursor readout: at 320 × 240
+cursor `[76, 203, 93, 10]` against clip `[128, 203, 153, 12]` (41 px), 5 px
+with a live hover readout at 400 × 300 (`cursor: 6.000, 4.092, 5.450 m`
+`[76, 264, 137, 10]` against `clip.plane` `[208, 263, 153, 12]`; the overlap
+begins below about 412 px wide with a real hover readout); row 2, the
+selection summary: at 400 × 300 with one item selected `status.selection`
+`[16, 278, 299, 12]` against `clip-control` `[200, 252, 192, 48]` (115 × 12
+px, the clip text printing across the selected id). Clear at 640 × 400
+(cursor ends at 213, selection at 360, clip starts at 448). It is a
 pre-existing status-bar layout behaviour, also seen in the capture path's S4
-state at 320 × 240 on main `a4b36fcc`; the layout does not reserve the clip
-region when placing units and cursor. Not fixed in this pass — follow-up in
-`viewer_layout.blood`.
+state at 320 × 240 and 400 × 300 on main `a4b36fcc`; the layout does not
+reserve the clip region for either row. Not fixed in this pass — follow-up in
+`viewer_layout.blood` (reserve the clip cell's width for both rows: wrap the
+selection at `w - 2*p16 - clip_w` when a clip is active and cap the cursor
+slot before the clip cell; or give the clip line its own row).
 - **Not a presented frame.** The scripted pixels are the offscreen target;
 the sidecar says so. No swapchain, no window manager, no OS input queue:
 a scripted `resize` event is a size the window was never asked to have, and

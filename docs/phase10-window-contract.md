@@ -254,7 +254,11 @@ Handler rules (all in Blood, `src/viewer_window.blood`):
   two-row layout at a wider window than an uncut one (at 800 px wide: uncut `[0, 208,
   800, 32]`, cut `[0, 192, 800, 48]`); at and below 320 px wide (and with a real
   hover readout below about 412 px) the cut view's clip text overprints the cursor
-  readout (a known limit, named in docs/phase10-viewer.md §10.3).
+  readout, and below about 640 px wide it overprints a selection summary on row 2
+  (measured at 400 × 300: selection `[16, 278, 299, 12]` under `clip-control`
+  `[200, 252, 192, 48]`) — a known limit (the layout does not reserve the clip cell
+  for either row; pre-existing, also in the capture path), named in
+  docs/phase10-viewer.md §10.3.
   The selection wrap reserves the widest
   cursor readout, so the viewport rect is constant for a given window size and view
   whatever is selected and whatever the pointer says (the pass-1 layout and the final layout

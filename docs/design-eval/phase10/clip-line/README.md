@@ -89,19 +89,29 @@ evidence bytes); after section `2d6fe13f…`, plan `ce3813c3…`.
 
 ## Known limit (pre-existing layout behaviour, now reachable from a cut view token)
 
-At 320 px wide (the contract's minimum window width) the status bar's row 1
-holds `units: m` and the cursor readout at fixed x positions and the
-`clip-control` region overlays the right of the bar; the layout does not
-reserve the clip region when placing the cursor, so the clip text overprints
-the cursor readout: at 320 × 240 cursor `[76, 203, 93, 10]` against clip
-`[128, 203, 153, 12]` (41 px overlap). Measured clear at 640 × 400 (cursor
-ends at 169, clip starts at 448). With a real hover readout the overlap begins
-below about 412 px wide. It is not caused by this change — the capture path's
-S4 state at 320 × 240 on main `a4b36fcc` shows the identical overlap — and
-fixing it is a status-bar layout decision in `src/viewer_layout.blood`
-(reserve the clip region when placing units/cursor, or give the clip line its
-own row), which the chrome-overlap PR owns; recorded as a follow-up, not
-changed here.
+Below about 640 px wide the status bar's layout does not reserve the
+`clip-control` region (192 px at ui_scale 1) when placing its other texts, so
+a cut view's clip cell overprints them on both rows:
+
+- row 1 (cursor readout): at 320 × 240 (the contract's minimum window width)
+cursor `[76, 203, 93, 10]` against clip `[128, 203, 153, 12]` (41 px overlap);
+with a live hover readout (`cursor: 6.000, 4.092, 5.450 m` `[76, 264, 137, 10]`
+against `clip.plane` `[208, 263, 153, 12]`) 5 px at 400 × 300; the overlap
+begins below about 412 px wide with a real hover readout. Clear at 640 × 400
+(cursor ends at 213, clip starts at 448).
+- row 2 (selection summary): at 400 × 300 with one item selected (legend
+collapsed) `status.selection` `[16, 278, 299, 12]` against `clip-control`
+`[200, 252, 192, 48]` — 115 × 12 px overlap, the clip text printing across the
+selected id. Clear at 640 × 400 (selection `[16, 378, 344, 12]` ends at 360,
+clip cell starts at 440).
+
+It is not caused by this change — the capture path's S4 state at 320 × 240 and
+400 × 300 on main `a4b36fcc` shows the identical overlaps — and fixing it is a
+status-bar layout decision in `src/viewer_layout.blood` (reserve the clip
+cell's width for both rows: wrap the selection at `w - 2*p16 - clip_w` when a
+clip is active and cap the cursor slot before the clip cell; or give the clip
+line its own row), which the chrome-overlap PR owns; recorded as a follow-up,
+not changed here.
 
 The bar's row count also depends on the view's clip at widths between about
 740 and 946 px: at 800 × 240 the uncut view is one status row
