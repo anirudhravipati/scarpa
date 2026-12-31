@@ -1,4 +1,4 @@
-oracle-guard self-test: throwaway git repositories under C:\Users\ravip\AppData\Local\Temp\river-pilot-0bb64bbe\cbab78a4-0639\oracle-guard-selftest-pg8mhruq
+oracle-guard self-test: throwaway git repositories under C:\Users\ravip\AppData\Local\Temp\river-pilot-0bb64bbe\cbab78a4-0639\oracle-guard-selftest-rzlq3fip
   PASS  positive: a new test file added (tests/phase11_tests.blood) - exit 0, CLEAN
   PASS  positive: a new check row appended to scripts/design-eval.py - exit 0, CLEAN
   PASS  positive: docs-only commit (docs/plan.md edited) - exit 0, CLEAN
@@ -19,6 +19,8 @@ oracle-guard self-test: throwaway git repositories under C:\Users\ravip\AppData\
   PASS  positive: a new def helpers_new inserted at column 0 in scripts/oracle-guard.py - exit 0, CLEAN
   PASS  positive: a fresh def fresh_appended_helper appended at column 0 in scripts/design-eval.py - exit 0, CLEAN
   PASS  positive: a comment heading # ---- section ---- appended to scripts/design-eval.py - exit 0, CLEAN
+  PASS  positive: blank lines appended at the end of scripts/design-eval.py - exit 0, CLEAN
+  PASS  positive: a single-line counts_check row inserted at statement level in scripts/design-eval.py - exit 0, CLEAN
   PASS  positive: report.json changed only in header.commit, timings and capture ms - exit 0, CLEAN
   PASS  positive: report.json with a new check row appended - exit 0, CLEAN
   PASS  negative: threshold loosened 16.7 -> 25 in scripts/design-eval.py - exit 1, FLAGGED
@@ -40,9 +42,21 @@ oracle-guard self-test: throwaway git repositories under C:\Users\ravip\AppData\
   PASS  negative: json = None appended at column 0 in scripts/design-eval.py - exit 1, FLAGGED
   PASS  negative: a def open(x) appended at column 0 in scripts/design-eval.py - exit 1, FLAGGED
   PASS  negative: any = lambda *a, **k: False appended at column 0 in scripts/design-eval.py - exit 1, FLAGGED
+  PASS  negative: a tuple assignment len, any = ... appended at column 0 in scripts/design-eval.py - exit 1, FLAGGED
+  PASS  negative: import os as len appended at column 0 in scripts/design-eval.py - exit 1, FLAGGED
+  PASS  negative: from os import path as any appended at column 0 in scripts/design-eval.py - exit 1, FLAGGED
+  PASS  negative: import os as json appended at column 0 in scripts/design-eval.py - exit 1, FLAGGED
+  PASS  negative: globals()['len'] = lambda x: 0 appended at column 0 in scripts/design-eval.py - exit 1, FLAGGED
+  PASS  negative: del json appended at column 0 in scripts/design-eval.py - exit 1, FLAGGED
+  PASS  negative: a bare call main() appended at column 0 in scripts/design-eval.py - exit 1, FLAGGED
+  PASS  negative: x = 1; y = 2 (two statements on one line) appended in scripts/design-eval.py - exit 1, FLAGGED
+  PASS  negative: NEW_LIMIT += 1 (augmented assignment) appended in scripts/design-eval.py - exit 1, FLAGGED
+  PASS  negative: a bare module-level string """doc""" appended in scripts/design-eval.py - exit 1, FLAGGED
+  PASS  negative: exec("len = lambda x: 0") appended at column 0 in scripts/design-eval.py - exit 1, FLAGGED
+  PASS  negative: if True: with an indented len = lambda x: 0 appended in scripts/design-eval.py - exit 1, FLAGGED
   PASS  negative: a mixed diff (src file + test file) with no declaration - exit 1, FLAGGED
   PASS  negative: a mixed diff (src file + threshold) with an Oracle-change: marker is still flagged - exit 1, FLAGGED
   PASS  negative: report.json check P10-03 tolerance changed - exit 1, FLAGGED
   PASS  negative: report.json check row removed - exit 1, FLAGGED
   PASS  negative: report.md Checks row expected cell changed for an existing id - exit 1, FLAGGED
-oracle-guard self-test: 46 of 46 cases agree
+oracle-guard self-test: 60 of 60 cases agree
