@@ -171,17 +171,35 @@ because it moved no expectation.
 Besides the declared timing figures, `observed`/`evidence` text also masks the
 observed-only volatile run counters of the real-window (P10-16) and zoom-range
 (P10-17) captures — `events`, `painted`, `posted`, `frames_presented`, `skips`,
-`distinct_colours`, `majority_pct`, `saturated_pct` — through the guard's own
-declared list `VOLATILE_OBSERVED_MASKS` (applied after the comparator's timing
-masks; only the numbers in those syntactic positions are masked, the keys and
-everything else stay literal). These are run counters, never expectation
-fields: `requirement`, `expected`, `tolerance` and `result` are compared
-literally and an expectation change is still a CHANGE. So a regenerated
-report whose P10-16 observed differs only by `in 7893 ms` -> `in 7683 ms`,
-`'events': 34` -> `35`, `'painted': 20` -> `19`, `frames_presented 29` -> `28`,
-`'distinct_colours': 1537` -> `1266`, `'saturated_pct': 79.25` -> `81.73` is
-record-only and clean, while `readback_ok True` -> `False` or `blank=True` ->
-`False` is not.
+`distinct_colours`, `majority_pct`, `saturated_pct`, and the PNG band
+percentages `band_building_pct` and `band_hollow_pct` of the P10-16
+real-window and P10-17 zoom-range captures — and the P10-18 orbit-faces
+counters: its per-pose `nonfield N%` and `hollow N%` percentages and the
+numbers in parentheses after its control booleans, `hollow=True (N)` and
+`empty=True (N)` — through the guard's own declared list
+`VOLATILE_OBSERVED_MASKS` (applied after the comparator's timing masks; only
+the numbers in those syntactic positions are masked, the keys, the
+`True`/`False` flags, `band_rows`, `families` and everything else stay
+literal). These are run counters of those checks — the hover tooltip drawn
+over the roof moves the band and pose pixel percentages between runs — never
+expectation fields: `requirement`, `expected`, `tolerance` and `result` are
+compared literally and an expectation change is still a CHANGE. So a
+regenerated report whose P10-16 observed differs only by `in 9469 ms` ->
+`in 7683 ms`, `'posted': 64` -> `50`, `'events': 48` -> `35`,
+`'painted': 22` -> `19`, `frames_presented 31` -> `28`,
+`'distinct_colours': 730` -> `1266`, `'majority_pct': 63.46` -> `47.99`,
+`'saturated_pct': 79.84` -> `81.73`, or `'band_building_pct': 96.8871` ->
+`97.5012` and `'band_hollow_pct': 3.1307` -> `2.4998`; or whose P10-17
+observed differs only by its `distinct_colours`, `majority_pct`,
+`saturated_pct`, `band_building_pct` or `band_hollow_pct` values; or whose
+P10-18 observed differs only by `nonfield 23.22%` -> `nonfield 23.5%`,
+`hollow 0.01%` -> `hollow 0.02%`, the tooltip pose `nonfield 17.13%` /
+`hollow 27.12%` -> `nonfield 17.42%` / `hollow 26.85%`,
+`hollow=True (17.0352)` -> `hollow=True (17.5)` or `empty=True (0.0)` ->
+`empty=True (0.1)` is record-only and clean, while `readback_ok True` ->
+`False`, `blank=True` -> `False`, `'band_rows': [75, 425]` -> `[75, 400]`,
+`holes=True` -> `holes=False`, `families 3` -> `families 2` or the P10-18
+control flag `hollow=True` -> `hollow=False` is not.
 
 ## Running it
 
@@ -223,7 +241,7 @@ python scripts/oracle-guard.py --base $mb --head $sha --pr-body pr-body.md
 
 `python scripts/oracle-guard.py --self-test` builds throwaway git
 repositories under the system temp directory (never inside this checkout) and
-runs the same classifier on synthetic commits: 80 cases, positive and
+runs the same classifier on synthetic commits: 90 cases, positive and
 negative, and it exits 0 only when every case agrees. The captured output of
 the last run is in [oracle-guard-selftest.txt](oracle-guard-selftest.txt).
 
