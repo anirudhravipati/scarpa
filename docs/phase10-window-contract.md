@@ -228,26 +228,39 @@ Handler rules (all in Blood, `src/viewer_window.blood`):
   panel it moves left of it, and when no room is left it is hidden. The hit target
   carries its accessibility shape in the layout: `role: "button"` and `name`
   (`"Hide legend"` when the panel is open, `"Show materials (n)"` on the collapsed
-  chip).
+  chip). **The open legend panel is clamped to the viewport inset and never draws
+  over the status bar or the top strip:** the clamped height holds as many rows as
+  fit (material rows, with `legend.more` naming the rest — one row reserved for it).
+  The panel is drawn only when the clamped height can hold its header block (title +
+  toggle, 40 px at `ui_scale` 1) plus at least one row; otherwise it is not drawn at
+  all — no `legend` region, no `legend.*` text, no `legend-toggle` hit target (e.g.
+  320x200: the clamp is 48 px idle and <= 32 px with a wrapped selection, below the
+  40 px header + 20 px row; `L` still toggles, and the collapsed chip is the compact
+  form). `legend.more` is never laid out outside the legend region.
 - **Hover:** while the pointer is inside the viewport (and not over chrome), the hover
   point is the pointer's viewport-local `(x_px, y_px)`; it is what the async picker
-  samples (§5).
+  samples (§5). **The hover tooltip (and the pinned `selected:` label) is never drawn
+  over the top strip or the status bar:** a position the window clamp already lands
+  inside the viewport is kept; one that would land on a strip is re-clamped inside
+  the viewport inset (8 px); when the viewport is too short to hold the 4-line label
+  plus that inset the label is hidden (no `tooltip` region, no `tooltip.*` text).
 - **Click select:** a left click in the viewport (down+up, no drag ≥ 4 px, no Shift) on
   empty space clears the selection.
 - **Status bar:** `units: m`, the cursor coordinate (3 dp, equal to the CPU pick's
   `world_m`, or `cursor: not claimed`), the selection summary and the clip text. The
   bar's **shape depends only on the window width**, never on the state: a wide window
   (single-row selection slot `>= 400 px * ui_scale`) lays out one row
-  `units | cursor | selection`; a narrow window always uses two rows — row 1
-  `units | cursor`, row 2 the selection summary across `w - 2*p16` — so the bar is
-  two lines tall with or without a selection. The selection wrap reserves the widest
-  cursor readout, so the viewport rect is constant for a given window size whatever
-  is selected and whatever the pointer says (the pass-1 layout and the final layout
-  agree, and the pick is computed against the same viewport the frame is drawn in:
-  before any pick ray is cast the session's viewport is refreshed from that frame's
-  layout). A multi-item selection long enough to wrap on row 2 still adds lines (the
-  declared escape hatch; one selection id fits row 2 at any width >= the 320 px
-  minimum).
+  `units | cursor | selection`; a narrow window always uses at least two rows — row 1
+  `units | cursor`, row 2 the selection summary across `w - 2*p16`. The selection
+  wrap reserves the widest cursor readout, so a selection summary that fits row 2
+  keeps the bar two lines tall and the viewport rect constant for a given window size
+  and whatever the pointer says (the pass-1 layout and the final layout agree, and the
+  pick is computed against the same viewport the frame is drawn in: before any pick
+  ray is cast the session's viewport is refreshed from that frame's layout). A
+  summary that wraps adds a line per wrapped row — the declared escape hatch: at
+  320 px wide a single office-archetype item id already takes three rows (status
+  80 px, viewport 32 px, against 64 px idle) — so a selection can shorten the
+  viewport.
 - **Close:** `close` (the window's close button) or the event loop exiting always
   closes. **Esc clears a non-empty selection first** (`escape_clear_selection`); with
   nothing selected Esc closes the session (`escape`).
