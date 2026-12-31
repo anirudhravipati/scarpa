@@ -8,11 +8,15 @@ param(
 #   1. a text run that lies outside the window (0..logical w, 0..logical h);
 #   2. a text run of a chrome region (top.*, status.*, clip.*, legend.*,
 #      tooltip.*) that lies outside the region it belongs to;
+#   2b. two text runs that overprint each other (pairwise overlap > 0.5 px);
 #   3. the tooltip region overlapping the top strip or the status bar;
-#   4. the legend region overlapping the status bar (its text overflowing it
-#      counts through rule 2: legend.more is clipped by the status bar);
+#   4. the legend region overlapping the status bar;
 #   5. two chrome regions overlapping each other (top-strip / status-bar /
-#      legend / tooltip / clip-control).
+#      legend / tooltip). The collapsed legend chip deliberately sits inside
+#      the top strip and the clip-control region sits inside the status bar by
+#      design (docs/phase10-viewer.md: "a clip-control region sits at the right
+#      of the bar"), so those two containments are not findings; text drawn
+#      over other text is caught by rule 2b.
 # Exit 1 when any finding is present, 0 when clean. Prints one line per finding.
 $ErrorActionPreference = 'Stop'
 $total = 0
@@ -50,13 +54,21 @@ foreach ($path in $LayoutJson) {
             }
         }
     }
-    # 3/4/5. region overlaps among chrome regions. The collapsed legend chip
-    # deliberately sits inside the top strip (its legend region IS the chip
-    # rect), so legend x top-strip is not a finding.
+    # 2b. two text runs overprinting each other
+    $texts = @($l.texts)
+    for ($i = 0; $i -lt $texts.Count; $i++) {
+        for ($j = $i + 1; $j -lt $texts.Count; $j++) {
+            $ov = Overlap $texts[$i].rect_px $texts[$j].rect_px
+            if ($ov) {
+                [void]$findings.Add("text overlap: $($texts[$i].id) '$($texts[$i].text -replace '\s+',' ')' x $($texts[$j].id) '$($texts[$j].text -replace '\s+',' ')' by $([int]$ov[0])x$([int]$ov[1]) px")
+            }
+        }
+    }
+    # 3/4/5. region overlaps among chrome regions (containment by design excluded)
     $pairs = @(
         @('tooltip', 'top-strip'), @('tooltip', 'status-bar'),
         @('legend', 'status-bar'),
-        @('tooltip', 'legend'), @('clip-control', 'status-bar'),
+        @('tooltip', 'legend'),
         @('top-strip', 'status-bar')
     )
     foreach ($p in $pairs) {
