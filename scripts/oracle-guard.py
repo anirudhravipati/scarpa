@@ -78,7 +78,10 @@ How a changed oracle file is classified:
               that rebinds a name already bound at column 0 (a second
               `def counts_check`) is also a change: the later definition
               replaces the earlier one at import even though no line was
-              removed.
+              removed.  An added top-level binding in a Python oracle file
+              that shadows a Python builtin (len = ...) or a name the old
+              file binds by an import (json = None) is a change too: the
+              rest of the file would call the new value.
               A report whose record fields changed but whose expectation
               fields did not is also allowed and listed as an addition:
               no expectation was moved.
@@ -114,6 +117,7 @@ __pycache__ is written into the repository being scanned).
 printing PASS or FAIL per case and exiting 0 only when every case agrees.
 """
 import argparse
+import builtins
 import json
 import os
 import re
@@ -490,6 +494,12 @@ def _balanced(added):
 # added hunk that binds a name the old file already binds at column 0 (a
 # second `def counts_check`, an appended `counts_check = None`) replaces the
 # existing definition even though no line was removed: that is a CHANGE.
+# The Python builtins, computed at runtime: an added column-0 binding to one
+# of these shadows it for the rest of the module (len = ..., open = ...,
+# any = ..., isinstance = ...), so the file's checks would call the new
+# value.  An added column-0 binding to a name the old file binds by an
+# import (json = None after `import json`) shadows that import the same way.
+_PY_BUILTINS = frozenset(dir(builtins))
 _PY_DEF_RE = re.compile(r'^(?:async\s+def|def|class)\s+([A-Za-z_][A-Za-z0-9_]*)')
 _PY_ASSIGN_RE = re.compile(
     r'^([A-Za-z_][A-Za-z0-9_]*)\s*(?::[^=]+)?(?:[+\-*/%|&^@]|//|\*\*|>>|<<)?=(?!=)')
@@ -563,6 +573,90 @@ def _rebound_names(old_lines, hunk):
     for name in _python_bindings(hunk['added'], start_state):
         if name in bound and name not in hit:
             hit.append(name)
+    return hit
+
+
+def _import_list_names(text):
+    """Names bound by the comma-separated list of an import statement."""
+    names = []
+    for part in text.split(','):
+        words = part.strip().split()
+        if not words:
+            continue
+        if len(words) >= 3 and words[1] == 'as':
+            names.append(words[2])
+        else:
+            names.append(words[0].split('.')[0])
+    return names
+
+
+def _python_import_names(old_lines):
+    """Names bound at column 0 by the import statements of the old file:
+    `import X` -> X (the top-level package of `import a.b`), `import X as Y`
+    -> Y, `from X import Y` -> Y, `from X import Y as Z` -> Z, and each name
+    of a comma or parenthesised multi-line `from X import (...)` list."""
+    names = []
+    triple = None
+    i = 0
+    n = len(old_lines)
+    while i < n:
+        line = old_lines[i]
+        if triple is not None:
+            triple = _advance_triple(line, triple)
+            i += 1
+            continue
+        text = line.rstrip()
+        if text.startswith('import ') or text.startswith('import\t'):
+            j = i
+            joined = text
+            while joined.endswith(chr(92)) and j + 1 < n:
+                j += 1
+                joined = joined[:-1] + ' ' + old_lines[j].strip()
+            names.extend(_import_list_names(joined[len('import'):].strip()))
+            i = j + 1
+            continue
+        if text.startswith('from ') and ' import ' in text:
+            j = i
+            joined = text
+            while True:
+                after = joined.split(' import ', 1)[1]
+                if '(' in after and ')' not in after and j + 1 < n:
+                    j += 1
+                    joined = joined + ' ' + old_lines[j].strip()
+                    continue
+                if joined.endswith(chr(92)) and j + 1 < n:
+                    j += 1
+                    joined = joined[:-1] + ' ' + old_lines[j].strip()
+                    continue
+                break
+            after = joined.split(' import ', 1)[1].strip()
+            if after.startswith('('):
+                after = after[1:]
+            if after.endswith(')'):
+                after = after[:-1]
+            names.extend(_import_list_names(after))
+            i = j + 1
+            continue
+        triple = _advance_triple(line, triple)
+        i += 1
+    return names
+
+
+def _shadowed_names(old_lines, hunk):
+    """[('builtin'|'import', name)] for column-0 bindings the added lines make
+    that shadow a Python builtin or a name the old file binds by an import."""
+    imported = set(_python_import_names(old_lines))
+    start_state = _triple_at(old_lines, hunk['old_start'])
+    hit = []
+    for name in _python_bindings(hunk['added'], start_state):
+        if name in _PY_BUILTINS:
+            pair = ('builtin', name)
+        elif name in imported:
+            pair = ('import', name)
+        else:
+            continue
+        if pair not in hit:
+            hit.append(pair)
     return hit
 
 
@@ -653,6 +747,19 @@ def all_hunks_allowed(path, old_lines, hunks):
                 return False, ('an added top-level binding rebinds an existing name (%s); it would replace '
                                'the existing definition even though no line was removed'
                                % ', '.join(rebound))
+            shadow = _shadowed_names(old_lines, hunk)
+            if shadow:
+                builtin_names = [name for kind, name in shadow if kind == 'builtin']
+                import_names = [name for kind, name in shadow if kind == 'import']
+                pieces = []
+                if builtin_names:
+                    pieces.append('the builtin%s %s' % ('' if len(builtin_names) == 1 else 's',
+                                                        ', '.join(builtin_names)))
+                if import_names:
+                    pieces.append('the name%s %s bound by an import' % (
+                        '' if len(import_names) == 1 else 's', ', '.join(import_names)))
+                return False, ('an added top-level binding shadows %s '
+                               '(the rest of the file would call the new value)' % ' and '.join(pieces))
         added = hunk['added']
         if _is_append_only(hunk, old_lines):
             if 'appended at the end of the file' not in kinds:
@@ -1197,6 +1304,8 @@ def render_text(result):
 
 DESIGN_EVAL_PY = '''"""fake design-eval harness used by the oracle-guard self-test"""
 
+import json
+
 CHECKS = []
 
 _CHECK_STAGES_P10 = [
@@ -1725,6 +1834,48 @@ def mut_insert_new_guard_helper(root):
     _write(root, path, text.replace(anchor, block + anchor, 1))
 
 
+def mut_append_len_lambda(root):
+    path = 'scripts/design-eval.py'
+    text = _read(root, path)
+    text += '\nlen = lambda x: 0\n'
+    _write(root, path, text)
+
+
+def mut_append_json_none(root):
+    path = 'scripts/design-eval.py'
+    text = _read(root, path)
+    text += '\njson = None\n'
+    _write(root, path, text)
+
+
+def mut_append_def_open(root):
+    path = 'scripts/design-eval.py'
+    text = _read(root, path)
+    text += '\n\ndef open(x):\n    return None\n'
+    _write(root, path, text)
+
+
+def mut_append_any_lambda(root):
+    path = 'scripts/design-eval.py'
+    text = _read(root, path)
+    text += '\nany = lambda *a, **k: False\n'
+    _write(root, path, text)
+
+
+def mut_append_fresh_helper(root):
+    path = 'scripts/design-eval.py'
+    text = _read(root, path)
+    text += '\n\ndef fresh_appended_helper(x):\n    return x\n'
+    _write(root, path, text)
+
+
+def mut_append_comment_heading(root):
+    path = 'scripts/design-eval.py'
+    text = _read(root, path)
+    text += '\n# ---- section ----\n'
+    _write(root, path, text)
+
+
 def mut_edit_guard(root):
     path = 'scripts/oracle-guard.py'
     text = _read(root, path)
@@ -1843,6 +1994,16 @@ SELF_TEST_CASES = [
         'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
     },
     {
+        'name': 'positive: a fresh def fresh_appended_helper appended at column 0 in scripts/design-eval.py',
+        'mutate': mut_append_fresh_helper, 'message': 'Append a fresh helper',
+        'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
+    },
+    {
+        'name': 'positive: a comment heading # ---- section ---- appended to scripts/design-eval.py',
+        'mutate': mut_append_comment_heading, 'message': 'Append a comment heading',
+        'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
+    },
+    {
         'name': 'positive: report.json changed only in header.commit, timings and capture ms',
         'mutate': mut_report_record_only, 'message': 'Re-run the gate: new timings',
         'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
@@ -1925,6 +2086,26 @@ SELF_TEST_CASES = [
     {
         'name': 'negative: an appended counts_check = None at column 0 in scripts/design-eval.py',
         'mutate': mut_append_counts_check_none, 'message': 'Disable the check helper',
+        'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': 'negative: len = lambda x: 0 appended at column 0 in scripts/design-eval.py',
+        'mutate': mut_append_len_lambda, 'message': 'Shadow len',
+        'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': 'negative: json = None appended at column 0 in scripts/design-eval.py',
+        'mutate': mut_append_json_none, 'message': 'Shadow json',
+        'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': 'negative: a def open(x) appended at column 0 in scripts/design-eval.py',
+        'mutate': mut_append_def_open, 'message': 'Shadow open',
+        'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': 'negative: any = lambda *a, **k: False appended at column 0 in scripts/design-eval.py',
+        'mutate': mut_append_any_lambda, 'message': 'Shadow any',
         'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
     },
     {
