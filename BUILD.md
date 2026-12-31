@@ -1483,6 +1483,49 @@ PASS with the `persp_zoom_*` interaction keys. Evidence:
 `zoom-bound-evidence.json`); the committed scenario
 is `examples/design-eval/viewer/scripts/zoom-in-bound.scenario.json`; the wire
 rule is `docs/phase10-window-contract.md` §3 Zoom.
+
+Cut view token clip line (RQ-037, RQ-142, RQ-181; branch `fix/viewer-clip-line`, base main
+`60782a6`): opening a cut view token in the window (`scarpa view
+examples\ordinary-house.scarpa section:x:6000:-x` or `plan:ground:1200`) drew the
+cut correctly but the status bar showed no `clip:` line, the layout said
+`clip_active: false` with no `clip.plane` / `clip-control`, and the canonical
+window state's `clip` was `null` (viewer-tester pin, brief `e5a9af23`; the clip text
+came only from `state.clip`, which `viewer_window.blood::state_of` always set to
+`.None`). Fix (route A — the canonical state carries the cut view token's plane; the
+layout code is unchanged): `WindowSession.clip` is set at session open from
+`view_clip(scene.definition)` — a `section:` cut keeps the side it looks toward,
+a `plan:` cut is axis z keeping the negative side (geometry below the plane),
+an uncut view has no clip (the same mapping `viewer.blood::effective_view`
+applies to a state clip) — and `state_of` returns it. The window state JSON's
+`clip` changes from `null` to the cut plane: `section:x:6000:-x` dumps
+`{ "axis": "x", "position_m": 6, "keep": "negative" }`, `plan:ground:1200`
+`{ "axis": "z", "position_m": 1.2, "keep": "negative" }`; the layout's existing
+`state.clip` path then emits `clip.plane` `clip: x = 6.000 m, keep negative`
+(`clip-control` [440, 352, 192, 48], `clip_active: true` at 640×400) — the same
+words the S4 capture golden uses for a state clip. A state inject must match
+the view token's clip (`null` for an uncut view; the clip is fixed by the
+token) or exits 2 (`scarpa view: state <path>: clip a window session's clip is
+fixed by the view token (clip must be ...)`); a dumped state always re-injects.
+Scenario `expect` gains `clip` (`null` or `{axis, position_m, keep}`),
+`clip_active` and `clip_plane` (from the last painted frame's measured layout).
+New: `examples/design-eval/viewer/scripts/cut-section-clip.scenario.json`,
+`cut-plan-clip.scenario.json`; one new native test (both scenarios, the uncut
+control, three tampered expects, inject both ways); evidence
+`docs/design-eval/phase10/clip-line/` (before/after state, layout, shot:
+before PNGs equal the tester pin's bytes; after PNGs differ only inside the
+status bar — section 801 px, plan 768 px, 0 px above). Verified at code head
+`dd004a7` (the gate ran at `a39a5a3`, the identical tree — `git diff a39a5a3
+dd004a7` is empty — after the branch was rebased onto main `60782a6`):
+**native Blood tests 372 listed, 372 executed, 372 passed** (wall 946 s, quiet host),
+`blood check --all-errors` ok, `blood lint src tests` 0 findings, `blood build -o build\scarpa-phase10.exe` ok (sha256
+`8012269d37312bb04b66e27a6861fb8c6cb82ed5f7fd67059bbe2bf7776063d0`); **harness 60 checks — 60 PASS, 0 FAIL, 0 NOT IMPLEMENTED, overall PASS**
+(`-Out build\clip-line\eval-a39a5a3 -SkipBuild -SkipViewerBuild`, wall 248 s, gpu_use exit 0 before and after), P9-14 145/145,
+regen [], 17 viewer golden triples 0 problems (15 sheet goldens 0.0 % differing), P10-02 13/13,
+P10-15/P10-16/P10-17 PASS. Known limit (pre-existing in `viewer_layout.blood`,
+follow-up): below about 640 px wide a cut view's clip cell overprints the cursor
+readout (row 1) and a selection summary (row 2) — recorded in
+`docs/phase10-viewer.md` §10.3. Contract: `docs/phase10-window-contract.md`
+§3 Status bar / §7 / §8.
 Commands:
 
 ```powershell
