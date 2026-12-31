@@ -685,12 +685,28 @@ summarised in `docs/design-eval/phase10/report.{md,json}` (`viewer.scripted`).
 OUT.png --size 640x400`: 8 painted frames 640×400 logical at the OS scale
 1.25 (800×500 device px) in a real winit window on the RTX host, presented
 through the Fifo swapchain, then the interaction phase (posted Win32 input:
-left-drag orbit of six moves, wheel notch, keys P and L, a click — 7 more
-painted frames), then the presented frame read back and written: whole run
-~5.1 s idle (process start, device creation, 15 paints, interactions, shot,
-exit); ~4.8–6.3 s in the harness incl. the PNG predicate and controls. Timing
+left-drag orbit of six moves, wheel notch, keys P and L, a click; then step 7
+(zoom-bound branch) 16 posted wheel messages wheel in to the zoom-in limit in
+perspective at the viewport centre, D 17.00338 → 5.422972 m = the bound, plus
+one absorbed message; then — RQ-037 orbit-faces — step 8, a longer left-drag
+orbit of twelve moves of 24 px = 72° yaw from the post-drag yaw 63° to 135° at
+that bound; 16 more painted frames), then the presented frame read back and
+written: whole run ~8.2 s idle (process start, device creation, 24 paints,
+interactions, shot, exit; posted 46 messages, interaction painted 16). Timing
 only, not a frame-rate claim: the smoke's frames are awaited per paint (encode
 + present + the key-S copy), so this figure is not a steady-state frame time.
+
+**RQ-037 orbit-faces: the window draws the full outward face set (P10-18).**
+For an uncut window view the packed draw is every outward face of the
+evaluated solids (`scene.outward_view_draw`: office axonometric 4 646 items /
+9 292 triangles, was 2 323 / 4 646; ordinary house 1 292 / 1 830, was 644 /
+911), and the renderer discards back faces per fragment. Measured by the
+implementer on a quiet GPU (`gpu_use.ps1` exit 0 before and after): WARP
+640×400 frame 0.92 → 1.08 s (+17 %); ticks-only 26-frame run 24.03 →
+28.02 s; 15-frame office orbit probe 20.9 → 24.96 s. Deterministic: the same
+scripts, same outputs; one host's recording, not a performance claim. The
+lever if this cost ever needs to come down is `cull_mode: Some(Back)` on the
+triangle pipelines (not built).
 
 **RQ-172 linework card v1 (P10-14 — correctness instrument, not a performance
 claim).** Measured 2026-12-29 in-process through the viewer DLL development

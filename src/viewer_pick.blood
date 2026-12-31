@@ -334,6 +334,102 @@ pub fn pinned_label(draw: scarpa.scene.ViewDraw, item_id: str, camera: scarpa.vi
     .None
 }
 
+/// RQ-037 orbit-faces (window-only): pinned-label anchor for a draw that
+/// carries every outward face (the interactive window's all-faces draw,
+/// `scarpa.scene.outward_view_draw`). Anchors on the item's CAMERA-FACING
+/// face nearest the camera, not the first drawn face: with every outward
+/// face in the draw, the first drawn face of an item can be a back face once
+/// the camera has orbited. A face is front-facing when its outward normal
+/// points toward the camera — `normal · (centre − eye) < 0` for a
+/// perspective camera, `normal · forward < 0` for an orthographic one; the
+/// nearest front face is the one with the smallest depth along forward (ties
+/// keep the first in draw order, quads then polygons). Same `PickHit` fields
+/// and projection as `pinned_label`, which is unchanged for the capture path.
+/// Returns None when the item is not drawn, has no camera-facing face, or its
+/// centre lies behind a perspective eye.
+pub fn pinned_label_facing(draw: scarpa.scene.ViewDraw, item_id: str, camera: scarpa.viewer_camera.Camera, viewport_w: f64, viewport_h: f64) -> Option<PinnedLabel> {
+    let b = scarpa.viewer_camera.basis(camera)
+    let eye_pos = scarpa.viewer_camera.eye(camera)
+    let best_depth: f64 = 1.0e30
+    let found = false
+    let best = PinnedLabel {
+        hit: PickHit {
+            item_id: "", entity_id: "", face_group: .End, material_id: "", role: .SurfaceFace,
+            world_x_m: 0.0, world_y_m: 0.0, world_z_m: 0.0, depth_m: 0.0, edge: false,
+        },
+        x_px: 0.0, y_px: 0.0,
+    }
+    for i in 0..draw.quads.len() {
+        let q = draw.quads[i]
+        if q.item_id != item_id { continue }
+        let cx_um = (q.lo.x_um + q.hi.x_um) / 2
+        let cy_um = (q.lo.y_um + q.hi.y_um) / 2
+        let cz_um = (q.lo.z_um + q.hi.z_um) / 2
+        let centre = point_of_um(cx_um, cy_um, cz_um)
+        if !face_toward_camera(unit_normal(q.axis, q.face_sign), centre, camera, b.forward, eye_pos) { continue }
+        match scarpa.viewer_camera.project(camera, viewport_w, viewport_h, centre) {
+            .Some(p) => {
+                if p.depth_m < best_depth {
+                    best_depth = p.depth_m
+                    found = true
+                    best.hit = PickHit {
+                        item_id: q.item_id.clone(), entity_id: q.entity_id.clone(), face_group: q.face_group,
+                        material_id: q.material_id.clone(), role: q.role,
+                        world_x_m: centre.x, world_y_m: centre.y, world_z_m: centre.z, depth_m: p.depth_m, edge: false,
+                    }
+                    best.x_px = p.x_px
+                    best.y_px = p.y_px
+                }
+            },
+            .None => {},
+        }
+    }
+    for i in 0..draw.polygons.len() {
+        let poly = draw.polygons[i]
+        if poly.item_id != item_id || poly.vertices.len() == 0 { continue }
+        let mut_sx: i64 = 0
+        let mut_sy: i64 = 0
+        let mut_sz: i64 = 0
+        for v in poly.vertices {
+            mut_sx += v.x_um
+            mut_sy += v.y_um
+            mut_sz += v.z_um
+        }
+        let n = poly.vertices.len().to_i64()
+        let centre = point_of_um(mut_sx / n, mut_sy / n, mut_sz / n)
+        let pn = polygon_normal(poly)
+        if pn.length() < 0.5 { continue }
+        if !face_toward_camera(pn, centre, camera, b.forward, eye_pos) { continue }
+        match scarpa.viewer_camera.project(camera, viewport_w, viewport_h, centre) {
+            .Some(p) => {
+                if p.depth_m < best_depth {
+                    best_depth = p.depth_m
+                    found = true
+                    best.hit = PickHit {
+                        item_id: poly.item_id.clone(), entity_id: poly.entity_id.clone(), face_group: poly.face_group,
+                        material_id: poly.material_id.clone(), role: poly.role,
+                        world_x_m: centre.x, world_y_m: centre.y, world_z_m: centre.z, depth_m: p.depth_m, edge: false,
+                    }
+                    best.x_px = p.x_px
+                    best.y_px = p.y_px
+                }
+            },
+            .None => {},
+        }
+    }
+    if !found { return .None }
+    .Some(best)
+}
+
+/// True when an outward unit normal at `centre` points toward the camera: the
+/// eye-side test for a perspective camera and the view-forward test for an
+/// orthographic one (the same half-space rule the CPU ray pick applies to
+/// each ray).
+fn face_toward_camera(normal: scarpa.viewer_camera.Vec3, centre: scarpa.viewer_camera.Vec3, camera: scarpa.viewer_camera.Camera, forward: scarpa.viewer_camera.Vec3, eye: scarpa.viewer_camera.Vec3) -> bool {
+    if camera.projection == .Ortho { return normal.dot(forward) < 0.0 }
+    normal.dot(centre.sub(eye)) < 0.0
+}
+
 /// Analytic CPU pick at one logical viewport pixel (0-based, top-left
 /// origin). Returns the nearest front-facing drawn Scene item or None when
 /// the pixel sees no drawn geometry.

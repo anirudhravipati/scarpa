@@ -213,10 +213,30 @@ pub fn window_scene(building: scarpa.model.Building, building_path: str, view_to
             .Ok(value) => value,
             .Err(error) => fail .Model { error: error },
         }
-        let draw_attempt = try { scarpa.scene.view_draw(scene, definition)? }
-        mut_draw = match draw_attempt {
-            .Ok(value) => value,
-            .Err(error) => fail .Model { error: error },
+        // RQ-037 orbit-faces: the interactive window camera orbits freely
+        // after open, so an UNCUT window view draws the full outward face set
+        // (`scarpa.scene.outward_view_draw`) — the per-direction visible-face
+        // selection of `view_draw` only matches one fixed view direction and
+        // the faces it drops can never appear once the camera turns away
+        // from it. The host paints every packed face with a depth test and
+        // no cull, so the depth test shows the nearest front surface. A CUT
+        // view (plan cut / section cut token) keeps `view_draw`'s per-view
+        // cut product unchanged: cut semantics are out of this fix.
+        // `ensure_view_supported` still rejects an incomplete reserved view
+        // request (bare `plan`/`section`) typed before any draw is built.
+        if definition.cut is .None {
+            let support_attempt = try { scarpa.scene.ensure_view_supported(definition)? }
+            match support_attempt {
+                .Ok(_) => {},
+                .Err(error) => fail .Model { error: error },
+            }
+            mut_draw = scarpa.scene.outward_view_draw(scene)
+        } else {
+            let draw_attempt = try { scarpa.scene.view_draw(scene, definition)? }
+            mut_draw = match draw_attempt {
+                .Ok(value) => value,
+                .Err(error) => fail .Model { error: error },
+            }
         }
         let facts = scene.facts.clone()
         mut_palette = scene.palette.clone()
@@ -1092,7 +1112,12 @@ fn frame_view(ws: WindowSession, scene: WindowScene) -> FrameView {
     let mut_pinned_y: f64 = 0.0
     let mut_pinned_level: str = ""
     if state.hover is .None && state.selected.len() > 0 && scarpa.viewer_pick.item_is_visible(scene.draw, state.selected[0]) {
-        match scarpa.viewer_pick.pinned_label(scene.draw, state.selected[0], camera, vp.w, vp.h) {
+        // RQ-037 orbit-faces: the window draw carries every outward face, so
+        // the pin anchors on the selected item's camera-facing face nearest
+        // the camera (`pinned_label_facing`) rather than the first drawn face,
+        // which may be a back face once the camera has orbited. The capture
+        // path (`scarpa.viewer.prepare`) keeps `pinned_label` unchanged.
+        match scarpa.viewer_pick.pinned_label_facing(scene.draw, state.selected[0], camera, vp.w, vp.h) {
             .Some(pin) => {
                 mut_pinned_pick = .Some(pin.hit.clone())
                 mut_pinned_x = pin.x_px
@@ -2780,17 +2805,39 @@ pub fn run_window_smoke(building_path: str, building: scarpa.model.Building, vie
     let persp_zoom_at_bound = scarpa.viewer_camera.zoom_at_bound(ws.session.camera, persp_zoom_lx, persp_zoom_ly, ws.vp_w, ws.vp_h, ws.session.has_bounds, ws.session.bounds_lo, ws.session.bounds_hi)
     let persp_zoom_converged = std.f64.abs(persp_zoom_after_m - persp_zoom_bound_m) <= 0.001
     let persp_zoom_ok = persp_zoom_after_m >= persp_zoom_bound_m - 0.001 && persp_zoom_converged && persp_zoom_at_bound && !persp_zoom_eye_inside && persp_zoom_extra_notch_noop && persp_zoom_after_m < persp_zoom_before_m
+    // 8. a longer orbit drag (RQ-037 orbit-faces): down at the centre, twelve
+    //    moves of 24 px (6 deg each = 72 deg of yaw), up; the window draw is
+    //    the full outward face set, so the presented frame after this turn
+    //    still draws the building as a solid body (P10-16's band predicate).
+    if exit_code == 0 && inter_code == 0 {
+        if ViewerWindow.input(2, cx, cy, 0) == 0 { posted += 1 } else { post_errors += 1 }
+        let step8: u64 = 0
+        while step8 < 12 {
+            let px8 = cx + (step8 + 1).to_i64() * 24
+            if ViewerWindow.input(1, px8, cy, 0) == 0 { posted += 1 } else { post_errors += 1 }
+            step8 += 1
+        }
+        if ViewerWindow.input(3, cx + 288, cy, 0) == 0 { posted += 1 } else { post_errors += 1 }
+        let p_orbit = smoke_pump(ws, scene, setup, 13, 3, 90)
+        ws = p_orbit.ws
+        inter_events += p_orbit.events
+        inter_painted += p_orbit.painted
+        inter_code = p_orbit.code
+    }
+    let yaw_after_orbit = ws.session.camera.yaw_deg
     let hash_after = state_hash_of(ws)
     let dyaw = yaw_after - yaw_before
     let dyaw_abs = if dyaw < 0.0 { -dyaw } else { dyaw }
     let dortho = ortho_before - ortho_after_wheel
     let legend_toggled = legend_after != legend_before
-    let interaction_ok = inter_code == 0 && post_errors == 0 && dyaw_abs >= 5.0 && dortho > 0.0 && proj_after != proj_before && legend_toggled && persp_zoom_ok
+    let dyaw_orbit = yaw_after_orbit - yaw_after
+    let dyaw_orbit_abs = if dyaw_orbit < 0.0 { -dyaw_orbit } else { dyaw_orbit }
+    let interaction_ok = inter_code == 0 && post_errors == 0 && dyaw_abs >= 5.0 && dyaw_orbit_abs >= 5.0 && dortho > 0.0 && proj_after != proj_before && legend_toggled && persp_zoom_ok
     if exit_code == 0 && !interaction_ok {
         std.sys.Stdio.eprintln("scarpa view for ${building_path}: window-smoke interaction: the posted Win32 input did not change the view as expected (yaw ${scarpa.viewer_json.number(yaw_before)} -> ${scarpa.viewer_json.number(yaw_after)}, ortho ${scarpa.viewer_json.number(ortho_before)} -> ${scarpa.viewer_json.number(ortho_after_wheel)}, projection ${proj_before} -> ${proj_after}, legend collapsed ${legend_before} -> ${legend_after}, posted ${posted}, post_errors ${post_errors}, events ${inter_events}, painted ${inter_painted}, code ${inter_code}, persp zoom ${scarpa.viewer_json.number(persp_zoom_before_m)} -> ${scarpa.viewer_json.number(persp_zoom_after_m)} limit ${scarpa.viewer_json.number(persp_zoom_bound_m)} at_bound ${persp_zoom_at_bound} converged ${persp_zoom_converged} eye_inside ${persp_zoom_eye_inside} extra_notch_noop ${persp_zoom_extra_notch_noop})")
         exit_code = 1
     }
-    let interaction_json = "{\"ok\": ${if interaction_ok { "true" } else { "false" }}, \"posted\": ${posted}, \"post_errors\": ${post_errors}, \"events\": ${inter_events}, \"painted\": ${inter_painted}, \"yaw_before_deg\": ${scarpa.viewer_json.number(yaw_before)}, \"yaw_after_deg\": ${scarpa.viewer_json.number(yaw_after)}, \"pitch_before_deg\": ${scarpa.viewer_json.number(pitch_before)}, \"pitch_after_deg\": ${scarpa.viewer_json.number(pitch_after_drag)}, \"ortho_before_m\": ${scarpa.viewer_json.number(ortho_before)}, \"ortho_after_wheel_m\": ${scarpa.viewer_json.number(ortho_after_wheel)}, \"projection_before\": ${scarpa.viewer_json.quote(proj_before)}, \"projection_after\": ${scarpa.viewer_json.quote(proj_after)}, \"legend_collapsed_before\": ${if legend_before { "true" } else { "false" }}, \"legend_collapsed_after\": ${if legend_after { "true" } else { "false" }}, \"selected_after\": ${selected_after}, \"persp_zoom_before_m\": ${scarpa.viewer_json.number(persp_zoom_before_m)}, \"persp_zoom_after_m\": ${scarpa.viewer_json.number(persp_zoom_after_m)}, \"persp_zoom_bound_m\": ${scarpa.viewer_json.number(persp_zoom_bound_m)}, \"persp_zoom_converged\": ${if persp_zoom_converged { "true" } else { "false" }}, \"persp_zoom_at_bound\": ${if persp_zoom_at_bound { "true" } else { "false" }}, \"persp_zoom_eye_inside\": ${if persp_zoom_eye_inside { "true" } else { "false" }}, \"persp_zoom_extra_notch_noop\": ${if persp_zoom_extra_notch_noop { "true" } else { "false" }}, \"state_hash_before\": ${scarpa.viewer_json.quote(hash_before)}, \"state_hash_after\": ${scarpa.viewer_json.quote(hash_after)}}"
+    let interaction_json = "{\"ok\": ${if interaction_ok { "true" } else { "false" }}, \"posted\": ${posted}, \"post_errors\": ${post_errors}, \"events\": ${inter_events}, \"painted\": ${inter_painted}, \"yaw_before_deg\": ${scarpa.viewer_json.number(yaw_before)}, \"yaw_after_deg\": ${scarpa.viewer_json.number(yaw_after)}, \"yaw_after_orbit_deg\": ${scarpa.viewer_json.number(yaw_after_orbit)}, \"pitch_before_deg\": ${scarpa.viewer_json.number(pitch_before)}, \"pitch_after_deg\": ${scarpa.viewer_json.number(pitch_after_drag)}, \"ortho_before_m\": ${scarpa.viewer_json.number(ortho_before)}, \"ortho_after_wheel_m\": ${scarpa.viewer_json.number(ortho_after_wheel)}, \"projection_before\": ${scarpa.viewer_json.quote(proj_before)}, \"projection_after\": ${scarpa.viewer_json.quote(proj_after)}, \"legend_collapsed_before\": ${if legend_before { "true" } else { "false" }}, \"legend_collapsed_after\": ${if legend_after { "true" } else { "false" }}, \"selected_after\": ${selected_after}, \"persp_zoom_before_m\": ${scarpa.viewer_json.number(persp_zoom_before_m)}, \"persp_zoom_after_m\": ${scarpa.viewer_json.number(persp_zoom_after_m)}, \"persp_zoom_bound_m\": ${scarpa.viewer_json.number(persp_zoom_bound_m)}, \"persp_zoom_converged\": ${if persp_zoom_converged { "true" } else { "false" }}, \"persp_zoom_at_bound\": ${if persp_zoom_at_bound { "true" } else { "false" }}, \"persp_zoom_eye_inside\": ${if persp_zoom_eye_inside { "true" } else { "false" }}, \"persp_zoom_extra_notch_noop\": ${if persp_zoom_extra_notch_noop { "true" } else { "false" }}, \"state_hash_before\": ${scarpa.viewer_json.quote(hash_before)}, \"state_hash_after\": ${scarpa.viewer_json.quote(hash_after)}}"
     let shot_png = if opts.smoke_png.len() > 0 { opts.smoke_png.clone() } else { "window-smoke.png" }
     let shot_sidecar = "${shot_png}.shot.json"
     let shot_ok = false
