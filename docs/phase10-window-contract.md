@@ -228,10 +228,22 @@ Handler rules (all in Blood, `src/viewer_window.blood`):
   panel it moves left of it, and when no room is left it is hidden. The hit target
   carries its accessibility shape in the layout: `role: "button"` and `name`
   (`"Hide legend"` when the panel is open, `"Show materials (n)"` on the collapsed
-  chip).
+  chip). **The open legend panel is clamped to the viewport inset and never draws
+  over the status bar or the top strip:** the clamped height holds as many rows as
+  fit (material rows, with `legend.more` naming the rest — one row reserved for it).
+  The panel is drawn only when the clamped height can hold its header block (title +
+  toggle, 40 px at `ui_scale` 1) plus at least one row; otherwise it is not drawn at
+  all — no `legend` region, no `legend.*` text, no `legend-toggle` hit target (e.g.
+  320x200: the clamp is 48 px idle and <= 32 px with a wrapped selection, below the
+  40 px header + 20 px row; `L` still toggles, and the collapsed chip is the compact
+  form). `legend.more` is never laid out outside the legend region.
 - **Hover:** while the pointer is inside the viewport (and not over chrome), the hover
   point is the pointer's viewport-local `(x_px, y_px)`; it is what the async picker
-  samples (§5).
+  samples (§5). **The hover tooltip (and the pinned `selected:` label) is never drawn
+  over the top strip or the status bar:** a position the window clamp already lands
+  inside the viewport is kept; one that would land on a strip is re-clamped inside
+  the viewport inset (8 px); when the viewport is too short to hold the 4-line label
+  plus that inset the label is hidden (no `tooltip` region, no `tooltip.*` text).
 - **Click select:** a left click in the viewport (down+up, no drag ≥ 4 px, no Shift) on
   empty space clears the selection.
 - **Status bar:** `units: m`, the cursor coordinate (3 dp, equal to the CPU pick's
@@ -243,30 +255,28 @@ Handler rules (all in Blood, `src/viewer_window.blood`):
   `clip: z = 1.200 m, keep negative`) with `clip_active`
   true and the `clip-control` region in the layout; an uncut view has no clip and no
   clip text. The
-  bar's **shape depends only on the window width and whether the view shows a clip**
-  (a cut view token, fixed at session open), never on the selection or the pointer: a wide window
+  bar's **shape depends on the window width and whether the view shows a clip**
+  (a cut view token, fixed at session open), never on the pointer: a wide window
   (single-row selection slot `>= 400 px * ui_scale`) lays out one row
-  `units | cursor | selection`; a narrow window always uses two rows — row 1
-  `units | cursor`, row 2 the selection summary across `w - 2*p16` — so the bar is
-  two lines tall with or without a selection. When the view has a clip, the
-  `clip-control` region sits at the right of the bar across its full height and its
-  width is reserved out of the single-row selection slot, so a cut view reaches the
-  two-row layout at a wider window than an uncut one (at 800 px wide: uncut `[0, 208,
-  800, 32]`, cut `[0, 192, 800, 48]`); at and below 320 px wide (and with a real
-  hover readout below about 412 px) the cut view's clip text overprints the cursor
-  readout, and below about 640 px wide it overprints a selection summary on row 2
-  (measured at 400 × 300: selection `[16, 278, 299, 12]` under `clip-control`
-  `[200, 252, 192, 48]`) — a known limit (the layout does not reserve the clip cell
-  for either row; pre-existing, also in the capture path), named in
-  docs/phase10-viewer.md §10.3.
-  The selection wrap reserves the widest
-  cursor readout, so the viewport rect is constant for a given window size and view
-  whatever is selected and whatever the pointer says (the pass-1 layout and the final layout
+  `units | cursor | selection`; a narrow window always uses at least two rows — row 1
+  `units | cursor`, row 2 the selection summary across `w - 2*p16`. When the view
+  has a clip, the `clip-control` region sits at the right of the bar across its full
+  height and its width is reserved out of the single-row selection slot, so a cut
+  view reaches the two-row layout at a wider window than an uncut one (at 800 px
+  wide: uncut `[0, 208, 800, 32]`, cut `[0, 192, 800, 48]`). The selection
+  wrap reserves the widest cursor readout, so a selection summary that fits row 2
+  keeps the bar two lines tall and the viewport rect constant for a given window size
+  and view and whatever the pointer says (the pass-1 layout and the final layout
   agree, and the pick is computed against the same viewport the frame is drawn in:
   before any pick ray is cast the session's viewport is refreshed from that frame's
-  layout). A multi-item selection long enough to wrap on row 2 still adds lines (the
-  declared escape hatch; one selection id fits row 2 at any width >= the 320 px
-  minimum).
+  layout). A summary that wraps adds a line per wrapped row — the declared escape
+  hatch: at 320 px wide a single office-archetype item id already takes three rows
+  (status 80 px, viewport 32 px, against 64 px idle) — so a selection can shorten
+  the viewport. Known limit (pre-existing in `viewer_layout.blood`; named in
+  docs/phase10-viewer.md §10.3): at and below 320 px wide (and with a real hover
+  readout below about 412 px) the cut view's clip text overprints the cursor readout,
+  and below about 640 px wide it overprints a selection summary on row 2 (measured at
+  400 × 300: selection `[16, 278, 299, 12]` under `clip-control` `[200, 252, 192, 48]`).
 - **Close:** `close` (the window's close button) or the event loop exiting always
   closes. **Esc clears a non-empty selection first** (`escape_clear_selection`); with
   nothing selected Esc closes the session (`escape`).
