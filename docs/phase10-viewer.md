@@ -1,4 +1,4 @@
-# Phase 10 — the embedded viewer (`scarpa view`): Rust/wgpu backend, minimal V0
+﻿# Phase 10 — the embedded viewer (`scarpa view`): Rust/wgpu backend, minimal V0
 
 **Status:** the Rust milestone of the Phase 10 viewer contract (Design
 Consultant brief `ac847b40` rev 2, 3D/GPU Engineer brief `6db12046` rev 3) is
@@ -24,6 +24,8 @@ supersedes them.
   `scripts/build-viewer.ps1` builds the crate and installs
   `build/scarpa_viewer.dll` and the package-internal import library
   `viewer/lib/scarpa_viewer.lib` (committed).
+- **Zoom range (RQ-037, RQ-181, this PR, branch `fix/viewer-zoom-limit`, base `a4b36fcc`):** with perspective projection (key P) the cursor-anchored wheel zoom walked the target down and the eye through the walls/floor — on `examples/ordinary-house.scarpa` axonometric 640×400 the eye entered the house's Scene bounds at notch 10 and the frame went empty (saturated pixels 25–38 % at notches 3–18 → 0.42 % at 36 notches). **The rule:** the wheel zooms through `viewer_camera.zoom_at_bounded`; the effective eye distance D is the perspective `distance_m` or, in ortho, `ortho_height_m / (2 tan 22.5°)` (the distance the P toggle assigns, so both projections stop at the same D); on a wheel step the eye walks the line from the cursor anchor to the current effective eye and stops on the face of the bounding box of the Scene's evaluated solid geometry (the Scene bounds, the same box fit-all frames) grown by 1 % of its diagonal (at least 1 mm). A notch that would cross the face stops there (`zoom` detail `(stopped at the zoom limit)`); a further notch inward is absorbed (`zoom_at_bound`, camera unchanged). **The zoom-out limit** (added after the tester found main shrinks the house to a dot: ortho height 19.3 m → 2095 m after wheel-out): the effective eye distance may not exceed 10 × the fit-all distance of the current view (`zoom_fit_distance`: the ortho fit height of the Scene bounds at the camera's yaw/pitch and viewport over 2 tan 22.5° — on ordinary-house 640×296, yaw 45°, pitch 35.26439°: D_fit 23.324253 m, outer **233.242528 m** = `ortho_height_m` 193.224437 m = 10 × 19.322444; the canonical 6-dp state echo at u13 is 193.224436) — a wheel-out that would pass it stops there (`zoom` detail `(stopped at the zoom-out limit)`) and a further notch outward is absorbed (`zoom_at_outer_limit`); a pose beyond the outer limit is pulled back to it by the next zoom-out notch. Steps below both limits are the unchanged `0.9^n` anchored step; fit, reset and P are unchanged; no bounds keeps the old floors and ceiling. On ordinary-house at the cursor (400, 244) the stop is **D = 8.690777 m** (perspective) = `ortho_height_m` 7.199675 m, target (12.603946, 3.911668, −0.435227), eye (17.621568, −1.105954, 4.582395) on the −y grown face and outside the bare bounds. **Gate numbers measured at the final head of this branch:** the harness is **60 checks — 60 PASS, 0 FAIL, 0 NOT IMPLEMENTED, overall PASS** (P9-14 145/145, regen [], P10-02 13/13 camera/session unit tests, P10-16 PASS with the new `persp_zoom_*` interaction keys, P10-17 PASS with both zoom limits; gpu_use quiet before and after) and the native suite is **371 listed, 371 executed, 371 passed** (4 new tests: perspective inner limit, ortho same-D inner limit, session inner limit, zoom-out at 10 × fit in both projections). The real-window smoke's step 7 wheels in to the limit in perspective (16 posted `WM_MOUSEWHEEL(120)` messages, each preceded by a posted pointer move at the same point, one posted message arriving as three wheel lines — about 48 notches; the limit at that pose, 5.422972 m, is reached by the 11th notch — posted message 4 of 16 — against 17.00338 m before the wheel-in, the pose after P and the one earlier wheel message) and asserts one more posted message leaves the camera unchanged (the canonical state hash may change if real OS pointer moves change the hover point); `persp_zoom_converged` compares the stopped distance with `zoom_in_bound` computed at the stop camera (a consistency check; the independent Python recomputation of the limit is harness check P10-17). **Evidence:** `docs/design-eval/phase10/zoom/` — `zoom-bound.png` (the offscreen frame at the stop: the house still drawn), `zoom-bound.png.shot.json` (`kind: offscreen`, `presented: false`), `zoom-outer.png` + `zoom-outer.png.shot.json` (the pose at the outer limit: a record, the house is out of frame there) and `zoom-bound-evidence.json` (bounds, diagonal 20.595423 m, margin 0.205954 m, inner bound recomputed independently in Python 8.690777 m, eye face distance 1.9e-7 m, outer limit recomputed 233.242528 m from the fit height 19.322444 m, u11 233.242527, u13 ortho height 193.224436, u15 173.901993, u16 209.918275, PNG 1910 distinct colours / 44.82 % majority / 25.57 % saturated, controls flagged); the pinned scenario is `examples/design-eval/viewer/scripts/zoom-in-bound.scenario.json`; the rule text is `docs/phase10-window-contract.md` §3 Zoom. The outer limit and the ortho effective distance use the 45° toggle convention, so a perspective state loaded with a different `fov_deg` is compared against the 45°-equivalent scale; the inner bound is exact at any fov because it uses the camera's own focal. The limit is a bound on the eye and only on the wheel, not a collision check; its cost on the orthographic range is stated in §10.3.
+- **Tests / harness (zoom-range pass, at the final code head of this branch):** native suite **371/371** (4 new tests: perspective inner limit, ortho same-D inner limit, session inner limit, zoom-out at 10 × fit in both projections), harness **60 checks — 60 PASS, 0 FAIL, 0 NOT IMPLEMENTED** (P10-17 new; P10-16 with step 7; P10-02 13/13; P9-14 145/145), `blood check --all-errors` ok, `blood lint src tests` 0 findings; the committed report `docs/design-eval/phase10/report.{md,json}` names the commit its header was recorded at.
 - **Window display-handle fix (RQ-037, this PR, branch `feature/window-display-handle`):** at code head `194d04d` the harness is **59 checks — 59 passed, 0 failed, 0 NOT IMPLEMENTED, 0 waived — PASS** (60 with `-SensitivityProbe`; report `docs/design-eval/phase10/report.{md,json}`, regen 145/145, 15 sheet goldens 0.0 % differing, 17 viewer goldens unchanged, gpu_use quiet before and after) and the native suite is **349 listed, 349 executed, 349 passed, 0 failed**. PR #26's window path built its wgpu Instance with `InstanceDescriptor::new_without_display_handle()` and then called `create_surface_unsafe`, which wgpu 31 refuses with `CreateSurfaceError::MissingDisplayHandle` (`cannot open window: No `DisplayHandle` is available to create this surface with. …`). `GpuDevice::new_with_display_handle` now builds the window path's Instance from the winit event loop's `owned_display_handle()` (`InstanceDescriptor::new_with_display_handle`); the headless capture, scripted and bench paths keep the display-handle-free Instance (`GpuDevice::new`) and their pixels are unchanged. The first real launch also exposed a second bug in the winit translator: the resize event carried float `width`/`height` values, Blood's poll parser reads them as `u64` (0), and the handler clamped the layout to 320 × 200 against a 2000 × 1250 surface (`wgpu error: Validation Error … Attachments have differing sizes … depth … (320, 200, 1) … color … (2000, 1250, 1)`); `window.rs::translate` and the first-frame resize announcement now emit integer resize fields. New: `scarpa view BUILDING [VIEW] --window-smoke [N] [--capture-png OUT.png]` and harness check **P10-16** (a real window opened on this desktop, N frames presented, then real Win32 input posted through the window: first left-drag orbit, wheel zoom, keys P and L, a click — asserted to change the view and the state; the presented swapchain frame read back as PNG + `scarpa.view.shot/1` `kind: presented`, non-blank, model drawn, with blank, chrome-only and truncated PNG positive controls). The window host is hardened: no `unwrap`/`expect` on the paint or shot paths (missing context, surface or texture is a typed failure), and a caught panic at any window FFI entry prints `scarpa view: internal error in <entry>: <message>` before the typed error code — a window launched without a console no longer disappears without explanation. Committed evidence under `docs/design-eval/phase10/window/`: `window-evidence.png` is a desktop capture of `scarpa view examples/ordinary-house.scarpa` (window alive with empty stderr, the house drawn, status bar `units: m · cursor: not claimed · selection: none`); `presented-smoke.png` + `presented-smoke.png.shot.json` are the smoke's presented swapchain frame after its interaction phase (perspective, legend collapsed to `Materials (9)`, `slab-upper` selected, hover tooltip) and its `scarpa.view.shot/1` sidecar (`app_build_sha256` == the built exe, `state_hash` 912a9a8a…).
 - **Tests (viewer-window pass, PR #26, head `23effb7`):** **349 native Blood tests**, 19 of them `tests/viewer_contract_tests.blood`; `blood check` ok, `blood lint` 0 findings; `cargo test --lib` 6 passed. The window pass touches Blood sources (`src/viewer_window.blood` new, `src/viewer_layout.blood`, `src/viewer_host.blood`, `src/viewer.blood`, `src/main.blood`) and adds `winit 0.31.0-beta.5` (a pre-release, pinned in `viewer/Cargo.lock`) to `viewer/Cargo.toml`; the import library is now 4 464 B, sha256 `f30986a2...09d7`.
 - **Tests (v1b record):** 322 native tests pass (`BLOOD_TEST_COHORT=0`, `build/` on
@@ -408,7 +410,8 @@ parity). Committed report: `docs/design-eval/phase10/report.{md,json}`.
 | P10-11 | PASS | S4 cut-cap pixels equal Scene cut material colours ±2 (neutral share 0 %), clip_active + plane text, no picks beyond x = 6 m, no clip elsewhere, empty-clip typed message rendered; control: clip text removed flagged |
 | P10-12 | PASS | big fixture B1 fit-all and ×10 zoom B2: gpu == cpu on every non-edge sample; fit margins, ×10 ratio, cull threshold 1 px² declared / 0 culled; **two B1 timings recorded and labelled**: steady state (`--frames 120`, 10 warm-up frames excluded, RTX 4050) p50/p95 sub-millisecond (reported from `viewer.perf.rows`), and the single-frame golden run's **cold first frame** (~1 s, includes first-frame pipeline work) — never quoted as the steady-state number; controls: 0.9× fit and 10 % dropped agreement flagged |
 | P10-13 | PASS | **bench mechanism only** — hover pick latency (RQ-142) through the viewer DLL's development entry `scarpa_viewer_bench` (`viewer/src/bench.rs`, called in-process by the harness; the product CLI never calls it): 1 000 008 triangles (83 334 boxes), 1600×1000 DPR 1, GPU NVIDIA GeForce RTX 4050 (dx12), 120 frames after 10 warm-up: pick latency p50 4.511 / p95 5.669 ms (max 6.730 ms) over 119 resolved picks, latency **1 frame** max (`pick_latency_frames_max` — the max of `wait_frames`, not a p95), **0 blocking readback waits** (`sync_readback_count` 0 on the async path; the loop does block once per frame on the previous frame's fence — the headless analogue of present/vsync, pacing, not a readback wait); async readback from the previous frame (4-slot map ring); control: the same bench with `sync_readback: true` blocks on this frame's own map, 130 waits → flagged. **Scope (v1b record): the DLL bench only** — in v1b the product `scarpa view` capture path read picks synchronously and there was no window / hover path (RQ-037). The viewer-window pass runs the same picker on the product window path (one-frame latency, `sync_waits` 0 readback waits, `fence_waits` counted, P10-15); the capture path still reads picks synchronously. CPU pick agreement is P10-05, goldens P10-09 |
-| P10-16 | PASS | **real window opens, presents AND interacts (RQ-037, RQ-181)** — `scarpa view examples/ordinary-house.scarpa --window-smoke 8 --capture-png OUT.png --size 640x400` on this desktop: real winit window + wgpu DX12 surface + swapchain created (Instance built with the event loop's display handle), 8 frames painted through the same `frame_once` / `encode_frame` path as the interactive window; then posted real Win32 input messages through the window's HWND (winit wndproc → translator → `handle_event`): the first left-drag orbit (WM_LBUTTONDOWN, six WM_MOUSEMOVEs, WM_LBUTTONUP), a WM_MOUSEWHEEL notch, keys P and L (WM_KEYDOWN/WM_CHAR/WM_KEYUP), a left click — observed interaction: posted 15, post_errors 0, events 17, painted 7, yaw 45 → 63 deg, ortho 19.322444 → 14.086061 m, ortho → perspective, legend open → collapsed, selected 1, state hash 9500552e… → 912a9a8a…; the PRESENTED swapchain frame read back (COPY_SRC, key-S path) after the interaction: PNG 800×500 (OS scale 1.25) decodes, 1 934 distinct colours, majority colour 60.4 % (not blank), 20.8 % saturated material pixels, == sidecar `window_rect_px` == host `size_px`; sidecar `kind: presented`, `presented: true`, `app_build_sha256` == the built exe hash, RFC 3339 `captured_at`; host `created: true`, `format: rgba8unorm`, `presented_copy: true`, `frames_presented` 16 (15 paints + the shot) ≥ 8, `readback_ok: true`; exit 0, stderr empty, one `scarpa.view.window-smoke/1` JSON line; positive controls: a flat PNG of the same size flagged (`1 distinct colour(s)`, `100.00 % one colour`), a chrome-only PNG (no model — 0 % saturated) flagged, a truncated PNG flagged (`does not decode`). Runs inline in the viewer section (~4.8–6.3 s). This is the check PR #26 lacked: every earlier viewer test was headless (`--capture-png`, `--script`) and never created a window, a surface or an input event |
+| P10-16 | PASS | **real window opens, presents AND interacts (RQ-037, RQ-181)** — `scarpa view examples/ordinary-house.scarpa --window-smoke 8 --capture-png OUT.png --size 640x400` on this desktop: real winit window + wgpu DX12 surface + swapchain created (Instance built with the event loop's display handle), 8 frames painted through the same `frame_once` / `encode_frame` path as the interactive window; then posted real Win32 input messages through the window's HWND (winit wndproc → translator → `handle_event`): the first left-drag orbit (WM_LBUTTONDOWN, six WM_MOUSEMOVEs, WM_LBUTTONUP), a WM_MOUSEWHEEL notch, keys P and L (WM_KEYDOWN/WM_CHAR/WM_KEYUP), a left click — observed interaction: posted 15, post_errors 0, events 17, painted 7, yaw 45 → 63 deg, ortho 19.322444 → 14.086061 m, ortho → perspective, legend open → collapsed, selected 1, state hash 9500552e… → 912a9a8a…; the PRESENTED swapchain frame read back (COPY_SRC, key-S path) after the interaction: PNG 800×500 (OS scale 1.25) decodes, 1 934 distinct colours, majority colour 60.4 % (not blank), 20.8 % saturated material pixels, == sidecar `window_rect_px` == host `size_px`; sidecar `kind: presented`, `presented: true`, `app_build_sha256` == the built exe hash, RFC 3339 `captured_at`; host `created: true`, `format: rgba8unorm`, `presented_copy: true`, `frames_presented` 16 (15 paints + the shot) ≥ 8, `readback_ok: true`; exit 0, stderr empty, one `scarpa.view.window-smoke/1` JSON line; positive controls: a flat PNG of the same size flagged (`1 distinct colour(s)`, `100.00 % one colour`), a chrome-only PNG (no model — 0 % saturated) flagged, a truncated PNG flagged (`does not decode`). Runs inline in the viewer section (~4.8–6.3 s). This is the check PR #26 lacked: every earlier viewer test was headless (`--capture-png`, `--script`) and never created a window, a surface or an input event. (That observation is the PR #28 window pass; the smoke later gained step 7 — the zoom-in limit — P10-17 and a posted pointer move before each posted wheel message, so the current `posted` count is 50 = 16 wheel messages + 16 pointer moves in step 7, one pointer move before the step-3 wheel and one before the step-8 wheel, beside the 15 earlier posts — the values above are the historical pass, the current ones are in the committed report.) |
+| P10-17 | PASS | **zoom range (RQ-037, RQ-181)** — the committed scenario `examples/design-eval/viewer/scripts/zoom-in-bound.scenario.json` on ordinary-house 640×400 WARP, the human actions of both defects: inner zoom-in limit D 8.690777 m (target (12.603946, 3.911668, −0.435227)), steps below the limit the unchanged 0.9^n ones (g1..g3 17.00338 / 12.395464 / 9.036293; r01 20.991827 round trip), the stop logged `zoom` `(stopped at the zoom limit)` (g4, o5) and further notches `zoom_at_bound` (g5, g6, o2), ortho at the same D (`ortho_height_m` 7.199675) and P round trips (7.999639, 9.656419); outer zoom-out limit recomputed independently in Python from the manifest bounds 233.242528 m (fit height 19.322444 m, fit distance 23.324253 m), u1..u10 = 8.690777 / 0.9^(3k) (11.921505 … 205.013907), u11 clamped at 233.242527 (target (−47.577816, −7.008932, 48.825935)), u12 unchanged logged `zoom_at_outer_limit`, u13 ortho `ortho_height_m` 193.224436 (10 × 19.322444 = 193.224437; 6-dp echo), u14 unchanged, u15 173.901993, u16 209.918275; the eye at the inner stop on the grown box face (1.9e-7 m, allowed 2e-3 m) and outside the bare bounds; `s-bound.png` 1 910 distinct colours, majority 44.82 %, saturated 25.57 % (≥ 8 / < 98 % / ≥ 1 %), sidecar `kind: offscreen`, `presented: false`; `s-outer.png` a pose record only (the house is out of frame at 10 × fit) with its sidecar checked; positive controls: blank, chrome-only and truncated PNGs flagged by the same predicate |
 | P10-14 | PASS | **RQ-172 `linework-card-v1`** (DLL bench mode `linework`, WARP): the synthetic linework card (720×480, DPR 1, 96 dpi → 3.779528 px/paper mm at 1:100; four ISO pen weights 0.13/0.18/0.25/0.35 mm = 0.491/0.680/0.945/1.323 px; 16 straight strokes at horizontal/vertical/45°/135°, 8 circular arcs at radii 44 and 22 px, two hatched regions at 6 px spacing — the hatch face stays hard-edged, stated limit) rendered with single-pass analytic fragment-shader coverage (`sample_count 1`, one draw call, no history) versus the Rust f64 CPU supersampled reference at N = 128 (16 384 samples/px): per weight coverage error ≤ 0.0075 px over **all** compared pixels (AA edge pixels included, limit 0.5 px) and channel error ≤ 1/255 with ±1 px around hatch polygon boundaries excluded (limit 2); positive controls 4× hardware MSAA (`msaa_only`, flat alpha 1) and 1-bit quantised coverage (`defect`) both **flagged**; WARP golden `linework-card-v1.png` within 0.10 % / tol 2; two WARP runs byte-identical. See §9 |
 
 At the PR #23 base (69ee523): **56 checks — 56 passed, 0 failed, 0 NOT IMPLEMENTED — PASS**.
@@ -790,7 +793,8 @@ This section is the as-built summary.
 - **Blood drives, Rust pumps and paints.** `src/viewer_window.blood` owns
 the handler and every camera decision: raw window events become
 `viewer_session.Input` through `apply_input` (orbit 0.25°/px with pitch
-clamped ±89°, pan 1:1, cursor-anchored zoom 0.9ⁿ, F fit through the declared
+clamped ±89°, pan 1:1, cursor-anchored zoom 0.9ⁿ through the zoom-in limit
+below, F fit through the declared
 180 ms transition, R reset through the transition to the home pose, P toggle
 projection, L / hit-target click / Enter on focus toggle the legend, Tab
 moves keyboard focus to `legend-toggle` (the layout shows its focus ring and
@@ -827,6 +831,66 @@ capabilities list `Rgba8Unorm` is configured with it (DX12 does), otherwise
 the context is built for `Bgra8Unorm` when listed, otherwise the window
 refuses typed (`cannot open window: surface formats ...`). The capture and
 scripted paths stay `Rgba8Unorm`.
+- **Zoom range (RQ-037, harness check P10-17; `src/viewer_camera.blood`
+`zoom_at_bounded`).** The wheel zooms at the cursor through
+`zoom_at_bounded` within two limits of the effective eye distance D. D is the
+perspective `distance_m` and, in ortho, `ortho_height_m / (2 tan 22.5°)` — the
+distance the P toggle assigns, so `toggle_projection` preserves D exactly and
+both projections share the same limits.
+  - **Inner (zoom-in) limit.** The eye travels along the line from the cursor
+  anchor A (the world point on the target plane under the cursor, with the
+  camera's own target-depth pixel scale) to the current effective eye E — the
+  eye at effective distance t is `A + (t / D)(E − A)`, the same line in both
+  projections — and on a wheel step it stops on the face of the bounding box
+  that encloses the
+  Scene's evaluated solid geometry (the Scene bounds, the same box fit-all
+  frames) grown by 1 % of its diagonal (at least 1 mm). A notch that would
+  cross the face is applied only as far as the face (the `zoom` detail says
+  `(stopped at the zoom limit)`); a further notch inward changes nothing and
+  is logged `zoom_at_bound` (detail `notches=<n> at <vx>, <vy> absorbed at the
+  zoom limit`; the camera is unchanged).
+  - **Outer (zoom-out) limit.** D may not exceed 10 times the fit-all distance
+  of the current view — 10 times the distance at which the whole model just
+  fits the window (the fit-all distance for the current view direction and
+  window size; `zoom_out_limit_fraction` = 10 × `zoom_fit_distance`:
+  the orthographic fit height of the Scene bounds at the camera's yaw, pitch
+  and the viewport, divided by 2 tan 22.5° — the same D in both projections).
+  A notch outward that would exceed it is applied only as far as the limit
+  (detail `(stopped at the zoom-out limit)`); a further notch outward changes
+  nothing and is logged `zoom_at_outer_limit` (detail `notches=<n> at <vx>,
+  <vy> absorbed at the zoom-out limit`; the camera is unchanged). A pose
+  already beyond the outer limit is pulled back to it by the next zoom-out
+  notch. The 10 is a declared viewing cushion, not a measurement of the
+  building and with no code or safety meaning. On ordinary-house at 640×296,
+  yaw 45°, pitch 35.26439°: D_fit 23.324253 m, outer 233.242528 m
+  (`ortho_height_m` 193.224437 m).
+  - **Inside the range.** Steps below both limits are the unchanged
+  `0.9^notches` anchored step (`zoom_at`), bit-for-bit, so an in-then-out
+  round trip below either limit returns to the starting camera the way the
+  unbounded step itself does (distance exact, target within 1 ulp, the
+  canonical 6-decimal echo identical); a step stopped at either face is not
+  undone by one notch the other way. Fit and reset set the fit distance,
+  inside the range; the P toggle is unchanged; with no bounds (empty model)
+  the old absolute floors (0.001 m perspective, 0.0001 m ortho) and ceiling
+  (1 000 000 m) apply.
+  In orthographic projection the eye does
+not enter anything: the inner limit is carried as `ortho_height_m`, which may not
+shrink below the height a 45° perspective view would frame from that eye
+distance — and on ordinary-house that is a real cost (§10.3: ≈ 7.20 m at the
+probe cursor and ≈ 4.49 m at the viewport centre, against the 19.32 m fit).
+This is a bound on the camera, not a collision check: the bounding box is not
+a declared property of the building, annotation lines (grid lines are drawn
+3 % beyond it; level marks, dimensions, leaders) may sit outside it, and
+inside it there may be air (a courtyard, an L-plan, a low wing), so the wheel
+may stop in open air short of the walls. It bounds the eye, and only the
+wheel: an injected `--state` pose, a pan, an orbit or a distance already
+outside the range can put the eye inside the box or beyond the outer limit;
+the wheel then does not move deeper at once and zoom-out still works (a pose
+beyond the outer limit is pulled back to it by the first zoom-out notch; an
+eye inside the box is not pushed out). Every camera motion through
+the handler (`camera_moved`) marks the window dirty, so a real window repaints
+a wheel notch, fit, reset or P immediately instead of waiting for the pointer
+to move.
 - **The window is `scarpa view BUILDING [VIEW]` (or `--window`).** A host
 that cannot create a window or a surface fails typed
 (`scarpa view for <path>: cannot open window: <reason>`, exit 1, nothing left
@@ -858,11 +922,36 @@ window's own HWND (`viewer/src/window.rs::scarpa_viewer_window_input` →
 crash was reported on), then a `WM_MOUSEWHEEL` zoom notch, key `P`
 (`WM_KEYDOWN` + `WM_CHAR` + `WM_KEYUP`, what `TranslateMessage` produces for
 a real keystroke), key `L`, and a left click that selects an item — pumping
-the loop and painting real frames between them. The smoke exits 1 typed unless
-the interaction changed the view and the state (yaw moved ≥ 5°, ortho height
-shrank after the wheel, projection became `perspective`, the legend toggled,
-a selection exists, the canonical state hash changed, `post_errors` 0) and
-prints the observed values in the summary line's `interaction` object. This
+the loop and painting real frames between them. **Step 7 wheels in to the
+zoom-in limit in perspective** (the principal's exact action: P, then the
+wheel in at a point): 16 posted `WM_MOUSEWHEEL(120)` messages at the viewport
+centre, each preceded by a posted pointer move at the same point (a
+`WM_MOUSEWHEEL` carries no position; the translator builds the wheel event
+from its tracked cursor, which real OS pointer moves overwrite while the
+mouse sits in the window, so the pointer move pins the anchor
+deterministically — a harness robustness change only), (one posted message
+arrives at the handler as three wheel lines, about
+48 notches; at this pose the limit computed at runtime by `zoom_in_bound` is
+5.422972 m against 17.00338 m before the wheel-in — the pose after P and the
+one earlier wheel message — reached by the 11th notch, posted message 4 of
+the 16), then one more posted message that must leave the canonical state
+unchanged. The smoke exits 1 typed unless the interaction changed the view and
+the state (yaw moved ≥ 5°, ortho height shrank after the wheel, projection
+became `perspective`, the legend toggled, a selection exists, the canonical
+state hash changed, `post_errors` 0) and unless the wheel-in stopped within
+1e-3 m of `zoom_in_bound` computed at runtime at the same local point, the
+effective eye is not inside the Scene bounds, the distance is smaller than
+before the wheel-in and the extra message left the camera unchanged (the
+canonical state hash may change if real OS pointer moves change the hover
+point);
+`persp_zoom_converged` compares the stopped distance with `zoom_in_bound`
+computed at the stop camera — a consistency check inside the smoke (the
+independent Python recomputation of the limit from the manifest bounds is
+harness check P10-17); it
+prints the observed values in the summary line's `interaction` object
+(`persp_zoom_before_m`, `persp_zoom_after_m`, `persp_zoom_bound_m`,
+`persp_zoom_converged`, `persp_zoom_at_bound`, `persp_zoom_eye_inside`,
+`persp_zoom_extra_notch_noop` beside the earlier keys). This
 exercises the winit pointer button/move, wheel, key and window pump branches
 (not only the event handler the scripted scenarios drive). What still has no
 automated driver: a real OS cursor with mouse capture outside the window, DPI
@@ -926,7 +1015,30 @@ first scenarios live in `examples/design-eval/viewer/scripts/`:
 projection, legend, fit, reset, resize, Esc clears the selection, Esc
 closes) and one focused scenario per
 behaviour (`orbit-drag`, `zoom-at-cursor`, `fit-reset`, `toggle-projection`,
-`hover-pick`, `click-select`, `legend-toggle`, `focus`, `resize`, `close`); §8 of the
+`hover-pick`, `click-select`, `legend-toggle`, `focus`, `resize`, `close`), plus
+`zoom-in-bound.scenario.json` (ordinary-house, run by harness check P10-17 —
+not one of P10-15's ten focused scenarios): open in ortho, P to perspective,
+one notch in then out below the limit (exact round trip, distance 23.324253
+→ 20.991827 → 23.324253), 3-notch groups (17.00338, 12.395464, 9.036293 — the
+old `0.9^n` values, all below the limit), the 4th group clamping at the limit
+(8.690777, target (12.603946, 3.911668, −0.435227)) with two offscreen shots
+of the stopped frame, the 5th group and one more notch absorbed at the same
+camera, P to ortho at the stop (`ortho_height_m` 7.199675, `distance_m`
+8.690777), an ortho 3-notch in absorbed, one ortho notch out (7.999639), P
+back to perspective (9.656419) and one notch in landing at 8.690777 and the
+same target again. Then the zoom-out half from the inner stop: 3-notch
+outward wheel groups u1..u10 — the old `0.9^n` steps (11.921505, 16.35323,
+22.432414, 30.771488, 42.210545, 57.901983, 79.426588, 108.952796,
+149.455138, 205.013907 = 8.690777 / 0.9^(3k)) — u11 clamping at the outer
+limit (233.242527, target (−47.577816, −7.008932, 48.825935)) with an
+offscreen shot `s-outer.png` of that pose (a pose record, not a content
+claim), u12 absorbed at the same camera; P to ortho (`ortho_height_m`
+193.224436, `distance_m` 233.242527), an ortho 3-notch out absorbed at the
+outer limit, one ortho notch in (173.901993) and P back to perspective
+(209.918275). The harness recomputes both limits independently in Python
+from the manifest Scene bounds (the inner from the pre-stop camera and the
+cursor, the outer from the bounds box at the observed yaw/pitch and
+viewport); §8 of the
 contract documents every `op` (`tick`, `event`, `semantic`, `state`,
 `shot`), every `expect` key and every observer file. Artefacts written to
 `DIR`: `event-log.json` (one record per step: id, op, action, detail, event,
@@ -977,6 +1089,53 @@ viewer.
 
 ### 10.3 What the scripted mode does not claim — no hidden state
 
+- **The zoom-in limit is a rule about the wheel, not a collision model
+  (RQ-037).** The bounding box is the evaluated Scene's solid geometry (the
+  Scene bounds — the same box fit-all frames), grown by 1 % of its diagonal
+  (at least 1 mm). It is conservative: inside it there may be air (a
+  courtyard, an L-plan, a low wing), so the wheel may stop in open air short
+  of the walls. Annotation lines (grid lines are drawn 3 % beyond the box;
+  level marks, dimensions, leaders) can sit outside it. It bounds the eye, and
+  only the wheel: orbit swings the eye around the target at the same distance,
+  pan carries target and eye together, and fit, reset, the P toggle, an
+  injected `--state` pose, a `--script` semantic zoom/orbit/pan or a small
+  distance already present in a loaded state can put the eye inside the box;
+  the wheel then does not move deeper at once, and the interface does not push
+  out an eye that is already inside (zoom-out still works). The zoom-out
+  limit is one more limit of the wheel: an injected state or loaded pose
+  beyond 10 × the fit distance is pulled back to the outer limit by the next
+  zoom-out notch, and a pose inside the box is not pushed out. With the cursor
+  over empty ground or sky the target can still walk away and the house can
+  leave the frame — the limit does not keep the building in view; the P10-17
+  content claim is only that for this scenario, with the cursor over the
+  building, the stopped frame still draws building pixels (≥ 1 % saturated
+  material colour, ≥ 8 distinct colours, majority < 98 %). The 1 % is a
+  declared viewing cushion (so the stop sits just outside the outermost wall
+  and the near plane does not touch the geometry), not a measurement of the
+  building and no code or safety meaning; the box is of the whole evaluated
+  Scene as drawn and is not shrunk by a section clip. **Cost, stated plainly:**
+  with the uniform rule the orthographic zoom-in range shrinks — on
+  ordinary-house the ortho height stops at ≈ 7.20 m at the probe cursor
+  (400, 244) and ≈ 4.49 m at the viewport centre, against the 19.32 m fit
+  (about 2.7× and 4.3×), so deep orthographic detail zoom is not available.
+  The next lever, if the principal wants it, is to bound only the perspective
+  eye and stop or clamp at the P toggle — flagged, not built. The renderer's
+  near plane (`viewer/src/camera.rs`: `near = max(0.005, t_min − 5 % span −
+  0.05)`) is unchanged; at the stop on ordinary-house the depth resolution at
+  the far wall is ≈ 4 mm (fine). A `near = max(0.005, 0.1 · m)` refinement for
+  very large models is a possible later change, not built here. **The outer
+  zoom-out limit** (10 × the fit-all distance — 10 times the distance at which
+  the whole model just fits the window, for the current view direction and
+  window size; on ordinary-house at 640×296, yaw 45°, pitch 35.26439°,
+  233.242528 m — ortho height 193.224437 m = 10 × 19.322444, state echo
+  193.224436 — against the 19.32 m fit) is a declared viewing
+  cushion too, not a measurement; it bounds the wheel only (an injected state
+  further out is pulled back to it by the next zoom-out notch), and with no
+  bounds the old absolute ceiling stays. The outer limit and the ortho
+  effective distance use the 45° toggle convention, so a perspective state
+  loaded with a different `fov_deg` is compared against the 45°-equivalent
+  scale; the inner bound is exact at any fov because it uses the camera's own
+  focal.
 - **No committed golden observers or golden PNGs from the scenario runs.**
 Each `--script` run writes its observers (state, layout, pick, event log,
 shot PNG) to `--out DIR`; they are produced per run, not committed. What
@@ -1404,7 +1563,23 @@ viewport-relative, the same convention as `hover`.
   behind the eye do not project.
 - Orbit 0.25°/px on yaw and pitch; pan 1:1 with the pointer at the target
   depth; zoom ×0.9 per notch anchored at the cursor (the world point on the
-  target plane under the cursor stays pixel-exact); fit-all leaves a 10 %
+  target plane under the cursor stays pixel-exact; `zoom_at` is the unbounded
+  single-step math); the session and the window apply the bounded step
+  `zoom_at_bounded` (RQ-037): the effective eye distance D (perspective
+  `distance_m`; ortho `ortho_height_m / (2 tan 22.5°)`, the distance the P
+  toggle assigns) has two limits — an inner zoom-in limit on the face of the
+  Scene bounds grown by 1 % of the diagonal (at least 1 mm) along the line
+  from the cursor anchor to the effective eye (`A + (t/D)(E − A)`), where a
+  notch that would cross the face stops and a further notch inward is
+  absorbed (camera unchanged, logged `zoom_at_bound`), and an outer zoom-out
+  limit at 10 × the fit-all effective distance of the current view
+  (`zoom_out_limit`, `zoom_fit_distance`: the orthographic fit height at the
+  camera's yaw/pitch and the viewport over 2 tan 22.5°), where a notch that
+  would pass it stops there (detail `(stopped at the zoom-out limit)`) and a
+  further notch outward is absorbed (logged `zoom_at_outer_limit`); a pose
+  beyond the outer limit is pulled back to it by the next zoom-out notch; no
+  bounds keeps the old absolute floors and ceiling; below both limits the
+  step is `zoom_at` exactly; fit-all leaves a 10 %
   margin on every bounding-box corner (ortho height or perspective distance);
   reset returns the declared home pose; ortho↔perspective keeps yaw, pitch,
   target and the target-depth pixel scale (view direction and pivot screen

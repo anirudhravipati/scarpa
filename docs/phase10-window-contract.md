@@ -50,8 +50,31 @@ scarpa view --adapter-probe                                            (unchange
   and key `L` (`WM_KEYDOWN` + `WM_CHAR` + `WM_KEYUP`), then a left click —
   pumping and painting frames between them — and requires the view and state
   to change (yaw ≥ 5°, ortho height shrank, projection `perspective`, legend
-  toggled, a selection, a different canonical state hash, 0 post errors); the
-  observed values are in the summary's `interaction` object. It then reads
+  toggled, a selection, a different canonical state hash, 0 post errors); then
+  **in perspective it wheels in to the zoom-in limit (§3 Zoom)**: 16 posted
+  wheel messages at the viewport centre, each preceded by a posted pointer
+  move at the same point (a `WM_MOUSEWHEEL` carries no position — the
+  translator builds the wheel event from its tracked cursor, which real OS
+  pointer moves overwrite while the mouse sits in the window; the pointer move
+  pins the anchor deterministically); each posted `WM_MOUSEWHEEL(120)`
+  arrives at the handler as three wheel lines, so about 48 notches — the pose
+  before the wheel-in is 17.00338 m, the limit at that pose is 5.422972 m, and
+  the 11th notch — posted message 4 of the 16 — reaches it), then one more
+  posted
+  wheel message that must leave the camera unchanged (the notch is
+  absorbed at the limit; the canonical state hash may change if real OS
+  pointer moves change the hover point). The smoke requires the camera to have stopped within
+  1e-3 m of `zoom_in_bound` computed at runtime at the same local point, the
+  effective eye not inside the Scene bounds, the distance smaller than before
+  the wheel-in, and the extra message to be a no-op; `persp_zoom_converged`
+  compares the stopped distance with `zoom_in_bound` computed at the stop
+  camera — a consistency check inside the smoke (the independent recomputation
+  of the limit in Python from the manifest bounds is harness check P10-17);
+  the observed values are in
+  the summary's `interaction` object (`persp_zoom_before_m`,
+  `persp_zoom_after_m`, `persp_zoom_bound_m`, `persp_zoom_converged`,
+  `persp_zoom_at_bound`, `persp_zoom_eye_inside`,
+  `persp_zoom_extra_notch_noop`). It then reads
   the PRESENTED swapchain frame back through the key-`S` path (copy before
   `present()`), writes the PNG (`--capture-png PATH`, default
   `window-smoke.png`) and its `scarpa.view.shot/1` sidecar (`kind: presented`,
@@ -116,8 +139,80 @@ Handler rules (all in Blood, `src/viewer_window.blood`):
 - **Pan:** middle button, or Shift + left button: `Input.Pan { dx_px, dy_px }` (1:1 at
   the target depth, `viewer_camera.pan`).
 - **Zoom:** wheel over the viewport: `Input.Zoom { notches, x_px, y_px }` with the
-  cursor in viewport coordinates (`viewer_camera.zoom_at`: anchored at the cursor,
-  factor `0.9^notches`).
+  cursor in viewport coordinates, applied through `viewer_camera.zoom_at_bounded`
+  (below the zoom-in limit it is exactly `zoom_at`: anchored at the cursor,
+  factor `0.9^notches`). **Zoom-in limit (RQ-037):** the wheel never takes the
+  eye inside the bounding box that encloses the model's evaluated solid geometry — the
+  Scene bounds, the same box fit-all frames — grown by 1 % of its diagonal as
+  a clearance (at least 1 mm), so the near plane does not touch the geometry.
+  The wheel stops when the next notch would take the eye inside that bounding
+  box. The effective eye distance D is the perspective `distance_m` and, in
+  ortho, `ortho_height_m / (2 · tan 22.5°)` — the distance the P toggle assigns
+  (`toggle_projection` preserves D exactly, so both projections stop at the
+  same D at the same cursor). The eye travels along its zoom direction: the
+  line from the cursor anchor A (the world point on the target plane under the
+  cursor) to the current effective eye E, where the eye at effective distance
+  t is `A + (t / D) · (E − A)`. A notch that would cross the bounding box is
+  applied only as far as the face, so the eye stops on the box face (to the
+  camera's floating-point tolerance — the harness P10-17 allows 2e-3 m;
+  measured 1.9e-7 m); the next notch inward changes
+  nothing and is logged `zoom_at_bound` (`notches=<n> at <vx>, <vy> absorbed at
+  the zoom limit`). The event-log detail of the step that moved and stopped on
+  the face says `(stopped at the zoom limit)`. Steps below the limit are the
+  unchanged `0.9^notches` step anchored at the cursor, and an in-then-out round
+  trip below the limit returns to the starting camera the way the unbounded
+  step itself does (the distance exact, the target within 1 ulp, the canonical
+  6-decimal echo identical). That round-trip exactness is a property of
+  unclamped steps only: a step stopped at either face is not undone by one
+  notch the other way — one notch out from the inner stop moves outward toward
+  the outer limit, and one notch in from the outer stop moves inward. **Zoom-out
+  limit:** the zoom range has two limits. The outer zoom-out limit is 10 times
+  the fit-all distance of the current view — 10 times the distance at which
+  the whole model just fits the window (the fit-all distance for the current
+  view direction and window size; `viewer_camera.zoom_fit_distance`:
+  the orthographic fit height of the Scene bounds at the camera's yaw, pitch
+  and the viewport, converted to the effective distance D — the same D in both
+  projections); the effective eye distance may not exceed it. A wheel-out that
+  would exceed it is applied only as far as the limit (detail `(stopped at the
+  zoom-out limit)`); a further notch outward changes nothing and is logged
+  `zoom_at_outer_limit` (`notches=<n> at <vx>, <vy> absorbed at the zoom-out
+  limit`). A pose already beyond the outer limit is pulled back to it by the
+  next zoom-out notch. The 10 is a declared viewing cushion, not a measurement
+  of the building and with no code or safety meaning. Fit and reset set the fit
+  distance, inside the range. With no bounds (empty model) zoom-out keeps the
+  old absolute ceiling (1 000 000 m). On ordinary-house at 640×296, yaw 45°,
+  pitch 35.26439°: D_fit 23.324253 m, outer 233.242528 m (ortho_height_m
+  193.224437 m). The outer limit and the ortho effective distance use the 45°
+  toggle convention, so a perspective state loaded with a different `fov_deg`
+  is compared against the 45°-equivalent scale; the inner bound is exact at
+  any fov because it uses the camera's own focal. Fit,
+  reset and the projection toggle are unchanged. In orthographic projection the
+  eye does not enter anything: the same limit is carried as the view height —
+  `ortho_height_m` may not shrink below the height a 45° perspective view would
+  frame from that eye distance, so toggling P keeps the same framing and the
+  same stop. With no bounds (empty model) the old absolute floors apply:
+  0.001 m perspective, 0.0001 m orthographic. This is a bound on the camera,
+  not a collision check: the bounding box is not a declared property of the
+  building, and annotation lines (grid lines are drawn 3 % beyond it; level
+  marks, dimensions, leaders) may sit outside it. The bounding box is
+  conservative: inside it there may be air (a courtyard, an L-plan, a low
+  wing), so the wheel may stop in open air short of the walls — the limit says
+  the wheel keeps the eye outside the bounding box, never that the eye cannot enter the
+  building. It bounds the eye, and only the wheel: orbit swings the eye around
+  the target at the same distance, pan carries target and eye together, and
+  fit, reset, the P toggle, an injected `--state` pose, a `--script` semantic
+  zoom/orbit/pan or a distance already outside the range can all
+  put the eye inside the bounding box or beyond the outer limit; the wheel then
+  does not move deeper at once and zoom-out still works (the interface does not
+  push out an eye that is already inside the box; a pose beyond the outer limit
+  is pulled back to it by the first zoom-out notch). The 1 % of the diagonal is a declared viewing cushion — a
+  constant chosen so the stop sits just outside the outermost wall and the near
+  plane does not touch the geometry — not a measurement of the building and no
+  code or safety meaning. The box is the evaluated Scene as drawn — the whole
+  building's solid geometry, not the declared cells and not the selection — and
+  a section clip does not shrink it. It bounds the eye, not where the view
+  points: with the cursor over empty ground or sky the target can still walk
+  away and the house can leave the frame.
 - **Fit / Reset / ToggleProjection:** F, R, P: `Input.Fit`, `Input.Reset`,
   `Input.ToggleProjection` (Fit and Reset start the declared 180 ms transition —
   `StartTransition` to the target camera, `Progress` each frame from the clock; any
@@ -384,7 +479,14 @@ cpu:{...}|null, hover_agree}`). The event log always records every step.
 Always written on success: `<out>/event-log.json`
 (`{schema:"scarpa.view.eventlog/1", name, building, view, steps:[{index, id, op, kind,
 action, frame, t_ms, detail, ...}]}` — deterministic: `t_ms = frame * frame_ms`, no wall
-clock), `<out>/state.json` (final canonical state), `<out>/layout.json` (final measured
+clock; `action` names what the handler did: `zoom` for a wheel step (its detail says
+`(stopped at the zoom limit)` when the zoom-in limit stopped a step that moved,
+`(stopped at the zoom-out limit)` for a zoom-out step the zoom-out limit
+stopped),
+`zoom_at_bound` for a wheel notch absorbed at the zoom-in limit — the camera is
+unchanged — `zoom_at_outer_limit` for a wheel notch absorbed at the zoom-out
+limit (also unchanged), `wheel_ignored`, `orbit`, `pan`, `fit`, `reset`, `toggle_projection`,
+`toggle_legend`, `click`, `hover`, `escape`, `shot`, …), `<out>/state.json` (final canonical state), `<out>/layout.json` (final measured
 layout), `<out>/summary.json`
 (`{schema:"scarpa.view.script/1", name, building, view, size, dpr, adapter, frame_ms,
 frame_budget, frames_used, steps, expects_checked, sync_waits, fence_waits,
