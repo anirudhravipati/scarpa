@@ -26,13 +26,18 @@ pub const STATE_PROPOSED: str = "proposed"
 /// (50 um) from the true curve. Values computed through flattening are
 /// DERIVED at this tolerance, never claimed exact.
 pub const CURVE_FLATTEN_SAGITTA_UM: f64 = 50.0
-/// Resource cap on adaptive flattening segments per curve (the adaptive
-/// subdivision stops subdividing after this many accepted chords; ordinary
-/// drawing geometry meets the 50 um sagitta well below the cap).
-const MAX_FLATTEN_SEGMENTS: u64 = 16_384
+/// Resource cap on adaptive flattening segments per curve. Adaptive
+/// subdivision never emits a chord whose sagitta exceeds the requested
+/// tolerance: if meeting the tolerance would require more than this many
+/// segments (or recursion deeper than MAX_FLATTEN_DEPTH), flattening fails
+/// typed `Unsupported` rather than silently overstating accuracy.
+pub const MAX_FLATTEN_SEGMENTS: u64 = 16_384
+const MAX_FLATTEN_DEPTH: u64 = 30
 /// Deterministic maximum number of intersection records reported per entity
 /// pair; geometry order is preserved and later hits for that pair are dropped.
-const INTERSECTION_HIT_CAP: u64 = 128
+/// Dropped hits are counted and surfaced deterministically in `not claimed`
+/// (and the report register line) when any pair exceeds the cap.
+pub const INTERSECTION_HIT_CAP: u64 = 128
 
 @derive(std.Eq, std.Show)
 pub enum PlanError {
@@ -722,7 +727,7 @@ fn validate_entity_in_page(page: Paper, e: Entity) -> () fails { PlanError } {
             }
         }
     } else if e.kind == "spline" {
-        for p in flatten_entity_points_tol(e, 0.05) {
+        for p in flatten_entity_points_tol_checked(e, 0.05)? {
             if !point_in_page_f(page, p.x, p.y, 0.2) {
                 fail invalid("geometry outside paper: spline ${e.id} lies outside page bounds 0..${page.width_um} x 0..${page.height_um} um")
             }
@@ -2669,10 +2674,14 @@ fn curve_is_closed_shape(e: Entity) -> bool {
 /// sagitta is at most `tol` micrometres (default declared
 /// CURVE_FLATTEN_SAGITTA_UM = 50 um). Each interval is split until the
 /// midpoint and quarter points all lie within `tol` of the chord; a closed
-/// curve repeats its first point at the end. Degree-1 splines are exact
-/// straight control-polygon segments. Subdivision is capped deterministically
-/// at depth 30 and MAX_FLATTEN_SEGMENTS chords as a resource guard.
-fn flatten_entity_points_tol(e: Entity, tol: f64) -> Vec<scarpa.loop.exact2d.PtF> {
+/// curve starts and ends at the exact same point without an extra closing
+/// chord (its final interval endpoint is pinned to the first point after the
+/// interval is accepted within `tol`). Degree-1 splines are exact straight
+/// control-polygon segments. Subdivision is capped deterministically at depth
+/// MAX_FLATTEN_DEPTH and MAX_FLATTEN_SEGMENTS chords as a resource guard: if
+/// the tolerance cannot be met within the guard, this fails typed Unsupported
+/// and never emits a chord that violates `tol`.
+fn flatten_entity_points_tol_checked(e: Entity, tol: f64) -> Vec<scarpa.loop.exact2d.PtF> fails { PlanError } {
     let out: Vec<scarpa.loop.exact2d.PtF> = []
     if !(e.kind == "ellipse" || e.kind == "spline") {
         return out
@@ -2695,7 +2704,7 @@ fn flatten_entity_points_tol(e: Entity, tol: f64) -> Vec<scarpa.loop.exact2d.PtF
     while stack.len() > 0 {
         let (u0, u1, depth) = stack.pop() ?? (0.0, 1.0, 0u64)
         let p0 = curve_point_u(e, u0)
-        let p1 = curve_point_u(e, u1)
+        let p1 = if closed && u1 == 1.0 { first } else { curve_point_u(e, u1) }
         let q1 = curve_point_u(e, u0 + (u1 - u0) * 0.25)
         let qm = curve_point_u(e, u0 + (u1 - u0) * 0.5)
         let q3 = curve_point_u(e, u0 + (u1 - u0) * 0.75)
@@ -2704,26 +2713,59 @@ fn flatten_entity_points_tol(e: Entity, tol: f64) -> Vec<scarpa.loop.exact2d.PtF
         let d3 = point_segment_distance_f(q3, p0, p1)
         if d1 > dev { dev = d1 }
         if d3 > dev { dev = d3 }
-        if dev <= tol || depth >= 30u64 || segments >= MAX_FLATTEN_SEGMENTS {
+        if dev <= tol {
+            if segments >= MAX_FLATTEN_SEGMENTS {
+                fail PlanError.Unsupported { feature: "curve flatten", detail: "cannot flatten ${e.kind} '${e.id}' within sagitta tolerance ${fmt_fixed(tol, 3)} um: would exceed ${MAX_FLATTEN_SEGMENTS} segments" }
+            }
             out.push(pt_f(p1.x, p1.y))
             segments += 1u64
         } else {
+            if depth >= MAX_FLATTEN_DEPTH {
+                fail PlanError.Unsupported { feature: "curve flatten", detail: "cannot flatten ${e.kind} '${e.id}' within sagitta tolerance ${fmt_fixed(tol, 3)} um: recursion depth ${MAX_FLATTEN_DEPTH} would be exceeded" }
+            }
+            if segments >= MAX_FLATTEN_SEGMENTS {
+                fail PlanError.Unsupported { feature: "curve flatten", detail: "cannot flatten ${e.kind} '${e.id}' within sagitta tolerance ${fmt_fixed(tol, 3)} um: would exceed ${MAX_FLATTEN_SEGMENTS} segments" }
+            }
             let mid = (u0 + u1) * 0.5
             stack.push((mid, u1, depth + 1u64))
             stack.push((u0, mid, depth + 1u64))
         }
     }
-    if closed && out.len() >= 1 {
-        let f = out[0]
-        out[out.len() - 1u64] = pt_f(f.x, f.y)
-    }
     out
 }
 
-/// Public flattening helper used by SVG spline sampling and tests: returns
-/// f64-micrometre points with chord sagitta <= CURVE_FLATTEN_SAGITTA_UM.
+/// Fallible flattening helper: returns f64-micrometre points with chord
+/// sagitta <= CURVE_FLATTEN_SAGITTA_UM (50 um) or fails typed Unsupported when
+/// the deterministic segment/depth guard would be exceeded.
+pub fn flatten_entity_points_um_checked(e: Entity) -> Vec<scarpa.loop.exact2d.PtF> fails { PlanError } {
+    flatten_entity_points_tol_checked(e, CURVE_FLATTEN_SAGITTA_UM)?
+}
+
+/// Compatibility flattening helper used by SVG spline sampling and tests:
+/// returns f64-micrometre points with chord sagitta <=
+/// CURVE_FLATTEN_SAGITTA_UM, or an empty vector when the curve cannot be
+/// flattened within the declared tolerance under the segment guard (use
+/// `flatten_entity_points_um_checked` for the typed refusal).
 pub fn flatten_entity_points_um(e: Entity) -> Vec<scarpa.loop.exact2d.PtF> {
-    flatten_entity_points_tol(e, CURVE_FLATTEN_SAGITTA_UM)
+    flatten_entity_points_tol_checked(e, CURVE_FLATTEN_SAGITTA_UM) catch {
+        e => {
+            let empty: Vec<scarpa.loop.exact2d.PtF> = []
+            return empty
+        },
+    }
+}
+
+/// Validate that every ellipse/spline in the plan can be flattened within the
+/// declared CURVE_FLATTEN_SAGITTA_UM tolerance under the deterministic guard;
+/// otherwise fail typed Unsupported. Used by SVG rendering so an over-cap
+/// curve is refused rather than plotted with a bogus tolerance claim.
+pub fn validate_curve_flattening(plan: Plan) -> () fails { PlanError } {
+    validate_plan(plan)?
+    for e in plan.entities {
+        if e.kind == "ellipse" || e.kind == "spline" {
+            flatten_entity_points_tol_checked(e, CURVE_FLATTEN_SAGITTA_UM)?
+        }
+    }
 }
 
 // ---- bulge polyline ----
@@ -2821,6 +2863,96 @@ fn bulge_pieces(e: Entity) -> Vec<BPiece> {
     out
 }
 
+/// True when two f64 support circles (bulge-arc centres/radii) coincide to
+/// numerical tolerance far below a micrometre for ordinary drawing scales. A
+/// near-coincident but distinct pair is not treated as coincident; it falls
+/// through to normal two-circle intersection.
+fn supports_coincide_f(ax: f64, ay: f64, ar: f64, bx: f64, by: f64, br: f64) -> bool {
+    if ar <= 0.0 || br <= 0.0 {
+        return false
+    }
+    let scale = std.f64.max(1.0, std.f64.max(std.f64.max(abs_f64(ax), abs_f64(ay)), std.f64.max(std.f64.max(abs_f64(bx), abs_f64(by)), std.f64.max(ar, br))))
+    let tol = 0.000_000_001 + 0.000_000_000_001 * scale
+    let dc = std.f64.hypot(ax - bx, ay - by)
+    dc <= tol && abs_f64(ar - br) <= tol
+}
+
+fn bulge_piece_strictly_contains(piece: BPiece, angle_mdeg: f64) -> bool {
+    let raw = if piece.sweep_mdeg > 0.0 {
+        angle_mdeg - piece.start_mdeg
+    } else {
+        piece.start_mdeg - angle_mdeg
+    }
+    let delta = norm_angle_mdeg(raw)
+    let abs_sweep = abs_f64(piece.sweep_mdeg)
+    delta > ARC_ANGLE_TOL_MDEG && delta < abs_sweep - ARC_ANGLE_TOL_MDEG
+}
+
+fn bulge_piece_vs_piece_overlap(pa: BPiece, pb: BPiece) -> bool {
+    if bulge_piece_strictly_contains(pb, pa.start_mdeg) { return true }
+    if bulge_piece_strictly_contains(pb, pa.start_mdeg + pa.sweep_mdeg) { return true }
+    if bulge_piece_strictly_contains(pb, pa.start_mdeg + pa.sweep_mdeg * 0.5) { return true }
+    if bulge_piece_strictly_contains(pa, pb.start_mdeg) { return true }
+    if bulge_piece_strictly_contains(pa, pb.start_mdeg + pb.sweep_mdeg) { return true }
+    if bulge_piece_strictly_contains(pa, pb.start_mdeg + pb.sweep_mdeg * 0.5) { return true }
+    false
+}
+
+fn bulge_piece_vs_arc_overlap(piece: BPiece, arc: Entity) -> bool {
+    if bulge_piece_strictly_contains(piece, arc_start_f(arc)) { return true }
+    if bulge_piece_strictly_contains(piece, arc_end_f(arc)) { return true }
+    if bulge_piece_strictly_contains(piece, arc_mid_f(arc)) { return true }
+    let (_, _, s0) = arc_angle_relation(arc, piece.start_mdeg)
+    if s0 { return true }
+    let (_, _, s1) = arc_angle_relation(arc, piece.start_mdeg + piece.sweep_mdeg)
+    if s1 { return true }
+    let (_, _, sm) = arc_angle_relation(arc, piece.start_mdeg + piece.sweep_mdeg * 0.5)
+    sm
+}
+
+fn bulge_poly_circle_or_arc_coincident(poly: Entity, other: Entity) -> bool {
+    if other.radius_um <= 0 {
+        return false
+    }
+    let c = match exact_point(other.center_um) {
+        .Some(p) => p,
+        .None => return false,
+    }
+    for piece in bulge_pieces(poly) {
+        if !piece.is_arc {
+            continue
+        }
+        if supports_coincide_f(piece.cx, piece.cy, piece.r, c.x.to_f64(), c.y.to_f64(), other.radius_um.to_f64()) {
+            if other.kind == "circle" {
+                return true
+            }
+            if other.kind == "arc" && bulge_piece_vs_arc_overlap(piece, other) {
+                return true
+            }
+        }
+    }
+    false
+}
+
+fn bulge_poly_vs_bulge_poly_coincident(a: Entity, b: Entity) -> bool {
+    let pa = bulge_pieces(a)
+    let pb = bulge_pieces(b)
+    for x in pa {
+        if !x.is_arc {
+            continue
+        }
+        for y in pb {
+            if !y.is_arc {
+                continue
+            }
+            if supports_coincide_f(x.cx, x.cy, x.r, y.cx, y.cy, y.r) && bulge_piece_vs_piece_overlap(x, y) {
+                return true
+            }
+        }
+    }
+    false
+}
+
 /// `(on_arc, at_endpoint)` for an angle in millidegrees on a bulge arc piece.
 fn bulge_arc_relation(piece: BPiece, angle_mdeg: f64) -> (bool, bool) {
     let raw = if piece.sweep_mdeg > 0.0 {
@@ -2882,8 +3014,9 @@ fn bulge_polyline_signed_area(e: Entity) -> f64 {
 /// Derived length in micrometres: line, polyline (straight or bulged; closed
 /// polylines include the closing edge), arc, circle, ellipse (flattened at
 /// CURVE_FLATTEN_SAGITTA_UM = 50 um), and spline (flattened at 50 um).
-/// Text has no length line.
-pub fn entity_length_um(e: Entity) -> Option<f64> {
+/// Text has no length line. Fails typed Unsupported when a curve cannot be
+/// flattened within the declared sagitta tolerance under the segment guard.
+pub fn entity_length_um_checked(e: Entity) -> Option<f64> fails { PlanError } {
     if e.kind == "line" {
         match (exact_point(e.a_um), exact_point(e.b_um)) {
             (.Some(a), .Some(b)) => {
@@ -2924,21 +3057,34 @@ pub fn entity_length_um(e: Entity) -> Option<f64> {
         if e.center_um.len() != 2 || e.major_radius_um <= 0 || e.minor_radius_um <= 0 || e.sweep_mdeg == 0 {
             return .None
         }
-        return .Some(chain_length_f(flatten_entity_points_tol(e, CURVE_FLATTEN_SAGITTA_UM)))
+        return .Some(chain_length_f(flatten_entity_points_tol_checked(e, CURVE_FLATTEN_SAGITTA_UM)?))
     } else if e.kind == "spline" {
         if e.control_points_um.len() < 2 || e.degree < 1 || e.degree > 3 {
             return .None
         }
-        return .Some(chain_length_f(flatten_entity_points_tol(e, CURVE_FLATTEN_SAGITTA_UM)))
+        return .Some(chain_length_f(flatten_entity_points_tol_checked(e, CURVE_FLATTEN_SAGITTA_UM)?))
     }
     .None
+}
+
+/// Compatibility wrapper for entity_length_um_checked: returns None when the
+/// curve cannot be flattened within tolerance (no bound-violating number is
+/// claimed); callers that must refuse typed use entity_length_um_checked.
+pub fn entity_length_um(e: Entity) -> Option<f64> {
+    entity_length_um_checked(e) catch {
+        err => {
+            let none: Option<f64> = .None
+            return none
+        },
+    }
 }
 
 /// Derived area in square micrometres: circles (exact pi*r^2), closed
 /// polylines (exact integer shoelace, or exact-f64 shoelace plus circular
 /// segments for bulges), full ellipses (exact pi*a*b), and closed splines
-/// (flattened at CURVE_FLATTEN_SAGITTA_UM = 50 um).
-pub fn entity_area_um2(e: Entity) -> Option<f64> {
+/// (flattened at CURVE_FLATTEN_SAGITTA_UM = 50 um). Fails typed Unsupported
+/// when a closed spline cannot be flattened within the declared tolerance.
+pub fn entity_area_um2_checked(e: Entity) -> Option<f64> fails { PlanError } {
     if e.kind == "circle" {
         if e.radius_um <= 0 {
             return .None
@@ -2970,10 +3116,21 @@ pub fn entity_area_um2(e: Entity) -> Option<f64> {
         if !e.closed || e.control_points_um.len() < 2 || e.degree < 1 || e.degree > 3 {
             return .None
         }
-        let pts = flatten_entity_points_tol(e, CURVE_FLATTEN_SAGITTA_UM)
+        let pts = flatten_entity_points_tol_checked(e, CURVE_FLATTEN_SAGITTA_UM)?
         return .Some(polygon_area_f(pts))
     }
     .None
+}
+
+/// Compatibility wrapper for entity_area_um2_checked: returns None when a
+/// closed spline cannot be flattened within tolerance.
+pub fn entity_area_um2(e: Entity) -> Option<f64> {
+    entity_area_um2_checked(e) catch {
+        err => {
+            let none: Option<f64> = .None
+            return none
+        },
+    }
 }
 
 // ----------------------------------------------------- intersections ----
@@ -3424,7 +3581,21 @@ fn coincident_curved_pair(ea: Entity, eb: Entity) -> bool {
         return spline_same_shape(ea, eb)
     }
     if ea.kind == "polyline" && eb.kind == "polyline" {
-        return bulge_polylines_same_shape(ea, eb)
+        if bulge_polylines_same_shape(ea, eb) {
+            return true
+        }
+        if (polyline_is_bulged(ea) || polyline_is_bulged(eb)) && bulge_poly_vs_bulge_poly_coincident(ea, eb) {
+            return true
+        }
+        return false
+    }
+    let bulge_a = ea.kind == "polyline" && polyline_is_bulged(ea)
+    let bulge_b = eb.kind == "polyline" && polyline_is_bulged(eb)
+    if bulge_a && old_b {
+        return bulge_poly_circle_or_arc_coincident(ea, eb)
+    }
+    if old_a && bulge_b {
+        return bulge_poly_circle_or_arc_coincident(eb, ea)
     }
     // A full ellipse whose radii are equal is a circle.
     if ea.kind == "ellipse" && eb.kind == "circle" {
@@ -3466,14 +3637,40 @@ pub fn has_coincident_curved_overlaps(plan: Plan) -> bool {
     false
 }
 
-/// `not claimed` list for a plan: the base limits plus explicit coincident
-/// curved overlaps when present.
-pub fn not_claimed(plan: Plan) -> str {
-    if has_coincident_curved_overlaps(plan) {
-        "${NOT_CLAIMED}, ${NOT_CLAIMED_COINCIDENT_CURVED}"
-    } else {
-        NOT_CLAIMED.clone()
+fn plan_has_flatten_failure(plan: Plan) -> bool {
+    for e in plan.entities {
+        if e.kind == "ellipse" || e.kind == "spline" {
+            let outcome = try { flatten_entity_points_tol_checked(e, CURVE_FLATTEN_SAGITTA_UM)? }
+            match outcome {
+                .Ok(_) => {},
+                .Err(failure) => return true,
+            }
+        }
     }
+    false
+}
+
+fn not_claimed_text(plan: Plan, dropped: u64) -> str {
+    let out = NOT_CLAIMED.clone()
+    if has_coincident_curved_overlaps(plan) {
+        out.push(", ")
+        out.push(NOT_CLAIMED_COINCIDENT_CURVED)
+    }
+    if dropped > 0 {
+        out.push(", intersection count capped at ${INTERSECTION_HIT_CAP} per pair (${dropped} dropped)")
+    }
+    if plan_has_flatten_failure(plan) {
+        out.push(", flatten tolerance not achieved")
+    }
+    out
+}
+
+/// `not claimed` list for a plan: the base limits plus explicit coincident
+/// curved overlaps, intersection-cap truncation count and flatten-tolerance
+/// failure notes when present.
+pub fn not_claimed(plan: Plan) -> str {
+    let dropped = intersection_dropped_count(plan)
+    not_claimed_text(plan, dropped)
 }
 
 fn segment_param(a: scarpa.loop.exact2d.Pt, b: scarpa.loop.exact2d.Pt, px: f64, py: f64) -> f64 {
@@ -3588,7 +3785,7 @@ struct FlatSeg {
     b_end: bool,
 }
 
-fn flat_segments(e: Entity) -> Vec<FlatSeg> {
+fn flat_segments(e: Entity) -> Vec<FlatSeg> fails { PlanError } {
     let out: Vec<FlatSeg> = []
     if e.kind == "line" {
         match (exact_point(e.a_um), exact_point(e.b_um)) {
@@ -3628,7 +3825,7 @@ fn flat_segments(e: Entity) -> Vec<FlatSeg> {
         }
     } else if e.kind == "ellipse" || e.kind == "spline" {
         let closed = curve_is_closed_shape(e)
-        let pts_f = flatten_entity_points_tol(e, CURVE_FLATTEN_SAGITTA_UM)
+        let pts_f = flatten_entity_points_tol_checked(e, CURVE_FLATTEN_SAGITTA_UM)?
         let pts: Vec<scarpa.loop.exact2d.Pt> = []
         for p in pts_f {
             pts.push(scarpa.loop.exact2d.Pt { x: round_um(p.x), y: round_um(p.y) })
@@ -3838,8 +4035,7 @@ fn bulge_arc_vs_old_circle(mut hits: Vec<Intersection>, a_index: u64, b_index: u
     let cx = c.x.to_f64()
     let cy = c.y.to_f64()
     let rr = curved.radius_um.to_f64()
-    let dc = std.f64.hypot(piece.cx - cx, piece.cy - cy)
-    if dc <= 1.0 && abs_f64(piece.r - rr) <= 1.0 {
+    if supports_coincide_f(piece.cx, piece.cy, piece.r, cx, cy, rr) {
         return
     }
     let points = circle_circle_points_f(piece.cx, piece.cy, piece.r, cx, cy, rr)
@@ -3866,8 +4062,7 @@ fn bulge_arc_vs_old_circle(mut hits: Vec<Intersection>, a_index: u64, b_index: u
 }
 
 fn bulge_arc_vs_bulge_arc(mut hits: Vec<Intersection>, a_index: u64, b_index: u64, pa: BPiece, pb: BPiece) {
-    let dc = std.f64.hypot(pa.cx - pb.cx, pa.cy - pb.cy)
-    if dc <= 1.0 && abs_f64(pa.r - pb.r) <= 1.0 {
+    if supports_coincide_f(pa.cx, pa.cy, pa.r, pb.cx, pb.cy, pb.r) {
         return
     }
     let points = circle_circle_points_f(pa.cx, pa.cy, pa.r, pb.cx, pb.cy, pb.r)
@@ -3888,20 +4083,20 @@ fn bulge_arc_vs_bulge_arc(mut hits: Vec<Intersection>, a_index: u64, b_index: u6
     }
 }
 
-fn flat_vs_old_circle_hits(mut hits: Vec<Intersection>, a_index: u64, b_index: u64, flat_ent: Entity, curved: Entity) {
-    for seg in flat_segments(flat_ent) {
+fn flat_vs_old_circle_hits(mut hits: Vec<Intersection>, a_index: u64, b_index: u64, flat_ent: Entity, curved: Entity) fails { PlanError } {
+    for seg in flat_segments(flat_ent)? {
         flat_seg_vs_old_circle(mut hits, a_index, b_index, seg, curved)
     }
 }
 
-fn bulge_vs_flat_hits(mut hits: Vec<Intersection>, a_index: u64, b_index: u64, bulge_ent: Entity, other: Entity) {
+fn bulge_vs_flat_hits(mut hits: Vec<Intersection>, a_index: u64, b_index: u64, bulge_ent: Entity, other: Entity) fails { PlanError } {
     let other_pieces = if other.kind == "polyline" && polyline_is_bulged(other) {
         bulge_pieces(other)
     } else {
         let none: Vec<BPiece> = []
         none
     }
-    let other_segs = flat_segments(other)
+    let other_segs = flat_segments(other)?
     for piece in bulge_pieces(bulge_ent) {
         if other.kind == "arc" || other.kind == "circle" {
             if piece.is_arc {
@@ -3947,7 +4142,7 @@ fn is_new_curve(e: Entity) -> bool {
     e.kind == "ellipse" || e.kind == "spline" || is_bulge_polyline(e)
 }
 
-fn pair_hits(a_index: u64, b_index: u64, ea: Entity, eb: Entity) -> Vec<Intersection> {
+fn pair_hits(a_index: u64, b_index: u64, ea: Entity, eb: Entity) -> Vec<Intersection> fails { PlanError } {
     let hits: Vec<Intersection> = []
     let new_a = is_new_curve(ea)
     let new_b = is_new_curve(eb)
@@ -3991,16 +4186,16 @@ fn pair_hits(a_index: u64, b_index: u64, ea: Entity, eb: Entity) -> Vec<Intersec
         return hits
     }
     if is_bulge_polyline(ea) {
-        bulge_vs_flat_hits(mut hits, a_index, b_index, ea, eb)
+        bulge_vs_flat_hits(mut hits, a_index, b_index, ea, eb)?
     } else if is_bulge_polyline(eb) {
-        bulge_vs_flat_hits(mut hits, a_index, b_index, eb, ea)
+        bulge_vs_flat_hits(mut hits, a_index, b_index, eb, ea)?
     } else if (ea.kind == "ellipse" || ea.kind == "spline") && (eb.kind == "arc" || eb.kind == "circle") {
-        flat_vs_old_circle_hits(mut hits, a_index, b_index, ea, eb)
+        flat_vs_old_circle_hits(mut hits, a_index, b_index, ea, eb)?
     } else if (eb.kind == "ellipse" || eb.kind == "spline") && (ea.kind == "arc" || ea.kind == "circle") {
-        flat_vs_old_circle_hits(mut hits, a_index, b_index, eb, ea)
+        flat_vs_old_circle_hits(mut hits, a_index, b_index, eb, ea)?
     } else {
-        let sa = flat_segments(ea)
-        let sb = flat_segments(eb)
+        let sa = flat_segments(ea)?
+        let sb = flat_segments(eb)?
         for x in sa {
             for y in sb {
                 flat_seg_pair_hits(mut hits, a_index, b_index, x, y)
@@ -4017,13 +4212,18 @@ fn pair_hits(a_index: u64, b_index: u64, ea: Entity, eb: Entity) -> Vec<Intersec
 /// excluded (ghost geometry, never issued). New-curve intersections are
 /// computed with bulge-arc primitives where practical and otherwise by
 /// flattening ellipse/spline curves at chord sagitta <= CURVE_FLATTEN_SAGITTA_UM
-/// (50 um), deduplicating hits within 1 um and truncating each entity pair
-/// deterministically at INTERSECTION_HIT_CAP = 128 records.
-pub fn intersections(plan: Plan) -> Vec<Intersection> {
+/// (50 um; over-cap flattening fails typed Unsupported), deduplicating hits
+/// within 1 um and truncating each entity pair deterministically at
+/// INTERSECTION_HIT_CAP = 128 records. `intersections_scan` also returns the
+/// exact number of hits dropped by that cap so callers can surface it in
+/// `not claimed`; `intersections_checked` refuses typed when flattening
+/// cannot meet the declared tolerance.
+fn intersections_scan(plan: Plan) -> (Vec<Intersection>, u64) fails { PlanError } {
     let all: Vec<Intersection> = []
+    let dropped: u64 = 0
     let n = plan.entities.len()
     if n == 0 {
-        return all
+        return (all, dropped)
     }
     let boxes: Vec<Option<BBox>> = []
     for e in plan.entities {
@@ -4048,7 +4248,11 @@ pub fn intersections(plan: Plan) -> Vec<Intersection> {
             if !bboxes_overlap(bi, bj) {
                 continue
             }
-            let pair = pair_hits(i, j, plan.entities[i], plan.entities[j])
+            let pair = pair_hits(i, j, plan.entities[i], plan.entities[j])?
+            let pair_len = pair.len()
+            if pair_len > INTERSECTION_HIT_CAP {
+                dropped += pair_len - INTERSECTION_HIT_CAP
+            }
             let added: u64 = 0
             for hit in move pair {
                 if added >= INTERSECTION_HIT_CAP {
@@ -4059,7 +4263,41 @@ pub fn intersections(plan: Plan) -> Vec<Intersection> {
             }
         }
     }
-    all
+    (all, dropped)
+}
+
+/// Fallible intersection graph: fails typed Unsupported when a curve cannot
+/// be flattened within the declared CURVE_FLATTEN_SAGITTA_UM tolerance under
+/// the deterministic segment guard.
+pub fn intersections_checked(plan: Plan) -> Vec<Intersection> fails { PlanError } {
+    let scan = intersections_scan(plan)?
+    scan.0
+}
+
+/// Compatibility intersection graph: returns empty when flattening cannot
+/// meet the declared tolerance (never emits hits from a bound-violating
+/// flattened curve); callers that must refuse typed use
+/// `intersections_checked`.
+pub fn intersections(plan: Plan) -> Vec<Intersection> {
+    let outcome = try { intersections_scan(plan)? }
+    match outcome {
+        .Ok(scan) => scan.0,
+        .Err(err) => {
+            let empty: Vec<Intersection> = []
+            empty
+        },
+    }
+}
+
+/// Deterministic count of hits dropped by INTERSECTION_HIT_CAP across all
+/// entity pairs (0 when flattening is unavailable for an unflattenable curve;
+/// `report` refuses that plan typed instead).
+pub fn intersection_dropped_count(plan: Plan) -> u64 {
+    let outcome = try { intersections_scan(plan)? }
+    match outcome {
+        .Ok(scan) => scan.1,
+        .Err(err) => 0u64,
+    }
 }
 
 /// DERIVED register count: every numeric geometric value printed above for
@@ -5261,14 +5499,14 @@ pub fn report(plan: Plan) -> str fails { PlanError } {
         if e.state != STATE_CONFIRMED {
             continue
         }
-        match entity_length_um(e) {
+        match entity_length_um_checked(e)? {
             .Some(length) => {
                 push_line(mut out, "length_um ${e.id} ${fmt3(length)}")
                 derived += 1
             },
             .None => {},
         }
-        match entity_area_um2(e) {
+        match entity_area_um2_checked(e)? {
             .Some(area) => {
                 push_line(mut out, "area_um2 ${e.id} ${fmt3(area)}")
                 derived += 1
@@ -5276,7 +5514,9 @@ pub fn report(plan: Plan) -> str fails { PlanError } {
             .None => {},
         }
     }
-    let hits = intersections(plan)
+    let scan = intersections_scan(plan)?
+    let hits = scan.0
+    let dropped = scan.1
     push_line(mut out, "intersections ${hits.len()}")
     for hit in hits {
         let id_a = plan.entities[hit.a_index].id.clone()
@@ -5284,6 +5524,6 @@ pub fn report(plan: Plan) -> str fails { PlanError } {
         push_line(mut out, "intersection ${id_a} ${id_b} ${fmt3(hit.x_um.to_f64())} ${fmt3(hit.y_um.to_f64())} ${hit.kind}")
         derived += 1
     }
-    push_line(mut out, "register FACTS 0 / DERIVED ${derived} / ESTIMATES 0 / PROPOSED ${proposed} / not claimed: ${not_claimed(plan)}")
+    push_line(mut out, "register FACTS 0 / DERIVED ${derived} / ESTIMATES 0 / PROPOSED ${proposed} / not claimed: ${not_claimed_text(plan, dropped)}")
     out
 }

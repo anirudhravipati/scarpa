@@ -305,7 +305,7 @@ fn bytes_equal(a: [u8], b: [u8]) -> bool {
     true
 }
 
-/// Encode a validated plan as canonical SCMB v1 schema-8 `.scarpa` bytes.
+/// Encode a validated plan as canonical SCMB v1 schema-9 `.scarpa` bytes.
 /// The plan is validated first; invalid models are refused typed. The same
 /// plan always produces the same bytes.
 pub fn encode_plan(plan: scarpa.loop.plan.Plan) -> Vec<u8> fails { scarpa.loop.plan.PlanError } {

@@ -340,6 +340,7 @@ fn render_valid(plan: scarpa.loop.plan.Plan, page: scarpa.loop.plan.Paper) -> st
 /// clipped by the SVG viewBox/page clip rather than refused.
 pub fn render(plan: scarpa.loop.plan.Plan) -> str fails { scarpa.loop.plan.PlanError } {
     scarpa.loop.plan.validate_plan(plan)?
+    scarpa.loop.plan.validate_curve_flattening(plan)?
     let page = plan.paper
     render_valid(plan, page)
 }
@@ -350,5 +351,6 @@ pub fn render(plan: scarpa.loop.plan.Plan) -> str fails { scarpa.loop.plan.PlanE
 /// (`geometry outside paper`) when any geometry does not fit.
 pub fn render_with_paper(plan: scarpa.loop.plan.Plan, page: scarpa.loop.plan.Paper) -> str fails { scarpa.loop.plan.PlanError } {
     scarpa.loop.plan.validate_page_fit(plan, page)?
+    scarpa.loop.plan.validate_curve_flattening(plan)?
     render_valid(plan, page)
 }

@@ -3998,3 +3998,153 @@ test "CLI exec-batch preview has no side effects, commit writes once, failures a
         assert catalog_json.contains("\"name\": \"drawing.offset\"")
     }
 }
+
+// ------------------------------------------- review-001 regression tests ----
+
+test "flattening refuses over-cap curves and closes closed curves exactly" {
+    let huge = geo_ellipse("e1", 0, 0, 1000000000000000, 1000000000000000, 0, 0, 360000)
+    let huge_plan = geo_plan([huge])?
+    assert validate_plan_reason(huge_plan) == "ok"
+    // Compatibility helper never emits a bound-violating curve: it returns empty.
+    assert scarpa.loop.plan.flatten_entity_points_um(huge_plan.entities[0]).len() == 0
+    let flat_res = try { scarpa.loop.plan.flatten_entity_points_um_checked(huge_plan.entities[0])? }
+    match flat_res {
+        .Ok(_) => assert false,
+        .Err(e) => {
+            let reason = scarpa.loop.plan.error_reason(e)
+            assert reason.contains("Unsupported (curve flatten)")
+            assert reason.contains("cannot flatten")
+            assert reason.contains("sagitta")
+        },
+    }
+    assert scarpa.loop.plan.entity_length_um(huge_plan.entities[0]).is_none()
+    let report_res = try { scarpa.loop.plan.report(huge_plan)? }
+    match report_res {
+        .Ok(_) => assert false,
+        .Err(e) => assert scarpa.loop.plan.error_reason(e).contains("Unsupported (curve flatten)"),
+    }
+    let svg_res = try { scarpa.loop.svg.render(huge_plan)? }
+    match svg_res {
+        .Ok(_) => assert false,
+        .Err(e) => assert scarpa.loop.plan.error_reason(e).contains("Unsupported (curve flatten)"),
+    }
+    assert scarpa.loop.plan.not_claimed(huge_plan).contains("flatten tolerance not achieved")
+    assert scarpa.loop.plan.register_line(huge_plan).contains("flatten tolerance not achieved")
+
+    // A curved closed shape flattens within tolerance, closes exactly (start ==
+    // end), and its last chord is the real curve chord rather than a spurious
+    // closing chord from a capped recursion.
+    let closed_spline = geo_spline("s1", [[0, 0], [30000, 0], [30000, 30000], [0, 30000]], 3, true)
+    let cs_plan = geo_plan([closed_spline])?
+    let flat = scarpa.loop.plan.flatten_entity_points_um_checked(cs_plan.entities[0])?
+    assert flat.len() >= 5u64
+    assert flat[0].x == flat[flat.len() - 1u64].x
+    assert flat[0].y == flat[flat.len() - 1u64].y
+    let cs_len = scarpa.loop.plan.entity_length_um_checked(cs_plan.entities[0])?
+    assert cs_len.is_some()
+    let cs_area = scarpa.loop.plan.entity_area_um2_checked(cs_plan.entities[0])?
+    assert cs_area.is_some()
+    assert scarpa.loop.plan.report(cs_plan)?.contains("area_um2 s1 ")
+
+    let full_ell = geo_ellipse("e1", 50000, 50000, 20000, 10000, 0, 0, 360000)
+    let ell_plan = geo_plan([full_ell])?
+    let eflat = scarpa.loop.plan.flatten_entity_points_um_checked(ell_plan.entities[0])?
+    assert eflat.len() >= 5u64
+    assert eflat[0].x == eflat[eflat.len() - 1u64].x
+    assert eflat[0].y == eflat[eflat.len() - 1u64].y
+    let last_chord = std.f64.hypot(eflat[eflat.len() - 1u64].x - eflat[eflat.len() - 2u64].x, eflat[eflat.len() - 1u64].y - eflat[eflat.len() - 2u64].y)
+    assert last_chord > 0.0 && last_chord < 10000.0
+
+    let arc_ell = geo_ellipse("e2", 50000, 50000, 20000, 10000, 0, 0, 90000)
+    let arc_plan = geo_plan([arc_ell])?
+    let aflat = scarpa.loop.plan.flatten_entity_points_um_checked(arc_plan.entities[0])?
+    assert aflat.len() >= 2u64
+    assert !(aflat[0].x == aflat[aflat.len() - 1u64].x && aflat[0].y == aflat[aflat.len() - 1u64].y)
+    let arc_area = scarpa.loop.plan.entity_area_um2_checked(arc_plan.entities[0])?
+    assert arc_area.is_none()
+    let arc_len = scarpa.loop.plan.entity_length_um_checked(arc_plan.entities[0])?
+    assert arc_len.is_some()
+}
+
+test "coincident bulge arcs and circles are not claimed and near-coincident pairs intersect" {
+    let bulge = geo_bulge_polyline("p1", [[-5000, 0], [5000, 0]], [180000, 0], false)
+    let circle = geo_circle("c1", 0, 0, 5000)
+    let plan = geo_plan([bulge.clone(), circle])?
+    assert scarpa.loop.plan.intersections(plan).len() == 0
+    assert scarpa.loop.plan.has_coincident_curved_overlaps(plan)
+    assert scarpa.loop.plan.not_claimed(plan).contains("coincident curved overlaps")
+    let rep = scarpa.loop.plan.report(plan)?
+    assert rep.contains("not claimed: semantic labels, material properties, code compliance, coincident curved overlaps")
+    assert rep.contains("intersections 0\n")
+
+    let arc = geo_arc("a1", 0, 0, 5000, 180000, 180000)
+    let plan_arc = geo_plan([bulge.clone(), arc])?
+    assert scarpa.loop.plan.intersections(plan_arc).len() == 0
+    assert scarpa.loop.plan.has_coincident_curved_overlaps(plan_arc)
+    assert scarpa.loop.plan.not_claimed(plan_arc).contains("coincident curved overlaps")
+    assert scarpa.loop.plan.report(plan_arc)?.contains("coincident curved overlaps")
+
+    let arc_disjoint = geo_arc("a2", 0, 0, 5000, 0, 90000)
+    let plan_disjoint = geo_plan([bulge.clone(), arc_disjoint])?
+    assert !scarpa.loop.plan.has_coincident_curved_overlaps(plan_disjoint)
+
+    // Two bulged polylines tracing the same lower semicircle with different
+    // vertex decomposition are coincident overlapping curved geometry.
+    let bulge_b = geo_bulge_polyline("p2", [[-5000, 0], [0, -5000], [5000, 0]], [90000, 90000, 0], false)
+    let plan_bb = geo_plan([bulge.clone(), bulge_b])?
+    assert scarpa.loop.plan.intersections(plan_bb).len() == 0
+    assert scarpa.loop.plan.has_coincident_curved_overlaps(plan_bb)
+    assert scarpa.loop.plan.not_claimed(plan_bb).contains("coincident curved overlaps")
+    assert scarpa.loop.plan.report(plan_bb)?.contains("coincident curved overlaps")
+
+    // Near-coincident but distinct supports (1 um apart) are NOT coincident;
+    // they compute the normal two-circle intersection instead of dropping it.
+    let near_circle = geo_circle("c2", 1, 0, 5000)
+    let near_plan = geo_plan([bulge.clone(), near_circle])?
+    assert !scarpa.loop.plan.has_coincident_curved_overlaps(near_plan)
+    let near_hits = scarpa.loop.plan.intersections(near_plan)
+    assert near_hits.len() == 1
+    assert near_hits[0].kind == "proper"
+    assert near_hits[0].y_um == -5000
+    assert near_hits[0].x_um >= 0 && near_hits[0].x_um <= 1
+
+    let near_bulge = geo_bulge_polyline("p3", [[-4999, 0], [5001, 0]], [180000, 0], false)
+    let near_bb_plan = geo_plan([bulge.clone(), near_bulge])?
+    assert !scarpa.loop.plan.has_coincident_curved_overlaps(near_bb_plan)
+    let near_bb_hits = scarpa.loop.plan.intersections(near_bb_plan)
+    assert near_bb_hits.len() == 1
+    assert near_bb_hits[0].kind == "proper"
+    assert near_bb_hits[0].y_um == -5000
+}
+
+test "intersection hit cap truncation is surfaced deterministically" {
+    let pts: Vec<Vec<i64>> = []
+    for i in 0..301u64 {
+        let y = if i % 2u64 == 0u64 { 0i64 } else { 10000i64 }
+        pts.push([i.to_i64() * 1000i64, y])
+    }
+    let zig = geo_bulge_polyline("p1", pts, [], false)
+    let line = geo_line("l1", -1000, 5000, 301000, 5000)
+    let plan = geo_plan([zig, line])?
+    let hits = scarpa.loop.plan.intersections(plan)
+    assert hits.len() == 128
+    assert scarpa.loop.plan.intersection_dropped_count(plan) == 172
+    assert scarpa.loop.plan.not_claimed(plan).contains("intersection count capped at 128 per pair (172 dropped)")
+    let rep = scarpa.loop.plan.report(plan)?
+    assert rep.contains("intersections 128\n")
+    assert rep.contains("intersection count capped at 128 per pair (172 dropped)")
+    let rep2 = scarpa.loop.plan.report(plan)?
+    assert rep == rep2
+    let hits2 = scarpa.loop.plan.intersections(plan)
+    assert hits2.len() == hits.len()
+    for i in 0..hits.len() {
+        assert hits2[i] == hits[i]
+    }
+
+    // A normal pair under the cap carries no truncation note.
+    let clean = geo_plan([geo_line("a1", 0, 0, 10000, 0), geo_line("a2", 5000, -5000, 5000, 5000)])?
+    assert scarpa.loop.plan.intersection_dropped_count(clean) == 0
+    assert !scarpa.loop.plan.not_claimed(clean).contains("intersection count capped")
+    assert scarpa.loop.plan.report(clean)?.contains("intersections 1\n")
+    assert scarpa.loop.plan.report(clean)?.contains("not claimed: semantic labels, material properties, code compliance\n")
+}
