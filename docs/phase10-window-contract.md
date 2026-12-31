@@ -239,7 +239,8 @@ Handler rules (all in Blood, `src/viewer_window.blood`):
   clip text is the canonical state's `clip` (§7): a `section:`/`plan:` view token
   resolves to its cut plane at session open and the window's state carries it, so
   opening `section:x:6000:-x` shows `clip: x = 6.000 m, keep negative` (a plan cut
-  keeps the negative z side: `clip: z = 1.200 m, keep negative`) with `clip_active`
+  keeps the geometry below the plane — axis z, keep negative:
+  `clip: z = 1.200 m, keep negative`) with `clip_active`
   true and the `clip-control` region in the layout; an uncut view has no clip and no
   clip text. The
   bar's **shape depends only on the window width and whether the view shows a clip**
@@ -424,7 +425,7 @@ the canonical state (which would break `--state`'s fail-closed validation).
   token's resolved cut plane — `section:x:6000:-x` dumps `"clip": { "axis": "x",
   "position_m": 6, "keep": "negative" }`, `plan:ground:1200` dumps `"clip": {
   "axis": "z", "position_m": 1.2, "keep": "negative" }` (a plan cut keeps the
-  geometry below the plane), an uncut view dumps `"clip": null`.
+  geometry below the plane — axis z, keep negative), an uncut view dumps `"clip": null`.
 - **Inject:** `{ "op": "state", "inject": "<path>" }` reads the file, validates it with
   `viewer_state.parse_state` (unknown key / wrong type / out-of-range → exit 2,
   `scarpa view: state <path>: <field> <problem>`, nothing written), validates `hover`
