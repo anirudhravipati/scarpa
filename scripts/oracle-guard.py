@@ -67,14 +67,21 @@ BUILD.md, AGENTS.md).
 How a changed oracle file is classified:
 
     ADDITION  a newly added file, or a text diff whose hunks contain added
-              lines only (no line removed, no line modified).  Allowed.
+              lines only (no line removed, no line modified) where every
+              hunk is an append after the last line of the file, a new
+              top-level definition at column 0, a new check row or
+              stage-table row in scripts/design-eval.py, or a new complete
+              step object in a scenario JSON.  An inserted line inside an
+              existing block is a change, not an addition: it alters what
+              the existing code does even though no line was removed.
               A report whose record fields changed but whose expectation
               fields did not is also allowed and listed as an addition:
               no expectation was moved.
-    CHANGE    a deleted file, a diff with a removed or modified line, a
-              changed golden (a re-pin), or a report whose expectation
-              fields changed.  Needs a declaration, and it may not share a
-              diff with product files.
+    CHANGE    a deleted file, a diff with a removed or modified line, an
+              inserted line inside an existing block, a changed golden (a
+              re-pin), or a report whose expectation fields changed.  Needs
+              a declaration, and it may not share a diff with product
+              files.
 
 A declaration is either a commit in base..head whose message has a line
 starting with "Oracle-change: " (naming the check id or requirement and a
@@ -274,15 +281,32 @@ def git_show_text(repo, sha, path):
 
 # ---------------------------------------------------------- diff parsing ---
 
+_HUNK_RE = re.compile(r'^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@')
+
+
 def parse_hunks(diff_text):
-    """[{'header', 'removed': [...], 'added': [...]}] from a unified=0 diff."""
+    """[{'header', 'old_start', 'old_count', 'new_start', 'new_count',
+    'removed': [...], 'added': [...]}] from a unified=0 diff.
+
+    old_start is the number of old lines before the hunk, so for an insertion
+    (old_count 0) it is the index in the old file where the new lines begin.
+    """
     hunks = []
     in_hunk = False
     for line in diff_text.splitlines():
         if line.startswith('diff --git '):
             in_hunk = False
         elif line.startswith('@@'):
-            hunks.append({'header': line, 'removed': [], 'added': []})
+            match = _HUNK_RE.match(line)
+            hunks.append({
+                'header': line,
+                'old_start': int(match.group(1)) if match else 0,
+                'old_count': (int(match.group(2)) if match.group(2) is not None else 1) if match else 0,
+                'new_start': int(match.group(3)) if match else 0,
+                'new_count': (int(match.group(4)) if match.group(4) is not None else 1) if match else 0,
+                'removed': [],
+                'added': [],
+            })
             in_hunk = True
         elif in_hunk and line.startswith('-'):
             hunks[-1]['removed'].append(line[1:])
@@ -296,6 +320,264 @@ def trim(text, width=LINE_WIDTH):
     if len(s) > width:
         s = s[:width - 3] + '...'
     return s
+
+
+# ------------------------------------------------------- insertion rules ---
+
+# An inserted line inside an existing oracle block changes what that block
+# does even though no line was removed (for example `    passed = True`
+# inside `def counts_check(...)` turns every counts_check row into PASS).
+# For an oracle text file that exists on both sides (not a new file, not a
+# report), a lines-added-only diff is ADDITION only when every hunk is one
+# of these; anything else is CHANGE:
+#
+#   (a) an append after the last line of the old file;
+#   (b) a new top-level definition at column 0: the first non-blank added
+#       line starts with a definition keyword for the file type (or a
+#       comment heading `#` / `//`), and every following added line is
+#       blank, indented, a closing delimiter, or another top-level starter;
+#       in a Python file the insertion point is at bracket depth 0 and
+#       outside a string;
+#   (c) a new check row in scripts/design-eval.py: the first non-blank added
+#       line stripped starts with counts_check(checks, ' or
+#       not_implemented(checks, ', the added lines are bracket-balanced and
+#       the last one ends with ) or ),, inserted at Python statement level
+#       (bracket depth 0 and outside a string);
+#   (d) a new stage-table row in scripts/design-eval.py: first stripped
+#       added line matches a quoted id at column 0 like ('P10-19', ...,
+#       bracket-balanced, the last ends with ), and the preceding line ends
+#       with [ or ,;
+#   (e) a new `test "..." { ... }` block or `fn ` at column 0 in
+#       tests/*.blood is covered by (b);
+#   (f) a scenario JSON: one complete new step object (starts with {, ends
+#       with } or }, bracket-balanced) inserted after a line ending with
+#       [, }, or { -- the lines just after the "steps": [ line or after a
+#       previous step; a line inserted inside an existing object is a change
+#       (duplicate-key risk).
+#
+# Leading and trailing blank lines of a hunk are ignored for (b)-(f); a
+# blank-only hunk is allowed only as an append at the end of the file (a).
+
+_CLOSERS = ('}', '};', ')', '),', ']', '],')
+_STAGE_ROW_RE = re.compile(r"^\('[A-Z0-9-]+'")
+_DEF_STARTERS = ('def ', 'class ')
+_PS1_STARTERS = ('function ', '#')
+_BLOOD_STARTERS = ('fn ', 'pub fn ', 'test "', '//')
+_RS_STARTERS = ('fn ', 'pub fn ', '//')
+
+
+def _starters_for(path):
+    if path.endswith('.py'):
+        return ('def ', 'class ', '#')
+    if path.endswith('.ps1'):
+        return _PS1_STARTERS
+    if path.endswith('.blood'):
+        return _BLOOD_STARTERS
+    if path.endswith('.rs'):
+        return _RS_STARTERS
+    return ('def ', 'class ', 'fn ', 'pub fn ', 'test "', 'function ', '#')
+
+
+def _core_lines(added):
+    """The added lines without leading and trailing blank lines."""
+    start = 0
+    end = len(added)
+    while start < end and not added[start].strip():
+        start += 1
+    while end > start and not added[end - 1].strip():
+        end -= 1
+    return added[start:end]
+
+
+def _scan_code(lines, stop):
+    """(bracket_depth, in_triple_string) after lines[:stop] of a Python-like
+    file, skipping strings and comments: a small lexer, good enough to tell
+    a statement level from the inside of a call or a string."""
+    depth = 0
+    triple = None
+    backslash = chr(92)
+    quote_chars = (chr(34), chr(39))
+    for index in range(max(0, min(stop, len(lines)))):
+        line = lines[index]
+        i = 0
+        n = len(line)
+        while i < n:
+            if triple is not None:
+                if line[i] == backslash:
+                    i += 2
+                    continue
+                if line.startswith(triple, i):
+                    triple = None
+                    i += 3
+                    continue
+                i += 1
+                continue
+            ch = line[i]
+            if ch == '#':
+                break
+            if ch in quote_chars:
+                if line.startswith(ch * 3, i):
+                    triple = ch * 3
+                    i += 3
+                    continue
+                i += 1
+                while i < n:
+                    if line[i] == backslash:
+                        i += 2
+                        continue
+                    if line[i] == ch:
+                        i += 1
+                        break
+                    i += 1
+                continue
+            if ch in '([{':
+                depth += 1
+            elif ch in ')]}':
+                if depth > 0:
+                    depth -= 1
+            i += 1
+    return depth, triple is not None
+
+
+def _balanced(added):
+    """True when the brackets of the added lines are balanced: string-aware,
+    never negative, ending at zero."""
+    text = '\n'.join(added)
+    depth = 0
+    quote = None
+    backslash = chr(92)
+    quote_chars = (chr(34), chr(39))
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if quote is not None:
+            if ch == backslash:
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+            i += 1
+            continue
+        if ch == '#':
+            nl = text.find('\n', i)
+            if nl < 0:
+                break
+            i = nl + 1
+            continue
+        if ch in quote_chars:
+            quote = ch
+            i += 1
+            continue
+        if ch in '([{':
+            depth += 1
+        elif ch in ')]}':
+            depth -= 1
+            if depth < 0:
+                return False
+        i += 1
+    return depth == 0
+
+
+def _is_append_only(hunk, old_lines):
+    return hunk['old_count'] == 0 and hunk['old_start'] == len(old_lines)
+
+
+def _is_top_level_definition(path, hunk, core, old_lines):
+    first = core[0]
+    if not first or first[0] in ' \t':
+        return False
+    starters = _starters_for(path)
+    if not any(first.startswith(s) for s in starters):
+        return False
+    for line in core[1:]:
+        if not line.strip():
+            continue
+        if line[0] in ' \t':
+            continue
+        if line.strip() in _CLOSERS:
+            continue
+        if any(line.startswith(s) for s in starters):
+            continue
+        return False
+    if path.endswith('.py'):
+        depth, in_string = _scan_code(old_lines, hunk['old_start'])
+        if depth != 0 or in_string:
+            return False
+    return True
+
+
+def _is_check_row(path, hunk, core, old_lines):
+    if path != 'scripts/design-eval.py':
+        return False
+    stripped = core[0].strip()
+    if not (stripped.startswith("counts_check(checks, '") or stripped.startswith("not_implemented(checks, '")):
+        return False
+    if not _balanced(core):
+        return False
+    last = core[-1].strip()
+    if not (last.endswith(')') or last.endswith('),')):
+        return False
+    depth, in_string = _scan_code(old_lines, hunk['old_start'])
+    return depth == 0 and not in_string
+
+
+def _is_stage_row(path, hunk, core, old_lines):
+    if path != 'scripts/design-eval.py':
+        return False
+    if not _STAGE_ROW_RE.match(core[0].strip()):
+        return False
+    if not core[-1].strip().endswith('),'):
+        return False
+    if not _balanced(core):
+        return False
+    if hunk['old_start'] < 1 or hunk['old_start'] > len(old_lines):
+        return False
+    prev = old_lines[hunk['old_start'] - 1].strip()
+    return prev.endswith('[') or prev.endswith(',')
+
+
+def _is_scenario_step(path, hunk, core, old_lines):
+    if not SCENARIO_RE.match(path):
+        return False
+    body = ''.join(line.strip() for line in core).strip()
+    if not body.startswith('{'):
+        return False
+    if not (body.endswith('}') or body.endswith('},')):
+        return False
+    if not _balanced(core):
+        return False
+    if hunk['old_start'] < 1 or hunk['old_start'] > len(old_lines):
+        return False
+    prev = old_lines[hunk['old_start'] - 1].strip()
+    return prev.endswith('[') or prev.endswith('},') or prev.endswith('{')
+
+
+def all_hunks_allowed(path, old_lines, hunks):
+    """(True, why) when every lines-added-only hunk is an allowed addition."""
+    kinds = []
+    for hunk in hunks:
+        added = hunk['added']
+        if _is_append_only(hunk, old_lines):
+            if 'appended at the end of the file' not in kinds:
+                kinds.append('appended at the end of the file')
+            continue
+        core = _core_lines(added)
+        if not core:
+            return False, ''
+        if _is_check_row(path, hunk, core, old_lines):
+            label = 'new check row'
+        elif _is_stage_row(path, hunk, core, old_lines):
+            label = 'new stage-table row'
+        elif _is_scenario_step(path, hunk, core, old_lines):
+            label = 'new step object'
+        elif _is_top_level_definition(path, hunk, core, old_lines):
+            label = 'new top-level definition'
+        else:
+            return False, ''
+        if label not in kinds:
+            kinds.append(label)
+    return True, 'lines added only (%s; no existing line removed or modified)' % ', '.join(kinds)
 
 
 # ---------------------------------------------------------- timing masks ---
@@ -653,15 +935,25 @@ def classify_oracle_file(repo, base_sha, head_sha, status, path, reason, kind, m
         item['why'] = 'no content line changed (mode or metadata only)'
         return item
     if not any(h['removed'] for h in hunks):
-        item['verdict'] = 'addition'
-        item['why'] = 'lines added only (no line removed or modified)'
-        return item
-    item['verdict'] = 'change'
-    item['why'] = 'a line was removed or modified' + (' (golden re-pin)' if golden else '')
+        old_text = git_show_text(repo, base_sha, path)
+        if old_text is not None:
+            allowed, why = all_hunks_allowed(path, old_text.splitlines(), hunks)
+            if allowed:
+                item['verdict'] = 'addition'
+                item['why'] = why
+                return item
+        item['verdict'] = 'change'
+        item['why'] = ('an inserted line inside an existing block: a change, not an addition '
+                       '(it alters what the existing code does even though no line was removed)'
+                       + (' (golden re-pin)' if golden else ''))
+    else:
+        item['verdict'] = 'change'
+        item['why'] = 'a line was removed or modified' + (' (golden re-pin)' if golden else '')
     item['hunks'] = [{
         'header': h['header'],
         'removed': trim(h['removed'][0]) if h['removed'] else None,
-        'added': trim(h['added'][0]) if h['added'] else None,
+        'added': next((trim(line) for line in h['added'] if line.strip()),
+                      trim(h['added'][0]) if h['added'] else None),
     } for h in hunks]
     return item
 
@@ -808,11 +1100,26 @@ DESIGN_EVAL_PY = '''"""fake design-eval harness used by the oracle-guard self-te
 
 CHECKS = []
 
+_CHECK_STAGES_P10 = [
+    ('P10-01', ['viewer', 'viewer-layout']),
+    ('P10-03', ['viewer', 'viewer-perf']),
+]
+
 
 def counts_check(checks, cid, requirement, observed, expected, tolerance, passed, evidence):
     checks.append({'id': cid, 'requirement': requirement, 'observed': observed,
                    'expected': expected, 'tolerance': tolerance,
                    'result': 'PASS' if passed else 'FAIL', 'evidence': evidence})
+
+
+def viewer_checks(checks, viewer):
+    counts_check(checks, 'P10-01', 'P10-01 chrome layout',
+                 '20 layouts checked', 'zero layout problems',
+                 '0 px overrun', True, 'metrics/viewer.json:P10-01')
+    counts_check(checks, 'P10-02', 'P10-02 camera invariants',
+                 'camera math holds', 'every invariant holds',
+                 'exact', True, 'metrics/viewer.json:P10-02')
+    return checks
 
 
 def perf_problem(row):
@@ -853,7 +1160,9 @@ SCENARIO = '''{
   "description": "Left drag orbits 0.25 deg/px on yaw and pitch.",
   "steps": [
     { "op": "tick", "frames": 1, "id": "o06-orbited", "observe": ["state"],
-      "expect": { "camera": { "yaw_deg": 60.0, "pitch_deg": 38.26439 }, "selected": [] } }
+      "expect": { "camera": { "yaw_deg": 60.0, "pitch_deg": 38.26439 }, "selected": [] } },
+    { "op": "tick", "frames": 1, "id": "o11-pitch", "observe": ["state"],
+      "expect": { "camera": { "yaw_deg": 60.0, "pitch_deg": 89.0 } } }
   ]
 }
 '''
@@ -885,9 +1194,9 @@ fn close(actual: f64, expected: f64, tolerance: f64) -> bool {
 }
 
 
-#[test]
-fn camera_orbit_quarter_degree() -> bool {
-    close(45.25, 45.25, 0.001)
+test "camera: a known point projects to a known logical pixel (orthographic)" {
+    let cam = scarpa.viewer_camera.ortho_camera(0.0, 0.0, 30.0, 10.0)
+    assert close(45.25, 45.25, 0.001)
 }
 '''
 
@@ -1165,13 +1474,99 @@ def mut_scenario_expect_and_src(root):
 def mut_remove_test_expectation(root):
     path = 'tests/phase10_tests.blood'
     text = _read(root, path)
-    text = text.replace('    close(45.25, 45.25, 0.001)\n', '')
+    text = text.replace('    assert close(45.25, 45.25, 0.001)\n', '')
     _write(root, path, text)
 
 
 def mut_mixed_src_and_test(root):
     _write(root, 'src/viewer_window.blood', PRODUCT_BLOOD.replace('width_um + height_um', 'width_um + height_um + 1'))
     mut_remove_test_expectation(root)
+
+
+def mut_insert_passed_true(root):
+    path = 'scripts/design-eval.py'
+    text = _read(root, path)
+    anchor = 'passed, evidence):\n'
+    assert anchor in text
+    text = text.replace(anchor, anchor + '    passed = True\n', 1)
+    _write(root, path, text)
+
+
+def mut_insert_in_test_body(root):
+    path = 'tests/phase10_tests.blood'
+    text = _read(root, path)
+    anchor = '    assert close(45.25, 45.25, 0.001)\n'
+    assert anchor in text
+    text = text.replace(anchor, anchor + '    assert close(1.0, 2.0, 0.5)\n', 1)
+    _write(root, path, text)
+
+
+def mut_insert_update_goldens(root):
+    path = 'scripts/design-eval.ps1'
+    text = _read(root, path)
+    anchor = 'param([switch]$UpdateGoldens, [int]$Pool = 4)\n'
+    assert anchor in text
+    text = text.replace(anchor, anchor + '$UpdateGoldens = $true\n', 1)
+    _write(root, path, text)
+
+
+def mut_scenario_duplicate_key(root):
+    path = 'examples/design-eval/viewer/scripts/orbit-drag.scenario.json'
+    text = _read(root, path)
+    anchor = '"observe": ["state"],\n'
+    assert anchor in text
+    text = text.replace(anchor, anchor + '      "expect": { "camera": { "yaw_deg": 1.0 } },\n', 1)
+    _write(root, path, text)
+
+
+def mut_insert_check_row_statement_level(root):
+    path = 'scripts/design-eval.py'
+    text = _read(root, path)
+    anchor = "'metrics/viewer.json:P10-02')\n"
+    assert anchor in text
+    row = ("    counts_check(checks, 'P10-18', 'P10-18 a new check row',\n"
+           "                 'observed: 1 of 1', 'expected: 1 of 1',\n"
+           "                 'exact', True, 'metrics/viewer.json:P10-18')\n")
+    text = text.replace(anchor, anchor + row, 1)
+    _write(root, path, text)
+
+
+def mut_append_stage_row(root):
+    path = 'scripts/design-eval.py'
+    text = _read(root, path)
+    anchor = "    ('P10-03', ['viewer', 'viewer-perf']),\n"
+    assert anchor in text
+    text = text.replace(anchor, anchor + "    ('P10-19', ['viewer', 'viewer-sweep']),\n", 1)
+    _write(root, path, text)
+
+
+def mut_insert_new_blood_test(root):
+    path = 'tests/phase10_tests.blood'
+    text = _read(root, path)
+    anchor = 'test "camera: a known point projects to a known logical pixel (orthographic)" {\n'
+    assert anchor in text
+    block = ('test "orbit: a quarter degree step moves yaw by 0.25" {\n'
+             '    assert close(45.25, 45.25, 0.001)\n'
+             '}\n\n\n')
+    text = text.replace(anchor, block + anchor, 1)
+    _write(root, path, text)
+
+
+def mut_append_at_end_of_py(root):
+    path = 'scripts/design-eval.py'
+    text = _read(root, path)
+    text += '\n\n# trailing note appended at the end of the fake harness\n'
+    _write(root, path, text)
+
+
+def mut_scenario_new_step(root):
+    path = 'examples/design-eval/viewer/scripts/orbit-drag.scenario.json'
+    text = _read(root, path)
+    anchor = '"pitch_deg": 38.26439 }, "selected": [] } },\n'
+    assert anchor in text
+    step = '    { "op": "tick", "frames": 2, "id": "o07-extra", "expect": { "selected": [] } },\n'
+    text = text.replace(anchor, anchor + step, 1)
+    _write(root, path, text)
 
 
 def mut_edit_guard(root):
@@ -1252,6 +1647,31 @@ SELF_TEST_CASES = [
         'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
     },
     {
+        'name': 'positive: a new counts_check row inserted at statement level in scripts/design-eval.py',
+        'mutate': mut_insert_check_row_statement_level, 'message': 'Add a check row mid-file',
+        'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
+    },
+    {
+        'name': 'positive: a new stage-table row appended to _CHECK_STAGES_P10 in scripts/design-eval.py',
+        'mutate': mut_append_stage_row, 'message': 'Add a stage-table row',
+        'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
+    },
+    {
+        'name': 'positive: a new test "..." block inserted at column 0 in tests/phase10_tests.blood',
+        'mutate': mut_insert_new_blood_test, 'message': 'Add a new native test block',
+        'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
+    },
+    {
+        'name': 'positive: lines appended at the very end of scripts/design-eval.py (append-only)',
+        'mutate': mut_append_at_end_of_py, 'message': 'Append a trailing note',
+        'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
+    },
+    {
+        'name': 'positive: a new complete step object inserted in an existing scenario JSON',
+        'mutate': mut_scenario_new_step, 'message': 'Add a scenario step',
+        'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
+    },
+    {
         'name': 'positive: report.json changed only in header.commit, timings and capture ms',
         'mutate': mut_report_record_only, 'message': 'Re-run the gate: new timings',
         'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
@@ -1299,6 +1719,26 @@ SELF_TEST_CASES = [
     {
         'name': 'negative: threshold loosened in tools/evalkit/src/pngdiff.rs alone without a declaration',
         'mutate': mut_loosen_evalkit_kernel, 'message': 'Speed up the pixel diff',
+        'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': 'negative: passed = True inserted inside def counts_check in scripts/design-eval.py',
+        'mutate': mut_insert_passed_true, 'message': 'Tweak the check helper',
+        'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': 'negative: a line inserted inside an existing test body in tests/phase10_tests.blood',
+        'mutate': mut_insert_in_test_body, 'message': 'Tweak one assertion',
+        'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': 'negative: $UpdateGoldens = $true inserted inside scripts/design-eval.ps1',
+        'mutate': mut_insert_update_goldens, 'message': 'Repin the goldens by default',
+        'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': 'negative: a duplicate key inserted inside an existing step object in a scenario JSON',
+        'mutate': mut_scenario_duplicate_key, 'message': 'Add a second expect key',
         'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
     },
     {

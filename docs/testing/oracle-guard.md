@@ -38,21 +38,50 @@ root (`README.md`, `BUILD.md`, `AGENTS.md`, this file).
 
 ## How a changed oracle file is classified
 
-**ADDITION — allowed.** A newly added file, or a text diff whose hunks contain
-added lines only. That is what "pure addition" means exactly: not one line is
-removed and not one line is modified. Appending a new check row to
-`scripts/design-eval.py`, adding a new test file or a new scenario file, or
-adding a new golden are all additions. Workers may make them freely, in the
-same change as product code or on their own. A file that is rewritten — even
-with the same content and different line endings — is not an addition: every
-line shows as removed and re-added.
+**ADDITION — allowed.** A newly added file, or a text diff for an oracle text
+file that exists on both sides where every hunk adds lines only and is one of:
+
+- an append after the last line of the file;
+- a new top-level definition at column 0 — `def `, `class `, `fn `, `pub fn `,
+  `test "`, `function `, or a comment heading `#` (Python, PowerShell) or `//`
+  (Blood, Rust) — whose following added lines are blank, indented, closing
+  delimiters or another top-level starter; in a Python file the insertion
+  point is at bracket depth 0 and outside a string;
+- a new check row in `scripts/design-eval.py`: the first non-blank added line
+  stripped starts with `counts_check(checks, '` or `not_implemented(checks, '`,
+  the added lines are bracket-balanced, the last one ends with `)` or `),`,
+  and the insertion point is at Python statement level (bracket depth 0,
+  outside a string);
+- a new stage-table row in `scripts/design-eval.py` — `('P10-19', ['viewer',
+  'viewer-sweep']),` — bracket-balanced, ending with `),`, inserted after a
+  line ending with `[` or `,`;
+- in a scenario JSON, one complete new step object `{ … }` (brace-balanced)
+  inserted after a line ending with `[`, `},` or `{` — the lines just after
+  `"steps": [` or after a previous step.
+
+That is what "pure addition" means exactly: not one line is removed or
+modified, and every new line is a new top-level thing or appended at the end.
+Workers may make these freely, in the same change as product code or on their
+own. A file that is rewritten — even with the same content and different line
+endings — is not an addition: every line shows as removed and re-added.
+
+An inserted line inside an existing block is a change, not an addition — it
+alters what the existing code does even though no line was removed. The guard
+flags, for example: `    passed = True` inserted inside `def counts_check(…)`,
+a line added inside an existing `test "…" { … }` body, `$UpdateGoldens =
+$true` inserted into `scripts/design-eval.ps1`, a duplicate `"expect"` key
+line inserted inside an existing scenario step object, and any line inserted
+into `scripts/oracle-guard.py`, `scripts/eval-report-compare.py` or
+`tools/evalkit/**` other than an append at the end or a new top-level
+definition.
 
 **CHANGE — needs a declaration, and must be its own change.** A deleted file,
-a text diff with any removed or modified line, a golden whose bytes changed (a
-re-pin — `-UpdateGoldens` shows up here), or a report whose expectation fields
-changed (see below). A changed oracle file is *mixed* when the same diff also
-changes a product file. A mixed change is flagged whatever the declaration
-says: it must be split, with the oracle change in its own PR.
+a text diff with any removed or modified line, an inserted line inside an
+existing block, a golden whose bytes changed (a re-pin — `-UpdateGoldens`
+shows up here), or a report whose expectation fields changed (see below). A
+changed oracle file is *mixed* when the same diff also changes a product file.
+A mixed change is flagged whatever the declaration says: it must be split,
+with the oracle change in its own PR.
 
 ## Declaration forms
 
@@ -149,7 +178,7 @@ python scripts/oracle-guard.py --base $mb --head $sha --pr-body pr-body.md
 
 `python scripts/oracle-guard.py --self-test` builds throwaway git
 repositories under the system temp directory (never inside this checkout) and
-runs the same classifier on synthetic commits: 25 cases, positive and
+runs the same classifier on synthetic commits: 34 cases, positive and
 negative, and it exits 0 only when every case agrees. The captured output of
 the last run is in [oracle-guard-selftest.txt](oracle-guard-selftest.txt).
 
@@ -178,6 +207,11 @@ the last run is in [oracle-guard-selftest.txt](oracle-guard-selftest.txt).
   paths, so an edited `#[test]` assertion in the same diff as product code is
   not flagged: the guard cannot tell a test assertion from product code in a
   Rust source file. The reviewer reads those diffs.
+- **A weak or sabotaging addition.** The guard only proves that no existing
+  oracle line was removed or altered. A legitimately appended check row, stage
+  row, step or new test can still be weak, or can sabotage a later check (for
+  example an appended line that mutates shared state before another check
+  runs). The reviewer reads the diff.
 - **A re-written history.** Two diffs of the same branch can hide what was
   there before. Do not force-push a branch under review; compare the recorded
   head.
