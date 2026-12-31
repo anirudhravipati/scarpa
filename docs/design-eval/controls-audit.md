@@ -27,6 +27,12 @@ Companion: [mutation-run.md](controls-audit/mutation-run.md) and
 `mutation-run.json` — the mutation catalogue run by
 `scripts/mutation-catalogue.py`, which records for each mutation the probe
 used and whether it came back RED (caught) or SURVIVED (a found gap).
+Discipline of the catalogue: each mutation's original bytes are kept in
+memory and in a temp directory outside the worktree; restore runs in a
+finally block, and a hard kill (power loss) mid-mutation skips that finally —
+the backup survives in the temp directory and the next run's preflight
+refuses the dirty worktree until the file is restored (`git checkout -- <file>`
+or from the temp backup).
 
 ## P9 / Phase 9 rows (22). P9-05-sensitivity is defined in the harness but is not one of the 59 committed rows (it runs only with `--sensitivity-probe` / `--only P9-05-sensitivity`); it is described under "Checks with no negative control" as the opt-in control.
 

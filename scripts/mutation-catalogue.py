@@ -46,6 +46,10 @@ Discipline:
     exe deleted (build\\scarpa-phase10.exe is never touched), and
     `git status --porcelain` re-verified empty. A failed restore prints a loud
     error and exits 2.
+  * A hard kill (power loss) mid-mutation skips the finally block: the
+    original bytes remain backed up in the temp directory outside the
+    worktree and the next run's preflight refuses the dirty worktree until
+    the file is restored (`git checkout -- <file>` or from the temp backup).
   * Never commits a mutated product file: nothing stays modified.
 
 Usage (from the worktree root):
