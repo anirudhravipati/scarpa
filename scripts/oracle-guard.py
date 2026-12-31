@@ -1558,6 +1558,30 @@ FALLBACK_STRING_MASKS = (
 )
 
 
+# Observed-only volatile run counters.  The real-window check P10-16 and the
+# zoom-range check P10-17 carry run-to-run counters in their `observed` text
+# (events, painted, posted, frames_presented, skips, distinct_colours,
+# majority_pct, saturated_pct), so a regenerated report differs there without
+# any expectation moving.  These masks are applied AFTER the comparator's
+# timing masks and ONLY to check-row `observed` and `evidence` text (and the
+# report.md observed/evidence cells); requirement, expected, tolerance and
+# result are compared literally and an expectation change is still a CHANGE.
+# Only the numbers in these syntactic positions are masked: the keys and
+# everything else stay literal.
+VOLATILE_OBSERVED_MASKS = (
+    (re.compile(r'(painted\s+)\d+'), r'\1<T>'),
+    (re.compile(r'(events\s+)\d+'), r'\1<T>'),
+    (re.compile(r"('events':\s*)\d+"), r'\1<T>'),
+    (re.compile(r"('painted':\s*)\d+"), r'\1<T>'),
+    (re.compile(r"('posted':\s*)\d+"), r'\1<T>'),
+    (re.compile(r'(frames_presented\s+)\d+'), r'\1<T>'),
+    (re.compile(r'(skips\s+)\d+'), r'\1<T>'),
+    (re.compile(r"('distinct_colours':\s*)\d+"), r'\1<T>'),
+    (re.compile(r"('majority_pct':\s*)-?\d+(?:\.\d+)?"), r'\1<T>'),
+    (re.compile(r"('saturated_pct':\s*)-?\d+(?:\.\d+)?"), r'\1<T>'),
+)
+
+
 def load_masks(repo):
     """The comparator's string masks from the repository under test when they
     can be read, otherwise the copies above.
@@ -1592,6 +1616,8 @@ def mask_text(value, masks):
         return norm_field(value)
     out = value
     for pat, rep in masks['string_masks']:
+        out = pat.sub(rep, out)
+    for pat, rep in VOLATILE_OBSERVED_MASKS:
         out = pat.sub(rep, out)
     return out
 
@@ -2169,6 +2195,17 @@ pub fn resize_events(width_um: i64, height_um: i64) -> i64 {
 
 DOC_PLAN = '# Plan\n\nA product plan document. Not an oracle file.\n'
 
+# The real P10-16 / P10-17 rows of docs/design-eval/phase10/report.json at
+# 60782a6 (A) and the re-run at c829821 (B): the observed text differs only
+# in the volatile run counters (elapsed ms, events, painted, frames_presented,
+# distinct_colours, majority_pct, saturated_pct); no expectation moves.
+P10_16_OBSERVED_A = "exit 0 in 7893 ms; painted 8 requested 8 events 4; interaction {'ok': True, 'posted': 50, 'post_errors': 0, 'events': 34, 'painted': 20, 'yaw_before_deg': 45, 'yaw_after_deg': 63, 'ortho_before_m': 19.322444, 'ortho_after_wheel_m': 14.086061, 'projection_before': 'ortho', 'projection_after': 'perspective', 'legend_collapsed_before': False, 'legend_collapsed_after': True, 'selected_after': 1, 'persp_zoom_before_m': 17.00338, 'persp_zoom_after_m': 5.422972, 'persp_zoom_bound_m': 5.422972, 'persp_zoom_at_bound': True, 'persp_zoom_eye_inside': False, 'persp_zoom_extra_notch_noop': True}; host format 'rgba8unorm' presented_copy True frames_presented 29 skips 0 readback_ok True dpi_scale 1.25 size [800, 500]; PNG {'size': [800, 500], 'distinct_colours': 1537, 'majority_pct': 47.99, 'saturated_pct': 79.25}; controls blank=True chrome=True truncated=True; problems []"
+P10_16_OBSERVED_B = "exit 0 in 7683 ms; painted 8 requested 8 events 4; interaction {'ok': True, 'posted': 50, 'post_errors': 0, 'events': 35, 'painted': 19, 'yaw_before_deg': 45, 'yaw_after_deg': 63, 'ortho_before_m': 19.322444, 'ortho_after_wheel_m': 14.086061, 'projection_before': 'ortho', 'projection_after': 'perspective', 'legend_collapsed_before': False, 'legend_collapsed_after': True, 'selected_after': 1, 'persp_zoom_before_m': 17.00338, 'persp_zoom_after_m': 5.422972, 'persp_zoom_bound_m': 5.422972, 'persp_zoom_at_bound': True, 'persp_zoom_eye_inside': False, 'persp_zoom_extra_notch_noop': True}; host format 'rgba8unorm' presented_copy True frames_presented 28 skips 0 readback_ok True dpi_scale 1.25 size [800, 500]; PNG {'size': [800, 500], 'distinct_colours': 1266, 'majority_pct': 47.99, 'saturated_pct': 81.73}; controls blank=True chrome=True truncated=True; problems []"
+P10_17_OBSERVED_A = "zoom-range: scenario exit 0 in 30504 ms; bounds [-0.3, -0.9, -0.15]..[17.664102, 7.3, 5.7], diagonal 20.595423 m, margin 0.205954 m; inner bound recomputed 8.690777 m (pinned 8.690777); observed distances {'z01-persp': 23.324253, 'r02-out': 23.324253, 'g1': 17.00338, 'g2': 12.395464, 'g3': 9.036293, 'g4': 8.690777, 'g5': 8.690777, 'g6': 8.690777}; target at g4 [12.603946, 3.911668, -0.435227]; eye at g4 [17.621568420771847, -1.1059544207718477, 4.582395479707332] (inside bare bounds False, face distance 1.88e-07 m); clamped steps ['g4-wheel', 'o5-wheel']; absorbed steps ['g5-wheel', 'g6-wheel', 'o2-wheel']; ortho {'o1_ortho_height_m': 7.199675, 'expected_ortho_height_m': 7.199675416691193, 'o2_camera_equals_o1': True, 'o3_ortho_height_m': 7.999639, 'o4_distance_m': 9.656419, 'expected_o4_distance_m': 9.656418908700022, 'o5_distance_m': 8.690777, 'o5_camera_equals_g4': True}; outer limit recomputed 233.242528 m (fit height 19.322444 m, fit distance 23.324253 m, pinned outer 233.242528); u distances {'u1': 11.921505, 'u2': 16.35323, 'u3': 22.432414, 'u4': 30.771488, 'u5': 42.210545, 'u6': 57.901983, 'u7': 79.426588, 'u8': 108.952796, 'u9': 149.455138, 'u10': 205.013907, 'u11': 233.242527, 'u12': 233.242527}; u11 {'distance_m': 233.242527, 'target_m': [-47.577816, -7.008932, 48.825935]}; u12 unchanged True; u13 ortho_height 193.224436; u14 unchanged True; u15 ortho_height 173.901993; u16 distance 209.918275; outer absorbed steps ['u12-wheel', 'u14-wheel']; PNG {'size': [640, 400], 'distinct_colours': 1910, 'majority_pct': 44.82, 'saturated_pct': 25.57}; outer PNG {'size': [640, 400], 'distinct_colours': 502, 'majority_pct': 50.05, 'saturated_pct': 0.43}; controls blank=True chrome=True truncated=True; problems []"
+P10_17_OBSERVED_B = "zoom-range: scenario exit 0 in 27827 ms; bounds [-0.3, -0.9, -0.15]..[17.664102, 7.3, 5.7], diagonal 20.595423 m, margin 0.205954 m; inner bound recomputed 8.690777 m (pinned 8.690777); observed distances {'z01-persp': 23.324253, 'r02-out': 23.324253, 'g1': 17.00338, 'g2': 12.395464, 'g3': 9.036293, 'g4': 8.690777, 'g5': 8.690777, 'g6': 8.690777}; target at g4 [12.603946, 3.911668, -0.435227]; eye at g4 [17.621568420771847, -1.1059544207718477, 4.582395479707332] (inside bare bounds False, face distance 1.88e-07 m); clamped steps ['g4-wheel', 'o5-wheel']; absorbed steps ['g5-wheel', 'g6-wheel', 'o2-wheel']; ortho {'o1_ortho_height_m': 7.199675, 'expected_ortho_height_m': 7.199675416691193, 'o2_camera_equals_o1': True, 'o3_ortho_height_m': 7.999639, 'o4_distance_m': 9.656419, 'expected_o4_distance_m': 9.656418908700022, 'o5_distance_m': 8.690777, 'o5_camera_equals_g4': True}; outer limit recomputed 233.242528 m (fit height 19.322444 m, fit distance 23.324253 m, pinned outer 233.242528); u distances {'u1': 11.921505, 'u2': 16.35323, 'u3': 22.432414, 'u4': 30.771488, 'u5': 42.210545, 'u6': 57.901983, 'u7': 79.426588, 'u8': 108.952796, 'u9': 149.455138, 'u10': 205.013907, 'u11': 233.242527, 'u12': 233.242527}; u11 {'distance_m': 233.242527, 'target_m': [-47.577816, -7.008932, 48.825935]}; u12 unchanged True; u13 ortho_height 193.224436; u14 unchanged True; u15 ortho_height 173.901993; u16 distance 209.918275; outer absorbed steps ['u12-wheel', 'u14-wheel']; PNG {'size': [640, 400], 'distinct_colours': 1807, 'majority_pct': 44.79, 'saturated_pct': 26.12}; outer PNG {'size': [640, 400], 'distinct_colours': 517, 'majority_pct': 50.12, 'saturated_pct': 0.51}; controls blank=True chrome=True truncated=True; problems []"
+P10_16_EXPECTED = "exit 0; host created + presented_copy + frames_presented >= N + readback_ok; sidecar kind presented / presented true / app build hash / RFC 3339; PNG == sidecar rect == host size, non-blank, model drawn; blank, chrome-only and truncated controls flagged"
+P10_17_EXPECTED = "exit 0; every committed expect passes; g1..g3 == pre-stop distance * 0.9^(3k) and u1..u10 == inner stop distance / 0.9^(3k) within 1e-3; g4/g5/g6 the same camera at the inner limit; inner bound recomputed from the manifest bounds == pinned within 1e-3; target at g4 == the anchor-line target at the bound within 1e-3; eye on the grown box face within 2e-3 and outside the bare bounds; the clamped step logged (stopped at the zoom limit), the absorbed notches logged zoom_at_bound; ortho_height == 2 tan 22.5 deg * bound and o4 distance == bound / 0.9 within 1e-3; outer limit recomputed from the manifest bounds == pinned 233.242528 within 1e-3; u11 == the outer limit within 1e-3 and u12 unchanged; a zoom step detail (stopped at the zoom-out limit) and zoom_at_outer_limit steps in the event log; u13 ortho_height == 10 x fit height (193.224437) within 1e-3 and u14 unchanged; u15 ortho_height == 0.9 x that and u16 distance == 0.9 x the outer limit within 1e-3; s-bound.png and s-outer.png >= 8 distinct colours, majority < 98 %, saturated >= 1 %; blank, chrome-only and truncated controls flagged"
+
 REPORT_JSON = {
     'header': {
         'commit': '1111111111111111111111111111111111111111',
@@ -2177,7 +2214,7 @@ REPORT_JSON = {
         'built_binary_sha256': '00' * 32,
         'blood_version': 'blood 0.0.23 (#5451f8f8, store vintage #ce5d0f30)',
     },
-    'summary': {'total': 2, 'passed': 2, 'failed': 0, 'waived': 0, 'not_implemented': 0, 'overall': 'PASS'},
+    'summary': {'total': 4, 'passed': 4, 'failed': 0, 'waived': 0, 'not_implemented': 0, 'overall': 'PASS'},
     'captures': [
         {'id': 'ordinary-house-sheet-a101', 'capture_ms': 2648},
         {'id': 'school-archetype-sheet-a101', 'capture_ms': 2929},
@@ -2201,6 +2238,24 @@ REPORT_JSON = {
             'result': 'PASS',
             'evidence': 'metrics/viewer.json:perf',
         },
+        {
+            'id': 'P10-16',
+            'requirement': 'P10-16 real window opens, presents and interacts (window smoke)',
+            'observed': P10_16_OBSERVED_A,
+            'expected': P10_16_EXPECTED,
+            'tolerance': 'exact',
+            'result': 'PASS',
+            'evidence': 'metrics/viewer.json:window_smoke',
+        },
+        {
+            'id': 'P10-17',
+            'requirement': 'P10-17 zoom range (zoom bound)',
+            'observed': P10_17_OBSERVED_A,
+            'expected': P10_17_EXPECTED,
+            'tolerance': 'exact',
+            'result': 'PASS',
+            'evidence': 'metrics/viewer.json:zoom_bound',
+        },
     ],
     'timing': {'pool': 4, 'wall_ms': 1000},
     'regen_mismatches': [],
@@ -2211,7 +2266,7 @@ REPORT_MD = '''# Scarpa design eval report (fake, for the oracle-guard self-test
 - commit: `1111111111111111111111111111111111111111` (branch `feature/fake`)
 - built binary: `C:\\build\\scarpa-phase10.exe` sha256 `0000000000000000`
 - blood: blood 0.0.23 (#5451f8f8, store vintage #ce5d0f30)
-- overall: **PASS** \u2014 2 checks, 2 passed, 0 failed, 0 NOT IMPLEMENTED, 0 waived
+- overall: **PASS** \u2014 4 checks, 4 passed, 0 failed, 0 NOT IMPLEMENTED, 0 waived
 
 ## Checks
 
@@ -2219,6 +2274,8 @@ REPORT_MD = '''# Scarpa design eval report (fake, for the oracle-guard self-test
 | --- | --- | --- | --- | --- | --- |
 | P9-14 | EV-H / P9-14 artifact byte identity | 145 of 145 committed artifacts regenerate byte-identically | every committed render, sheet and schedule byte-identical to regeneration | PASS | report.json:regen_mismatches |
 | P10-03 | P10-03 performance: p95 <= 16.7 ms | S1 p50 0.502 / p95 1.135 ms; load_to_first_frame_ms S1 2185.4 ms | S1/S4/S6 p95 <= 16.7 ms on the recorded GPU adapter | PASS | metrics/viewer.json:perf |
+| P10-16 | P10-16 real window opens, presents and interacts (window smoke) | @@P10_16_OBSERVED_A@@ | @@P10_16_EXPECTED@@ | PASS | metrics/viewer.json:window_smoke |
+| P10-17 | P10-17 zoom range (zoom bound) | @@P10_17_OBSERVED_A@@ | @@P10_17_EXPECTED@@ | PASS | metrics/viewer.json:zoom_bound |
 
 ## Captures
 
@@ -2226,6 +2283,10 @@ REPORT_MD = '''# Scarpa design eval report (fake, for the oracle-guard self-test
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | ordinary-house-sheet-a101 | docs/renders/ordinary-house-sheet-a101.svg | 2245x1587 | 1 | captures/ordinary-house-sheet-a101.png | `24ea51b4d694501b` | 163192 | 2648 |
 '''
+REPORT_MD = (REPORT_MD.replace('@@P10_16_OBSERVED_A@@', P10_16_OBSERVED_A)
+                      .replace('@@P10_17_OBSERVED_A@@', P10_17_OBSERVED_A)
+                      .replace('@@P10_16_EXPECTED@@', P10_16_EXPECTED)
+                      .replace('@@P10_17_EXPECTED@@', P10_17_EXPECTED))
 
 GUARD_STUB = '''"""fake oracle-guard used by the oracle-guard self-test (a stand-in file)"""
 
@@ -2373,16 +2434,16 @@ def mut_report_record_only(root):
 def mut_report_add_row(root):
     def mutate(doc):
         doc['checks'].append({
-            'id': 'P10-17',
-            'requirement': 'P10-17 a brand new check',
+            'id': 'P10-18',
+            'requirement': 'P10-18 a brand new check',
             'observed': 'the new check holds',
             'expected': 'the new check holds',
             'tolerance': 'exact',
             'result': 'PASS',
-            'evidence': 'metrics/viewer.json:P10-17',
+            'evidence': 'metrics/viewer.json:P10-18',
         })
-        doc['summary']['total'] = 3
-        doc['summary']['passed'] = 3
+        doc['summary']['total'] = 5
+        doc['summary']['passed'] = 5
     _edit_report_json(root, mutate)
 
 
@@ -2397,8 +2458,8 @@ def mut_report_tolerance(root):
 def mut_report_remove_row(root):
     def mutate(doc):
         doc['checks'] = [row for row in doc['checks'] if row['id'] != 'P10-03']
-        doc['summary']['total'] = 1
-        doc['summary']['passed'] = 1
+        doc['summary']['total'] = 3
+        doc['summary']['passed'] = 3
     _edit_report_json(root, mutate)
 
 
@@ -2408,6 +2469,64 @@ def mut_report_md_expected(root):
     text = text.replace('S1/S4/S6 p95 <= 16.7 ms on the recorded GPU adapter',
                         'S1/S4/S6 p95 <= 25 ms on the recorded GPU adapter')
     _write(root, path, text)
+
+
+def _edit_report_row(root, cid, apply):
+    def mutate(doc):
+        for row in doc['checks']:
+            if row['id'] == cid:
+                apply(row)
+    _edit_report_json(root, mutate)
+
+
+def _md_replace(root, pairs):
+    path = 'docs/design-eval/phase10/report.md'
+    text = _read(root, path)
+    for old, new in pairs:
+        assert text.count(old) == 1, 'report.md anchor not found once: %r' % old[:60]
+        text = text.replace(old, new)
+    _write(root, path, text)
+
+
+def mut_report_p16_volatile_counters(root):
+    """The real 60782a6 -> c829821 re-run: the P10-16 observed text differs
+    only in the volatile run counters (elapsed ms, events, painted,
+    frames_presented, distinct_colours, saturated_pct); no expectation moves."""
+    _edit_report_row(root, 'P10-16', lambda row: row.update(observed=P10_16_OBSERVED_B))
+    _md_replace(root, [(P10_16_OBSERVED_A, P10_16_OBSERVED_B)])
+
+
+def mut_report_p16_volatile_and_expected(root):
+    _edit_report_row(root, 'P10-16', lambda row: row.update(observed=P10_16_OBSERVED_B,
+                                                            expected=P10_16_EXPECTED + ' (edited)'))
+    _md_replace(root, [(P10_16_OBSERVED_A, P10_16_OBSERVED_B)])
+
+
+def mut_report_p16_volatile_and_tolerance(root):
+    _edit_report_row(root, 'P10-16', lambda row: row.update(observed=P10_16_OBSERVED_B,
+                                                            tolerance='exact, give or take'))
+    _md_replace(root, [(P10_16_OBSERVED_A, P10_16_OBSERVED_B)])
+
+
+def mut_report_p16_volatile_and_result(root):
+    _edit_report_row(root, 'P10-16', lambda row: row.update(observed=P10_16_OBSERVED_B,
+                                                            result='FAIL'))
+    _md_replace(root, [(P10_16_OBSERVED_A, P10_16_OBSERVED_B)])
+
+
+def mut_report_p16_readback_false(root):
+    _edit_report_row(root, 'P10-16', lambda row: row.update(
+        observed=P10_16_OBSERVED_B.replace('readback_ok True', 'readback_ok False')))
+
+
+def mut_report_p16_blank_false(root):
+    _edit_report_row(root, 'P10-16', lambda row: row.update(
+        observed=P10_16_OBSERVED_B.replace('blank=True', 'blank=False')))
+
+
+def mut_report_p17_volatile_counters(root):
+    _edit_report_row(root, 'P10-17', lambda row: row.update(observed=P10_17_OBSERVED_B))
+    _md_replace(root, [(P10_17_OBSERVED_A, P10_17_OBSERVED_B)])
 
 
 def mut_repin_golden(root):
@@ -2808,6 +2927,16 @@ SELF_TEST_CASES = [
         'message': 'Add a string constant', 'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
     },
     {
+        'name': 'positive: report.json/report.md P10-16 observed differs only in the volatile run counters (real 60782a6 -> c829821 pair)',
+        'mutate': mut_report_p16_volatile_counters, 'message': 'Re-run the gate: P10-16 counters moved',
+        'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
+    },
+    {
+        'name': 'positive: report.json/report.md P10-17 observed with different distinct_colours/saturated_pct and elapsed ms',
+        'mutate': mut_report_p17_volatile_counters, 'message': 'Re-run the gate: P10-17 counters moved',
+        'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
+    },
+    {
         'name': 'positive: report.json changed only in header.commit, timings and capture ms',
         'mutate': mut_report_record_only, 'message': 'Re-run the gate: new timings',
         'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
@@ -3028,6 +3157,31 @@ SELF_TEST_CASES = [
     {
         'name': 'negative: report.json check row removed',
         'mutate': mut_report_remove_row, 'message': 'Re-run the gate: one check dropped',
+        'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': 'negative: P10-16 volatile counters AND expected changed',
+        'mutate': mut_report_p16_volatile_and_expected, 'message': 'Re-run the gate: P10-16 expected edited',
+        'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': 'negative: P10-16 volatile counters AND tolerance changed',
+        'mutate': mut_report_p16_volatile_and_tolerance, 'message': 'Re-run the gate: P10-16 tolerance edited',
+        'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': 'negative: P10-16 volatile counters AND result flipped to FAIL',
+        'mutate': mut_report_p16_volatile_and_result, 'message': 'Re-run the gate: P10-16 result flipped',
+        'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': 'negative: P10-16 observed with a non-volatile change (readback_ok False)',
+        'mutate': mut_report_p16_readback_false, 'message': 'Re-run the gate: readback_ok False',
+        'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': 'negative: P10-16 observed with a non-volatile change (blank=False)',
+        'mutate': mut_report_p16_blank_false, 'message': 'Re-run the gate: blank False',
         'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
     },
     {

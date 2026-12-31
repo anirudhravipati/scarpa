@@ -168,6 +168,21 @@ milliseconds and the other record fields are ignored. A report whose record
 fields changed and whose expectation fields did not is reported as an addition,
 because it moved no expectation.
 
+Besides the declared timing figures, `observed`/`evidence` text also masks the
+observed-only volatile run counters of the real-window (P10-16) and zoom-range
+(P10-17) captures — `events`, `painted`, `posted`, `frames_presented`, `skips`,
+`distinct_colours`, `majority_pct`, `saturated_pct` — through the guard's own
+declared list `VOLATILE_OBSERVED_MASKS` (applied after the comparator's timing
+masks; only the numbers in those syntactic positions are masked, the keys and
+everything else stay literal). These are run counters, never expectation
+fields: `requirement`, `expected`, `tolerance` and `result` are compared
+literally and an expectation change is still a CHANGE. So a regenerated
+report whose P10-16 observed differs only by `in 7893 ms` -> `in 7683 ms`,
+`'events': 34` -> `35`, `'painted': 20` -> `19`, `frames_presented 29` -> `28`,
+`'distinct_colours': 1537` -> `1266`, `'saturated_pct': 79.25` -> `81.73` is
+record-only and clean, while `readback_ok True` -> `False` or `blank=True` ->
+`False` is not.
+
 ## Running it
 
 The captain and the adversarial reviewer run this on every PR, and the author
@@ -208,7 +223,7 @@ python scripts/oracle-guard.py --base $mb --head $sha --pr-body pr-body.md
 
 `python scripts/oracle-guard.py --self-test` builds throwaway git
 repositories under the system temp directory (never inside this checkout) and
-runs the same classifier on synthetic commits: 73 cases, positive and
+runs the same classifier on synthetic commits: 80 cases, positive and
 negative, and it exits 0 only when every case agrees. The captured output of
 the last run is in [oracle-guard-selftest.txt](oracle-guard-selftest.txt).
 
@@ -247,7 +262,9 @@ the last run is in [oracle-guard-selftest.txt](oracle-guard-selftest.txt).
   expression side (a fresh assignment's right-hand side, a fresh def's
   defaults and a fresh class's bases) is restricted to literals and plain
   names, so it cannot run code at import; the added body itself is still read
-  by eye. The reviewer reads the diff.
+  by eye. The arguments of a new stage-table row (a module-level list literal,
+  evaluated at import) and of a new check row are not expression-checked; the
+  reviewer reads the added row.
 - **A re-written history.** Two diffs of the same branch can hide what was
   there before. Do not force-push a branch under review; compare the recorded
   head.
