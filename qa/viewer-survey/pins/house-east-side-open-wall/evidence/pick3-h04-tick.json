@@ -1,0 +1,12 @@
+{
+  "schema": "scarpa.view.pick/1",
+  "x_px": 350,
+  "y_px": 214,
+  "window_x_px": 350,
+  "window_y_px": 270,
+  "hover_item": null,
+  "hover_source": "none",
+  "gpu_item_index": 0,
+  "hover_agree": false,
+  "cpu": null
+}

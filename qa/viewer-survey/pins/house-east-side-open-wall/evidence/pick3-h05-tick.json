@@ -1,0 +1,12 @@
+{
+  "schema": "scarpa.view.pick/1",
+  "x_px": 330,
+  "y_px": 164,
+  "window_x_px": 330,
+  "window_y_px": 220,
+  "hover_item": "slab-upper/s0/top/gen/surface-face/concrete/0/415",
+  "hover_source": "gpu-async",
+  "gpu_item_index": 327,
+  "hover_agree": false,
+  "cpu": { "item_id": "slab-upper/s0/top/gen/surface-face/concrete/0/418", "entity_id": "slab-upper", "face_group": "Top", "material_id": "concrete", "world_m": [10.648, 2.157, 3.000] }
+}

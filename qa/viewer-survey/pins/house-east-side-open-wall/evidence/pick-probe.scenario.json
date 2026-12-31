@@ -1,0 +1,19 @@
+﻿{
+  "schema": "scarpa.view.scenario/1",
+  "name": "house-teal-pick",
+  "frame_ms": 16,
+  "frame_budget": 60,
+  "steps": [
+    { "op": "tick", "frames": 2, "id": "h00-open", "observe": ["state"] },
+    { "op": "event", "kind": "pointer_move", "x_px": 325, "y_px": 215, "id": "h01-move" },
+    { "op": "tick", "frames": 2, "id": "h01-tick", "observe": ["pick"] },
+    { "op": "event", "kind": "pointer_move", "x_px": 360, "y_px": 230, "id": "h02-move" },
+    { "op": "tick", "frames": 2, "id": "h02-tick", "observe": ["pick"] },
+    { "op": "event", "kind": "pointer_move", "x_px": 355, "y_px": 200, "id": "h03-move" },
+    { "op": "tick", "frames": 2, "id": "h03-tick", "observe": ["pick"] },
+    { "op": "event", "kind": "pointer_move", "x_px": 350, "y_px": 270, "id": "h04-move" },
+    { "op": "tick", "frames": 2, "id": "h04-tick", "observe": ["pick"] },
+    { "op": "event", "kind": "pointer_move", "x_px": 330, "y_px": 220, "id": "h05-move" },
+    { "op": "tick", "frames": 2, "id": "h05-tick", "observe": ["pick"] }
+  ]
+}
