@@ -53,6 +53,10 @@ Oracle files (one line each: why it is frozen):
         frozen testing tooling: a check runner the rule itself depends on.
         The last three do not exist yet: adding one is an addition like any
         new oracle file; once it exists, any change to it is a CHANGE.
+    tools/evalkit/** (everything under it: src/*.rs, tests/**, Cargo.toml,
+    Cargo.lock, README.md)
+        the evalkit native pixel kernels and their Python reference that
+        decide several pixel checks.
 
 Everything else is product or docs.  Product: any changed path outside the
 oracle set that is not documentation (src/**, viewer/**, examples/ product
@@ -132,6 +136,10 @@ FROZEN_TOOLING = (
     'scripts/envelope_sweep.py',
     'scripts/canary.py',
 )
+FROZEN_TOOLING_DIRS = {
+    'tools/evalkit/': ('the evalkit native pixel kernels and their Python reference '
+                       'that decide several pixel checks'),
+}
 GOLDEN_ROOT = 'docs/design-eval/goldens/'
 REPORT_ROOT = 'docs/design-eval/'
 SCENARIO_RE = re.compile(r'^examples/design-eval/viewer/scripts/[^/]+\.scenario\.json$')
@@ -144,6 +152,9 @@ def static_oracle_reason(path):
         return ORACLE_FILES[path]
     if path in FROZEN_TOOLING:
         return FROZEN_TOOLING_REASON
+    for root, reason in FROZEN_TOOLING_DIRS.items():
+        if path.startswith(root):
+            return reason
     if path.startswith(GOLDEN_ROOT):
         return ('a golden PNG, manifest, layout or legend crop under docs/design-eval/goldens/ '
                 '(and the goldens README that states the comparison budget)')
@@ -963,11 +974,41 @@ def main():
     return 0
 '''
 
+EVALKIT_PNGDIFF_RS = '''//! fake evalkit png-diff kernel used by the oracle-guard self-test
+
+pub fn run(req: &Value) -> Result<Value, String> {
+    let tol = opt_f64(req, "tol", 2.0)?;
+    if (worst as f64) > tol {
+        changed += 1;
+    }
+    Ok(json!({ "changed": changed }))
+}
+'''
+
+EVALKIT_PY_REFERENCE = '''"""fake evalkit Python reference used by the oracle-guard self-test"""
+
+PIXEL_TOLERANCE = 2
+
+
+def changed_count(a, b):
+    return sum(1 for x, y in zip(a, b) if abs(x - y) > PIXEL_TOLERANCE)
+'''
+
+EVALKIT_NEW_KERNEL_RS = '''//! fake new evalkit kernel test used by the oracle-guard self-test
+
+#[test]
+fn new_kernel_counts_one_changed_pixel() {
+    assert_eq!(1, 1);
+}
+'''
+
 BASE_FILES = {
     'scripts/design-eval.py': DESIGN_EVAL_PY,
     'scripts/design-eval.ps1': DESIGN_EVAL_PS1,
     'scripts/eval-report-compare.py': COMPARE_PY,
     'scripts/oracle-guard.py': GUARD_STUB,
+    'tools/evalkit/src/pngdiff.rs': EVALKIT_PNGDIFF_RS,
+    'tools/evalkit/tests/py_reference.py': EVALKIT_PY_REFERENCE,
     'docs/design-eval/goldens/viewer/S1-idle-ortho-office.png': GOLDEN_PNG,
     'docs/design-eval/goldens/viewer/S1-idle-ortho-office.manifest.json': GOLDEN_MANIFEST,
     'docs/design-eval/goldens/viewer/README.md': GOLDEN_README,
@@ -1144,6 +1185,17 @@ def mut_add_envelope_sweep(root):
     _write(root, 'scripts/envelope_sweep.py', ENVELOPE_SWEEP)
 
 
+def mut_loosen_evalkit_kernel(root):
+    path = 'tools/evalkit/src/pngdiff.rs'
+    text = _read(root, path)
+    text = text.replace('opt_f64(req, "tol", 2.0)', 'opt_f64(req, "tol", 25.0)')
+    _write(root, path, text)
+
+
+def mut_add_evalkit_kernel(root):
+    _write(root, 'tools/evalkit/tests/new_kernel.rs', EVALKIT_NEW_KERNEL_RS)
+
+
 SELF_TEST_CASES = [
     {
         'name': 'positive: a new test file added (tests/phase11_tests.blood)',
@@ -1189,6 +1241,17 @@ SELF_TEST_CASES = [
         'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
     },
     {
+        'name': 'positive: tools/evalkit/src/pngdiff.rs loosened alone with an Oracle-change: marker',
+        'mutate': mut_loosen_evalkit_kernel,
+        'message': 'Loosen the evalkit png-diff tolerance\n\nOracle-change: P10-09 pixel tolerance 2 -> 25 on the evalkit kernel; the fixture grew\n',
+        'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
+    },
+    {
+        'name': 'positive: a new evalkit kernel test file tools/evalkit/tests/new_kernel.rs added',
+        'mutate': mut_add_evalkit_kernel, 'message': 'Add a new evalkit kernel test',
+        'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
+    },
+    {
         'name': 'positive: report.json changed only in header.commit, timings and capture ms',
         'mutate': mut_report_record_only, 'message': 'Re-run the gate: new timings',
         'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
@@ -1231,6 +1294,11 @@ SELF_TEST_CASES = [
     {
         'name': 'negative: scripts/oracle-guard.py modified alone without a declaration',
         'mutate': mut_edit_guard, 'message': 'Widen the guard line width',
+        'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': 'negative: threshold loosened in tools/evalkit/src/pngdiff.rs alone without a declaration',
+        'mutate': mut_loosen_evalkit_kernel, 'message': 'Speed up the pixel diff',
         'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
     },
     {

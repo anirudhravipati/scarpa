@@ -28,6 +28,7 @@ git diff and says whether the diff touched the oracle.
 | `examples/design-eval/viewer/*.json` | the viewer state fixtures S1..S14, E1, E2, B1, B2, L1 and `manifest.json` |
 | `tests/**/*.blood`, `tests/**/fixtures/**` | the native test expectations and their fixtures |
 | `scripts/oracle-guard.py`, `scripts/mutation-catalogue.py`, `scripts/envelope_sweep.py`, `scripts/canary.py` | frozen testing tooling: a check runner the rule itself depends on |
+| `tools/evalkit/**` (everything under it: `src/*.rs`, `tests/**`, `Cargo.toml`, `Cargo.lock`, `README.md`) | the evalkit native pixel kernels and their Python reference that decide several pixel checks |
 
 Everything else is product or docs. Product is any changed path outside the
 oracle set that is not documentation: `src/**`, `viewer/**`, the `examples/`
@@ -148,7 +149,7 @@ python scripts/oracle-guard.py --base $mb --head $sha --pr-body pr-body.md
 
 `python scripts/oracle-guard.py --self-test` builds throwaway git
 repositories under the system temp directory (never inside this checkout) and
-runs the same classifier on synthetic commits: 22 cases, positive and
+runs the same classifier on synthetic commits: 25 cases, positive and
 negative, and it exits 0 only when every case agrees. The captured output of
 the last run is in [oracle-guard-selftest.txt](oracle-guard-selftest.txt).
 
@@ -171,6 +172,12 @@ the last run is in [oracle-guard-selftest.txt](oracle-guard-selftest.txt).
   the guard can still weaken it: the reviewer reads that diff by eye, and the
   guard never proves its own strength. A new frozen tool path that does not
   exist yet is an addition when first added.
+- **Inline Rust test expectations under `viewer/src/` and `src/`.** Files such
+  as `viewer/src/camera.rs` (2 tests) and `viewer/src/instancing.rs` (4 tests)
+  carry `#[test]` expectations inside product source. Those files are product
+  paths, so an edited `#[test]` assertion in the same diff as product code is
+  not flagged: the guard cannot tell a test assertion from product code in a
+  Rust source file. The reviewer reads those diffs.
 - **A re-written history.** Two diffs of the same branch can hide what was
   there before. Do not force-push a branch under review; compare the recorded
   head.
