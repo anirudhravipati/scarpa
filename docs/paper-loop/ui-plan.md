@@ -88,13 +88,20 @@ agent/proposal/register surfaces the paper loop needs.
   240 mm — Enter to confirm · Esc to cancel"); no modal dialogs for ordinary work; one kept
   dialog only when a decision has a wide blast radius (e.g. quit with unsaved changes).
 
-## Visual system (Operate mode, restrained)
+## Visual system (Operate mode, restrained; themes chosen from OpenCode)
 
-- **Two neutrals + one accent.** Dark AutoCAD-like chrome (title bar, ribbon, palettes) and a
-  dark model-space field; paper space/layout is a white sheet with a subtle shadow. Light theme
-  later as a token swap. Tokens: canvas, chrome, panel, ink, muted, keyline, accent, selection
-  (`#2F7FD1` hover / `#8E2A1E` selected tints with outline), proposed `#7C3AED`, error/warning
-  semantic colours.
+- **Dark theme: Tokyonight** (OpenCode theme `tokyonight`): neutral `#1a1b26`, ink `#c0caf5`,
+  primary `#7aa2f7`, accent `#ff9e64`, success `#9ece6a`, warning `#e0af68`, error `#f7768e`,
+  info `#7dcfff`; surfaces from the Tokyonight steps (`#1e2030`, `#222436`, `#292e42`,
+  `#3b4261`); model-space canvas `#1a1b26`, grid `#292e42`.
+- **Light theme: Catppuccin** (OpenCode theme `catppuccin`): neutral `#eff1f5`, ink `#4c4f69`,
+  primary `#7287fd`, accent `#d20f39`, success `#40a02b`, warning `#df8e1d`, error `#d20f39`,
+  info `#04a5e5`; surfaces from Latte (`#e6e9ef`, `#dce0e8`, `#ccd0da`, `#bcc0cc`); paper sheet
+  `#fbfaf7`.
+- Fixed semantic identities across themes: `PROPOSED` = dashed `#7C3AED` ghost (never issued
+  style); window marquee blue solid (`#2F7FD1` dark / `#2e7de9` light); crossing marquee green
+  dashed; selection uses primary tint + outline; focus ring primary. Full token table in
+  `DESIGN.md`.
 - **Type**: IBM Plex Sans 400/500/600/700 for drawing annotation and UI; IBM Plex Mono
   400/500/600 for command line/coordinates; Noto Sans Math and lazy Noto Sans CJK fallback; all
   OFL 1.1, licence texts beside the font files. Fixed rem scale, 11–13 px chrome text,
@@ -108,13 +115,15 @@ agent/proposal/register surfaces the paper loop needs.
 
 - **Blood** owns the document model, exact geometry, command registry/envelope, register,
   persistence (`.scarpa` binary), render-to-SVG/PDF/DXF and the eval harness.
-- **Rust** owns the application shell and pixels: native desktop window (winit + wgpu), the 2D
-  plan viewport (retained tiled display list, analytic-coverage AA lines from the render
-  experiment, GPU path for interactive frames), input/command-line widget, palettes, dialogs,
-  Error Inbox, sensor/relay, fonts. No web/JS stack: Blood + Rust only. A native Rust UI shell
-  (e.g. egui-style immediate UI drawn over the viewport, or a Blood-driven layout + Rust painter
-  as the old viewer did) is chosen by a short spike in the first UI slice; the viewport is a
-  Rust-owned canvas either way.
+- **Rust, gpui (Zed Industries)** owns the application shell: native desktop window, ribbon,
+  command line/text input (DirectWrite/IME/clipboard/shortcuts on Windows), palettes, Error
+  Inbox, menus, Accessibility via AccessKit/UI Automation, and the 2D plan viewport as a custom
+  gpui `Element`/canvas (retained tiled display list, analytic-coverage AA lines from the render
+  experiment). gpui is pre-1.0 (active, Apache-2.0, separate `zed-industries/gpui` repo; Windows
+  uses Win32 + DirectWrite + GPU; runs macOS/Windows/Linux/FreeBSD/web). A short gpui spike
+  (`docs/research/gpui.md`, `loop/experiments/gpui-spike`) validates a custom-drawn 2D canvas,
+  pointer/keyboard input, text field and frame time before UI-0 is committed to it. No web/JS
+  stack: Blood + Rust only.
 - The shell speaks to Blood through the typed command envelope (`scarpa.command/1`) and change
   records; long-lived session keeps history/undo in memory; files stay `.scarpa`.
 - Model space at true size + sheets/viewports (decision 9) is a schema/architecture step before
@@ -123,18 +132,20 @@ agent/proposal/register surfaces the paper loop needs.
 
 ## Phases
 
-- **UI-0 — shell, viewport, command line (first usable core).** Window anatomy, ribbon
-  Home/View/Output, drawing area (Rust rasteriser from the experiment) with pan/zoom/cursor
-  readout, command line with AutoCAD aliases/prompts/history/autocomplete, status bar with
-  working toggles, Properties/Layers panels, open/save, plot to SVG/PDF, Error Inbox shell,
-  Proposals panel shell, register chip. Commands via envelope; agent can call everything the
-  shell calls.
-- **UI-1 — drawing and editing, true-size + sheets.** Line/Polyline/Arc/Circle/Rectangle/Text
-  with dynamic input, preview and snaps; Move/Copy/Rotate/Trim/Extend/Offset/Erase with grips
-  and selection (window/crossing/Shift-add, selection cycling); undo/redo named edits; layer
-  create/edit; polar tracking + object snapping tracking; model-space at true size + Layout
-  tabs/viewports at scale; Error Inbox full behaviour; agent proposal accept/reject/edit with
-  ghost geometry; alias table as per decision 6.
+- **UI-0 — shell, viewport, command line, drawing tools (first usable slice; drawing tools
+  included per principal).** gpui shell with window anatomy, ribbon Home/View/Output, drawing
+  area (2D plan viewport) with pan/zoom/cursor readout; command line with AutoCAD aliases/
+  prompts/history/autocomplete; status bar with working toggles; Properties/Layers panels;
+  open/save; plot to SVG/PDF; Error Inbox shell; Proposals panel shell; register chip; **and the
+  drawing tools**: Line/Polyline/Arc/Circle/Rectangle/Text with dynamic input, ghost preview and
+  snaps; Move/Copy/Rotate/Trim/Extend/Offset/Erase with grips and selection
+  (window/crossing/Shift-add, selection cycling); undo/redo named edits; layer create/edit;
+  polar tracking + object snap tracking. Commands via `scarpa.command/1`; agent can call
+  everything the shell calls.
+- **UI-1 — true-size model space + sheets, agent proposals.** Model-space at true size + Layout
+  tabs/viewports at scale (decision 9, schema bump), Error Inbox full behaviour, agent
+  proposal accept/reject/edit with ghost geometry, block/attribute scaffolding, annotation
+  scale, first-run/Start tab.
 - **UI-2 — documentation depth.** Dimensions (linear/aligned/angular/radial, associative),
   leaders, text/mtext styles with the chosen fonts, hatches with boundary edit, blocks/
   attributes, xrefs (attach/reload) and image/PDF underlays with clipping/tracing, multi-sheet
@@ -143,15 +154,28 @@ agent/proposal/register surfaces the paper loop needs.
   palette, workspace save, light theme, accessibility audit (WCAG 2.2 AA), keyboard-only flows,
   localization-ready strings, usability tests.
 
-## Open UI choices for the principal
+## Principal's UI choices (decided)
 
-1. **Default look:** AutoCAD-dark chrome + dark model field + white paper sheets (recommended),
-   or the light paper-like prototype look? (Token swap later makes either cheap.)
-2. **Shell tech:** native Rust UI shell chosen by spike (recommended for Blood + Rust only), or
-   a web/React chrome (would add a JS stack contrary to the Blood + Rust rule).
-3. **First UI slice scope:** shell + viewport + command line + open/save/plot + Error Inbox
-   shell first (recommended), or drawing tools with it? (The command slice already adds the
-   drawing commands, so UI-0 can wire them quickly.)
+1. **Colour schemes:** not default AutoCAD grey; chosen from OpenCode themes — dark =
+   **Tokyonight**, light = **Catppuccin** (see `DESIGN.md`).
+2. **Shell technology:** native Rust **gpui** from Zed Industries (with a short spike first).
+3. **First UI slice:** includes the **drawing tools** (not shell-only).
+4. **Examples:** six authored nominal plan studies in the manner of Carlo Scarpa, Frank Lloyd
+   Wright, Louis Kahn, Le Corbusier, Alvar Aalto and Jørn Utzon, shipped in the app as examples
+   (original studies — not reproductions of copyrighted drawings, labelled nominal/not a survey).
+
+## Example plans — architect studies
+
+`examples/architects/` will hold six original, authored **nominal plan studies** (one per
+architect) in the `.scarpa` plan format plus rendered SVGs and a README with register lines:
+*"nominal study in the manner of <name> — original authored geometry, not a survey, not the
+architect's drawing, not the real building."* No copyrighted plan is copied or traced; each
+study demonstrates that architect's plan logic with our own dimensions and a short "what the
+plan does" note (e.g. Scarpa's jointed threshold and water court; Wright's cruciform hearth and
+textile-block grid; Kahn's served/servant thick-wall square; Le Corbusier's free plan on
+pilotis with ramp and roof terrace; Aalto's fan/courtyard and curved hall; Utzon's additive
+courtyard/houses or shell lobes). They serve as ready test drawings and as the visual fixture
+for the first UI slice.
 
 ## Before writing UI code (Impeccable protocol)
 
