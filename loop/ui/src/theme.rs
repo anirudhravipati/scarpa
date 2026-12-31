@@ -13,6 +13,9 @@ use gpui::{Hsla, rgb};
 pub const PROPOSED_PRINT: u32 = 0x7c3aed;
 /// Fixed dark ink for high-luminance layer colours on a white paper sheet (both themes).
 pub const PAPER_INK: u32 = 0x1b222a;
+/// Darker violet for PROPOSED ghosts drawn on a white paper sheet (≥3:1 on both sheets).
+/// Print/SVG keeps `PROPOSED_PRINT` (#7C3AED); the dark model screen uses `proposed_ink`.
+pub const PROPOSED_PAPER: u32 = 0x5b21b6;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ThemeMode {
@@ -67,8 +70,10 @@ pub struct Theme {
     pub paper_sheet: u32,
     /// Print/SVG PROPOSED purple (`#7C3AED`).
     pub proposed: u32,
-    /// Screen stroke/swatch for PROPOSED ghosts (≥3:1 on canvas and panels).
+    /// Screen stroke/swatch for PROPOSED ghosts on the model canvas (≥3:1 on canvas and panels).
     pub proposed_ink: u32,
+    /// PROPOSED ghost stroke on a white paper sheet (`#5B21B6`, ≥3:1 on both sheet colours).
+    pub proposed_paper: u32,
     /// Selection outline/halo/grips drawn on a white paper sheet (≥3:1 on paper).
     pub paper_select: u32,
     /// Hover tint drawn on a white paper sheet.
@@ -101,6 +106,7 @@ impl Theme {
         paper_sheet: 0xf7f7f2,
         proposed: PROPOSED_PRINT,
         proposed_ink: 0xa78bfa,
+        proposed_paper: PROPOSED_PAPER,
         paper_select: 0x2f5fd0,
         paper_hover: 0x0b6e8a,
         marquee_window: 0x2f7fd1,
@@ -129,6 +135,7 @@ impl Theme {
         paper_sheet: 0xfbfaf7,
         proposed: PROPOSED_PRINT,
         proposed_ink: PROPOSED_PRINT,
+        proposed_paper: PROPOSED_PAPER,
         paper_select: 0x2f5fd0,
         paper_hover: 0x0b6e8a,
         marquee_window: 0x2e7de9,
@@ -242,6 +249,8 @@ mod tests {
         assert_eq!(l.proposed_ink, 0x7c3aed);
         assert_eq!(d.proposed, 0x7c3aed);
         assert_eq!(d.proposed_ink, 0xa78bfa);
+        assert_eq!(d.proposed_paper, 0x5b21b6);
+        assert_eq!(l.proposed_paper, 0x5b21b6);
         assert_eq!(l.paper_sheet, 0xfbfaf7);
         assert_eq!(PAPER_INK, 0x1b222a);
     }
@@ -275,6 +284,12 @@ mod tests {
                 let r = contrast_ratio(theme.proposed_ink, bg);
                 assert!(r >= 3.0, "{:?} proposed ghost on {name} = {r:.2}", theme.mode);
             }
+            // On a white paper sheet the ghost uses the darker paper violet (not dark #A78BFA).
+            let rp = contrast_ratio(theme.proposed_paper, theme.paper_sheet);
+            assert!(rp >= 4.5, "{:?} proposed ghost on paper = {rp:.2}", theme.mode);
+            assert_eq!(theme.proposed_paper, 0x5b21b6, "paper proposed token");
+            // Regression guard: the dark screen token would be <3:1 on paper, so paper must not use it.
+            assert!(contrast_ratio(d.proposed_ink, d.paper_sheet) < 3.0, "dark screen violet must not be reused on paper");
         }
         // Selection on a white paper sheet clears 3:1 in both themes.
         for theme in [d, l] {

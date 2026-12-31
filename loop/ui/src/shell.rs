@@ -564,9 +564,8 @@ fn focus_items(shell: &Shell) -> Vec<FocusItem> {
     let mut v: Vec<FocusItem> = Vec::new();
     if let Some(p) = &shell.pending_confirm {
         v.push(fitem("confirm-discard", format!("Discard edits and {}", p.action.verb()), FocusKey::ConfirmDiscard));
-        if shell.doc_path.is_some() {
-            v.push(fitem("confirm-save", "Save, then continue", FocusKey::SaveThenPending));
-        }
+        let save_label = if shell.doc_path.is_some() { "Save, then continue" } else { "Save As, then continue" };
+        v.push(fitem("confirm-save", save_label, FocusKey::SaveThenPending));
         v.push(fitem("confirm-cancel", "Cancel unsaved-changes prompt", FocusKey::CancelPending));
         v.push(fitem("command-line", "Command line", FocusKey::CommandLine));
         return v;
@@ -586,8 +585,15 @@ fn focus_items(shell: &Shell) -> Vec<FocusItem> {
         fitem("qat-open", "Open", FocusKey::Open),
         fitem("qat-save", "Save", FocusKey::Save),
         fitem("qat-plot", "Plot", FocusKey::Plot),
-        fitem("qat-undo", "Undo", FocusKey::Undo),
-        fitem("qat-redo", "Redo", FocusKey::Redo),
+    ]);
+    // Disabled Undo/Redo are not focusable (ui_btn draws no ring when disabled).
+    if !shell.undo_stack.is_empty() {
+        v.push(fitem("qat-undo", "Undo", FocusKey::Undo));
+    }
+    if !shell.redo_stack.is_empty() {
+        v.push(fitem("qat-redo", "Redo", FocusKey::Redo));
+    }
+    v.extend([
         fitem("title-theme", "Theme switch", FocusKey::Theme),
         fitem("title-register", "Register chip", FocusKey::Register),
     ]);
@@ -620,7 +626,10 @@ fn focus_items(shell: &Shell) -> Vec<FocusItem> {
             v.push(fitem("inbox-f-warn", "Error Inbox filter: Warnings", FocusKey::InboxFilter(InboxFilter::Warnings)));
             v.push(fitem("inbox-clear", "Error Inbox: Clear all", FocusKey::InboxClear));
             for e in &shell.inbox {
-                v.push(fitem(format!("inbox-row-{}", e.seq), format!("Error Inbox item #{}: {}", e.seq, e.message), FocusKey::InboxRow(e.seq)));
+                // Only rows whose affected ids exist in the plan are actionable/focusable.
+                if e.affected.iter().any(|id| shell.plan.entity(id).is_some()) {
+                    v.push(fitem(format!("inbox-row-{}", e.seq), format!("Error Inbox item #{}: {}", e.seq, e.message), FocusKey::InboxRow(e.seq)));
+                }
                 v.push(fitem(format!("inbox-ack-{}", e.seq), format!("Acknowledge Error Inbox item #{}", e.seq), FocusKey::InboxAck(e.seq)));
             }
         }
@@ -665,6 +674,9 @@ impl Shell {
             CommandEvent::Submitted(raw) => shell.on_submit(raw.clone(), cx),
             CommandEvent::Cancelled => shell.on_cancel(cx),
             CommandEvent::ToggleHistory => {
+                if shell.pending_blocks("opening command history", cx) {
+                    return;
+                }
                 shell.history_open = !shell.history_open;
                 shell.refresh(cx);
             }
@@ -777,8 +789,33 @@ impl Shell {
         }
         if let Some(path) = opts.open_path {
             self.open_plan_path(&path, cx);
+            if !self.has_valid_working() {
+                // Startup OPEN failed: never leave an unbacked "clean" document. Preserve the
+                // OPEN error row and fall back to a validated blank plan.
+                let startup_errors = std::mem::take(&mut self.inbox);
+                self.echo("OPEN failed at startup — creating a safe blank A3 plan fallback.", Tone::Error);
+                self.new_blank(cx);
+                if self.has_valid_working() {
+                    let mut combined = startup_errors;
+                    combined.append(&mut self.inbox);
+                    self.inbox = combined;
+                    self.echo("Fallback blank plan is ready and backed by a valid working copy.", Tone::Info);
+                } else {
+                    self.inbox = startup_errors;
+                }
+            }
         } else {
             self.new_blank(cx);
+        }
+        if !self.has_valid_working() {
+            // The core could not create a blank fallback either. Never claim this is clean;
+            // SAVE is guarded and refuses to touch any destination until a valid plan exists.
+            self.dirty = true;
+            self.report_error(
+                "startup",
+                "no valid working plan could be created — SAVE is blocked until the core is available and a blank plan or edit succeeds",
+                vec![],
+            );
         }
         self.boot_open_ms = t0.elapsed().as_millis() as u64;
         println!("scarpa-ui: boot + plan load {} ms (catalog {} entries, core {})", self.boot_open_ms, self.catalog_entries, self.core.exe.display());
@@ -805,6 +842,14 @@ impl Shell {
             .as_ref()
             .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
             .unwrap_or_else(|| format!("{}.scarpa", self.plan.name))
+    }
+
+    /// True when the shell is backed by a non-empty SCMB working copy that matches the
+    /// on-disk working file. An unbacked fallback document must never look clean/saveable.
+    fn has_valid_working(&self) -> bool {
+        self.working_bytes.len() >= 4
+            && &self.working_bytes[..4] == b"SCMB"
+            && fs::metadata(&self.work_plan).map(|m| m.len() as usize == self.working_bytes.len()).unwrap_or(false)
     }
 
     fn swap_working(&mut self, bytes: Vec<u8>) -> Result<(), String> {
@@ -947,6 +992,7 @@ impl Shell {
         self.kb_focus = None;
         self.cycle_picker = None;
         self.marquee = None;
+        self.pan_drag = None;
         self.active_tool = None;
         self.register_popup = false;
         self.echo(
@@ -975,6 +1021,7 @@ impl Shell {
     }
 
     fn cancel_pending(&mut self, cx: &mut Context<Self>) {
+        self.kb_focus = None;
         if let Some(p) = self.pending_confirm.take() {
             self.echo(format!("{} cancelled — current plan and edits kept.", p.action.verb()), Tone::Normal);
             self.refresh(cx);
@@ -985,6 +1032,8 @@ impl Shell {
     /// inside the NEW/OPEN routines; QUIT marks the close as forced so the window closes.
     fn confirm_pending(&mut self, cx: &mut Context<Self>) {
         let Some(p) = self.pending_confirm.take() else { return };
+        // The confirm-strip focus ring must not linger on an unrelated control afterwards.
+        self.kb_focus = None;
         match p.action {
             PendingAction::New => self.new_blank(cx),
             PendingAction::Open(path) => self.open_plan_path(&path, cx),
@@ -999,16 +1048,33 @@ impl Shell {
         }
     }
 
+    /// Save first, then continue the pending NEW/OPEN/QUIT action. With an existing doc
+    /// path this saves synchronously; without one it opens Save As and continues once the
+    /// chosen path has been saved (cancelling the dialog leaves the prompt cleanly pending).
     fn save_then_pending(&mut self, cx: &mut Context<Self>) {
         let Some(doc) = self.doc_path.clone() else {
-            // No saved path yet: ask for one; the pending prompt stays until a path exists.
-            self.echo("SAVE: choose a path first (Save As…), then confirm or press Discard.", Tone::Info);
-            self.ui_save_as_dialog(cx);
+            self.echo("SAVE: choose a path in Save As — the pending action continues after a successful save.", Tone::Info);
+            self.ui_save_as_dialog_then(cx, true);
             return;
         };
         self.save_to(&doc, cx);
         if !self.dirty && self.pending_confirm.is_some() {
             self.confirm_pending(cx);
+        }
+    }
+
+    /// While the unsaved-changes strip is up, every non-confirm action is refused with a
+    /// plain reminder instead of running against a document that is about to be discarded.
+    fn pending_blocks(&mut self, what: &str, cx: &mut Context<Self>) -> bool {
+        if self.pending_confirm.is_some() {
+            self.echo(
+                format!("Unsaved changes prompt is open — use Y/N, Esc, or the Save / Discard / Cancel controls before {what}."),
+                Tone::Normal,
+            );
+            self.refresh(cx);
+            true
+        } else {
+            false
         }
     }
 
@@ -1295,7 +1361,7 @@ impl Shell {
                 _ => {}
             }
             let first = upper.split_whitespace().next().unwrap_or("");
-            let allowed = matches!(commands::resolve(first).map(|c| c.name), Some("SAVE") | Some("HELP"));
+            let allowed = matches!(commands::resolve(first).map(|c| c.name), Some("SAVE"));
             if !allowed {
                 self.echo(
                     format!("Unsaved changes: {} will discard them — type Y to discard, N or Esc to cancel, or SAVE first.", p.action.verb()),
@@ -1457,6 +1523,9 @@ impl Shell {
     }
 
     fn do_undo(&mut self, cx: &mut Context<Self>) {
+        if self.pending_blocks("undoing", cx) {
+            return;
+        }
         let Some(prev) = self.undo_stack.pop() else {
             self.echo("UNDO: nothing to undo.", Tone::Normal);
             self.refresh(cx);
@@ -1490,6 +1559,9 @@ impl Shell {
     }
 
     fn do_redo(&mut self, cx: &mut Context<Self>) {
+        if self.pending_blocks("redoing", cx) {
+            return;
+        }
         let Some(next) = self.redo_stack.pop() else {
             self.echo("REDO: nothing to redo.", Tone::Normal);
             self.refresh(cx);
@@ -1524,12 +1596,43 @@ impl Shell {
 
     fn save_to(&mut self, path: &Path, cx: &mut Context<Self>) {
         let bytes = self.working_bytes.clone();
+        // Guard: never write 0 bytes or unvalidated bytes over an existing destination.
+        if bytes.len() < 4 || &bytes[..4] != b"SCMB" {
+            self.report_error(
+                "SAVE",
+                format!(
+                    "cannot save: no valid working plan is loaded ({} bytes) — nothing was written; {} left intact",
+                    bytes.len(),
+                    path.display()
+                ),
+                vec![],
+            );
+            self.refresh(cx);
+            return;
+        }
+        // Validate the exact bytes that would be written, using the core on a temp candidate.
+        let _ = self.core.ensure_work_dir();
+        let candidate = self.core.work_dir.join(format!("save-validate-{}.scarpa", temp_counter()));
+        let validation: Result<(), String> = (|| {
+            fs::write(&candidate, &bytes).map_err(|e| format!("cannot stage save validation: {e}"))?;
+            self.validate_plan_at(&candidate).map(|_| ())
+        })();
+        let _ = fs::remove_file(&candidate);
+        if let Err(e) = validation {
+            self.report_error(
+                "SAVE",
+                format!("cannot save: working plan failed validation ({e}) — nothing was written; {} left intact", path.display()),
+                vec![],
+            );
+            self.refresh(cx);
+            return;
+        }
         match atomic_write_bytes(path, &bytes) {
             Ok(()) => {
                 self.doc_path = Some(path.to_path_buf());
                 self.clean_bytes = bytes;
                 self.dirty = false;
-                self.echo(format!("SAVE: {} ({} bytes, atomic replace)", path.display(), self.clean_bytes.len()), Tone::Success);
+                self.echo(format!("SAVE: {} ({} bytes, validated + atomic replace)", path.display(), self.clean_bytes.len()), Tone::Success);
             }
             Err(e) => {
                 // Failure leaves the existing destination untouched and the plan dirty.
@@ -2545,10 +2648,19 @@ impl Shell {
                 self.echo("PROPERTIES: palette opened — select an entity to inspect its fields.", Tone::Info);
             }
             "SAVE" => {
+                let pending = self.pending_confirm.is_some();
                 if rest.is_empty() {
-                    self.ui_save(cx);
+                    if pending {
+                        self.save_then_pending(cx);
+                    } else {
+                        self.ui_save(cx);
+                    }
                 } else {
                     self.save_to(Path::new(rest.trim_matches('"')), cx);
+                    // Typed SAVE while an unsaved prompt is open saves first, then continues it.
+                    if pending && !self.dirty && self.pending_confirm.is_some() {
+                        self.confirm_pending(cx);
+                    }
                 }
             }
             "OPEN" => {
@@ -3404,6 +3516,9 @@ impl Shell {
     }
 
     fn ui_toggle(&mut self, kind: ToggleKind, cx: &mut Context<Self>) {
+        if self.pending_blocks("changing drafting toggles", cx) {
+            return;
+        }
         let want = !self.toggle_value(kind);
         self.set_toggle(kind, want);
         self.echo(format!("{}: {}", toggle_name(kind), if want { "on" } else { "off" }), Tone::Info);
@@ -3446,6 +3561,12 @@ impl Shell {
     }
 
     fn ui_save_as_dialog(&mut self, cx: &mut Context<Self>) {
+        self.ui_save_as_dialog_then(cx, false);
+    }
+
+    /// Save As; when `continue_pending` is true and the save succeeds, immediately apply
+    /// the pending unsaved-changes action. Cancelling or failing leaves the strip pending.
+    fn ui_save_as_dialog_then(&mut self, cx: &mut Context<Self>, continue_pending: bool) {
         let dir = self
             .doc_path
             .as_ref()
@@ -3461,9 +3582,23 @@ impl Shell {
         cx.spawn(async move |this: gpui::WeakEntity<Shell>, cx: &mut AsyncApp| {
             match rx.await {
                 Ok(Ok(Some(path))) => {
-                    let _ = this.update(cx, |this, cx| this.save_to(&path, cx));
+                    let _ = this.update(cx, |this, cx| {
+                        this.save_to(&path, cx);
+                        if continue_pending && !this.dirty && this.pending_confirm.is_some() {
+                            this.confirm_pending(cx);
+                        }
+                    });
                 }
-                Ok(Ok(None)) => {}
+                Ok(Ok(None)) => {
+                    if continue_pending {
+                        let _ = this.update(cx, |this, cx| {
+                            if this.pending_confirm.is_some() {
+                                this.echo("SAVE: Save As cancelled — unsaved-changes prompt still open.", Tone::Normal);
+                                this.refresh(cx);
+                            }
+                        });
+                    }
+                }
                 Ok(Err(e)) => {
                     let _ = this.update(cx, |this, cx| {
                         this.echo(format!("SAVE: dialog failed ({e}) — type SAVE path\\plan.scarpa instead."), Tone::Error);
@@ -3525,6 +3660,14 @@ impl Shell {
     }
 
     fn on_ui(&mut self, action: UiAction, cx: &mut Context<Self>) {
+        // While the unsaved-changes strip is up, ONLY its three actions may run. Every QAT,
+        // ribbon, palette, picker and focus-ring click funnels through here.
+        if self.pending_confirm.is_some()
+            && !matches!(action, UiAction::ConfirmDiscard | UiAction::CancelPending | UiAction::SaveThenPending)
+        {
+            self.pending_blocks("using other controls", cx);
+            return;
+        }
         match action {
             UiAction::New => self.request_new(cx),
             UiAction::OpenDialog => self.ui_open_dialog(cx),
@@ -3763,6 +3906,10 @@ impl Shell {
     }
 
     fn on_mouse_move(&mut self, ev: &MouseMoveEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.pending_confirm.is_some() {
+            // The unsaved-changes strip is up: freeze viewport hover/pan/marquee until resolved.
+            return;
+        }
         self.shift_held = ev.modifiers.shift;
         let pos = ev.position;
         let Some(v) = self.viewport else {
@@ -3981,6 +4128,9 @@ impl Shell {
     }
 
     fn on_scroll(&mut self, ev: &ScrollEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.pending_confirm.is_some() {
+            return;
+        }
         let Some(v) = self.viewport else { return };
         let notches = match ev.delta {
             ScrollDelta::Lines(p) => f64::from(p.y),
@@ -4244,29 +4394,52 @@ impl Shell {
         self.do_redo(cx);
     }
     fn act_save(&mut self, _: &KeySave, _w: &mut Window, cx: &mut Context<Self>) {
-        self.ui_save(cx);
+        if self.pending_confirm.is_some() {
+            // Ctrl+S on the unsaved-changes strip = "Save, then continue".
+            self.save_then_pending(cx);
+        } else {
+            self.ui_save(cx);
+        }
     }
     fn act_open(&mut self, _: &KeyOpen, _w: &mut Window, cx: &mut Context<Self>) {
+        if self.pending_blocks("opening a file", cx) {
+            return;
+        }
         self.ui_open_dialog(cx);
     }
     fn act_new(&mut self, _: &KeyNew, _w: &mut Window, cx: &mut Context<Self>) {
+        if self.pending_blocks("starting a new plan", cx) {
+            return;
+        }
         self.request_new(cx);
     }
     fn act_plot(&mut self, _: &KeyPlot, _w: &mut Window, cx: &mut Context<Self>) {
+        if self.pending_blocks("plotting", cx) {
+            return;
+        }
         self.plot_to_svg(None, None, cx);
     }
     fn act_clean(&mut self, _: &KeyClean, _w: &mut Window, cx: &mut Context<Self>) {
+        if self.pending_blocks("toggling Clean Screen", cx) {
+            return;
+        }
         self.clean_screen = !self.clean_screen;
         self.echo(format!("CLEAN SCREEN: {}", if self.clean_screen { "on — ribbon and palettes hidden" } else { "off" }), Tone::Info);
         self.refresh(cx);
     }
     fn act_zoom_extents(&mut self, _: &KeyZoomExtents, _w: &mut Window, cx: &mut Context<Self>) {
+        if self.pending_blocks("zooming", cx) {
+            return;
+        }
         if self.fit_camera() {
             self.echo(format!("ZOOM: extents ({})", self.camera.scale_label()), Tone::Info);
         }
         self.refresh(cx);
     }
     fn act_help(&mut self, _: &KeyHelp, _w: &mut Window, cx: &mut Context<Self>) {
+        if self.pending_blocks("opening help", cx) {
+            return;
+        }
         self.echo("> HELP", Tone::Command);
         self.cmd_help("");
         self.refresh(cx);
@@ -4857,21 +5030,14 @@ fn render_confirm_strip(shell: &Shell, entity: &Entity<Shell>) -> Option<AnyElem
     let (bg, border, fg) = semantic_chip(t, t.warning);
     let verb = p.action.verb();
     let mut buttons: Vec<AnyElement> = Vec::new();
-    if shell.doc_path.is_some() {
-        buttons.push(
-            ui_btn(
-                entity,
-                t,
-                "confirm-save",
-                "Save, then continue",
-                UiAction::SaveThenPending,
-                BtnKind::SmallPrimary,
-                true,
-                Some(format!("Save {} first, then continue with {verb}", shell.doc_label())),
-            )
-            .into_any_element(),
-        );
-    }
+    let (save_label, save_aria) = if shell.doc_path.is_some() {
+        ("Save, then continue".to_string(), format!("Save {} first, then continue with {verb}", shell.doc_label()))
+    } else {
+        ("Save As, then continue".to_string(), format!("Choose a path in Save As, save, then continue with {verb}"))
+    };
+    buttons.push(
+        ui_btn(entity, t, "confirm-save", save_label, UiAction::SaveThenPending, BtnKind::SmallPrimary, true, Some(save_aria)).into_any_element(),
+    );
     buttons.push(
         ui_btn(
             entity,
@@ -5283,7 +5449,8 @@ fn palette_section(
         .px(px(6.0))
         .flex_none()
         .bg(if focused { hex_a(t.focus, 0.16) } else { hex(t.panel) })
-        .border_b(px(if focused { 2.0 } else { 1.0 }))
+        // Always 2 px so gaining focus never shifts header content by a pixel.
+        .border_b(px(2.0))
         .border_color(if focused { hex(t.focus) } else { hex(t.border) })
         .when(focused, |d| d.shadow(focus_ring(t, t.panel)))
         .cursor(CursorStyle::PointingHand)
@@ -5603,7 +5770,7 @@ fn proposals_content(shell: &Shell, entity: &Entity<Shell>, t: Theme) -> AnyElem
             .gap(px(5.0))
             .w_full()
             .child(div().mt(px(2.0)).flex_none().child(swatch(t.proposed_ink, t, 10.0)))
-            .child(div().flex_1().min_w(px(0.0)).text_size(px(10.0)).line_height(px(14.0)).text_color(hex(t.ink)).child(format!("PROPOSED = dashed purple ghost (screen {}, print #7C3AED), never issued · report: {}", hex_string(t.proposed_ink), shell.report.proposed)))
+            .child(div().flex_1().min_w(px(0.0)).text_size(px(10.0)).line_height(px(14.0)).text_color(hex(t.ink)).child(format!("PROPOSED = dashed purple ghost (model {}, paper {}, print #7C3AED), never issued · report: {}", hex_string(t.proposed_ink), hex_string(t.proposed_paper), shell.report.proposed)))
             .into_any_element(),
     );
     if proposed.is_empty() {
@@ -5721,16 +5888,15 @@ fn inbox_content(shell: &Shell, entity: &Entity<Shell>, t: Theme) -> AnyElement 
         );
         let mut msg = div()
             .id(format!("inbox-msg-{}", e.seq))
-            .role(gpui::accesskit::Role::Button)
+            .role(if clickable { gpui::accesskit::Role::Button } else { gpui::accesskit::Role::Group })
             .aria_label(row_aria)
-            .tab_stop(true)
+            .tab_stop(clickable)
             .flex()
             .flex_col()
             .gap(px(2.0))
             .w_full()
             .cursor(if clickable { CursorStyle::PointingHand } else { CursorStyle::Arrow })
-            .when(clickable, |d| d.hover(|s| s.bg(hex(t.panel_raised))))
-            .on_click(make_click(entity, UiAction::InboxRow(e.seq)))
+            .when(clickable, |d| d.hover(|s| s.bg(hex(t.panel_raised))).on_click(make_click(entity, UiAction::InboxRow(e.seq))))
             .child(
                 div()
                     .flex()
@@ -5974,7 +6140,7 @@ fn render_register_popup(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
                 .child(format!("Confirmed: {}", shell.report.confirmed))
                 .child(format!("Total: {}", shell.report.total)),
         )
-        .child(small_note(t, &format!("Not claimed: {}. PROPOSED objects are dashed purple ghosts (screen {}, print/SVG #7C3AED) and are never printed as issued. Counts refresh after every committed edit.", if reg.not_claimed.is_empty() { "—" } else { &reg.not_claimed }, hex_string(t.proposed_ink))))
+        .child(small_note(t, &format!("Not claimed: {}. PROPOSED objects are dashed purple ghosts (model {}, paper {}, print/SVG #7C3AED) and are never printed as issued. Counts refresh after every committed edit.", if reg.not_claimed.is_empty() { "—" } else { &reg.not_claimed }, hex_string(t.proposed_ink), hex_string(t.proposed_paper))))
         .into_any_element()
 }
 
@@ -7097,8 +7263,7 @@ mod tests {
         });
         assert_eq!(hits.len(), 6, "two bulged polylines + two ellipses + two splines");
         for (id, hit) in &hits {
-            assert!(hit.is_some(), "sampled point of {id} should hit an entity");
-
+            assert_eq!(hit.as_deref(), Some(id.as_str()), "sampled point of {id} should hit exactly that curve");
         }
 
         // Typed selection reaches the curve kinds; adaptive viewport flatten runs through the paint path.
@@ -7115,5 +7280,340 @@ mod tests {
         }
         assert!(shell.read_with(&vcx, |s, _| s.camera.px_per_mm) > zoom_before * 2.0);
         assert!(shell.read_with(&vcx, |s, _| s.inbox.is_empty()), "rendering curves at higher zoom produces no errors");
+    }
+
+    // --------------------------------------- review-004 regression tests ----
+
+    /// P1-4: a failed startup OPEN must fall back to a real validated blank plan, never an
+    /// unbacked "clean" shell whose SAVE writes 0 bytes over an existing file.
+    #[gpui::test]
+    async fn startup_open_failure_falls_back_to_valid_blank_and_save_is_safe(cx: &mut TestAppContext) {
+        let tmp = test_tmp("startup-fallback");
+        let missing = tmp.join("missing.scarpa");
+        let malformed = tmp.join("malformed.scarpa");
+        fs::write(&malformed, b"this is not a .scarpa plan").unwrap();
+        for (tag, bad) in [("missing", missing), ("malformed", malformed)] {
+            let (shell, mut vcx) = open_test_shell(cx, Some(bad.clone())).await;
+            let state = shell.read_with(&vcx, |s, _| {
+                (
+                    s.plan.name.clone(),
+                    s.plan.entities.len(),
+                    s.plan.layers.len(),
+                    s.current_layer.clone(),
+                    s.doc_path.clone(),
+                    s.dirty,
+                    s.working_bytes.clone(),
+                    s.clean_bytes.clone(),
+                    s.work_plan.clone(),
+                    s.inbox.iter().map(|e| (e.source.clone(), e.status.clone())).collect::<Vec<_>>(),
+                    s.undo_stack.len(),
+                    s.redo_stack.len(),
+                )
+            });
+            assert!(state.0.contains("blank"), "fallback plan should be the blank plan, got {}", state.0);
+            assert_eq!(state.1, 0, "fallback blank has no entities");
+            assert_eq!(state.2, 1, "fallback blank has layer 0");
+            assert_eq!(state.3, "0");
+            assert_eq!(state.4, None, "fallback blank has no doc_path");
+            assert!(!state.5, "fallback blank is clean because it is backed by valid bytes");
+            assert!(state.6.len() > 4 && &state.6[..4] == b"SCMB", "working_bytes must be valid non-empty SCMB");
+            assert_eq!(state.6, state.7, "clean baseline equals working bytes");
+            assert_eq!(fs::read(&state.8).unwrap(), state.6, "working file exists with the same bytes");
+            assert!(state.9.iter().any(|(src, _)| src == "OPEN"), "{tag}: startup OPEN error must stay in Inbox: {:?}", state.9);
+            assert_eq!((state.10, state.11), (0, 0), "undo/redo empty on fresh fallback");
+
+            // SAVE over an existing file must replace junk with a valid non-empty .scarpa.
+            let dest = tmp.join(format!("dest-{tag}.scarpa"));
+            fs::write(&dest, b"EXISTING-NON-SCARPA-JUNK").unwrap();
+            type_line(&mut vcx, &format!("SAVE {}", dest.display()));
+            let saved = fs::read(&dest).unwrap();
+            assert!(saved.len() > 4 && &saved[..4] == b"SCMB", "{tag}: SAVE must write a valid non-empty SCMB file");
+            assert_eq!(saved, state.6, "{tag}: saved bytes are the fallback working bytes");
+            let mut core = CoreClient::new(locate_core().unwrap());
+            core.load_catalog().unwrap();
+            let exported = core.export_plan_text(&dest).expect("saved fallback plan validates via export-json");
+            let model = PlanModel::from_json(&exported).unwrap();
+            assert_eq!(model.entities.len(), 0);
+            assert!(!shell.read_with(&vcx, |s, _| s.dirty), "{tag}: SAVE clears dirty");
+            assert_eq!(shell.read_with(&vcx, |s, _| s.doc_path.clone()), Some(dest));
+        }
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    /// P1-4 guard: save_to refuses empty or invalid working bytes and never touches an
+    /// existing destination; a valid retry still succeeds.
+    #[gpui::test]
+    async fn save_to_refuses_empty_or_invalid_working_plan_and_preserves_destination(cx: &mut TestAppContext) {
+        let (shell, mut vcx) = open_test_shell(cx, None).await;
+        let tmp = test_tmp("save-guard");
+        let dest = tmp.join("existing.scarpa");
+        fs::write(&dest, b"KEEP-THIS-DESTINATION-INTACT").unwrap();
+        let (orig_bytes, orig_clean) = shell.read_with(&vcx, |s, _| (s.working_bytes.clone(), s.clean_bytes.clone()));
+        assert!(orig_bytes.len() > 4 && &orig_bytes[..4] == b"SCMB");
+
+        // Case 1: empty working bytes (unbacked shell) must be refused, writing nothing.
+        shell.update(&mut vcx, |s, _| {
+            s.working_bytes.clear();
+            s.clean_bytes.clear();
+            s.dirty = false;
+            s.doc_path = None;
+        });
+        shell.update(&mut vcx, |s, cx| s.save_to(&dest, cx));
+        assert_eq!(fs::read(&dest).unwrap(), b"KEEP-THIS-DESTINATION-INTACT", "empty working plan must not truncate destination");
+        let (src, msg) = shell.read_with(&vcx, |s, _| s.inbox.last().map(|e| (e.source.clone(), e.message.clone())).unwrap());
+        assert_eq!(src, "SAVE");
+        assert!(msg.contains("no valid working plan"), "{msg}");
+        assert_eq!(shell.read_with(&vcx, |s, _| (s.doc_path.clone(), s.dirty)), (None, false));
+
+        // Case 2: bytes with the SCMB magic but invalid contents must fail validation before write.
+        shell.update(&mut vcx, |s, _| {
+            s.working_bytes = b"SCMB-not-a-real-encoded-plan".to_vec();
+            s.clean_bytes = s.working_bytes.clone();
+            s.dirty = false;
+            s.doc_path = None;
+        });
+        shell.update(&mut vcx, |s, cx| s.save_to(&dest, cx));
+        assert_eq!(fs::read(&dest).unwrap(), b"KEEP-THIS-DESTINATION-INTACT", "invalid working plan must not replace destination");
+        let (src, msg) = shell.read_with(&vcx, |s, _| s.inbox.last().map(|e| (e.source.clone(), e.message.clone())).unwrap());
+        assert_eq!(src, "SAVE");
+        assert!(msg.contains("failed validation"), "{msg}");
+        let lingering: Vec<String> = fs::read_dir(shell.read_with(&vcx, |s, _| s.core.work_dir.clone()))
+            .map(|rd| rd.flatten().filter_map(|e| e.file_name().into_string().ok()).filter(|n| n.starts_with("save-validate-")).collect())
+            .unwrap_or_default();
+        assert!(lingering.is_empty(), "save validation candidate must be cleaned up: {lingering:?}");
+        assert!(lingering_temps(&tmp).is_empty());
+
+        // Case 3: restore the valid working plan; SAVE now atomically replaces the destination.
+        shell.update(&mut vcx, |s, _| {
+            s.working_bytes = orig_bytes.clone();
+            s.clean_bytes = orig_clean.clone();
+            s.dirty = false;
+            s.doc_path = None;
+        });
+        shell.update(&mut vcx, |s, cx| s.save_to(&dest, cx));
+        let saved = fs::read(&dest).unwrap();
+        assert_eq!(saved, orig_bytes);
+        assert!(saved.len() > 4 && &saved[..4] == b"SCMB");
+        assert_eq!(shell.read_with(&vcx, |s, _| (s.doc_path.clone(), s.dirty)), (Some(dest.clone()), false));
+        let mut core = CoreClient::new(locate_core().unwrap());
+        core.load_catalog().unwrap();
+        assert!(core.export_plan_text(&dest).is_ok(), "saved file validates");
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    /// P2-1: while the unsaved-changes strip is pending, every non-confirm control and
+    /// shortcut is blocked; only Cancel/Discard/Save-then-continue/Y/N/Esc work.
+    #[gpui::test]
+    async fn pending_confirm_blocks_ui_actions_shortcuts_and_stray_commands(cx: &mut TestAppContext) {
+        let (shell, mut vcx) = open_test_shell(cx, None).await;
+        let tmp = test_tmp("pending-block");
+        let mine = tmp.join("mine.scarpa");
+        type_line(&mut vcx, "CIRCLE 100,100 20"); // e1
+        type_line(&mut vcx, &format!("SAVE {}", mine.display())); // clean, doc_path deeply under tmp
+        type_line(&mut vcx, "CIRCLE 200,100 20"); // e2, dirty
+        shell.update(&mut vcx, |s, cx| {
+            s.report_error("test", "simulated failure on e1", vec![]);
+            s.refresh(cx);
+        });
+        type_line(&mut vcx, "NEW");
+        assert!(shell.read_with(&vcx, |s, _| matches!(s.pending_confirm.as_ref().map(|p| &p.action), Some(PendingAction::New))));
+
+        let snapshot = |shell: &Entity<Shell>, vcx: &VisualTestContext| -> Vec<String> {
+            shell.read_with(vcx, |s, _| {
+                vec![
+                    format!("entities={}", s.plan.entities.len()),
+                    format!("layers={}", s.plan.layers.len()),
+                    format!("dirty={}", s.dirty),
+                    format!("undo={}", s.undo_stack.len()),
+                    format!("redo={}", s.redo_stack.len()),
+                    format!("selection={:?}", s.selection),
+                    format!("theme={:?}", s.theme.mode),
+                    format!("tab={:?}", s.ribbon_tab),
+                    format!("toggles={}{}{}{}{}{}{}{}{}{}{}", s.show_grid, s.snap, s.ortho, s.polar, s.osnap, s.otrack, s.dyn_input, s.lineweights, s.sel_cycle, s.isolate_proposed, s.clean_screen),
+                    format!("view={:?}", s.view_mode),
+                    format!("palettes={}{}{}{}", s.open_properties, s.open_layers, s.open_proposals, s.open_inbox),
+                    format!("popups={}{}", s.history_open, s.register_popup),
+                    format!("inbox={}", s.inbox.len()),
+                    format!("camera={:?}", s.camera),
+                    format!("working={:?}", s.working_bytes),
+                    format!("doc={:?}", s.doc_path),
+                    format!("layer={}", s.current_layer),
+                    format!("tool={}", s.active_tool.is_some()),
+                    format!("kb_focus={:?}", s.kb_focus),
+                    format!("pending={:?}", s.pending_confirm.as_ref().map(|p| p.action.clone())),
+                ]
+            })
+        };
+        let before = snapshot(&shell, &vcx);
+        let before_bytes = shell.read_with(&vcx, |s, _| s.working_bytes.clone());
+
+        // Every QAT/ribbon/palette/tool action is blocked through on_ui (the click funnel).
+        let blocked = vec![
+            UiAction::Toggle(ToggleKind::Grid),
+            UiAction::Toggle(ToggleKind::Ortho),
+            UiAction::Toggle(ToggleKind::Osnap),
+            UiAction::Toggle(ToggleKind::Isolate),
+            UiAction::PolarStep(90.0),
+            UiAction::ThemeToggle,
+            UiAction::SetTab(RibbonTab::View),
+            UiAction::SetViewMode(ViewMode::Paper),
+            UiAction::Undo,
+            UiAction::Redo,
+            UiAction::Palette(PaletteKind::Properties),
+            UiAction::Palette(PaletteKind::Layers),
+            UiAction::Palette(PaletteKind::Proposals),
+            UiAction::Palette(PaletteKind::Inbox),
+            UiAction::SelectEntity("e1".into()),
+            UiAction::ZoomEntity("e2".into()),
+            UiAction::InboxFilter(InboxFilter::Errors),
+            UiAction::InboxRow(1),
+            UiAction::InboxAck(1),
+            UiAction::InboxClear,
+            UiAction::ZoomIn,
+            UiAction::ZoomOut,
+            UiAction::ZoomExtents,
+            UiAction::CleanToggle,
+            UiAction::CopyRegister,
+            UiAction::HistoryToggle,
+            UiAction::RegisterToggle,
+            UiAction::RunCmd("LINE"),
+            UiAction::RunCmd("MOVE"),
+            UiAction::RunCmd("ERASE"),
+            UiAction::RunCmd("LAYER"),
+            UiAction::AcceptAll,
+            UiAction::LayerCurrent("0".into()),
+            UiAction::LayerToggleVisible("0".into()),
+            UiAction::LayerToggleLocked("0".into()),
+            UiAction::Plot,
+            UiAction::Save,
+            UiAction::CyclePick("e1".into()),
+        ];
+        for action in blocked {
+            shell.update(&mut vcx, |s, cx| s.on_ui(action, cx));
+        }
+        assert_eq!(snapshot(&shell, &vcx), before, "blocked on_ui actions must not change any state");
+
+        // Keyboard shortcuts (F-keys and Ctrl combos) are blocked as well.
+        for keys in ["f8", "f7", "f9", "f10", "f3", "f11", "f12", "f1", "f2", "ctrl-z", "ctrl-e", "ctrl-0", "ctrl-p", "ctrl-n"] {
+            vcx.simulate_keystrokes(keys);
+            vcx.run_until_parked();
+        }
+        assert_eq!(snapshot(&shell, &vcx), before, "shortcuts must not change state while prompt is open");
+        assert!(!tmp.join("mine-plot.svg").exists(), "Ctrl+P must not plot while prompt is open");
+
+        // Stray typed commands (not Y/N/Esc/Enter/SAVE) are refused and change nothing.
+        for line in ["UNDO", "CIRCLE 1,1 1", "GRID OFF", "THEME LIGHT", "LAYER OFF walls", "OPEN x.scarpa", "HELP"] {
+            type_line(&mut vcx, line);
+        }
+        assert_eq!(snapshot(&shell, &vcx), before, "typed commands must not change state while prompt is open");
+        assert!(echo_tail(&shell, &vcx).contains("Unsaved changes"), "{}", echo_tail(&shell, &vcx));
+
+        // Cancel is an allowed confirm control; state stays exactly as before.
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::CancelPending, cx));
+        let after_cancel = shell.read_with(&vcx, |s, _| (s.pending_confirm.is_none(), s.plan.entities.len(), s.dirty, s.undo_stack.len(), s.kb_focus.clone(), s.inbox.len(), s.working_bytes.clone()));
+        assert_eq!(after_cancel, (true, 2, true, 2, None, 1, before_bytes), "CancelPending clears the prompt and keeps the plan");
+
+        // Confirm controls still work: new prompt, then discard via the confirm action.
+        type_line(&mut vcx, "NEW");
+        assert!(shell.read_with(&vcx, |s, _| s.pending_confirm.is_some()));
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::ConfirmDiscard, cx));
+        let after_discard = shell.read_with(&vcx, |s, _| (s.pending_confirm.is_some(), s.plan.entities.len(), s.undo_stack.len(), s.kb_focus.clone()));
+        assert_eq!(after_discard, (false, 0, 0, None), "confirmed discard creates the blank plan, clears undo and resets focus");
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    /// P2-2: "Save, then continue" with no doc path opens Save As; a chosen path saves
+    /// and immediately continues the pending action; cancelling Save As keeps the strip.
+    #[gpui::test]
+    async fn save_then_continue_without_doc_path_uses_save_as_and_continues(cx: &mut TestAppContext) {
+        let (shell, mut vcx) = open_test_shell(cx, None).await;
+        let tmp = test_tmp("save-as-continue");
+        type_line(&mut vcx, "CIRCLE 100,100 20"); // dirty, doc_path None, 1 entity
+        assert_eq!(count(&shell, &vcx), 1);
+        assert!(shell.read_with(&vcx, |s, _| s.dirty && s.doc_path.is_none()));
+
+        // Button path: SaveThenPending without a doc path -> Save As -> save -> continue NEW.
+        type_line(&mut vcx, "NEW");
+        assert!(shell.read_with(&vcx, |s, _| matches!(s.pending_confirm.as_ref().map(|p| &p.action), Some(PendingAction::New))));
+        let focus_ids = shell.read_with(&vcx, |s, _| focus_items(s).iter().map(|it| it.id.clone()).collect::<Vec<_>>());
+        assert!(focus_ids.iter().any(|id| id == "confirm-save"), "Save As, then continue must be a confirm control: {focus_ids:?}");
+        let save_path = tmp.join("from dialog.scarpa");
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::SaveThenPending, cx));
+        let sp = save_path.clone();
+        vcx.simulate_new_path_selection(move |_dir| Some(sp.clone()));
+        vcx.run_until_parked();
+        vcx.run_until_parked();
+        let saved = fs::read(&save_path).expect("Save As wrote the pending plan");
+        assert!(saved.len() > 4 && &saved[..4] == b"SCMB");
+        let mut core = CoreClient::new(locate_core().unwrap());
+        core.load_catalog().unwrap();
+        let model = PlanModel::from_json(&core.export_plan_text(&save_path).unwrap()).unwrap();
+        assert_eq!(model.entities.len(), 1, "saved copy holds the circle before NEW");
+        let after = shell.read_with(&vcx, |s, _| (s.pending_confirm.is_some(), s.plan.entities.len(), s.doc_path.clone(), s.dirty, s.undo_stack.len(), s.kb_focus.clone()));
+        assert_eq!(after, (false, 0, None, false, 0, None), "Save As success continued the pending NEW and reset focus");
+
+        // Typed SAVE without a doc path while pending behaves the same way.
+        type_line(&mut vcx, "CIRCLE 120,120 25");
+        assert_eq!(count(&shell, &vcx), 1);
+        type_line(&mut vcx, "NEW");
+        assert!(shell.read_with(&vcx, |s, _| s.pending_confirm.is_some()));
+        let save_path2 = tmp.join("typed save.scarpa");
+        vcx.simulate_input("SAVE");
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        let sp2 = save_path2.clone();
+        vcx.simulate_new_path_selection(move |_dir| Some(sp2.clone()));
+        vcx.run_until_parked();
+        vcx.run_until_parked();
+        let saved2 = fs::read(&save_path2).expect("typed SAVE chose a path and wrote the plan");
+        assert!(saved2.len() > 4 && &saved2[..4] == b"SCMB");
+        let model2 = PlanModel::from_json(&core.export_plan_text(&save_path2).unwrap()).unwrap();
+        assert_eq!(model2.entities.len(), 1);
+        let after2 = shell.read_with(&vcx, |s, _| (s.pending_confirm.is_some(), s.plan.entities.len(), s.doc_path.clone(), s.dirty));
+        assert_eq!(after2, (false, 0, None, false), "typed SAVE continued the pending NEW");
+
+        // Ctrl+S with an existing doc path while pending = Save, then continue (synchronous).
+        type_line(&mut vcx, "CIRCLE 160,160 20");
+        let ctrl_path = tmp.join("ctrl-s.scarpa");
+        type_line(&mut vcx, &format!("SAVE {}", ctrl_path.display()));
+        type_line(&mut vcx, "CIRCLE 180,160 20");
+        assert_eq!(count(&shell, &vcx), 2);
+        type_line(&mut vcx, "NEW");
+        assert!(shell.read_with(&vcx, |s, _| s.pending_confirm.is_some()));
+        vcx.simulate_keystrokes("ctrl-s");
+        vcx.run_until_parked();
+        let ctrl_model = PlanModel::from_json(&core.export_plan_text(&ctrl_path).unwrap()).unwrap();
+        assert_eq!(ctrl_model.entities.len(), 2, "Ctrl+S saved both circles before continuing");
+        assert_eq!(shell.read_with(&vcx, |s, _| (s.pending_confirm.is_some(), s.plan.entities.len(), s.dirty)), (false, 0, false));
+
+        // Cancelling Save As leaves the strip pending and the document intact (no stale UI).
+        type_line(&mut vcx, "CIRCLE 140,140 20");
+        assert_eq!(count(&shell, &vcx), 1);
+        type_line(&mut vcx, "NEW");
+        let before_cancel = snapshot_pending_state(&shell, &vcx);
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::SaveThenPending, cx));
+        vcx.simulate_new_path_selection(|_dir| None);
+        vcx.run_until_parked();
+        vcx.run_until_parked();
+        assert_eq!(snapshot_pending_state(&shell, &vcx), before_cancel, "cancelled Save As must keep the pending prompt and plan intact");
+        assert!(shell.read_with(&vcx, |s, _| matches!(s.pending_confirm.as_ref().map(|p| &p.action), Some(PendingAction::New))));
+        let prompt = shell.read_with(&vcx, |s, app| s.command.read(app).prompt.clone());
+        assert!(prompt.contains("Unsaved changes"), "prompt remains truthful after cancelled Save As: {prompt}");
+        type_line(&mut vcx, "N");
+        assert!(shell.read_with(&vcx, |s, _| s.pending_confirm.is_none() && s.plan.entities.len() == 1 && s.dirty));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    fn snapshot_pending_state(shell: &Entity<Shell>, vcx: &VisualTestContext) -> (usize, bool, Option<PathBuf>, bool, Option<PendingAction>, usize) {
+        shell.read_with(vcx, |s, _| {
+            (
+                s.plan.entities.len(),
+                s.dirty,
+                s.doc_path.clone(),
+                s.kb_focus.is_some(),
+                s.pending_confirm.as_ref().map(|p| p.action.clone()),
+                s.undo_stack.len(),
+            )
+        })
     }
 }

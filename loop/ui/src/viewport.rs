@@ -512,8 +512,10 @@ pub fn paint_plan(window: &mut Window, bounds: Bounds<Pixels>, input: &PaintInpu
     let iso = input.isolate_proposed;
     // On a white paper sheet the dark theme's sky-blue primary is only 2.3:1; use the
     // dedicated dark paper selection/hover inks (both ≥3:1 on paper) in both themes.
-    let sel_rgb = if input.on_paper { theme.paper_select } else { theme.primary };
-    let hover_rgb = if input.on_paper { theme.paper_hover } else { theme.info };
+    // On the model canvas, light-theme selection uses the contrast-corrected focus violet
+    // (dark focus == primary, so dark model rendering is unchanged).
+    let sel_rgb = if input.on_paper { theme.paper_select } else { theme.focus };
+    let hover_rgb = if input.on_paper || !theme.is_dark() { theme.paper_hover } else { theme.info };
     let sel_color = hex(sel_rgb);
     let hover_color = hex(hover_rgb);
 
@@ -539,7 +541,7 @@ pub fn paint_plan(window: &mut Window, bounds: Bounds<Pixels>, input: &PaintInpu
             DrawMode::Hover => hover_color,
             DrawMode::Normal => {
                 if proposed {
-                    hex(theme.proposed_ink)
+                    hex(if input.on_paper { theme.proposed_paper } else { theme.proposed_ink })
                 } else {
                     layer_display_color(layer.map(|l| l.color).unwrap_or(theme.drawing_ink), theme, input.on_paper)
                 }

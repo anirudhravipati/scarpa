@@ -46,10 +46,12 @@ Derived surface tokens (same families; Tokyonight steps from OpenCode TUI theme
 | error | `#f7768e` | `#d20f39` |
 | info | `#7dcfff` | `#04a5e5` |
 | paper sheet (layout/plot) | `#fb:faf7`-like white — use `#f7f7f2` sheet on dark | `#fbfaf7` |
-| proposed ghost (screen ≥3:1; print/SVG stays `#7C3AED`) | `#A78BFA` dashed | `#7C3AED` dashed |
+| proposed ghost (model screen ≥3:1; print/SVG stays `#7C3AED`) | `#A78BFA` dashed | `#7C3AED` dashed |
+| proposed ghost on paper sheet (both themes, ≥4.5:1) | `#5B21B6` dashed | `#5B21B6` dashed |
 | focus ring / active underline (≥3:1) | `#7AA2F7` | `#4E5FD6` |
 | paper-sheet ink (both themes, fixed) | `#1B222A` | `#1B222A` |
-| on-paper selection / hover | `#2F5FD0` / `#0B6E8A` | `#2F5FD0` / `#0B6E8A` |
+| on-paper selection / hover (both themes) | `#2F5FD0` / `#0B6E8A` | `#2F5FD0` / `#0B6E8A` |
+| model-space selection / hover (light uses focus/hover for contrast) | primary `#7AA2F7` / accent | `#4E5FD6` / `#0B6E8A` |
 | window marquee (select) | `#2F7FD1` solid | `#2e7de9` solid |
 | crossing marquee | `#3f9d4a` dashed | `#40a02b` dashed |
 

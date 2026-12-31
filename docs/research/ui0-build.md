@@ -1,9 +1,12 @@
 # UI-0 build report — `scarpa-ui` (native gpui shell + drawing tools)
 
-Date: 2026-12-31 (Review 003 follow-up applied). Scope: UI-0 in `loop/ui/` wired to the Blood core
-through `build/scarpa-loop.exe`, following `docs/paper-loop/ui-plan.md`, `DESIGN.md`, `PRODUCT.md`,
-`docs/research/gpui.md` and the findings in `docs/paper-loop/reviews/review-003-ui0-and-flatten.md`.
-Only `loop/ui/` and this report were changed. No oracle or product-code check was touched.
+Date: 2026-12-31 (Review 003 follow-up in commit `4279029`; Review 004 follow-up applied). Scope:
+UI-0 in `loop/ui/` wired to the Blood core through `build/scarpa-loop.exe`, following
+`docs/paper-loop/ui-plan.md`, `DESIGN.md`, `PRODUCT.md`, `docs/research/gpui.md` and the findings in
+`docs/paper-loop/reviews/review-003-ui0-and-flatten.md` and
+`docs/paper-loop/reviews/review-004-ui0-fixes.md`. `DESIGN.md` was updated with the contrast-corrected
+tokens in commit `4279029`; this Review 004 follow-up changed only `loop/ui/` and this report. No
+oracle or product-code check was touched.
 
 **Skills:** `impeccable` and `emil-design-eng` were loaded and followed for this work.
 `impeccable context` was run at the start of UI-0 and `reference/craft-floor.md` and
@@ -52,7 +55,7 @@ lineweights.*
 # dev
 cargo run --offline --manifest-path loop\ui\Cargo.toml -- examples\architects\scarpa-jointed-threshold.scarpa
 
-# release binary (built here: 14,275,072 bytes)
+# release binary (built here: 14,287,872 bytes)
 & "$env:CARGO_TARGET_DIR\release\scarpa-ui.exe" examples\architects\scarpa-jointed-threshold.scarpa
 
 # curves fixture
@@ -115,17 +118,53 @@ root package added; builds run `--offline`. Capture helpers used for evidence li
   `OPEN`, QAT Open dialog result, shortcut) and the window-close hook (`allow_close` wired in
   `main.rs` via `Window::on_window_should_close`) check `dirty`. Clean plans act immediately. Dirty
   plans show a static inline confirmation strip (UNSAVED chip, plain message naming the action,
-  `Save, then continue` when a doc path exists, `Discard edits & <action>`, `Cancel (Esc)` and a
+  `Save, then continue` / `Save As, then continue`, `Discard edits & <action>`, `Cancel (Esc)` and a
   prompt reading `Unsaved changes ▸ <action> will discard them [Y discard · N/Esc cancel · or SAVE
   first]:`). Only an explicit `Y`/button applies the pending action; `N`/Esc/`Cancel` keeps the plan,
-  undo/redo, selection, doc path and dirty flag; other commands and viewport clicks are blocked while
-  the prompt is open (`SAVE`/`HELP` remain available). Undo/redo clear only in the confirmed
-  NEW/OPEN routines. QUIT confirmation sets `force_close` and calls `cx.quit()` so the close hook
-  allows the second close. Tests: `dirty_new_open_quit_require_confirmation_and_clean_plans_do_not_prompt`
-  (clean NEW/OPEN no prompt; dirty NEW/OPEN cancel via Esc/N, blocking while pending, confirm via Y,
-  undo cleared only after confirmation, Save & continue, quit guard clean=true/dirty=false + pending
-  Quit + cancel). Real-window check: posted `WM_CLOSE` on a dirty plan kept the process alive with
-  the `Discard edits & QUIT` strip; posting `Y` + Enter exited 0.
+  undo/redo, selection, doc path and dirty flag. Undo/redo clear only in the confirmed NEW/OPEN
+  routines. QUIT confirmation sets `force_close` and calls `cx.quit()` so the close hook allows the
+  second close. Tests: `dirty_new_open_quit_require_confirmation_and_clean_plans_do_not_prompt`
+  (clean NEW/OPEN no prompt; dirty NEW/OPEN cancel via Esc/N, confirm via Y, undo cleared only after
+  confirmation, Save & continue, quit guard clean=true/dirty=false + pending Quit + cancel).
+  Real-window check: posted `WM_CLOSE` on a dirty plan kept the process alive with the
+  `Discard edits & QUIT` strip; posting `Y` + Enter exited 0.
+- **Review 004 P2-1 — the pending strip now blocks every non-confirm action.** `on_ui` rejects
+  everything except `ConfirmDiscard` / `CancelPending` / `SaveThenPending`; `ui_toggle` (F3/F7–F12
+  and status/QAT toggles), `do_undo`/`do_redo` (Ctrl+Z/Y and QAT), all `act_*` shortcuts save for
+  Ctrl+S (F1 help, Ctrl+O, Ctrl+N, Ctrl+P plot, Ctrl+E zoom, Ctrl+0 Clean Screen, F2 history),
+  scroll/move/pan/marquee/click viewport handlers, and typed commands are refused with a plain
+  reminder. `HELP` is blocked too while pending; allowed input is `Y` / `N` / Esc / buttons, Enter
+  on the confirm controls, and `SAVE` / Ctrl+S (save-then-continue). Focus ring is reset on
+  confirm/cancel. Test: `pending_confirm_blocks_ui_actions_shortcuts_and_stray_commands` (drives
+  dozens of `on_ui` actions, F/Ctrl shortcuts, wheel/plot side-effect check, stray typed commands,
+  then Cancel/Discard still work).
+- **Review 004 P1-4 (new blocking regression) — startup failure never leaves an unbacked empty
+  working copy; SAVE is guarded and validated.** `boot` now checks `has_valid_working()` (non-empty
+  `SCMB...` bytes matching the on-disk working file) after opening the startup path; on failure it
+  preserves the `OPEN` Inbox row, echoes the fallback, and calls `new_blank` so the shell starts on a
+  validated blank plan with real `working_bytes`/`clean_bytes`/working file. If blank creation also
+  fails (core unavailable) the shell is marked dirty and `startup` is logged; it never looks clean.
+  `save_to` refuses empty/non-SCMB working bytes with a typed `SAVE` error before touching any
+  destination, then writes the exact bytes to a temp candidate and runs `export-json` + JSON parse +
+  `report` validation through the core before the atomic replace; validation or replace failure
+  leaves the old destination intact and deletes the candidate. Tests:
+  `startup_open_failure_falls_back_to_valid_blank_and_save_is_safe` (missing + malformed startup
+  files → blank plan, valid working bytes/file, OPEN error retained, SAVE over junk produces a
+  validated non-empty `.scarpa`) and
+  `save_to_refuses_empty_or_invalid_working_plan_and_preserves_destination` (empty bytes and
+  SCMB-magic garbage refused without changing the existing destination; valid retry succeeds).
+- **Review 004 P2-2 — Save-then-continue without a doc path now actually continues.** The confirm
+  strip always offers `Save As, then continue` when `doc_path` is `None` (and `Save, then continue`
+  otherwise), plus the focus-ring order includes it. `save_then_pending` opens
+  `ui_save_as_dialog_then(continue_pending = true)`; on a chosen path `save_to` runs and, if the
+  plan became clean, `confirm_pending` immediately applies the original NEW/OPEN/QUIT. Cancelling
+  Save As or a save failure leaves the strip pending, still truthful because the plan is still
+  dirty/unsaved. Typed `SAVE` (with or without a path) and Ctrl+S while pending follow the same
+  save-then-continue path. Test:
+  `save_then_continue_without_doc_path_uses_save_as_and_continues` (button with simulated Save As
+  response → saved file has the circle and pending NEW completes; typed SAVE no-path → same;
+  Ctrl+S with existing path saves then continues; cancelled Save As keeps the prompt, plan and
+  undo intact and N cancels cleanly).
 
 ### P2 fixes closed
 
@@ -133,23 +172,30 @@ root package added; builds run `--offline`. Capture helpers used for evidence li
   `PAPER_INK = #1B222A` whenever the layer colour has less than 3:1 contrast with the sheet (instead
   of the dark theme's pale ink). On-paper selection/hover use dedicated dark inks
   (`paper_select = #2F5FD0`, `paper_hover = #0B6E8A`) instead of the sky-blue primary.
-- **Contrast-corrected tokens (documented delta from `DESIGN.md` placeholders).** All ratios are
-  asserted in `theme::tests::contrast_tokens_clear_wcag_aa_floors`:
+- **Contrast-corrected tokens (DESIGN.md updated in `4279029`; paper PROPOSED token added in
+  this follow-up).** All ratios are asserted in `theme::tests::contrast_tokens_clear_wcag_aa_floors`:
 
-  | Slot | DESIGN.md value | Implemented value | Why |
+  | Slot | `DESIGN.md` before `4279029` | Implemented value | Why |
   | --- | --- | --- | --- |
   | light `ink_muted` | `#6C6F85` | `#5C5F77` (Latte subtext1) | 4.06:1 → ≥4.5:1 on all light chrome/panel surfaces |
   | dark `ink_muted` | `#828BB8` | `#9099B2` (listed Tokyonight step) | 4.05:1 on raised panel → ≥4.5:1 everywhere |
   | focus ring / active underline (`focus`) | primary `#7287FD` light / `#7AA2F7` dark | light `#4E5FD6`, dark `#7AA2F7` | light primary was 2.6:1 on panel; new focus ≥3:1 on canvas/chrome/panel/raised |
-  | `proposed_ink` (screen stroke/swatch) | `#7C3AED` | dark `#A78BFA`, light `#7C3AED` | dark `#7C3AED` was 3.00:1 on canvas and 2.68:1 on panel; new ghost ≥3:1 on canvas/panel/raised |
-  | print/SVG PROPOSED | `#7C3AED` | unchanged (`Theme::proposed` / `PROPOSED_PRINT`) | print identity stays fixed; only screen stroke uses the lighter dark token |
+  | model-canvas `proposed_ink` | `#7C3AED` | dark `#A78BFA`, light `#7C3AED` | dark `#7C3AED` was 3.00:1 on canvas and 2.68:1 on panel; new ghost ≥3:1 on canvas/panel/raised |
+  | **paper-sheet PROPOSED (`proposed_paper`)** | (not listed) | **`#5B21B6`** both themes | dark screen `#A78BFA` on paper was 2.53:1; paper uses dark violet ≥4.5:1 on both sheet colours |
+  | print/SVG PROPOSED | `#7C3AED` | unchanged (`Theme::proposed` / `PROPOSED_PRINT`) | print identity stays fixed |
   | paper sheet ink | theme ink fallback | fixed `#1B222A` when layer contrast <3:1 on sheet | removes dark-theme 1.5:1 pale-ink-on-white bug; ≥4.5:1 on sheet |
+  | on-paper selection / hover | primary / info | `paper_select #2F5FD0` / `paper_hover #0B6E8A` | ≥3:1 on both white sheets |
 
-  `DESIGN.md` itself is outside this change's allowed files; updating its placeholder token tables
-  to these contrast-corrected values is a follow-up. PROPOSED is never colour alone: it is also
-  dashed, labelled in Properties (`PROPOSED — dashed ghost, never issued`), in the Proposals legend
-  (shows screen and print colours) and in the register popover. Selected text gets an underline
-  outline rule in addition to its colour change and grips.
+  `DESIGN.md` lines 41–52 were updated in commit `4279029` to match muted/focus/screen-proposed/
+  paper-select tokens (the previous revision of this report wrongly said DESIGN.md was still stale
+  or out of scope). The paper-sheet PROPOSED override `#5B21B6` is documented here and in the
+  Proposals legend/register popover; adding that one row to `DESIGN.md` is optional follow-up.
+  Light-theme model selection/hover now also use `theme.focus` (`#4E5FD6`) and `paper_hover`
+  (`#0B6E8A`) instead of the 2.8:1 `#7287FD`/cyan pair (dark theme unchanged: focus == primary).
+  PROPOSED is never colour alone: it is also dashed, labelled in Properties (`PROPOSED — dashed
+  ghost, never issued`), in the Proposals legend (shows model, paper and print colours) and in the
+  register popover. Selected text gets an underline outline rule in addition to its colour change
+  and grips.
 - **Grip cap is real.** `viewport.rs` paints `display_grips(e)` (≤24 handles; raw `grips()` still
   exposes every control point) and skips entities on hidden layers. Tests:
   `model::tests::dense_entity_grips_are_capped_for_display` plus viewport code.
@@ -166,13 +212,18 @@ root package added; builds run `--offline`. Capture helpers used for evidence li
 - **Focus ring geometry.** Button focus rings are now a 2 px full-strength `theme.focus` ring with a
   2 px visual offset, drawn with two stacked zero-blur `BoxShadow` spreads (outer ring spread 4,
   inner parent-surface spread 2) so focus never changes layout; Tabs keep their 2 px focus-coloured
-  underline plus tint. This replaces the earlier 2/3 px border swap.
+  underline plus tint. This replaces the earlier 2/3 px border swap. Palette headers always reserve
+  their 2 px bottom rule (focus only changes colour/tint/shadow, so there is no 1 px shift). The
+  custom focus order now omits disabled Undo/Redo (disabled controls are not focusable), and
+  `cancel_pending`/`confirm_pending` reset `kb_focus` so Enter on a strip button never leaves a
+  clamped ring on an unrelated control (Review 004 P2-5).
 - **Accessibility roles/names (best effort).** Viewport wrapper: `Role::Canvas` with an
   `aria_label` summarising space, entity/confirmed/proposed/selected counts and pointer help, plus
   `aria_description`. Command line: outer wrapper is `Role::TextInput` with an `aria_label`
   containing the current prompt, `aria_value` (typed text) and `aria_placeholder`. Error Inbox rows:
-  outer `Role::Group` + row focus ring, inner clickable row `Role::Button` + full
-  `aria_label` + `tab_stop(true)`; Ack buttons are normal buttons. Selection-cycling rows:
+  outer `Role::Group` + row focus ring; inner row is `Role::Button` + full `aria_label` +
+  `tab_stop(true)` only when it has affected plan entities to highlight (otherwise `Role::Group`,
+  no tab stop, and it is omitted from the focus order; its Ack button remains reachable). Selection-cycling rows:
   `Role::Button`, descriptive `aria_label`, `tab_stop(true)` and focus ring. `ui_btn`: `Role::Button`,
   `aria_label`, `aria_toggled` for toggles, `tab_stop(enabled)` (disabled Undo/Redo are not tab stops
   and append "unavailable" to their accessible name). Palette headers expose `aria_expanded`. OS
@@ -317,9 +368,11 @@ validates candidates as above. `SAVE path` is atomic; `SAVE` with no path opens 
 [out.svg] [--paper WxH]` renders to a sibling temp `.svg`, then atomically replaces the output;
 default path is `<plan-stem>-plot.svg` beside an opened plan or `<name>-plot.svg` in the working
 directory for an unsaved plan. Paths with spaces are accepted unquoted for SAVE/OPEN/PLOT without
-`--paper`; quotes are stripped. Native Open / Save As dialogs are wired through
-`cx.prompt_for_paths` / `cx.prompt_for_new_path` (not exercised in headless captures; path entry is
-tested end-to-end). Unsaved changes gate NEW/OPEN/QUIT through the inline strip described above.
+`--paper`; quotes are stripped. Open / Save As dialogs are wired through `cx.prompt_for_paths` /
+`cx.prompt_for_new_path`: Save As is driven in tests with gpui's simulated path prompt (including
+save-then-continue), while real OS-native dialogs and Open-dialog selection were not exercised in
+desktop captures; typed path entry is tested end-to-end. Unsaved changes gate NEW/OPEN/QUIT through
+the inline strip described above.
 
 **Accessibility / keyboard.** Command line visibly focused by default. Tab on an **empty** line
 enters the keyboard focus ring (offset 2 px focus ring; prompt `Keyboard focus ▸ <control> [Enter
@@ -333,13 +386,13 @@ names, unsaved `UNSAVED` chip + message). No decorative motion.
 
 ## Measured (this machine, same rig as `docs/research/gpui.md`; release
 
-binary in `$env:CARGO_TARGET_DIR\release\scarpa-ui.exe`, 14,275,072 bytes)
+binary in `$env:CARGO_TARGET_DIR\release\scarpa-ui.exe`, 14,287,872 bytes)
 
 | Measure | Result |
 | --- | --- |
-| `cargo test --offline --manifest-path loop\ui\Cargo.toml` | **52 tests, all pass** in ~23–25 s (44 pure + 8 simulated-window `#[gpui::test]` suites; pure tests run in ~0.01 s) |
-| `cargo build --offline --release` | **50.7–51.3 s** per one-file edit (`lto = "thin"`, `codegen-units = 1`); cold release profile earlier in this work 67.3 s (shared target dir) |
-| Release `--smoke 600`, 3 runs, 271-entity example | boot + catalog + validation/open + report **146–150 ms**; **first frame 323–330 ms** from process start; window-open callback **370–405 ms**; exit 0, no window left |
+| `cargo test --offline --manifest-path loop\ui\Cargo.toml` | **56 tests, all pass** in ~24–25 s (44 pure + 12 simulated-window `#[gpui::test]` suites; pure tests run in ~0.01 s) |
+| `cargo build --offline --release` | **50.7–55.7 s** per one-file edit across review-003/004 follow-ups (`lto = "thin"`, `codegen-units = 1`); cold release profile earlier 67.3 s (shared target dir) |
+| Release `--smoke 600`, 3 runs, 271-entity example | boot + catalog + validation/open + report **139–147 ms**; **first frame 315–329 ms** from process start; window-open callback **365–380 ms**; exit 0, no window left |
 | Font registration | `IBM Plex Mono`, `IBM Plex Sans` reported by `all_font_names()` |
 | Curves fixture | 12 entities rendered, 4× zoom-in rendering frame cycle without errors |
 
@@ -348,20 +401,21 @@ run (deferred to UI-3), and no GPU timing hooks are claimed.
 
 ## Tests
 
-`cargo test --offline --manifest-path loop\ui\Cargo.toml` → **52 passed, 0 failed** (latest run
-~24 s).
+`cargo test --offline --manifest-path loop\ui\Cargo.toml` → **56 passed, 0 failed** (latest run
+24.6 s).
 
 Pure logic (44 tests):
 
 - `theme` (4): committed tokens + contrast floors (light/dark muted ≥4.5:1, focus ≥3:1 on
-  canvas/chrome/panel/raised, screen PROPOSED ghost ≥3:1 on canvas/panel/raised, paper selection/
-  hover ≥3:1 on sheet, high-luminance paper fallback uses fixed dark `PAPER_INK` ≥4.5:1 in both
-  themes), hex/theme parsing, ACI-7 adaptation vs true paper ink.
+  canvas/chrome/panel/raised, model PROPOSED ghost ≥3:1 on canvas/panel/raised, **paper PROPOSED
+  ghost `#5B21B6` ≥4.5:1 on both sheets and a guard that dark `#A78BFA` on paper would fail <3:1**,
+  paper selection/hover ≥3:1 on sheet, high-luminance paper fallback uses fixed dark `PAPER_INK`
+  ≥4.5:1 in both themes), hex/theme parsing, ACI-7 adaptation vs true paper ink.
 - `model` (12): export JSON parse/bounds/bad schema/unknown kind, bulge flattening, spline
   sampling/closure, hit tests incl. hidden layer + arc sweep + text, window-vs-crossing marquee,
   select by kind/layer/id, 3-point arc winding, line-line/line-circle intersections, adaptive
-  ellipse tolerance (full + partial), adaptive spline tolerance + 1024-control adaptation, capped
-  `display_grips` vs raw `grips`.
+  ellipse tolerance (full + partial), adaptive spline tolerance + 1024-control adaptation **and
+  dense accuracy on the 1024-control curve (≤1.25× tol)**, capped `display_grips` vs raw `grips`.
 - `drafting` (8): six snap kinds + hidden-layer exclusion, intersections, ortho, four polar presets,
   cursor pipeline precedence, tracking alignment, dynamic-input point forms, readout/highlight.
 - `core_link` (5): report parse, proposed/empty not-claimed report + full/compact register chips,
@@ -371,7 +425,7 @@ Pure logic (44 tests):
 - Total pure 44 (theme 4 + model 12 + drafting 8 + core_link 5 + camera 6 + commands 4 + viewport 2 +
   command_line 2 + shell atomic 1).
 
-Simulated-window `#[gpui::test]` suites (8 total, all in `shell::tests`, real `TestAppContext` +
+Simulated-window `#[gpui::test]` suites (12 total, all in `shell::tests`, real `TestAppContext` +
 `VisualTestContext`, no desktop window):
 
 1. `typed_commands_edit_through_blood_and_undo` — full typed-command regression (open 271-entity
@@ -388,7 +442,22 @@ Simulated-window `#[gpui::test]` suites (8 total, all in `shell::tests`, real `T
 6. `undo_restores_current_layer_and_dirty_baseline` — layer/current_layer and saved-baseline fix.
 7. `focus_order_reaches_palettes_inbox_rows_and_command_line` — palette header ring target, Inbox
    row/Ack keyboard activation, command-line focus item.
-8. `curves_fixture_exercises_ellipse_spline_and_bulge_paths` — committed curve fixture.
+8. `curves_fixture_exercises_ellipse_spline_and_bulge_paths` — committed curve fixture; hit-test
+   assertions now check the exact curve id for every bulged polyline/ellipse/spline.
+9. `startup_open_failure_falls_back_to_valid_blank_and_save_is_safe` — **Review 004 P1-4** (missing
+   + malformed startup OPEN → validated blank fallback with real working bytes; SAVE replaces junk
+   with a valid non-empty SCMB plan; OPEN error retained in Inbox).
+10. `save_to_refuses_empty_or_invalid_working_plan_and_preserves_destination` — **P1-4 SAVE guard**
+    (empty working bytes and SCMB-magic invalid bytes refused; existing destination preserved;
+    validation candidate cleaned; valid retry atomically replaces + validates).
+11. `pending_confirm_blocks_ui_actions_shortcuts_and_stray_commands` — **Review 004 P2-1** (39
+    `on_ui` actions, F/Ctrl shortcuts incl. Ctrl+P side-effect check, stray typed commands all
+    blocked with zero state change; Cancel and ConfirmDiscard still work and reset focus). Viewport
+    click/move/scroll/marquee/pan freeze is implemented in the handlers; only on_ui/shortcut/typed
+    paths are driven by this test.
+12. `save_then_continue_without_doc_path_uses_save_as_and_continues` — **Review 004 P2-2** (Save As,
+    then continue button without doc path; typed SAVE without doc path; Ctrl+S with doc path; cancel
+    Save As keeps the prompt truthful; saved file validated via core).
 
 Real-message evidence (scripts in `loop/ui/capture/`, plus a temporary quit script): posted
 `WM_CHAR`/`WM_KEYDOWN` sequences created 9 entities through Blood, selected by kind, produced Error
@@ -403,10 +472,12 @@ kept the process alive with the `Discard edits & QUIT` strip; confirming with `Y
 - **High-luminance Paper colour mapping** now uses fixed dark `PAPER_INK`; mid-tone layer colours
   that clear 3:1 on the sheet keep their layer colour, so Paper mode is a display proof, not a
   final plot-style mapping.
-- **Token delta in DESIGN.md.** The implementation uses contrast-corrected values (`#5C5F77` /
-  `#9099B2` muted, light focus `#4E5FD6`, dark screen `proposed_ink #A78BFA`, paper inks); `DESIGN.md`
-  still lists the lower-contrast placeholders and must be updated in a design-doc change (out of
-  scope here). Print/SVG PROPOSED remains `#7C3AED`.
+- **Token delta in DESIGN.md.** `DESIGN.md` lines 41–52 were updated in commit `4279029` with the
+  review-003 contrast tokens (light/dark muted, light focus, screen PROPOSED, paper ink/selection/
+  hover). This Review 004 follow-up adds one more screen-only override, `proposed_paper = #5B21B6`
+  for PROPOSED ghosts on a white paper sheet (dark model `#A78BFA` was 2.53:1 on paper); that row is
+  documented here and shown in the UI legend/popover, and can be added to DESIGN.md's table in a
+  design-doc edit. Print/SVG PROPOSED remains `#7C3AED`.
 - **Accessibility OS focus.** AccessKit roles/labels/state/tab-stop flags and the visual focus ring
   are in place, but real OS focus stays on the command line; Narrator/UIA focus does not follow the
   custom ring. Real Narrator/UIA and IME sessions were not run. The viewport/command-line semantics
@@ -423,8 +494,13 @@ kept the process alive with the `Discard edits & QUIT` strip; confirming with `Y
   horizontal, 90°/270° stacked glyphs, arbitrary rotations drawn horizontally. Blood remains the
   metric authority; rotated/paper-parity text is future work. Ellipse/spline preview/paint/pick uses
   adaptive flattening with documented caps (depth 12 / 4096 segments; extreme curves beyond the cap
-  are approximated for display only — exact length/page checks remain Blood's 50 µm flatten). Text
-  bbox/picking is approximate (unrotated box).
+  are approximated for display only — exact length/page checks remain Blood's 50 µm flatten). The
+  ellipse step formula gives an analytic sagitta bound; spline subdivision is a midpoint/quarter
+  flatness heuristic, not a proved convex-hull bound — tests check dense reference deviation on
+  six-control open/closed cubics and on the 1024-control test wave (≤1.25× tolerance), but a
+  pathological high-curvature 1024-control spline can still exceed the tolerance before the segment
+  cap, and per-pointer-move flattening cost on such curves was not benchmarked. Text bbox/picking is
+  approximate (unrotated box).
 - **Pan modifiers.** Middle-drag and `PAN`/`P` work; Space-drag pan is not implemented because Space
   on an empty command line is Enter/repeat and Space inside arguments must stay typeable.
 - **Drafting aids.** Running snaps are all-or-nothing behind OSNAP (no right-click settings dialog
@@ -453,12 +529,29 @@ kept the process alive with the `Discard edits & QUIT` strip; confirming with `Y
   report, persistence, or `app.errors.list` agent query. PLOT render stderr is surfaced; stderr
   warnings from import/export/report/exec are surfaced only through `exec_chain` where present.
   `Info` severity is unused. Clicking a row without an affected plan entity only echoes a note.
-- **Confirm strip / dialogs.** The unsaved-changes strip is inline and keyboard-operable (Esc/N
-  cancel, Y discard, Tab ring + Enter, buttons; Save & continue when a doc path exists). When no doc
-  path exists, Save & continue opens Save As; the async dialog path was not exercised in captures.
-  Window-close guard was exercised via posted `WM_CLOSE` on a debug build (not in automated tests);
-  `allow_close` state transitions are tested. There is no extra unsaved-changes prompt on app quit
-  after `force_close`, and smoke mode intentionally bypasses it.
+- **Confirm strip / dialogs.** The unsaved-changes strip is inline and blocks every non-confirm
+  action (see Review 004 P2-1 above). Allowed input while pending: Y discard, N/Esc cancel, Enter on
+  the focused confirm control, the strip's Cancel / Discard / Save(-As)-then-continue buttons, typed
+  `SAVE [path]`, and Ctrl+S (save-then-continue). QAT Save/Save As, File dialogs opened from other
+  controls, HELP, F-keys and Ctrl shortcuts other than Ctrl+S are blocked. Save-then-continue
+  without a doc path opens Save As and continues the pending action after a successful save;
+  cancelling Save As or a failed save leaves the prompt pending because the plan is still dirty
+  (tested with gpui's simulated path prompt). The real native Windows Save As dialog was not
+  exercised in a desktop capture. Window-close guard was exercised via posted `WM_CLOSE` on a debug
+  build (not in automated tests); `allow_close` state transitions are tested. There is no extra
+  unsaved-changes prompt on app quit after `force_close`, and smoke mode intentionally bypasses it.
+- **Boot fallback if the core cannot even create a blank plan.** Startup OPEN failure (missing,
+  malformed, corrupt) falls back to a validated blank plan and is tested. If `import-sensed` itself
+  fails (core missing/broken), the shell cannot create any valid working copy: it marks itself
+  dirty, logs a `startup` Error Inbox row and every SAVE is refused with a typed error preserving
+  the destination. That fully-unavailable-core path is covered at the save-guard level (empty
+  working bytes) rather than by an automated test with a deliberately broken core binary.
+- **File replace durability.** Windows uses `MoveFileExW(REPLACE_EXISTING | WRITE_THROUGH)` after
+  `sync_all`; it does not preserve explicit destination ACLs/attributes as `ReplaceFileW` would, and
+  a hard crash mid-write can leave a hidden `.name.tmp-<pid>-<n>` sibling (destination intact). The
+  POSIX fallback uses `rename` without a directory fsync and was not run here. SAVE re-validates the
+  exact bytes through a temp candidate before replacing, so 0-byte or malformed working data cannot
+  overwrite a destination.
 - **Status/Properties scope.** Status scale is explicitly `View 1:n`; annotation/plot scale and
   layout controls are UI-1/2. Right-click toggle settings sheets and palette dock/auto-hide/close
   (beyond collapse) are not implemented. Properties shows provenance, `DERIVED` display tags and a
@@ -468,10 +561,12 @@ kept the process alive with the `Discard edits & QUIT` strip; confirming with `Y
   DESIGN's 11–13 px / 24–32 px guidance; headings are uppercase/semibold rather than using a numeric
   letter-spacing token (gpui 0.3.0 exposes no tracking helper used here). Raising the scale and
   tracking is UI-3 polish once layout budgets are measured.
-- **Native dialogs / OS integration.** Open/Save As dialogs wired via `prompt_for_paths` /
-  `prompt_for_new_path` but untested; Copy register line uses gpui clipboard but was not verified
-  against an external reader. Native OS title bar retained (no custom chrome/drag region, no app
-  icon). No Windows toast/taskbar integration.
+- **Native dialogs / OS integration.** Open/Save As dialogs are wired via `prompt_for_paths` /
+  `prompt_for_new_path`; Save As continuation is tested with gpui's simulated path prompt, but the
+  real Windows file dialogs and Open-dialog selection were not exercised on the desktop. Copy
+  register line uses gpui clipboard but was not verified against an external reader. Native OS
+  title bar retained (no custom chrome/drag region, no app icon). No Windows toast/taskbar
+  integration.
 - **Test-gate binary dependency.** `locate_core` requires `build/scarpa-loop.exe` (or
   `SCARPA_LOOP_EXE`); `scripts/loop-test.ps1` is outside this change's allowed files, so the UI
   tests still need the Blood binary built first (clear error message if missing). No skip was added

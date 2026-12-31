@@ -1415,6 +1415,13 @@ mod tests {
         assert!(flat_many.first().unwrap().distance(many[0]) < 1e-9);
         let end = sample_spline(&many, 3, false, 8);
         assert!(flat_many.last().unwrap().distance(*end.last().unwrap()) < 1e-9);
+        // Dense accuracy on the many-control curve too (not just endpoints/adaptation).
+        let dense_many = sample_spline(&many, 3, false, 2000);
+        let mut worst_many: f64 = 0.0;
+        for p in &dense_many {
+            worst_many = worst_many.max(dist_to_polyline(*p, &flat_many));
+        }
+        assert!(worst_many <= 0.05 * 1.25, "1024-control spline worst deviation {worst_many} for tol 0.05 (segments {})", flat_many.len());
     }
 
     #[test]
