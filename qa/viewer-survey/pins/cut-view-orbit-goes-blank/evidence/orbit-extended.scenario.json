@@ -1,0 +1,30 @@
+﻿{
+  "schema": "scarpa.view.scenario/1",
+  "name": "cut-view-orbit2",
+  "description": "Viewer-tester pin #8 (main de97ffc): cut view orbit, extended. Open, legend off, orbit +90, +90, +90, then reset and tick until the transition settles; also orbit back to home (+90 more) to show the frame returns only at the cut direction.",
+  "frame_ms": 16,
+  "frame_budget": 400,
+  "steps": [
+    { "op": "tick", "frames": 2, "id": "o00-open", "observe": ["state"] },
+    { "op": "semantic", "action": "toggle_legend", "id": "o01-legend-off" },
+    { "op": "tick", "frames": 1, "id": "o01-legend-off-tick" },
+    { "op": "shot", "id": "o01-home" },
+    { "op": "semantic", "action": "orbit", "dx_px": 360.0, "dy_px": 0.0, "id": "o02-orbit-90" },
+    { "op": "tick", "frames": 1, "id": "o02-yaw180", "observe": ["state"] },
+    { "op": "shot", "id": "o02-yaw180" },
+    { "op": "semantic", "action": "orbit", "dx_px": 360.0, "dy_px": 0.0, "id": "o03-orbit-180" },
+    { "op": "tick", "frames": 1, "id": "o03-yaw270", "observe": ["state"] },
+    { "op": "shot", "id": "o03-yaw270" },
+    { "op": "semantic", "action": "orbit", "dx_px": 360.0, "dy_px": 0.0, "id": "o04-orbit-270" },
+    { "op": "tick", "frames": 1, "id": "o04-yaw360", "observe": ["state"] },
+    { "op": "shot", "id": "o04-yaw360" },
+    { "op": "semantic", "action": "orbit", "dx_px": 360.0, "dy_px": 0.0, "id": "o05-orbit-360" },
+    { "op": "tick", "frames": 1, "id": "o05-yaw450", "observe": ["state"] },
+    { "op": "shot", "id": "o05-yaw450" },
+    { "op": "semantic", "action": "orbit", "dx_px": -360.0, "dy_px": 0.0, "id": "o06-orbit-back" },
+    { "op": "tick", "frames": 1, "id": "o06-yaw360", "observe": ["state"] },
+    { "op": "semantic", "action": "reset", "id": "o07-reset" },
+    { "op": "tick", "frames": 60, "id": "o07-reset-settled", "observe": ["state"] },
+    { "op": "shot", "id": "o07-reset-settled" }
+  ]
+}
