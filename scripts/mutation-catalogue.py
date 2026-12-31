@@ -144,6 +144,7 @@ MUTATIONS = [
                   'state': 'examples/design-eval/viewer/S1-idle-ortho-office.json', 'size': '1600x1000',
                   'golden': 'docs/design-eval/goldens/viewer/S1-idle-ortho-office.png'},
         'gap': 'SURVIVED: every check captures with an explicit --size (640x400 window smoke, 1600x1000 goldens, 640x400 scripted runs), so the default window size is never exercised by any artefact.',
+        'closes': "the window-size fix PR's P10-16 default-size check closes this gap: today P10-16's --window-smoke passes an explicit `--size 640x400` (and the goldens and scripted runs their own --size), so `default_size_w()` is never exercised.",
     },
     {
         'id': 'M06',
@@ -572,7 +573,7 @@ def write_outputs(out_dir, rows, base_commit, exe_sha):
     md.append('- total measured build time: %d ms; total measured probe time: %d ms' % (
         sum(r['ms_build'] for r in rows), sum(r['ms_probe'] for r in rows)))
     md.append('')
-    md.append('Every RED row is proved by the probe named in the probe column through the check\'s own predicate: a scenario probe needs exit != 0 (the scenario\'s frozen `expect` blocks), a layout probe needs a non-empty `viewer_layout_problems(layout)` from scripts/design-eval.py, a harness-literal probe reproduces the literal assertion the harness applies to the captured layout/manifest JSON (the cited design-eval.py line), a golden probe needs the P10-09 golden budget (0.10 % pixels at tol 2, legend overlay excluded) exceeded, a comparator probe needs eval-report-compare.py exit 1. A SURVIVED row is an honest finding: no probe in this set caught the mutation and the gap is named.')
+    md.append('Every RED row is proved by the probe named in the probe column through the check\'s own predicate: a scenario probe needs exit != 0 (the scenario\'s frozen `expect` blocks), a layout probe needs a non-empty `viewer_layout_problems(layout)` from scripts/design-eval.py, a golden probe needs the P10-09 golden budget (0.10 % pixels at tol 2, legend overlay excluded) exceeded, a comparator probe needs eval-report-compare.py exit 1. The three harness-literal probes (M01, M02, M10) reproduce the harness\'s literal assertion at the cited design-eval.py line rather than calling a function from the harness: those assertions are inline literals inside the harness check loop (for example `cp[\'text\'] != \'clip: x = 6.000 m, keep negative\'` at l.4133), not called predicates, so the probe applies the same literal to the captured layout/manifest JSON. A SURVIVED row is an honest finding: no probe in this set caught the mutation and the gap is named.')
     md.append('')
     md.append('| id | mutation | file | target | probe | result | ms build | ms probe | evidence line |')
     md.append('| --- | --- | --- | --- | --- | --- | ---: | ---: | --- |')
@@ -585,8 +586,11 @@ def write_outputs(out_dir, rows, base_commit, exe_sha):
     md.append('')
     if not survived:
         md.append('None.')
+    closes = {m['id']: m['closes'] for m in MUTATIONS if m.get('closes')}
     for r in survived:
         md.append('- **%s** (%s): %s' % (r['id'], r['name'], r['evidence_line']))
+        if closes.get(r['id']):
+            md.append('- **%s** gap closure: %s' % (r['id'], closes[r['id']]))
     md.append('')
     with open(os.path.join(out_dir, 'mutation-run.md'), 'w', encoding='utf-8', newline='\n') as fh:
         fh.write('\n'.join(md))
