@@ -108,8 +108,10 @@ scarpa view --adapter-probe                                            (unchange
 
 **Initial window fit (added 2026-12-30, RQ-037 / RQ-142 — the fix for survey pin 1,
 `qa/viewer-survey` `default-window-exceeds-screen`).** In window mode the window the
-viewer opens is always fully inside the display's usable work area (the monitor's bounds
-less the taskbar and other reserved strips) on any DPI. The rules, in order:
+viewer opens is fully inside the display's usable work area (the monitor's bounds less
+the taskbar and other reserved strips) on any DPI — except when the work area itself is
+smaller than the 320x200 minimum (rule 3), where the window keeps the minimum and
+overhangs. The rules, in order:
 
 1. The wanted physical inner size is the requested logical size × the OS scale factor
    (`1600x1000` → `2000x1250` px at 125 %), snapped down to a multiple of the integer dpr
@@ -150,7 +152,10 @@ the display forced a different inner size and that a clamped fit is tight to the
 area; it runs the smoke both with `--size 640x400` and without `--size` (the default
 request 1600x1000), and each run's PNG still decodes, is non-blank and draws the model.
 Positive controls: the pre-fix numbers (outer 2018x1297 at (160, 160) on a 1920x1020 work
-area) and an uncentred window are flagged by the same predicate.
+area) and an uncentred window are flagged by the same predicate. Where the platform
+cannot report a work area (`work_area_px: null`) the host opens the window at its
+requested size and P10-19 fails rather than passing silently — it fails in the safe
+direction.
 - `--frames` and `--state` (and the `--capture-*` paths) remain capture-only: giving
   them in window/script mode is a usage error (exit 2), as today.
 - Exit codes: `0` success; `1` typed failure on stderr `scarpa view for <path>: <reason>`
