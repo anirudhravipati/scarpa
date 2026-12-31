@@ -1,4 +1,4 @@
-oracle-guard self-test: throwaway git repositories under C:\Users\ravip\AppData\Local\Temp\river-pilot-0bb64bbe\cbab78a4-0639\oracle-guard-selftest-cx5c890m
+oracle-guard self-test: throwaway git repositories under C:\Users\ravip\AppData\Local\Temp\river-pilot-0bb64bbe\cbab78a4-0639\oracle-guard-selftest-14cenh1f
   PASS  positive: a new test file added (tests/phase11_tests.blood) - exit 0, CLEAN
   PASS  positive: a new check row appended to scripts/design-eval.py - exit 0, CLEAN
   PASS  positive: docs-only commit (docs/plan.md edited) - exit 0, CLEAN
@@ -14,6 +14,9 @@ oracle-guard self-test: throwaway git repositories under C:\Users\ravip\AppData\
   PASS  positive: a new test "..." block inserted at column 0 in tests/phase10_tests.blood - exit 0, CLEAN
   PASS  positive: lines appended at the very end of scripts/design-eval.py (append-only) - exit 0, CLEAN
   PASS  positive: a new complete step object inserted in an existing scenario JSON - exit 0, CLEAN
+  PASS  positive: a genuinely new def new_helper inserted at column 0 in scripts/design-eval.py - exit 0, CLEAN
+  PASS  positive: a new top-level constant NEW_LIMIT = 5 appended to scripts/design-eval.py - exit 0, CLEAN
+  PASS  positive: a new def helpers_new inserted at column 0 in scripts/oracle-guard.py - exit 0, CLEAN
   PASS  positive: report.json changed only in header.commit, timings and capture ms - exit 0, CLEAN
   PASS  positive: report.json with a new check row appended - exit 0, CLEAN
   PASS  negative: threshold loosened 16.7 -> 25 in scripts/design-eval.py - exit 1, FLAGGED
@@ -28,9 +31,12 @@ oracle-guard self-test: throwaway git repositories under C:\Users\ravip\AppData\
   PASS  negative: a line inserted inside an existing test body in tests/phase10_tests.blood - exit 1, FLAGGED
   PASS  negative: $UpdateGoldens = $true inserted inside scripts/design-eval.ps1 - exit 1, FLAGGED
   PASS  negative: a duplicate key inserted inside an existing step object in a scenario JSON - exit 1, FLAGGED
+  PASS  negative: a second def counts_check inserted before def not_implemented in scripts/design-eval.py - exit 1, FLAGGED
+  PASS  negative: a def counts_check appended at the end of scripts/design-eval.py - exit 1, FLAGGED
+  PASS  negative: an appended counts_check = None at column 0 in scripts/design-eval.py - exit 1, FLAGGED
   PASS  negative: a mixed diff (src file + test file) with no declaration - exit 1, FLAGGED
   PASS  negative: a mixed diff (src file + threshold) with an Oracle-change: marker is still flagged - exit 1, FLAGGED
   PASS  negative: report.json check P10-03 tolerance changed - exit 1, FLAGGED
   PASS  negative: report.json check row removed - exit 1, FLAGGED
   PASS  negative: report.md Checks row expected cell changed for an existing id - exit 1, FLAGGED
-oracle-guard self-test: 34 of 34 cases agree
+oracle-guard self-test: 40 of 40 cases agree
