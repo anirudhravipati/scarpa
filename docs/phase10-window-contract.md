@@ -52,14 +52,25 @@ scarpa view --adapter-probe                                            (unchange
   to change (yaw ≥ 5°, ortho height shrank, projection `perspective`, legend
   toggled, a selection, a different canonical state hash, 0 post errors); then
   **in perspective it wheels in to the zoom-in limit (§3 Zoom)**: 16 posted
-  wheel messages at the viewport centre (each posted `WM_MOUSEWHEEL(120)`
-  arrives at the handler as three wheel lines, so about 48 notches — the limit
-  on this pose is reached well before the last message), then one more posted
-  wheel message that must leave the canonical state unchanged (the notch is
-  absorbed at the limit). The smoke requires the camera to have stopped within
+  wheel messages at the viewport centre, each preceded by a posted pointer
+  move at the same point (a `WM_MOUSEWHEEL` carries no position — the
+  translator builds the wheel event from its tracked cursor, which real OS
+  pointer moves overwrite while the mouse sits in the window; the pointer move
+  pins the anchor deterministically); each posted `WM_MOUSEWHEEL(120)`
+  arrives at the handler as three wheel lines, so about 48 notches — the pose
+  before the wheel-in is 17.00338 m, the limit at that pose is 5.422972 m, and
+  the 11th notch — posted message 4 of the 16 — reaches it), then one more
+  posted
+  wheel message that must leave the camera unchanged (the notch is
+  absorbed at the limit; the canonical state hash may change if real OS
+  pointer moves change the hover point). The smoke requires the camera to have stopped within
   1e-3 m of `zoom_in_bound` computed at runtime at the same local point, the
   effective eye not inside the Scene bounds, the distance smaller than before
-  the wheel-in, and the extra message to be a no-op; the observed values are in
+  the wheel-in, and the extra message to be a no-op; `persp_zoom_converged`
+  compares the stopped distance with `zoom_in_bound` computed at the stop
+  camera — a consistency check inside the smoke (the independent recomputation
+  of the limit in Python from the manifest bounds is harness check P10-17);
+  the observed values are in
   the summary's `interaction` object (`persp_zoom_before_m`,
   `persp_zoom_after_m`, `persp_zoom_bound_m`, `persp_zoom_converged`,
   `persp_zoom_at_bound`, `persp_zoom_eye_inside`,
@@ -130,8 +141,8 @@ Handler rules (all in Blood, `src/viewer_window.blood`):
 - **Zoom:** wheel over the viewport: `Input.Zoom { notches, x_px, y_px }` with the
   cursor in viewport coordinates, applied through `viewer_camera.zoom_at_bounded`
   (below the zoom-in limit it is exactly `zoom_at`: anchored at the cursor,
-  factor `0.9^notches`). **Zoom-in limit (RQ-037):** the eye never goes inside
-  the bounding box that encloses the model's evaluated solid geometry — the
+  factor `0.9^notches`). **Zoom-in limit (RQ-037):** the wheel never takes the
+  eye inside the bounding box that encloses the model's evaluated solid geometry — the
   Scene bounds, the same box fit-all frames — grown by 1 % of its diagonal as
   a clearance (at least 1 mm), so the near plane does not touch the geometry.
   The wheel stops when the next notch would take the eye inside that bounding
@@ -143,7 +154,8 @@ Handler rules (all in Blood, `src/viewer_window.blood`):
   cursor) to the current effective eye E, where the eye at effective distance
   t is `A + (t / D) · (E − A)`. A notch that would cross the bounding box is
   applied only as far as the face, so the eye stops on the box face (to the
-  camera's floating-point tolerance, < 1e-3 m); the next notch inward changes
+  camera's floating-point tolerance — the harness P10-17 allows 2e-3 m;
+  measured 1.9e-7 m); the next notch inward changes
   nothing and is logged `zoom_at_bound` (`notches=<n> at <vx>, <vy> absorbed at
   the zoom limit`). The event-log detail of the step that moved and stopped on
   the face says `(stopped at the zoom limit)`. Steps below the limit are the
@@ -155,7 +167,9 @@ Handler rules (all in Blood, `src/viewer_window.blood`):
   notch the other way — one notch out from the inner stop moves outward toward
   the outer limit, and one notch in from the outer stop moves inward. **Zoom-out
   limit:** the zoom range has two limits. The outer zoom-out limit is 10 times
-  the fit-all distance of the current view (`viewer_camera.zoom_fit_distance`:
+  the fit-all distance of the current view — 10 times the distance at which
+  the whole model just fits the window (the fit-all distance for the current
+  view direction and window size; `viewer_camera.zoom_fit_distance`:
   the orthographic fit height of the Scene bounds at the camera's yaw, pitch
   and the viewport, converted to the effective distance D — the same D in both
   projections); the effective eye distance may not exceed it. A wheel-out that
@@ -168,7 +182,10 @@ Handler rules (all in Blood, `src/viewer_window.blood`):
   distance, inside the range. With no bounds (empty model) zoom-out keeps the
   old absolute ceiling (1 000 000 m). On ordinary-house at 640×296, yaw 45°,
   pitch 35.26439°: D_fit 23.324253 m, outer 233.242528 m (ortho_height_m
-  193.224437 m). Fit,
+  193.224437 m). The outer limit and the ortho effective distance use the 45°
+  toggle convention, so a perspective state loaded with a different `fov_deg`
+  is compared against the 45°-equivalent scale; the inner bound is exact at
+  any fov because it uses the camera's own focal. Fit,
   reset and the projection toggle are unchanged. In orthographic projection the
   eye does not enter anything: the same limit is carried as the view height —
   `ortho_height_m` may not shrink below the height a 45° perspective view would
@@ -180,7 +197,7 @@ Handler rules (all in Blood, `src/viewer_window.blood`):
   marks, dimensions, leaders) may sit outside it. The bounding box is
   conservative: inside it there may be air (a courtyard, an L-plan, a low
   wing), so the wheel may stop in open air short of the walls — the limit says
-  the eye stays outside the bounding box, never that the eye cannot enter the
+  the wheel keeps the eye outside the bounding box, never that the eye cannot enter the
   building. It bounds the eye, and only the wheel: orbit swings the eye around
   the target at the same distance, pan carries target and eye together, and
   fit, reset, the P toggle, an injected `--state` pose, a `--script` semantic
@@ -459,7 +476,9 @@ Always written on success: `<out>/event-log.json`
 (`{schema:"scarpa.view.eventlog/1", name, building, view, steps:[{index, id, op, kind,
 action, frame, t_ms, detail, ...}]}` — deterministic: `t_ms = frame * frame_ms`, no wall
 clock; `action` names what the handler did: `zoom` for a wheel step (its detail says
-`(stopped at the zoom limit)` when the zoom-in limit stopped a step that moved),
+`(stopped at the zoom limit)` when the zoom-in limit stopped a step that moved,
+`(stopped at the zoom-out limit)` for a zoom-out step the zoom-out limit
+stopped),
 `zoom_at_bound` for a wheel notch absorbed at the zoom-in limit — the camera is
 unchanged — `zoom_at_outer_limit` for a wheel notch absorbed at the zoom-out
 limit (also unchanged), `wheel_ignored`, `orbit`, `pan`, `fit`, `reset`, `toggle_projection`,

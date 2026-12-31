@@ -2553,12 +2553,19 @@ fn smoke_pump(ws: WindowSession, scene: WindowScene, setup: FrameSetup, want_eve
 /// (step 7, RQ-037 / P10-17) the principal's zoom-in action: 16 posted wheel
 /// messages in perspective at the viewport centre (one posted
 /// WM_MOUSEWHEEL(120) arrives as three wheel lines, so about 48 notches — the
-/// zoom-in limit at this pose is reached well before the last message), then
-/// one more posted message that must leave the canonical state unchanged. The
-/// smoke asserts the camera stopped at the zoom-in limit (`zoom_in_bound` at
-/// the same local point, computed at runtime), the effective eye is not
-/// inside the Scene bounds (the bounding box of the evaluated solid
-/// geometry), and the extra message was absorbed.
+/// zoom-in limit at this pose, 5.422972 m, is reached by the 11th notch from
+/// 17.00338 m before the wheel-in), then one more posted message that must
+/// leave the camera unchanged (the notch is absorbed; the canonical state
+/// hash may change if real pointer moves change the hover point).
+/// WM_MOUSEWHEEL carries no position:
+/// the translator builds the wheel event from its tracked cursor, which real
+/// OS pointer moves overwrite when the mouse sits inside the window, so each
+/// posted wheel message is preceded by a posted pointer move at the same
+/// point — a harness robustness change only (no camera change, no assertion
+/// loosened). The smoke asserts the camera stopped at the zoom-in limit
+/// (`zoom_in_bound` at the same local point, computed at runtime), the
+/// effective eye is not inside the Scene bounds (the bounding box of the
+/// evaluated solid geometry), and the extra message left the camera unchanged.
 pub fn run_window_smoke(building_path: str, building: scarpa.model.Building, view_token: str, definition: scarpa.scene.ViewDefinition, opts: WindowOptions) -> u8 needs { std.sys.Stdio, scarpa.viewer_window.ViewerWindow } fails { std.sys.IoError } {
     let scene_attempt = try { window_scene(building, building_path, view_token, definition)? }
     let scene = match scene_attempt {
@@ -2683,10 +2690,18 @@ pub fn run_window_smoke(building_path: str, building: scarpa.model.Building, vie
     }
     let yaw_after = ws.session.camera.yaw_deg
     let pitch_after_drag = ws.session.camera.pitch_deg
-    // 3. wheel zoom in at the pointer (one notch up: the OS wheel step)
+    // 3. wheel zoom in at the pointer (one notch up: the OS wheel step).
+    //    WM_MOUSEWHEEL carries no position: the host's translator builds the
+    //    wheel event from its tracked cursor, which a real OS PointerMoved
+    //    overwrites when the physical mouse sits inside this window. Each
+    //    posted wheel message is therefore preceded by a posted pointer move
+    //    at the same point, so the cursor the translator reads is
+    //    deterministic whatever the real mouse does (a harness robustness
+    //    change only: no camera change, no assertion loosened).
     if exit_code == 0 && inter_code == 0 {
+        if ViewerWindow.input(1, cx + 72, cy, 0) == 0 { posted += 1 } else { post_errors += 1 }
         if ViewerWindow.input(4, cx + 72, cy, 120) == 0 { posted += 1 } else { post_errors += 1 }
-        let p3 = smoke_pump(ws, scene, setup, 1, 1, 30)
+        let p3 = smoke_pump(ws, scene, setup, 2, 1, 30)
         ws = p3.ws
         inter_events += p3.events
         inter_painted += p3.painted
@@ -2737,12 +2752,20 @@ pub fn run_window_smoke(building_path: str, building: scarpa.model.Building, vie
     //    wheel in at a point on the house). After step 6 the projection is
     //    perspective. One posted WM_MOUSEWHEEL(120) arrives at the handler as
     //    three wheel lines (measured: 0.9^3 per posted message), so 16 posted
-    //    messages are about 48 notches — far more than the ~14 notches it
-    //    takes to reach the limit at the viewport centre on this pose (~5.4 m
-    //    against ~21 m before). The limit itself is computed at runtime from
-    //    zoom_in_bound at the same local point the handler saw, never
-    //    hard-coded; then one more posted wheel message must leave the
-    //    canonical state unchanged (the notch is absorbed).
+    //    messages are about 48 notches — far more than the 11 notches it
+    //    takes to reach the limit at the viewport centre on this pose (the
+    //    pose before the wheel-in is 17.00338 m, after P and the one earlier
+    //    wheel message; the limit is 5.422972 m). Each posted wheel message is
+    //    preceded by a posted pointer move at the same point: WM_MOUSEWHEEL
+    //    carries no position and the translator builds the wheel event from
+    //    its tracked cursor, which real OS pointer moves overwrite while the
+    //    mouse sits inside the window — the move pins the anchor point
+    //    deterministically (harness robustness only; no assertion loosened).
+    //    The limit itself is computed at runtime from zoom_in_bound at the
+    //    same local point the handler saw, never hard-coded; then one more
+    //    posted wheel message must leave the camera unchanged (the notch is
+    //    absorbed — the no-op check compares the camera, because real OS
+    //    pointer moves can change the hover point and so the state hash).
     let persp_zoom_before_m = ws.session.camera.distance_m
     let persp_zoom_lx = std.f64.round((ws.vp_x + ws.vp_w * 0.5) * dpr_f) / dpr_f - ws.vp_x
     let persp_zoom_ly = std.f64.round((ws.vp_y + ws.vp_h * 0.5) * dpr_f) / dpr_f - ws.vp_y
@@ -2750,10 +2773,11 @@ pub fn run_window_smoke(building_path: str, building: scarpa.model.Building, vie
     while persp_zoom_group < 4 && exit_code == 0 && inter_code == 0 {
         let persp_zoom_i: u64 = 0
         while persp_zoom_i < 4 {
+            if ViewerWindow.input(1, cx, cy, 0) == 0 { posted += 1 } else { post_errors += 1 }
             if ViewerWindow.input(4, cx, cy, 120) == 0 { posted += 1 } else { post_errors += 1 }
             persp_zoom_i += 1
         }
-        let pz = smoke_pump(ws, scene, setup, 4, 1, 40)
+        let pz = smoke_pump(ws, scene, setup, 8, 1, 40)
         ws = pz.ws
         inter_events += pz.events
         inter_painted += pz.painted
@@ -2764,16 +2788,20 @@ pub fn run_window_smoke(building_path: str, building: scarpa.model.Building, vie
     let persp_zoom_bound_m = scarpa.viewer_camera.zoom_in_bound(ws.session.camera, persp_zoom_lx, persp_zoom_ly, ws.vp_w, ws.vp_h, ws.session.has_bounds, ws.session.bounds_lo, ws.session.bounds_hi)
     let persp_zoom_eye = scarpa.viewer_camera.zoom_effective_eye(ws.session.camera)
     let persp_zoom_eye_inside = persp_zoom_eye.x > ws.session.bounds_lo.x && persp_zoom_eye.x < ws.session.bounds_hi.x && persp_zoom_eye.y > ws.session.bounds_lo.y && persp_zoom_eye.y < ws.session.bounds_hi.y && persp_zoom_eye.z > ws.session.bounds_lo.z && persp_zoom_eye.z < ws.session.bounds_hi.z
-    let persp_zoom_hash = state_hash_of(ws)
+    let persp_zoom_cam_before = ws.session.camera.clone()
     if exit_code == 0 && inter_code == 0 {
+        if ViewerWindow.input(1, cx, cy, 0) == 0 { posted += 1 } else { post_errors += 1 }
         if ViewerWindow.input(4, cx, cy, 120) == 0 { posted += 1 } else { post_errors += 1 }
-        let p8 = smoke_pump(ws, scene, setup, 1, 1, 30)
+        let p8 = smoke_pump(ws, scene, setup, 2, 1, 30)
         ws = p8.ws
         inter_events += p8.events
         inter_painted += p8.painted
         inter_code = p8.code
     }
-    let persp_zoom_extra_notch_noop = state_hash_of(ws) == persp_zoom_hash
+    // The extra message is absorbed when the CAMERA is unchanged: the
+    // canonical state hash can still change if real OS pointer moves move the
+    // hover point during the pump, which says nothing about the zoom notch.
+    let persp_zoom_extra_notch_noop = ws.session.camera == persp_zoom_cam_before
     let persp_zoom_at_bound = scarpa.viewer_camera.zoom_at_bound(ws.session.camera, persp_zoom_lx, persp_zoom_ly, ws.vp_w, ws.vp_h, ws.session.has_bounds, ws.session.bounds_lo, ws.session.bounds_hi)
     let persp_zoom_converged = std.f64.abs(persp_zoom_after_m - persp_zoom_bound_m) <= 0.001
     let persp_zoom_ok = persp_zoom_after_m >= persp_zoom_bound_m - 0.001 && persp_zoom_converged && persp_zoom_at_bound && !persp_zoom_eye_inside && persp_zoom_extra_notch_noop && persp_zoom_after_m < persp_zoom_before_m
