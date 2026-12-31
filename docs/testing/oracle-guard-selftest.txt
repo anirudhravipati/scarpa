@@ -1,4 +1,4 @@
-oracle-guard self-test: throwaway git repositories under C:\Users\ravip\AppData\Local\Temp\river-pilot-0bb64bbe\cbab78a4-0639\oracle-guard-selftest-ysocfwaf
+oracle-guard self-test: throwaway git repositories under C:\Users\ravip\AppData\Local\Temp\river-pilot-0bb64bbe\cbab78a4-0639\oracle-guard-selftest-35jr4b5r
   PASS  positive: a new test file added (tests/phase11_tests.blood) - exit 0, CLEAN
   PASS  positive: a new check row appended to scripts/design-eval.py - exit 0, CLEAN
   PASS  positive: docs-only commit (docs/plan.md edited) - exit 0, CLEAN
@@ -27,6 +27,8 @@ oracle-guard self-test: throwaway git repositories under C:\Users\ravip\AppData\
   PASS  positive: COUNT: int = 3 (annotated fresh constant) appended to scripts/design-eval.py - exit 0, CLEAN
   PASS  positive: TOTAL = NEW_LIMIT + 1 (plain names) appended after a fresh NEW_LIMIT - exit 0, CLEAN
   PASS  positive: NAME = 'text' (a plain string literal) appended to scripts/design-eval.py - exit 0, CLEAN
+  PASS  positive: report.json/report.md P10-16 observed differs only in the volatile run counters (real 60782a6 -> c829821 pair) - exit 0, CLEAN
+  PASS  positive: report.json/report.md P10-17 observed with different distinct_colours/saturated_pct and elapsed ms - exit 0, CLEAN
   PASS  positive: report.json changed only in header.commit, timings and capture ms - exit 0, CLEAN
   PASS  positive: report.json with a new check row appended - exit 0, CLEAN
   PASS  negative: threshold loosened 16.7 -> 25 in scripts/design-eval.py - exit 1, FLAGGED
@@ -71,5 +73,10 @@ oracle-guard self-test: throwaway git repositories under C:\Users\ravip\AppData\
   PASS  negative: a mixed diff (src file + threshold) with an Oracle-change: marker is still flagged - exit 1, FLAGGED
   PASS  negative: report.json check P10-03 tolerance changed - exit 1, FLAGGED
   PASS  negative: report.json check row removed - exit 1, FLAGGED
+  PASS  negative: P10-16 volatile counters AND expected changed - exit 1, FLAGGED
+  PASS  negative: P10-16 volatile counters AND tolerance changed - exit 1, FLAGGED
+  PASS  negative: P10-16 volatile counters AND result flipped to FAIL - exit 1, FLAGGED
+  PASS  negative: P10-16 observed with a non-volatile change (readback_ok False) - exit 1, FLAGGED
+  PASS  negative: P10-16 observed with a non-volatile change (blank=False) - exit 1, FLAGGED
   PASS  negative: report.md Checks row expected cell changed for an existing id - exit 1, FLAGGED
-oracle-guard self-test: 73 of 73 cases agree
+oracle-guard self-test: 80 of 80 cases agree
