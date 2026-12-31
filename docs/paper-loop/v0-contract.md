@@ -32,11 +32,24 @@ For v0 the plan is a 1:1 paper-space plan (the sheet is the world); model-space 
 ```
 
 Notes:
+- Plan geometry is NOT required to lie inside the paper page: coordinates must lie in the
+  bounded domain ±1e15 µm; the paper is the plot page (out-of-page geometry is clipped by the
+  plot, not rejected by the model). An explicit `render --paper WxH` override validates that all
+  geometry fits the override page and refuses typed with no output otherwise.
+- Plan name, layer names and entity ids are ASCII tokens (letters, digits, `_ - . #`; plan
+  name ≤128 chars, layer/entity ids ≤64, no whitespace/control) so line-oriented reports cannot
+  be forged. Layer colour is `#RRGGBB`; lineweight 0..10 mm; linetype one of continuous, dashed,
+  center, hidden, dotted.
+- Arc sweep is nonzero and strictly less than a full turn (`0 < |sweep_mdeg| < 360000`); a
+  full-turn DXF ARC is emitted by the sensor as a `circle`.
 - All keys on a struct are present in JSON for its kind; entities use the shared keys above.
-- `residual_um` is the fitted line/arc RMS error in micrometres (0 for vector input); `confidence`
-  is in `[0,1]` (1 for vector input). `calibration` is `"unclaimed"` whenever the paper scale is
-  not established from a declared dimension, grid, sheet size or user calibration;
-  `paper.note` states the basis.
+- `residual_um` is the fitted RMS error in micrometres (0 for vector input): for the raster
+  sensor it is the RMS distance of the original ink pixels to the fitted segment chain, so it
+  includes the ink stroke half-width (a clean sheet measures a few hundred µm, never 0).
+  `confidence` is a bounded scale in `[0,1]` (`clamp(1 - residual/2000 µm)` for the raster
+  sensor; 1 for vector input) — a heuristic, not a probability. `calibration` is `"unclaimed"`
+  whenever the paper scale is not established from a declared dimension, grid, sheet size or
+  user calibration; `paper.note` states the basis.
 - Blood import converts every sensed entity into a `proposed` plan entity with
   `provenance: "sensed"`, keeping `sensed_id`, `residual_um`, `confidence`, and the layer name
   (creating the layer, default style, if absent).

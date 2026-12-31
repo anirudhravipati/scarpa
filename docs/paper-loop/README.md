@@ -30,7 +30,7 @@ reconciliation and checking between paper and the exact plan model.
 PAPER (sketch, PDF, scan, DXF/DWG, redline)
    │  deterministic sensor (Rust): vector parse or raster measure + exact fit + residual
    ▼
-SENSED DRAWING (exact primitives + incidence graph + calibration provenance)
+SENSED DRAWING (measured primitives + pairwise intersection report + calibration provenance)
    │  Blood plan kernel: PROPOSED imported, exact 2D operations, movement/consequence
    ▼
 PLAN MODEL (confirmed exact entities, layers, blocks, text, dimensions, hatches, sheets)
@@ -53,8 +53,10 @@ A complete vertical slice with fast Blood + Rust loops:
      no network);
    - unit/integration tests in Rust.
 2. **Blood package `loop/` (`scarpa-loop`)** — the plan authority:
-   - `exact2d.blood`: exact i128 orientation predicates, segment/line-arc-circle intersection,
-     arrangement (nodes/edges/incidence), measurement, snap candidates, move/diff;
+   - `exact2d.blood`: exact 128-bit-limb orientation predicates, segment/line-arc-circle
+     intersection, containment, measurement and trim. (A full planar arrangement / incidence
+     graph, snap candidates and incremental move/diff are deferred; v0 reports the pairwise
+     intersections among confirmed entities.)
    - `plan.blood`: PlanDocument (layers, entities with `state: confirmed|proposed` and
      provenance/register), pure plan commands, binary `.scarpa` wrappers and JSON debug export
      (`scarpa.plan/1`);

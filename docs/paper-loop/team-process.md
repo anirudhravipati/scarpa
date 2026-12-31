@@ -1,9 +1,15 @@
 # Paper Loop — team process, gates, and the manager's checklist
 
-The worktree is `E:\Projects\scarpa-paper-loop` (branch `feature/paper-loop`), on the USB drive.
-Caches live on E: (`scripts/env.ps1`): `CARGO_TARGET_DIR` = `E:\Projects\.scarpa-cache\cargo-target`,
-Blood `--db` = `E:\Projects\.scarpa-cache\blood-db`, temp = `E:\Projects\.scarpa-cache\tmp`.
-Toolchain binaries (Blood, LLVM, cargo) stay on C:.
+The worktree is `C:\Users\ravip\River Pilot\scarpa-paper-loop` (branch `feature/paper-loop`).
+(The earlier USB worktree on E: was disconnected on 2026-12-31; the branch commits live in the
+C: repository. Caches via `scripts/env.ps1` live at `C:\Users\ravip\River Pilot\.scarpa-cache`:
+`CARGO_TARGET_DIR`, Blood `--db`, temp. Delete/move caches back to E: only when E: returns.)
+
+**Model routing for teammates:** try OrcaRouter free DeepSeek
+`orcarouter/deepseek/deepseek-v4.1-flash-1214-free` first; OpenCode free
+`opencode/deepseek-v4.1-flash-free` is secondary; if both free quotas are exhausted, continue on
+the session default model and note it. Cheap read-only research uses free lanes; code-writing
+teammates are verified by the manager on the actual gate regardless of model.
 
 ## Team roles (always a team; a manager notices gaps)
 

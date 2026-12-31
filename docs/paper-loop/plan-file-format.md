@@ -105,9 +105,14 @@ kind-specific:
   text      pos_x i64, pos_y i64, height_um i64 (>0), rotation_mdeg i64, text str
 ```
 Coordinates are integer micrometres in paper coordinates (origin bottom-left, +Y up); angles are
-signed millidegrees CCW positive. All coordinates are bounded to ±1e15 µm. Geometry validation
-(positive radius/height, polyline count ≥ 2, state/provenance tags) happens after decode and
-fails typed (`InvalidModel`), never silently repairs.
+signed millidegrees CCW positive. All coordinates are bounded to ±1e15 µm; they need NOT lie
+inside the paper page (the page is the plot extent, not a coordinate jail). Arc `sweep_mdeg` is
+nonzero with `|sweep| < 360000` (a full turn is a circle). Plan name/layer names/entity ids are
+ASCII tokens (letters, digits, `_ - . #`; plan ≤128 chars, layer/entity ≤64; no
+whitespace/control). Layer colour `#RRGGBB`; lineweight 0..10 mm; linetype one of continuous,
+dashed, center, hidden, dotted. Geometry validation (positive radius/height, polyline count ≥ 2,
+state/provenance tags) happens after decode and fails typed (`InvalidModel`), never silently
+repairs.
 
 ## 6. CLI surface (binary authored plan)
 
