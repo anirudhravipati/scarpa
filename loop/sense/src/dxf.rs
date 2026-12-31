@@ -11,10 +11,15 @@
 //! * `ELLIPSE` — 10/20 centre, 11/21 major-axis endpoint vector (relative to centre),
 //!   40 minor/major ratio, 41/42 start/end parameter (radians, CCW; default full ellipse);
 //! * `SPLINE` — 70 flags (bit 1 closed), 71 degree, 72/73 knot/control counts, 40 knots,
-//!   10/20 control points, 41 weights; clamped uniform spans of degree 1..3 with unit
-//!   weights are emitted as `spline`, anything else is flattened via de Boor to a polyline
-//!   with a deterministic approximated warning; control-point-free (fit-point) splines are
-//!   skipped with a warning;
+//!   10/20 control points, 41 weights. A clamped uniform spline of degree 1..3 with unit
+//!   weights is emitted as a `spline` entity with **`closed: false`** (the clamped curve over
+//!   its control points; `scarpa.plan/1`'s `closed` means periodic control-polygon wrap, not a
+//!   DXF closed flag). A DXF closed flag on clamped knots is therefore kept open and counted
+//!   with a warning. Other splines of degree 1..8 (non-uniform knots, rational weights,
+//!   degree 4..8) are flattened via de Boor to a polyline with a deterministic approximated
+//!   warning; clamped closed curves are flattened open (never with a spurious closing chord).
+//!   Control-point-free (fit-point) splines, degrees > 8, > 1024 control points and > 2048
+//!   knots are skipped with deterministic warnings. Input bytes/pairs/entities are capped;
 //! * `TEXT` and `MTEXT` — 10/20 insertion, 40 height, 50 rotation, 1 text (MTEXT also joins
 //!   leading code-3 chunks).
 //!
@@ -30,7 +35,7 @@
 //!   per type in [`DxfReport::skipped`] (only entities inside the `ENTITIES` section are
 //!   counted; the JSON schema is unchanged).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::schema::{
     Calibration, Entity, Paper, SensedDrawing, Source, SourceKind,
@@ -39,6 +44,21 @@ use crate::{dxf_err, fmt_um_as_mm, sha256_hex, SenseError};
 
 /// Default paper frame for DXF drawings: A3 landscape, 420×297 mm.
 pub const DEFAULT_PAPER_UM: (i64, i64) = (420_000, 297_000);
+
+/// Hostile-input caps for the ASCII DXF reader (typed refusals before unbounded work/memory).
+pub const MAX_DXF_BYTES: usize = 64 * 1024 * 1024;
+pub const MAX_DXF_PAIRS: usize = 2_000_000;
+pub const MAX_DXF_ENTITIES: usize = 200_000;
+
+/// SPLINE limits. Direct import (clamped uniform, unit weights) accepts degree 1..3 and up
+/// to 1024 control points/2048 knots, matching the plan spline contract. Degree 4..8 may be
+/// flattened; degrees outside 1..8 and larger counts are skipped with a warning.
+pub const MAX_SPLINE_DIRECT_DEGREE: i64 = 3;
+pub const MAX_SPLINE_FLATTEN_DEGREE: i64 = 8;
+pub const MAX_SPLINE_CONTROL_POINTS: usize = 1024;
+pub const MAX_SPLINE_KNOTS: usize = 2048;
+/// Hard cap on deterministic de Boor flatten samples per SPLINE.
+pub const MAX_SPLINE_FLATTEN_SAMPLES: usize = 4096;
 
 /// Declared drawing units of the DXF coordinates.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,11 +108,20 @@ impl Default for DxfOptions {
 /// * `approximated` maps a deterministic reason (e.g. `"non-uniform knots"`) to the number
 ///   of `SPLINE` entities flattened to a polyline via de Boor.
 /// * `skipped_splines` counts `SPLINE` entities carrying no control points (fit points only).
+/// * `skipped_spline_reasons` counts `SPLINE` entities skipped for a named reason (e.g.
+///   `"unsupported degree"`, `"too many control points"`, `"too many knots"`).
+/// * `closed_clamped_splines` counts DXF SPLINE entities whose closed flag was cleared
+///   because their knot vector is clamped (kept open, matching the plan spline semantics).
+/// * `sanitised_layers` holds the distinct raw DXF layer names that were not valid ASCII
+///   tokens and were deterministically mapped to one (invalid chars → `_`, max 64 chars).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DxfReport {
     pub skipped: BTreeMap<String, usize>,
     pub approximated: BTreeMap<String, usize>,
     pub skipped_splines: usize,
+    pub skipped_spline_reasons: BTreeMap<String, usize>,
+    pub closed_clamped_splines: usize,
+    pub sanitised_layers: BTreeSet<String>,
 }
 
 impl DxfReport {
@@ -148,14 +177,59 @@ impl DxfReport {
         }
     }
 
-    /// All deterministic warning lines in fixed order (unsupported, skipped splines,
-    /// approximated splines).
+    /// Deterministic warnings for splines skipped for a named reason, sorted by reason:
+    /// `scarpa-sense: skipped SPLINE (unsupported degree)`.
+    pub fn skipped_spline_reason_warnings(&self) -> Vec<String> {
+        self.skipped_spline_reasons
+            .iter()
+            .map(|(reason, &count)| {
+                if count == 1 {
+                    format!("scarpa-sense: skipped SPLINE ({reason})")
+                } else {
+                    format!("scarpa-sense: skipped {count} SPLINE entities ({reason})")
+                }
+            })
+            .collect()
+    }
+
+    /// Deterministic warning for DXF layer names sanitised to plan-safe ASCII tokens.
+    pub fn sanitised_layers_warning(&self) -> Option<String> {
+        match self.sanitised_layers.len() {
+            0 => None,
+            1 => Some("scarpa-sense: sanitised 1 layer name to an ASCII token".to_string()),
+            n => Some(format!("scarpa-sense: sanitised {n} layer names to ASCII tokens")),
+        }
+    }
+
+    /// Deterministic warning for DXF closed splines with clamped knots kept open.
+    pub fn closed_clamped_warning(&self) -> Option<String> {
+        match self.closed_clamped_splines {
+            0 => None,
+            1 => Some(
+                "scarpa-sense: imported SPLINE (closed clamped spline kept open)".to_string(),
+            ),
+            n => Some(format!(
+                "scarpa-sense: imported {n} SPLINE entities (closed clamped spline kept open)"
+            )),
+        }
+    }
+
+    /// All deterministic warning lines in fixed order (unsupported entities, sanitised
+    /// layers, skipped fit-point splines, skipped spline reasons, closed clamped splines
+    /// kept open, approximated splines).
     pub fn warnings(&self) -> Vec<String> {
         let mut out = Vec::new();
         if let Some(w) = self.skipped_warning() {
             out.push(w);
         }
+        if let Some(w) = self.sanitised_layers_warning() {
+            out.push(w);
+        }
         if let Some(w) = self.skipped_splines_warning() {
+            out.push(w);
+        }
+        out.extend(self.skipped_spline_reason_warnings());
+        if let Some(w) = self.closed_clamped_warning() {
             out.push(w);
         }
         out.extend(self.approximated_warnings());
@@ -179,9 +253,33 @@ struct RawEntity {
     fields: Vec<usize>,
 }
 
-fn parse_pairs(text: &str) -> Result<Vec<Pair>, SenseError> {
-    let norm = text.replace("\r\n", "\n").replace('\r', "\n");
-    let mut lines: Vec<&str> = norm.split('\n').collect();
+/// Split on UTF-8 line endings (CRLF, LF or lone CR) into borrowed slices, dropping trailing
+/// blank lines. No normalised copy of the whole input is made.
+fn split_lines_borrowed(text: &str) -> Vec<&str> {
+    let bytes = text.as_bytes();
+    let mut lines: Vec<&str> = Vec::new();
+    let mut start = 0usize;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\r' => {
+                lines.push(&text[start..i]);
+                if i + 1 < bytes.len() && bytes[i + 1] == b'\n' {
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+                start = i;
+            }
+            b'\n' => {
+                lines.push(&text[start..i]);
+                i += 1;
+                start = i;
+            }
+            _ => i += 1,
+        }
+    }
+    lines.push(&text[start..]);
     while let Some(last) = lines.last() {
         if last.trim().is_empty() {
             lines.pop();
@@ -189,13 +287,24 @@ fn parse_pairs(text: &str) -> Result<Vec<Pair>, SenseError> {
             break;
         }
     }
+    lines
+}
+
+fn parse_pairs(text: &str) -> Result<Vec<Pair>, SenseError> {
+    let lines = split_lines_borrowed(text);
     if lines.len() % 2 != 0 {
         return Err(dxf_err(format!(
             "truncated group/value pair: {} lines (a group code has no value line)",
             lines.len()
         )));
     }
-    let mut pairs = Vec::with_capacity(lines.len() / 2);
+    let pair_count = lines.len() / 2;
+    if pair_count > MAX_DXF_PAIRS {
+        return Err(dxf_err(format!(
+            "DXF has too many group/value pairs ({pair_count}; limit {MAX_DXF_PAIRS})"
+        )));
+    }
+    let mut pairs = Vec::with_capacity(pair_count);
     let mut i = 0;
     while i < lines.len() {
         let code_str = lines[i].trim();
@@ -232,6 +341,12 @@ pub fn parse_dxf_with_report(
     let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
     if bytes.starts_with(&[0xFF, 0xFE]) || bytes.starts_with(&[0xFE, 0xFF]) {
         return Err(dxf_err("UTF-16 DXF is not supported; export an ASCII/UTF-8 DXF"));
+    }
+    if bytes.len() > MAX_DXF_BYTES {
+        return Err(dxf_err(format!(
+            "DXF input is too large ({} bytes; limit {MAX_DXF_BYTES} bytes)",
+            bytes.len()
+        )));
     }
     let text = std::str::from_utf8(bytes).map_err(|e| {
         dxf_err(format!(
@@ -331,6 +446,12 @@ fn collect_entities(
                 break;
             }
             if p.code == 0 {
+                if raw.len() >= MAX_DXF_ENTITIES {
+                    return Err(dxf_err(format!(
+                        "line {}: too many entities in ENTITIES section (limit {MAX_DXF_ENTITIES})",
+                        p.line
+                    )));
+                }
                 let etype = p.value.trim().to_ascii_uppercase();
                 let line = p.line;
                 i += 1;
@@ -367,6 +488,8 @@ fn collect_entities(
             ConvertOutcome::SkippedSplineNoControlPoints => {
                 report.skipped_splines += 1;
             }
+            // The spline converter recorded a named skip reason in the report.
+            ConvertOutcome::SkippedSplineRecorded => {}
         }
     }
     Ok((out, report))
@@ -376,6 +499,7 @@ enum ConvertOutcome {
     Entity(Entity),
     Unsupported,
     SkippedSplineNoControlPoints,
+    SkippedSplineRecorded,
 }
 
 fn field<'a>(pairs: &'a [Pair], ent: &RawEntity, code: i32) -> Option<&'a str> {
@@ -417,10 +541,40 @@ fn req_num(pairs: &[Pair], ent: &RawEntity, code: i32, what: &str) -> Result<f64
     })
 }
 
-fn layer_of(pairs: &[Pair], ent: &RawEntity) -> String {
+/// Maximum byte length of a plan-safe layer token.
+pub const MAX_LAYER_TOKEN_BYTES: usize = 64;
+
+/// Deterministic mapping of an arbitrary DXF layer name to a plan-safe ASCII token
+/// (`[A-Za-z0-9_\-.#]{1,64}`): every other character becomes `_`, truncated to 64 bytes,
+/// empty -> `"0"`. Valid tokens are returned unchanged.
+fn sanitize_layer_name(raw: &str) -> String {
+    let mut out = String::new();
+    for ch in raw.chars() {
+        if out.len() >= MAX_LAYER_TOKEN_BYTES {
+            break;
+        }
+        let safe = ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.' | '#');
+        out.push(if safe { ch } else { '_' });
+    }
+    if out.is_empty() {
+        "0".to_string()
+    } else {
+        out
+    }
+}
+
+fn layer_of(pairs: &[Pair], ent: &RawEntity) -> (String, Option<String>) {
     match field(pairs, ent, 8) {
-        Some(s) if !s.trim().is_empty() => s.trim().to_string(),
-        _ => "0".to_string(),
+        Some(s) if !s.trim().is_empty() => {
+            let trimmed = s.trim();
+            let clean = sanitize_layer_name(trimmed);
+            if clean == trimmed {
+                (clean, None)
+            } else {
+                (clean, Some(trimmed.to_string()))
+            }
+        }
+        _ => ("0".to_string(), None),
     }
 }
 
@@ -542,7 +696,16 @@ fn convert_entity(
     report: &mut DxfReport,
 ) -> Result<ConvertOutcome, SenseError> {
     let scale = units.um_per_unit();
-    let layer = layer_of(pairs, ent);
+    if !matches!(
+        ent.etype.as_str(),
+        "LINE" | "LWPOLYLINE" | "ARC" | "CIRCLE" | "ELLIPSE" | "SPLINE" | "TEXT" | "MTEXT"
+    ) {
+        return Ok(ConvertOutcome::Unsupported);
+    }
+    let (layer, sanitised_raw_layer) = layer_of(pairs, ent);
+    if let Some(raw) = sanitised_raw_layer {
+        report.sanitised_layers.insert(raw);
+    }
     match ent.etype.as_str() {
         "LINE" => {
             let a = point_um(pairs, ent, 10, 20, scale, "start point")?;
@@ -814,7 +977,7 @@ fn convert_spline(
     report: &mut DxfReport,
 ) -> Result<ConvertOutcome, SenseError> {
     let flags = num(pairs, ent, 70)?.unwrap_or(0.0).round() as i64;
-    let closed = flags & 1 != 0;
+    let closed_flag = flags & 1 != 0;
     let degree = num(pairs, ent, 71)?.map(|v| v.round() as i64).unwrap_or(3);
     let declared_knots = num(pairs, ent, 72)?.map(|v| v.round() as i64);
     let declared_ctrl = num(pairs, ent, 73)?.map(|v| v.round() as i64);
@@ -822,11 +985,20 @@ fn convert_spline(
     let mut knots: Vec<f64> = Vec::new();
     let mut ctrl_units: Vec<[f64; 2]> = Vec::new();
     let mut weights: Vec<f64> = Vec::new();
+    let mut total_knots: usize = 0;
+    let mut total_ctrl: usize = 0;
+    let mut total_weights: usize = 0;
     let mut pending_x: Option<f64> = None;
     for &idx in &ent.fields {
         let pair = &pairs[idx];
         match pair.code {
-            40 => knots.push(parse_f64_value(ent, pair)?),
+            40 => {
+                let k = parse_f64_value(ent, pair)?;
+                total_knots = total_knots.saturating_add(1);
+                if knots.len() < MAX_SPLINE_KNOTS {
+                    knots.push(k);
+                }
+            }
             41 => {
                 let w = parse_f64_value(ent, pair)?;
                 if !(w > 0.0) {
@@ -835,7 +1007,10 @@ fn convert_spline(
                         pair.line, w
                     )));
                 }
-                weights.push(w);
+                total_weights = total_weights.saturating_add(1);
+                if weights.len() < MAX_SPLINE_CONTROL_POINTS {
+                    weights.push(w);
+                }
             }
             10 => {
                 if pending_x.is_some() {
@@ -854,7 +1029,10 @@ fn convert_spline(
                         pair.line
                     ))
                 })?;
-                ctrl_units.push([x, y]);
+                total_ctrl = total_ctrl.saturating_add(1);
+                if ctrl_units.len() < MAX_SPLINE_CONTROL_POINTS {
+                    ctrl_units.push([x, y]);
+                }
             }
             _ => {}
         }
@@ -866,35 +1044,43 @@ fn convert_spline(
         )));
     }
     if let Some(n) = declared_knots {
-        if n != knots.len() as i64 {
+        if n != total_knots as i64 {
             return Err(dxf_err(format!(
                 "line {}: SPLINE: group 72 declares {} knots but {} were read",
-                ent.line,
-                n,
-                knots.len()
+                ent.line, n, total_knots
             )));
         }
     }
     if let Some(n) = declared_ctrl {
-        if n != ctrl_units.len() as i64 {
+        if n != total_ctrl as i64 {
             return Err(dxf_err(format!(
                 "line {}: SPLINE: group 73 declares {} control points but {} were read",
-                ent.line,
-                n,
-                ctrl_units.len()
+                ent.line, n, total_ctrl
             )));
         }
     }
-    if ctrl_units.is_empty() {
+    if total_ctrl == 0 {
         // Fit-point-only spline: no control polygon to carry, never guessed.
         return Ok(ConvertOutcome::SkippedSplineNoControlPoints);
     }
-    if !weights.is_empty() && weights.len() != ctrl_units.len() {
+    if total_ctrl > MAX_SPLINE_CONTROL_POINTS {
+        *report
+            .skipped_spline_reasons
+            .entry("too many control points".to_string())
+            .or_insert(0) += 1;
+        return Ok(ConvertOutcome::SkippedSplineRecorded);
+    }
+    if total_knots > MAX_SPLINE_KNOTS {
+        *report
+            .skipped_spline_reasons
+            .entry("too many knots".to_string())
+            .or_insert(0) += 1;
+        return Ok(ConvertOutcome::SkippedSplineRecorded);
+    }
+    if total_weights != 0 && total_weights != total_ctrl {
         return Err(dxf_err(format!(
             "line {}: SPLINE: {} weights (group 41) for {} control points",
-            ent.line,
-            weights.len(),
-            ctrl_units.len()
+            ent.line, total_weights, total_ctrl
         )));
     }
     if degree < 1 {
@@ -903,16 +1089,27 @@ fn convert_spline(
             ent.line, degree
         )));
     }
-    let n = ctrl_units.len();
+    if degree > MAX_SPLINE_FLATTEN_DEGREE {
+        *report
+            .skipped_spline_reasons
+            .entry("unsupported degree".to_string())
+            .or_insert(0) += 1;
+        return Ok(ConvertOutcome::SkippedSplineRecorded);
+    }
+    let n = total_ctrl;
     let p = degree as usize;
     if p > n - 1 {
         return Err(dxf_err(format!(
             "line {}: SPLINE: degree {} needs at least {} control points, got {}",
-            ent.line, degree, degree + 1, n
+            ent.line,
+            degree,
+            degree + 1,
+            n
         )));
     }
     let non_unit_weights = weights.iter().any(|w| (w - 1.0).abs() > 1e-9);
-    if (1..=3).contains(&degree) && !non_unit_weights && uniform_clamped_knots(&knots, n, p) {
+    let uniform = uniform_clamped_knots(&knots, n, p);
+    if (1..=MAX_SPLINE_DIRECT_DEGREE).contains(&degree) && !non_unit_weights && uniform {
         let mut ctrl_um = Vec::with_capacity(n);
         for &[x, y] in &ctrl_units {
             ctrl_um.push([
@@ -920,36 +1117,85 @@ fn convert_spline(
                 units_to_um(y, scale, ent, "control point y")?,
             ]);
         }
-        return Ok(ConvertOutcome::Entity(Entity::spline(layer, ctrl_um, degree, closed)));
+        // A clamped knot vector defines the open clamped curve over its control points;
+        // `closed` in scarpa.plan/1 means periodic control-polygon wrap, so a DXF closed
+        // flag on clamped knots is kept open (exact clamped geometry, never rewritten).
+        if closed_flag {
+            report.closed_clamped_splines += 1;
+        }
+        return Ok(ConvertOutcome::Entity(Entity::spline(
+            layer, ctrl_um, degree, false,
+        )));
     }
 
     let expected_knots = n + p + 1;
-    if knots.len() != expected_knots {
+    if total_knots != expected_knots {
         return Err(dxf_err(format!(
             "line {}: SPLINE: expected {} knots for {} control points of degree {}, got {}",
-            ent.line,
-            expected_knots,
-            n,
-            degree,
-            knots.len()
+            ent.line, expected_knots, n, degree, total_knots
         )));
     }
-    let reason = if !(1..=3).contains(&degree) {
+    let reason = if !(1..=MAX_SPLINE_DIRECT_DEGREE).contains(&degree) {
         "unsupported degree"
-    } else if !uniform_clamped_knots(&knots, n, p) {
+    } else if !uniform {
         "non-uniform knots"
     } else {
         "rational weights"
     };
-    let pts = flatten_spline(&knots, &ctrl_units, &weights, p, closed, scale, ent)?;
+    let clamped = knots_are_clamped(&knots, n, p);
+    let flatten_closed = if clamped {
+        if closed_flag {
+            report.closed_clamped_splines += 1;
+        }
+        false
+    } else {
+        closed_flag
+    };
+    let pts = flatten_spline(&knots, &ctrl_units, &weights, p, flatten_closed, scale, ent)?;
     *report.approximated.entry(reason.to_string()).or_insert(0) += 1;
-    Ok(ConvertOutcome::Entity(Entity::polyline(layer, pts, closed)))
+    Ok(ConvertOutcome::Entity(Entity::polyline(
+        layer,
+        pts,
+        flatten_closed,
+    )))
+}
+
+/// True when the knot vector has `p+1` equal end knots at both ends (within tolerance),
+/// i.e. a clamped (open-curve) B-spline rather than a periodic/non-clamped one.
+fn knots_are_clamped(knots: &[f64], n: usize, p: usize) -> bool {
+    if p == 0 || n <= p {
+        return false;
+    }
+    let Some(expected_len) = n.checked_add(p).and_then(|v| v.checked_add(1)) else {
+        return false;
+    };
+    if knots.len() != expected_len || !knots.iter().all(|k| k.is_finite()) {
+        return false;
+    }
+    let min = knots[0];
+    let max = knots[n + p];
+    let Some(span) = (max > min).then_some(max - min) else {
+        return false;
+    };
+    if !span.is_finite() {
+        return false;
+    }
+    let tol = 1e-6 * span;
+    (0..=p).all(|i| (knots[i] - min).abs() <= tol)
+        && (n..=n + p).all(|i| (knots[i] - max).abs() <= tol)
 }
 
 /// Clamped uniform knot vector check up to a positive affine rescaling of the parameter:
-/// `p+1` equal end knots, `p+1` equal end knots and evenly spaced interior knots.
+/// `p+1` equal end knots, `p+1` equal end knots and evenly spaced interior knots. Returns
+/// false for non-finite knots, overflowed domains and degenerate (zero-width) spans.
 fn uniform_clamped_knots(knots: &[f64], n: usize, p: usize) -> bool {
-    if n <= p || knots.len() != n + p + 1 {
+    if n <= p {
+        return false;
+    }
+    let Some(expected_len) = n.checked_add(p).and_then(|v| v.checked_add(1)) else {
+        return false;
+    };
+    if knots.len() != expected_len || !knots.iter().all(|k| k.is_finite()) {
         return false;
     }
     let min = knots[0];
@@ -958,7 +1204,13 @@ fn uniform_clamped_knots(knots: &[f64], n: usize, p: usize) -> bool {
         return false;
     }
     let span = max - min;
+    if !span.is_finite() || span <= 0.0 {
+        return false;
+    }
     let tol = 1e-6 * span;
+    if !tol.is_finite() || tol <= 0.0 {
+        return false;
+    }
     for i in 0..=p {
         if (knots[i] - min).abs() > tol {
             return false;
@@ -972,7 +1224,7 @@ fn uniform_clamped_knots(knots: &[f64], n: usize, p: usize) -> bool {
     let segments = (n - p) as f64;
     for i in (p + 1)..n {
         let expected = min + span * ((i - p) as f64) / segments;
-        if (knots[i] - expected).abs() > tol {
+        if !expected.is_finite() || (knots[i] - expected).abs() > tol {
             return false;
         }
     }
@@ -989,8 +1241,12 @@ fn de_boor_homogeneous(
     t: f64,
 ) -> [f64; 2] {
     let n = ctrl.len();
+    // Caller guarantees n > p and knots.len() == n + p + 1; stay defensive regardless.
+    if n == 0 || p >= n || knots.len() < n + p + 1 || ctrl.len() != n {
+        return [f64::NAN, f64::NAN];
+    }
     // Span k in [p, n-1] with knots[k] <= t < knots[k+1], or k = n-1 at t = knots[n].
-    let k = if t >= knots[n] {
+    let k = if !t.is_finite() || t >= knots[n] {
         n - 1
     } else {
         let mut lo = p;
@@ -1009,7 +1265,12 @@ fn de_boor_homogeneous(
         if weights.is_empty() {
             1.0
         } else {
-            weights[idx]
+            let w = weights[idx];
+            if w.is_finite() && w > 0.0 {
+                w
+            } else {
+                1.0
+            }
         }
     };
     let mut d: Vec<[f64; 3]> = (0..=p)
@@ -1023,7 +1284,16 @@ fn de_boor_homogeneous(
         for j in (r..=p).rev() {
             let i = k + j - p;
             let denom = knots[i + p + 1 - r] - knots[i];
-            let alpha = if denom == 0.0 { 0.0 } else { (t - knots[i]) / denom };
+            let alpha = if !denom.is_finite() || denom == 0.0 {
+                0.0
+            } else {
+                let a = (t - knots[i]) / denom;
+                if a.is_finite() {
+                    a
+                } else {
+                    0.0
+                }
+            };
             let (a, b) = (d[j - 1], d[j]);
             d[j] = [
                 a[0] + (b[0] - a[0]) * alpha,
@@ -1033,7 +1303,7 @@ fn de_boor_homogeneous(
         }
     }
     let w = d[p][2];
-    if w == 0.0 {
+    if !w.is_finite() || w.abs() < 1e-12 {
         [d[p][0], d[p][1]]
     } else {
         [d[p][0] / w, d[p][1] / w]
@@ -1051,15 +1321,31 @@ fn flatten_spline(
     ent: &RawEntity,
 ) -> Result<Vec<[i64; 2]>, SenseError> {
     let n = ctrl.len();
+    let expected_knots = n
+        .checked_add(p)
+        .and_then(|v| v.checked_add(1))
+        .unwrap_or(usize::MAX);
+    if n == 0 || p >= n || knots.len() != expected_knots {
+        return Err(dxf_err(format!(
+            "line {}: SPLINE: invalid knot/control layout for de Boor ({} knots, {} points, degree {})",
+            ent.line,
+            knots.len(),
+            n,
+            p
+        )));
+    }
     let t0 = knots[p];
     let t1 = knots[n];
-    if !(t1 > t0) {
+    let span = t1 - t0;
+    if !t0.is_finite() || !t1.is_finite() || !span.is_finite() || !(span > 0.0) {
         return Err(dxf_err(format!(
-            "line {}: SPLINE: degenerate knot vector (domain {}..{})",
+            "line {}: SPLINE: degenerate or non-finite knot domain ({}..{})",
             ent.line, t0, t1
         )));
     }
-    let steps = (32 * (n + p)).clamp(64, 4096);
+    let steps = 32usize
+        .saturating_mul(n.saturating_add(p))
+        .clamp(64, MAX_SPLINE_FLATTEN_SAMPLES);
     let mut pts: Vec<[i64; 2]> = Vec::with_capacity(steps + 1);
     for i in 0..=steps {
         let t = if i == 0 {
@@ -1067,9 +1353,21 @@ fn flatten_spline(
         } else if i == steps {
             t1
         } else {
-            t0 + (t1 - t0) * (i as f64) / (steps as f64)
+            t0 + span * (i as f64) / (steps as f64)
         };
+        if !t.is_finite() {
+            return Err(dxf_err(format!(
+                "line {}: SPLINE: non-finite sample parameter while flattening",
+                ent.line
+            )));
+        }
         let q = de_boor_homogeneous(knots, ctrl, weights, p, t);
+        if !q[0].is_finite() || !q[1].is_finite() {
+            return Err(dxf_err(format!(
+                "line {}: SPLINE: non-finite point while flattening",
+                ent.line
+            )));
+        }
         let x = units_to_um(q[0], scale, ent, "spline point x")?;
         let y = units_to_um(q[1], scale, ent, "spline point y")?;
         if pts.last() != Some(&[x, y]) {

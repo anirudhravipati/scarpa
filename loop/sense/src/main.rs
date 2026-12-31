@@ -25,9 +25,10 @@ USAGE:
 COMMANDS:
   dxf        Parse an ASCII DXF (LINE, LWPOLYLINE with bulges, ARC, CIRCLE, ELLIPSE, SPLINE,
              TEXT, MTEXT, layer code 8) into scarpa.sensed/1 JSON (full-turn ARC -> circle;
-             non-uniform/rational SPLINE -> flattened polyline with a stderr warning). Paper
-             defaults to 420x297 mm (A3 landscape). Unsupported entities in ENTITIES are
-             skipped with a stderr warning.
+             non-uniform/rational/degree 4..8 SPLINE -> flattened polyline with a stderr
+             warning; closed clamped SPLINE -> open spline with a warning). Paper defaults
+             to 420x297 mm (A3 landscape). Unsupported entities in ENTITIES are skipped
+             with a stderr warning.
   synthetic  Render the built-in A4 landscape test sheet (297x210 mm) as a PNG and write its
              exact ground truth as scarpa.sensed/1 JSON.
   image      Sense a PNG sheet: paper corner detection -> homography -> rectified paper ->

@@ -18,20 +18,20 @@ Measured results and limits: [docs/research/curve-trace.md](../../docs/research/
 | File | Contents |
 |---|---|
 | `src/lib.rs` | `TraceError` (typed errors, exit-code mapping), SHA-256, module wiring |
-| `src/geom.rs` | `Pt`, distances, linear solve, Jacobi eigensolver, matrix inverse, flattened-curve nearest/fraction |
+| `src/geom.rs` | `Pt`, distances, linear solve, Jacobi eigensolver, matrix inverse, flattened-curve nearest/binary-search arc fraction, segment BVH (`PolylineIndex`) and point kd-tree (`PointIndex`) |
 | `src/calib.rs` | `pixel` and `paper_rect` calibration, unit conversion, assumption notes |
-| `src/curve.rs` | Curve entities in paper space; B-spline basis/evaluation (clamped open, periodic closed), adaptive flattening, quantisation, command args, entity JSON parsing |
-| `src/fitcore.rs` | Numerical kernels: TLS line, LM circle, algebraic + geometric ellipse, cubic Bézier and B-spline least squares + geometric LM refinement |
-| `src/image.rs` | Raster decode (PNG, JPEG, TIFF), luma, ROI clamp, Otsu/fixed ink threshold |
-| `src/spec.rs` | `scarpa.trace/1` spec parsing, seeds, options, layer |
-| `src/stats.rs` | Support association, ink↔curve residuals, coverage sampling, tolerance verdict, confidence |
+| `src/curve.rs` | Curve entities in paper space; B-spline basis/evaluation (clamped open, periodic closed), tolerance-proved flattening (analytic chords + Bézier extraction/de Casteljau), typed flatten refusal, quantisation, command args, entity JSON parsing |
+| `src/fitcore.rs` | Numerical kernels: TLS line, LM circle, algebraic + geometric ellipse, cubic Bézier and B-spline least squares + geometric LM refinement (fit seeds ≤ 64 spline control points) |
+| `src/image.rs` | Header-first decode limits (PNG, JPEG, TIFF), luma, ROI clamp, Otsu/fixed ink threshold, ink-point budget |
+| `src/spec.rs` | `scarpa.trace/1` spec parsing, strict bounded seeds, options, layer |
+| `src/stats.rs` | Indexed support association, ink↔curve residuals, coverage sampling, tolerance verdict, confidence (single precomputed flattening reused for paper + pixel space) |
 | `src/ops.rs` | `fit` / `check` orchestration, fit rounds, typed refusals, notes |
 | `src/overlay.rs` | Deterministic overlay PNG renderer + 5×7 bitmap legend |
 | `src/result.rs` | `scarpa.trace.result/1` document |
-| `src/atomic.rs` | All-or-nothing writes for `result.json` + `overlay.png` (pattern from `loop/sense`) |
+| `src/atomic.rs` | All-or-nothing writes for `result.json` + `overlay.png`; rollback restores and keeps pre-existing files, removes only newly placed outputs, keeps un-restorable backups, cleans temps (unit tests with injected rename failures) |
 | `src/synth.rs` | Deterministic synthetic rasteriser (tests/demos): strokes, anti-alias or hard edges, speckle |
 | `src/main.rs` | CLI |
-| `tests/` | `fit_tests.rs`, `check_tests.rs`, `cli_tests.rs`, `common/mod.rs` |
+| `tests/` | `fit_tests.rs`, `check_tests.rs`, `cli_tests.rs`, `hardening_tests.rs` (review-001 regressions), `property_tests.rs` (seeded proptest suite), `common/mod.rs` |
 
 ## Build and test
 
@@ -46,7 +46,8 @@ cargo build --release --offline
 Dependencies (all pinned to versions present in the local cargo registry cache):
 `serde 1.0.230`, `serde_json 1.0.157`, `png 0.18.1`, `sha2 0.10.9`, and `image 0.25.10`
 (`default-features = false`, features `png`, `jpeg`, `tiff`). PNG is the required format;
-JPEG and TIFF decode through the same `image` dependency.
+JPEG and TIFF decode through the same `image` dependency. Dev-dependency: `proptest 1.12.0`
+(seeded property suite in `tests/property_tests.rs`).
 
 ## CLI
 
@@ -143,22 +144,32 @@ Seed semantics and assumptions:
   seed parameter range); `P1`/`P2` are fitted. A note records the conversion.
 * **bspline** — open clamped uniform B-spline over `[0, 1]`; when `closed`, a periodic
   uniform B-spline over the wrapping control polygon, parameter `t ∈ [0, n)`. `degree` 1..3,
-  `degree ≤ points−1`, 2..1024 points. Emitted as `drawing.spline.create` with the seed's
-  degree/closed. Closed splines are sampled with the periodic convention stated here.
-* Seed JSON shape/type/positivity errors are spec errors (exit 1, no outputs). Geometric
-  degeneracies discovered while building the seed curve (collinear points, zero sweep,
-  coincident arc start/end, singular bbox inversion) produce `ok: false` with
+  `degree ≤ points−1`. **Fit seeds are capped at 64 control points** (2..64): the dense
+  least-squares / geometric stages are bounded; a seed with 65..1024 points is a typed spec
+  error naming the cap. `check` still evaluates spline *entities* up to 1024 control points
+  (flattening is O(n·p) Bézier extraction plus bounded subdivision). Emitted as
+  `drawing.spline.create` with the seed's degree/closed. Closed splines are sampled with the
+  periodic convention stated here.
+* **Seed JSON is strict and bounded.** Unknown seed keys are errors (a typo never falls back
+  to a default); coordinates must lie within ±1e15 µm, radii within (0, 1e15] µm, angles
+  within ±1e9 mdeg; `points_um` arrays are capped at 1024 points, `bezier` control points at
+  exactly 4. Unknown top-level spec keys are ignored (documented leniency); unknown
+  `options` keys are rejected.
+* Seed JSON shape/type/positivity/bound errors are spec errors (exit 1, no outputs).
+  Geometric degeneracies discovered while building the seed curve (collinear points, zero
+  sweep, coincident arc start/end, singular bbox inversion) produce `ok: false` with
   `reason: "degenerate_seed"` or `"full_turn_arc"`, a statistics block, an overlay and no
-  command.
+  command. A seed whose curve cannot be flattened within `sagitta_um` (see Flattening below)
+  yields `reason: "flatten_tolerance_exceeded"` and no command.
 
 ### Check entities (`check`)
 
 `entity` accepts:
 
 1. a command object: `{"name": "drawing.arc.create", "version": 1, "args": {...}}`
-   (`version`, if present, must be 1; the name determines the kind);
+   (`version: 1` is **required** when `name` is present; the name determines the kind);
 2. a kind-tagged entity: `{"kind": "arc", "center_um": ..., ...}` or
-   `{"kind": "arc", "args": {...}}` (sensed-style fields at top level);
+   `{"kind": "arc", "args": {...}}` (sensed-style fields at top level; no version needed);
 3. plain command args `{"layer": "0", "center_um": ..., ...}` — the kind then comes from
    `spec.model`.
 
@@ -167,30 +178,101 @@ Kinds: `line`, `circle`, `arc`, `ellipse`, `spline` (plus `bezier`/`bspline` via
 defaults: `degree = 3`, `closed = false`. Entities are validated against the curves-slice
 contract (positive radii, `minor ≤ major`, arc `0 < |sweep| < 360000`, ellipse
 `0 < |sweep| ≤ 360000`, spline `2..1024` points, `degree 1..3`, `degree ≤ points−1`,
-coordinates ≤ ±1e15 µm); invalid entities are spec errors (`invalid spec: invalid entity: ...`).
-Contradictory kind sources (e.g. `entity.kind = circle` vs `spec.model = line`) are refused.
+coordinates within ±1e15 µm, angles within ±1e9 mdeg); invalid entities are spec errors
+(`invalid spec: invalid entity: ...`). Contradictory kind sources (e.g. `entity.kind = circle`
+vs `spec.model = line`) are refused. Extra metadata keys on an entity object (e.g. `id`,
+`layer`, `state`, provenance fields of exported entity JSON) are ignored; the geometric
+fields are parsed strictly. An entity within the bounds that cannot be flattened at the
+requested sagitta yields a typed `ok: false` result with `reason: "flatten_tolerance_exceeded"`.
 
 ### Options
 
-| key | default | meaning |
-|---|---|---|
-| `sagitta_um` | `50` | flattening tolerance for ellipse/spline sampling and coverage/whiskers (µm) |
-| `max_residual_px` | `2.0` | tolerance on `rms_px` and `max_px` |
-| `min_support_px` | `40` | minimum number of associated ink pixels |
-| `assoc_radius_px` | `max(3.0, 0.5 mm in px)` | ink within this pixel distance of the curve is support / counts as covered |
-| `min_coverage` | `0.8` | minimum curve coverage (fraction of curve samples inside the ROI within the association radius of an ink pixel) |
-| `ink_threshold` | absent → Otsu | fixed luma threshold: ink = luma ≤ threshold |
+| key | default | allowed range | meaning |
+|---|---|---|---|
+| `sagitta_um` | `50` | (0, 1e6] | flattening tolerance for circle/arc/ellipse/spline sampling, coverage and whiskers (µm); a curve that cannot meet it within 65 536 chords is refused (`flatten_tolerance_exceeded`) |
+| `max_residual_px` | `2.0` | (0, 1e6] | tolerance on `rms_px` and `max_px` |
+| `min_support_px` | `40` | 1..10 000 000 | minimum number of associated ink pixels |
+| `assoc_radius_px` | `max(3.0, 0.5 mm in px)` | (0, 1000] | ink within this pixel distance of the curve is support / counts as covered |
+| `min_coverage` | `0.8` | [0, 1] | minimum curve coverage (fraction of curve samples inside the ROI within the association radius of an ink pixel) |
+| `ink_threshold` | absent → Otsu | integer 0..255 | fixed luma threshold: ink = luma ≤ threshold |
+| `max_ink_points` | `100_000` | 1..1 000 000 | ink budget per run; a denser ROI is refused with `too_many_ink_points` before any fitting/measuring |
+
+Values outside the allowed range are typed spec errors (`options.<key> ...`).
+
+## Flattening and tolerance proof
+
+Every flattening either satisfies the requested `sagitta_um` for **every** chord or returns
+a typed `FlattenError` (`flatten_tolerance_exceeded`, surfaced as an `ok: false` result with
+no command / no statistics); a cap is never reached silently with a coarse chord.
+
+* **line** — exact two-point chord.
+* **circle / arc** — chord angle `Δ = 2·acos(1 − sag/r)` (capped at π/2 when `sag ≥ r`);
+  a chord subtending `Δ` has sagitta `r(1 − cos(Δ/2)) ≤ sag`. Required chord count
+  `ceil(sweep/Δ)` above 65 536 → refusal naming the required count and the limit.
+* **ellipse** — parametric step `h = sqrt(8·sag/a)` (or π/2 when `sag ≥ a`). Since
+  `|E''(t)| ≤ a` for the ellipse, the chord over a parameter interval `h` deviates from the
+  curve by at most `(1/8)·h²·a = sag`. No minimum-step floor: tiny sagittas refuse instead
+  of clamping.
+* **spline (degree 1–3, open clamped or closed periodic)** — each knot span is converted
+  **exactly** to a Bézier piece by Boehm knot insertion (interior knots raised to
+  multiplicity `p`), then subdivided by de Casteljau until every interior Bézier control
+  point lies within `sag` of the chord segment. By the convex-hull property and convexity of
+  the distance to the chord segment, every curve point of an accepted chord is within `sag`
+  of it. Limits: 65 536 chords total and subdivision depth 64; exceeding either → refusal.
+  Degree-1 splines produce the exact control polygon.
+* **Closed curves, no spurious closing chord.** Circles and full ellipses carry `closed = true`
+  with unique sample points; their closing edge is the final regular analytic step (and
+  satisfies the tolerance like every other chord). Closed periodic splines flatten from
+  parameter 0 to `n`, naturally ending on their start point (the last vertex is the true
+  curve end at `t = n`, equal to the start up to f64 rounding); the implied closing edge is
+  zero-length and the endpoint is **never overwritten** to force closure. `Sampled.params`
+  stays monotone `0..n`.
+* **Bounds.** Allowed entities reach ±1e15 µm, so a legal circle/ellipse/spline at 50 µm can
+  exceed the chord budget (e.g. `r = 1e15 µm` needs ~3×10⁸ chords): the tool refuses with
+  `flatten_tolerance_exceeded` rather than flattening beyond tolerance. The default sagitta
+  (50 µm) covers curves up to tens of km in radius within the cap.
+
+## Image decoding limits (header-first)
+
+| limit | value |
+|---|---|
+| minimum side | 8 px |
+| maximum side | 10 000 px |
+| maximum pixels | 25 000 000 (25 MP) |
+| maximum image file size (bytes on disk) | 64 MiB (67 108 864 bytes) |
+| decoder allocation cap (`image::Limits::max_alloc`) | 256 MiB |
+
+The file-byte cap is checked from the file metadata **before any parsing**. The image header
+dimensions are then read (`ImageReader::into_dimensions`, header only, no pixel buffer) and
+checked against the side / pixel caps **before** `decode()` is called. A file larger than
+64 MiB is rejected with a typed `image: image file ... is too large: N bytes exceeds the
+67108864 byte (64 MiB) file limit; rejected before decoding` error.
+Oversized frames are rejected with a typed `image: image ... is too large: WxH px exceeds the
+decode limit ... rejected from its header before decoding` error — no pixel buffer is
+allocated for them. The decode itself runs with `image::Limits` (`max_image_width = 10000`,
+`max_image_height = 10000`, `max_alloc = 256 MiB`). A 25 MP 8-bit RGBA frame decodes to
+100 MB plus 25 MB luma (8-bit common layouts are converted in place without an extra RGBA
+copy, so working memory is ≈ 130 MB); a 25 MP 16-bit RGBA frame is the worst case at
+≈ 330 MB (decoder image 200 MB + converted RGBA 100 MB + luma 25 MB). Corrupt, truncated or
+otherwise malformed images (bad CRC, missing IDAT, truncated JPEG/TIFF, garbage, empty file)
+return typed `image:` errors and never panic. No inverted (light-on-dark) mode.
 
 ## Image processing and ink
 
-* Decode PNG/JPEG/TIFF → 8-bit luma (alpha composited over white, Rec.709 luma, rounded;
-  image 8..20000 px per side, ≤ 100 MP). No inverted (light-on-dark) mode.
+* Decode PNG/JPEG/TIFF → 8-bit luma (alpha composited over white, Rec.709 luma, rounded),
+  subject to the header-first limits above. No inverted (light-on-dark) mode.
 * **Otsu** threshold on the ROI luma histogram: ink = luma ≤ threshold, dark-on-light assumed.
   Requires class separation `mean_bright − mean_dark ≥ 16` luma levels; a flat ROI or low
   contrast yields `ok: false`, `reason: "ink_threshold_failed"` (not a guess). A blank ROI is
   therefore `ink_threshold_failed` under Otsu; `insufficient_ink` (zero ink pixels) arises
   with `ink_threshold` set below the ROI's background level. With Otsu, zero ink cannot occur
   when the threshold succeeds.
+* **Ink budget.** Ink is counted over the ROI; if the count exceeds `max_ink_points` (default
+  100 000, hard ceiling 1 000 000) extraction stops storing pixels at the budget and returns
+  a typed `too_many_ink_points` refusal with the full count in `statistics.ink_points` and
+  no command (`fit`) / `ok: false` (`check`). Memory stays bounded by the budget; the ROI
+  scan is O(ROI pixels) and bounded by the 25 MP image cap. Raising `max_ink_points` within
+  the ceiling re-runs the measurement.
 * **Ink pixels** are all thresholded pixels in the ROI; each is a pixel centre. No thinning or
   skeletonisation is performed: the stroke's full width is kept, so residuals include the
   stroke half-width (a 3 px wide stroke gives RMS ≈ 0.9 px on a perfect centreline fit; a
@@ -203,6 +285,16 @@ Contradictory kind sources (e.g. `entity.kind = circle` vs `spec.model = line`) 
 * **Fitting is done in paper space** (ink pixel centres mapped through the calibration), so
   a `paper_rect` calibration with unequal X/Y scales still recovers true paper circles and
   ellipses. Support association, coverage and pixel residuals are measured in pixel space.
+* **Indexed nearest neighbours (no quadratic blowup).** Curve flattenings are computed once
+  per curve (paper space) and mapped to pixel space without re-flattening. Nearest point on
+  the flattened curve is found with a segment BVH (`PolylineIndex`, exact, deterministic,
+  ties by lowest segment index); nearest ink pixel for coverage/whiskers/fallback residuals
+  uses a balanced 2D kd-tree (`PointIndex`); arc-fraction sampling is O(log segments) by
+  binary search over cumulative lengths. Cost is roughly
+  `O((ink + support + samples) · log(...))` instead of `ink × segments` / `samples × ink`;
+  e.g. a 29 040-ink ROI with a 1024-control-point closed spline (thousands of chords) checks
+  in well under a second in release. Layer/grid sizes are bounded by the ink budget and the
+  65 536-chord flattening cap.
 
 ## Statistics (measured, never asserted)
 
@@ -259,10 +351,16 @@ Notes on the verdict:
   `spline {layer, control_points_um, degree, closed}`. `rotation_mdeg ∈ [0, 180000)`,
   `start_mdeg ∈ [0, 360000)`, full ellipse `start = 0, sweep = 360000`; arc sweep keeps the
   fitted sign and is never 0 or ±360000.
-* Typed reasons for `ok: false`: `ink_threshold_failed`, `insufficient_ink`,
-  `insufficient_support`, `degenerate_seed`, `full_turn_arc`, `cannot_fit` (singular least
+* Typed reasons for `ok: false`: `ink_threshold_failed`, `too_many_ink_points` (ROI ink
+  exceeds `max_ink_points`; `statistics.ink_points` still reports the full count, all other
+  statistics are zero), `insufficient_ink`, `insufficient_support`, `flatten_tolerance_exceeded`
+  (the seed or authored curve cannot satisfy `sagitta_um` within 65 536 chords / depth 64;
+  never a silent overrun), `degenerate_seed`, `full_turn_arc`, `cannot_fit` (singular least
   squares, non-convergent/degenerate fit, fit endpoint rounding to zero size, arc shorter
-  than 1 px, etc.). `notes` always explains which check failed.
+  than 1 px, etc.), plus defensive `invalid_curve` (malformed curve passed to flattening) and
+  `serialisation_error` (result JSON fallback; never panics). `notes` always explains which
+  check failed, including the requested sagitta, required chord count / limit for flattening
+  refusals and the ink count / budget for ink refusals.
 * `notes` always include: calibration assumption, ink threshold/ROI summary, association
   radius, seed interpretation notes (bbox, Bézier conversion, closed spline), the fit summary
   (rounds, quantised curve) and any evaluation notes (samples outside ROI, fallback
@@ -291,8 +389,17 @@ Deterministic RGB PNG the size of the ROI crop:
   counts everywhere. Byte-identical `result.json` and `overlay.png` for the same input and
   build (PNG encoding via `png` with fixed header fields only).
 * `result.json` + `overlay.png` are written all-or-nothing: staged to sibling temp files,
-  flushed/synced, then renamed with backups; a failure restores pre-existing files. Spec,
-  calibration and image errors never create or touch the output directory.
+  flushed/synced, then renamed with backups. On any failure (backup move, placement rename or
+  restore rename): outputs newly placed by this call are removed (they never hold
+  pre-existing content — a replaced original lives in a backup), every pre-existing target
+  is restored from its backup and **kept** (a restored target is never deleted), a backup
+  that cannot be restored is left in place with the old bytes rather than deleted, and all
+  temps are cleaned. Unit tests in `src/atomic.rs` force failures with an injected rename
+  (second output after the first was placed; first placement; restore failure) and a real
+  directory target, asserting byte-for-byte preservation of the old files and no
+  temp/backup leftovers. Spec, calibration and image errors never create or touch the
+  output directory; staging failures place nothing. Overlay PNG encoding errors are returned
+  as typed `io:` errors (no panics).
 * `f64` transcendental functions (`sin`, `cos`, `atan2`, `acos`, `hypot`) mean byte identity
   is claimed for the same binary/platform, not across different libm implementations.
 
@@ -327,21 +434,27 @@ Deterministic RGB PNG the size of the ROI crop:
   report shows it).
 * **Bézier / B-spline** fitting uses linear least squares with chord-length (Bézier) or
   seed-projection (spline) parameterisation, deterministic reparameterisation rounds, and a
-  geometric (orthogonal-distance) LM refinement stage. The dense geometric stage runs for
-  up to 64 control points (a 2n×2n solve); larger splines use the alternating least-squares
-  result only. Control points of a fitted spline are sensitive to sub-pixel
-  reparameterisation even when the curve itself lies on the ink; the reported statistics
-  measure the **curve**, which is what the command draws. The closed periodic B-spline
-  convention (`t ∈ [0, n)`, uniform periodic weights) is defined here because the Blood
-  entity implementation is a separate slice; verify once curves-slice lands in the core.
+  geometric (orthogonal-distance) LM refinement stage. **Fit seeds are capped at 64 control
+  points** because both the alternating solve (`n×n` normal equations, O(n³)) and the dense
+  geometric stage (`2n×2n`) are dense; a larger seed is refused as a typed spec error
+  naming the 64-point cap. `check` handles spline entities up to
+  1024 control points (tested with a 1024-point closed cubic). Control points of a fitted
+  spline are sensitive to sub-pixel reparameterisation even when the curve itself lies on
+  the ink; the reported statistics measure the **curve**, which is what the command draws.
+  The closed periodic B-spline convention (`t ∈ [0, n)`, uniform periodic weights) matches
+  the Blood core's periodic de Boor locus (cross-checked by the review).
 * **Image formats**: PNG required, JPEG/TIFF decode through `image`. Bitonal/anti-aliased
   PNGs work (Otsu handles both); no inverted drawings, no EXIF rotation, no multi-page TIFF.
+  Input limits: file ≤ 64 MiB (metadata check before parsing), side ≤ 10 000 px, ≤ 25 MP
+  (header check before decode), decoder `max_alloc` 256 MiB; inputs beyond the limits are
+  rejected typed before decoding (worst-case working memory for an accepted 25 MP frame
+  ≈ 130 MB for 8-bit RGBA, ≈ 330 MB for 16-bit RGBA).
 * **Not implemented / deferred**: automatic seed initialisation, skeleton/centreline
   extraction, robust outlier trimming, homography / rotated `paper_rect` calibration,
   pixel-space output without calibration (refused by design), vector PDF/DXF input,
   multi-curve chains, arbitrary-knot or rational splines (degree > 3, weights), camera
-  frames. None of the six requested models is deferred: line, circle, arc, ellipse, bezier
-  and bspline all fit and check.
+  frames, fitting splines with more than 64 control points. None of the six requested models
+  is deferred: line, circle, arc, ellipse, bezier and bspline all fit and check.
 
 ## Measured results
 
@@ -351,26 +464,49 @@ offline build. Details and the real-crop experiment are in
 
 ### Tests (debug, `cargo test --offline`)
 
-55 tests pass, 0 failed (2026-12-31), test execution ≈ 6.8–7.3 s (wall 7.4–9.5 s incl.
-cargo, two runs under different machine load):
+90 tests pass, 0 failed (2026-12-31, after review-001 fixes), test execution ≈ 10.9 s:
 
-| target | tests | time (run A / run B) |
+| target | tests | time |
 |---|---|---|
-| unit tests in `src/` (geom, calib, curve, fitcore, image, overlay, lib) | 33 | 0.23 s / 0.26 s |
-| `tests/fit_tests.rs` | 13 | 4.30 s / 4.34 s |
-| `tests/check_tests.rs` | 4 | 1.35 s / 1.39 s |
-| `tests/cli_tests.rs` | 5 | 0.95 s / 1.29 s |
+| unit tests in `src/` (geom, calib, curve, fitcore, image, overlay, lib, atomic) | 55 | 0.29 s |
+| `tests/fit_tests.rs` | 13 | 3.56 s |
+| `tests/check_tests.rs` | 4 | 0.93 s |
+| `tests/cli_tests.rs` | 5 | 0.98 s |
+| `tests/hardening_tests.rs` (review-001 regressions) | 8 | 0.77 s |
+| `tests/property_tests.rs` (seeded proptest suite, test pod) | 5 | 4.39 s |
 
 Coverage of the suite: synthetic raster fixtures for every model (3 px anti-aliased and
 2.5 px hard-edged strokes, rotated/partial ellipses, bbox seeds, cubic Bézier, open cubic and
 closed quadratic B-splines), parameter recovery bounds, statistics/confidence formula,
 quantised-command statistics equal to `check` statistics, overlay dimensions/colours/
 determinism, byte-identical repeat runs, anisotropic `paper_rect` calibration, refusals
-(`insufficient_ink`, `insufficient_support`, `ink_threshold_failed`, `degenerate_seed`,
-`full_turn_arc`, `cannot_fit`), half-stroke-width honesty (5 px stroke fails the 2 px
-tolerance and passes at 3 px), speckle noise, `check` true/bad/under-covered/tight-tolerance
-cases, entity parsing errors, CLI exit codes 0/1/2, missing-calibration refusal with no
-outputs, spec validation errors, and PNG/RGBA-PNG/TIFF/JPEG decoding.
+(`insufficient_ink`, `insufficient_support`, `ink_threshold_failed`, `too_many_ink_points`,
+`flatten_tolerance_exceeded`, `degenerate_seed`, `full_turn_arc`, `cannot_fit`),
+half-stroke-width honesty (5 px stroke fails the 2 px tolerance and passes at 3 px), speckle
+noise, `check` true/bad/under-covered/tight-tolerance cases, entity parsing errors, CLI exit
+codes 0/1/2, missing-calibration refusal with no outputs, spec validation errors,
+PNG/RGBA-PNG/TIFF/JPEG decoding, and the review-001 regressions:
+
+* atomic rollback with injected rename failures (second output after first placed, first
+  placement, restore failure keeping backups) and real directory targets — old bytes kept,
+  no temp/backup leftovers;
+* per-chord sagitta bound for circle, arc, full/partial ellipse (sagittas 0.5–500 µm) and
+  high-curvature open/closed splines (degree 1–3); knot-insertion Bézier pieces equal the
+  spline evaluation; closed periodic spline ends on its start (zero-length closing edge, no
+  overwritten endpoint) and closed ellipse/circle closing edges are regular analytic steps;
+* refusal of `r = 1e15 µm` circles/ellipses, full-domain splines and absurdly small sagittas
+  (`flatten_tolerance_exceeded`) in `fit` and `check`, both at unit and ops level;
+* 65-/1024-point bspline fit seeds refused with the 64-point cap; 1024-point closed cubic
+  spline entity checked successfully on its own raster (ink > 1500 px, within tolerance);
+* 29 040-ink dense ROI: `too_many_ink_points` at a 1000 budget (full count reported), passes
+  when the budget is raised, exact budget boundary, option bounds; dense ROI + 1024-point
+  spline check completes in < 1 s debug (indexed neighbours, no quadratic scan);
+* strict seed keys, coordinate ±1e15 µm / angle ±1e9 mdeg bounds, point-array caps, option
+  bounds, command-object `version: 1` requirement;
+* oversized PNG headers (20 000×20 000; 10 001×8; 6000×5000 = 30 MP) rejected from the header
+  before decode in < 1 s (unit + CLI, no output dir created); a 64 MiB + 1 byte file rejected
+  from its metadata before parsing (unit + CLI); corrupt/truncated PNG/JPEG/TIFF inputs return
+  typed `image:` errors without panicking.
 
 ### Synthetic fit accuracy (520×400 px, 4 px/mm = 0.25 mm/px, 3 px anti-aliased strokes)
 
@@ -381,9 +517,9 @@ outputs, spec validation errors, and PNG/RGBA-PNG/TIFF/JPEG decoding.
 | arc | c (5,40) mm, r 28 mm, 30°+110° | center 50 µm, radius 29 µm, start 268 mdeg, sweep 673 mdeg | 0.8992 | 1.722 | 1.000 |
 | ellipse (full) | c (0,42) mm, 32/17 mm, 30° | center 1 µm, 23 µm / 7 µm, rotation 19 mdeg | 0.8984 | 1.796 | 1.000 |
 | ellipse (arc) | 30/18 mm, 20°, 30°+220° | center 2 µm, 8 µm / 7 µm, rotation 2 mdeg, start 1021 mdeg, sweep 1586 mdeg | 0.9100 | 1.684 | 1.000 |
-| bezier | 4 control points, 100 mm span | control points 179 / 891 / 902 / 264 µm; curve deviation ≤ 0.5 mm (test bound) | 0.9028 | 1.703 | 1.000 |
-| bspline open | 6 control points, degree 3 | control points 157 / 43 / 41 / 109 / 187 / 308 µm; curve deviation ≤ 0.4 mm (test bound) | 0.8974 | 1.656 | 1.000 |
-| bspline closed | 5 control points, degree 2 | control points 418 / 238 / 144 / 158 / 175 µm; curve deviation ≤ 0.6 mm (test bound) | 0.8913 | 1.636 | 1.000 |
+| bezier | 4 control points, 100 mm span | control points 179 / 891 / 902 / 264 µm; curve deviation ≤ 0.5 mm (test bound) | 0.9019 | 1.700 | 1.000 |
+| bspline open | 6 control points, degree 3 | control points 157 / 43 / 41 / 109 / 187 / 302 µm; curve deviation ≤ 0.4 mm (test bound) | 0.8942 | 1.623 | 1.000 |
+| bspline closed | 5 control points, degree 2 | control points 471 / 276 / 171 / 176 / 195 µm; curve deviation ≤ 0.6 mm (test bound) | 0.8904 | 1.599 | 1.000 |
 
 `rms_px ≈ 0.9 px` is the 3 px stroke half-width scatter, not parameter error. All rows have
 `within_tolerance: true` with `max_residual_px = 2.0`, `min_support_px = 30`,
@@ -391,17 +527,22 @@ outputs, spec validation errors, and PNG/RGBA-PNG/TIFF/JPEG decoding.
 
 ### Release timings (`cargo build --release --offline`, 5 runs, wall clock incl. process start)
 
+Measured after the review-001 fixes (rigorous flattening + indexed nearest neighbours):
+
 | command (520×400 px ROI fixtures) | min | avg | max |
 |---|---|---|---|
-| `fit` line | 24.8 ms | 51.8 ms* | 157.6 ms* |
-| `fit` circle | 32.6 ms | 36.1 ms | 43.6 ms |
-| `fit` arc | 22.2 ms | 26.7 ms | 33.9 ms |
-| `fit` ellipse (full) | 54.5 ms | 60.0 ms | 64.0 ms |
-| `fit` ellipse (arc) | 36.4 ms | 43.3 ms | 48.2 ms |
-| `fit` bezier | 42.9 ms | 45.2 ms | 48.2 ms |
-| `fit` bspline open (6 ctrl, 3) | 254.6 ms | 324.5 ms | 569.3 ms |
-| `fit` bspline closed (5 ctrl, 2) | 166.0 ms | 175.6 ms | 182.9 ms |
-| `check` circle | 30.0 ms | 33.7 ms | 43.7 ms |
+| `fit` line | 18.8 ms | 47.1 ms* | 152.1 ms* |
+| `fit` circle | 18.7 ms | 25.6 ms | 42.3 ms |
+| `fit` arc | 17.3 ms | 22.5 ms | 35.8 ms |
+| `fit` ellipse (full) | 46.2 ms | 50.4 ms | 60.6 ms |
+| `fit` ellipse (arc) | 32.1 ms | 44.0 ms | 51.8 ms |
+| `fit` bezier | 45.9 ms | 48.3 ms | 50.7 ms |
+| `fit` bspline open (6 ctrl, 3) | 223.4 ms | 232.6 ms | 250.0 ms |
+| `fit` bspline closed (5 ctrl, 2) | 137.5 ms | 160.2 ms | 182.6 ms |
+| `check` circle | 19.5 ms | 26.7 ms | 40.9 ms |
 
-*The line row includes one cold first-run outlier (157.6 ms); the next-slowest run was 31 ms.
-Release build from a cached target dir: 5.8 s; binary `scarpa-trace.exe` ≈ 2.0 MB.
+*The line row includes one cold first-run outlier (152.1 ms); the next-slowest run was 31 ms.
+Release build from a cached target dir: ~8 s; binary `scarpa-trace.exe` ≈ 2.0 MB.
+Dense regression cases (`tests/hardening_tests.rs`, debug build): the 29 040-ink ROI checks
+(with a line, and with a 1024-control-point closed spline) complete well under a second — the
+whole 8-test hardening file runs in ≈ 0.7 s debug.

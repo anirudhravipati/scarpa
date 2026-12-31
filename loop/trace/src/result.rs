@@ -33,9 +33,25 @@ pub struct TraceResult {
 }
 
 impl TraceResult {
-    /// Deterministic pretty JSON with a trailing newline.
+    /// Deterministic pretty JSON with a trailing newline. Never panics: if serialisation
+    /// somehow fails, a typed `ok:false` document describing the serialisation error is
+    /// emitted instead.
     pub fn to_json_bytes(&self) -> Vec<u8> {
-        let mut s = serde_json::to_string_pretty(self).expect("result serialises");
+        let mut s = match serde_json::to_string_pretty(self) {
+            Ok(s) => s,
+            Err(e) => {
+                let fallback = serde_json::json!({
+                    "schema": RESULT_SCHEMA,
+                    "op": self.op,
+                    "ok": false,
+                    "model": self.model,
+                    "reason": "serialisation_error",
+                    "statistics": Statistics::zero(0),
+                    "notes": [format!("result serialisation failed: {e}")],
+                });
+                serde_json::to_string_pretty(&fallback).unwrap_or_else(|_| "{}".to_string())
+            }
+        };
         s.push('\n');
         s.into_bytes()
     }

@@ -142,8 +142,8 @@ pub fn angle_diff_mdeg(a: f64, b: f64, period_mdeg: f64) -> f64 {
 
 /// Maximum distance (paper µm) from 200 evenly spaced samples of `a` to the curve `b`.
 pub fn curve_deviation_um(a: &Curve, b: &Curve) -> f64 {
-    let sa = a.sample(20.0);
-    let sb = b.sample(20.0);
+    let sa = a.flatten(20.0).expect("curve a flattens");
+    let sb = b.flatten(20.0).expect("curve b flattens");
     let mut worst = 0.0f64;
     for i in 0..=200 {
         let p = sa.point_at_fraction(i as f64 / 200.0);
@@ -344,7 +344,7 @@ pub fn bspline_closed_seed() -> Value {
 
 /// Distance from a point to a curve given in paper space (µgm).
 pub fn point_to_curve_um(p: Pt, c: &Curve) -> f64 {
-    c.sample(10.0).nearest(p).dist
+    c.flatten(10.0).expect("curve flattens").nearest(p).dist
 }
 
 pub fn dist_pts(a: Pt, b: Pt) -> f64 {

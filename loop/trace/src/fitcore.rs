@@ -5,8 +5,12 @@
 //! Everything here is deterministic: fixed iteration counts and orders, no randomness,
 //! no hash-map iteration.
 
-use crate::curve::{closed_basis_row, open_basis_row, spline_eval, Basis};
-use crate::geom::{dist, invert_matrix, jacobi_eigen_sym, solve_linear_clone, Pt, Sampled};
+use crate::curve::{
+    closed_basis_row, open_basis_row, spline_eval, Basis, MAX_FIT_SPLINE_CONTROL_POINTS,
+};
+use crate::geom::{
+    dist, invert_matrix, jacobi_eigen_sym, solve_linear_clone, PolylineIndex, Pt, Sampled,
+};
 
 // ---------------------------------------------------------------------------------------
 // Line
@@ -553,11 +557,10 @@ pub fn fit_ellipse(pts: &[Pt], seed: EllipseParams) -> Option<EllipseParams> {
     };
     consider(fit_ellipse_lm(pts, seed));
     if let Some(alg) = algebraic_ellipse(pts) {
-        // Only accept a plausible algebraic candidate (same order of magnitude as the seed
-        // or at least within the data's neighbourhood) before refining it.
-        let seed_c = ellipse_cost(pts, seed.center.x, seed.center.y, seed.major, seed.minor, seed.rot);
+        // Refine the algebraic conic candidate geometrically as well; `consider` keeps
+        // whichever candidate ends with the lower geometric cost (no separate plausibility
+        // gate: a bad conic simply loses to the seed-based refinement).
         consider(fit_ellipse_lm(pts, alg));
-        let _ = seed_c;
     }
     best.map(|(_, e)| e)
 }
@@ -808,11 +811,13 @@ pub fn fit_bezier(
     if pts.len() < 4 || dist(p0, p3) <= 1e-6 {
         return None;
     }
-    // Parameter of each point on the seed curve (nearest flattening point).
+    // Parameter of each point on the seed curve (nearest flattening point, via the
+    // segment index so this stays O(pts · log segments)).
+    let seed_index = PolylineIndex::build(seed_sampled);
     let mut seed_ts: Vec<f64> = Vec::with_capacity(pts.len());
     let mut tagged: Vec<(f64, usize)> = Vec::with_capacity(pts.len());
     for (i, p) in pts.iter().enumerate() {
-        let n = seed_sampled.nearest(*p);
+        let n = seed_index.nearest(seed_sampled, *p);
         let u = seed_sampled.param_of_nearest(&n).unwrap_or(0.0).clamp(0.0, 1.0);
         seed_ts.push(u);
         tagged.push((u, i));
@@ -1085,12 +1090,20 @@ pub fn fit_spline(
     if pts.len() < 2 || seed.is_empty() {
         return None;
     }
+    // Fit is capped at MAX_FIT_SPLINE_CONTROL_POINTS (64): the alternating least-squares
+    // solve is dense O(n^3) and the geometric refinement dense O((2n)^3); the spec parser
+    // refuses larger fit seeds with a typed error before reaching here. `check` still
+    // evaluates spline entities up to 1024 control points (flattening is linear-ish).
+    if seed.len() > MAX_FIT_SPLINE_CONTROL_POINTS {
+        return None;
+    }
     let dom = if closed { seed.len() as f64 } else { 1.0 };
-    // Initial parameter = parameter of the nearest point on the seed flattening.
+    // Initial parameter = parameter of the nearest point on the seed flattening (indexed).
+    let seed_index = PolylineIndex::build(seed_sampled);
     let seed_ts: Vec<f64> = pts
         .iter()
         .map(|p| {
-            let n = seed_sampled.nearest(*p);
+            let n = seed_index.nearest(seed_sampled, *p);
             seed_sampled
                 .param_of_nearest(&n)
                 .unwrap_or(0.0)
@@ -1257,7 +1270,7 @@ mod tests {
             Pt::new(101_000.0, 2_500.0),
         ];
         let seed_curve = crate::curve::Curve::Spline { control: seed.to_vec(), degree: 3, closed: false };
-        let seed_s = seed_curve.sample(20.0);
+        let seed_s = seed_curve.flatten(20.0).expect("seed flattens");
         let mut pts = Vec::new();
         // uniform t plus small deterministic jitter + stroke spread
         for i in 0..=400 {
@@ -1313,7 +1326,7 @@ mod tests {
         ];
         let seed: Vec<Pt> = ctrl.iter().map(|p| p.add(Pt::new(800.0, -900.0))).collect();
         let seed_curve = crate::curve::Curve::Spline { control: seed.clone(), degree: 3, closed: false };
-        let seed_s = seed_curve.sample(20.0);
+        let seed_s = seed_curve.flatten(20.0).expect("seed flattens");
         let mut pts = Vec::new();
         for i in 0..=500 {
             let t = i as f64 / 500.0;
@@ -1334,7 +1347,7 @@ mod tests {
         ];
         let seed_c: Vec<Pt> = ctrl_c.iter().map(|p| p.add(Pt::new(-600.0, 700.0))).collect();
         let seed_cc = crate::curve::Curve::Spline { control: seed_c.clone(), degree: 2, closed: true };
-        let seed_cs = seed_cc.sample(20.0);
+        let seed_cs = seed_cc.flatten(20.0).expect("seed flattens");
         let mut pts_c = Vec::new();
         for i in 0..=600 {
             let t = 5.0 * i as f64 / 600.0 * 0.999;

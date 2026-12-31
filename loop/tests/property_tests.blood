@@ -1,0 +1,1931 @@
+/// Independent seeded property tests for the paper-loop kernel: exact2d
+/// predicates, plan file round-trip/validation, geometry measurements and
+/// pure document commands. Expected laws come from the written contracts
+/// (v0-contract.md, plan-file-format.md, curves-slice.md, command-slice.md,
+/// ui0-backend.md), not from the implementation.
+namespace scarpa.loop.property_tests
+
+// --------------------------------------------------------- deterministic LCG ----
+
+@overflow(wrap)
+fn lcg_next(state: u64) -> u64 {
+    state * 6_364_136_223_846_793_005u64 + 1_442_695_040_888_963_407u64
+}
+
+fn lcg_at(seed: u64, step: u64) -> u64 {
+    let s = seed
+    for _ in 0..step {
+        s = lcg_next(s)
+    }
+    s
+}
+
+fn rng_range(seed: u64, step: u64, lo: i64, hi: i64) -> i64 {
+    let span = (hi - lo + 1).to_u64()
+    let v = lcg_at(seed, step) % span
+    lo + v.to_i64()
+}
+
+fn rng_signed(seed: u64, step: u64, half: i64) -> i64 {
+    let span = (2 * half + 1).to_u64()
+    let v = lcg_at(seed, step) % span
+    v.to_i64() - half
+}
+
+fn rng_bool(seed: u64, step: u64) -> bool {
+    lcg_at(seed, step) % 2u64 == 0u64
+}
+
+// --------------------------------------------------------------- small helpers ----
+
+fn pt(x: i64, y: i64) -> scarpa.loop.exact2d.Pt {
+    scarpa.loop.exact2d.Pt { x: x, y: y }
+}
+
+fn ptf(x: f64, y: f64) -> scarpa.loop.exact2d.PtF {
+    scarpa.loop.exact2d.PtF { x: x, y: y }
+}
+
+fn absf(v: f64) -> f64 {
+    if v < 0.0 { -v } else { v }
+}
+
+fn closef(a: f64, b: f64, tol: f64) -> bool {
+    absf(a - b) <= tol
+}
+
+fn close_rel(actual: f64, expected: f64, rel: f64, abs_floor: f64) -> bool {
+    let diff = absf(actual - expected)
+    let tol = rel * absf(expected)
+    if tol < abs_floor { diff <= abs_floor } else { diff <= tol }
+}
+
+fn num_token(prefix: str, n: i64) -> str {
+    let out = prefix.clone()
+    std.text.push_i64(mut out, n)
+    out
+}
+
+fn dist_point_segment_f(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
+    let dx = bx - ax
+    let dy = by - ay
+    let len2 = dx * dx + dy * dy
+    if len2 <= 0.0 {
+        return std.f64.hypot(px - ax, py - ay)
+    }
+    let t = ((px - ax) * dx + (py - ay) * dy) / len2
+    let tc = if t < 0.0 { 0.0 } else if t > 1.0 { 1.0 } else { t }
+    std.f64.hypot(px - (ax + tc * dx), py - (ay + tc * dy))
+}
+
+fn point_line_dist_f(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
+    let dx = bx - ax
+    let dy = by - ay
+    let len = std.f64.hypot(dx, dy)
+    if len <= 0.0 {
+        return std.f64.hypot(px - ax, py - ay)
+    }
+    absf(dx * (py - ay) - dy * (px - ax)) / len
+}
+
+fn seg_dist_pt(a: scarpa.loop.exact2d.Pt, b: scarpa.loop.exact2d.Pt, px: f64, py: f64) -> f64 {
+    dist_point_segment_f(px, py, a.x.to_f64(), a.y.to_f64(), b.x.to_f64(), b.y.to_f64())
+}
+
+fn bytes_same(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() {
+        return false
+    }
+    for i in 0..a.len() {
+        if a[i] != b[i] {
+            return false
+        }
+    }
+    true
+}
+
+// ------------------------------------------------------------ exact2d helpers ----
+
+fn hit_is_symmetric(h0: Option<scarpa.loop.exact2d.SegHit>, h1: Option<scarpa.loop.exact2d.SegHit>) -> bool {
+    match h0 {
+        .None => match h1 { .None => true, .Some(_) => false },
+        .Some(a) => match h1 {
+            .None => false,
+            .Some(b) => match a {
+                .Point { x: x0, y: y0, t: t0, u: u0 } => match b {
+                    .Point { x: x1, y: y1, t: t1, u: u1 } => {
+                        closef(x0, x1, 0.000001) && closef(y0, y1, 0.000001)
+                            && closef(t0, u1, 0.000000001) && closef(u0, t1, 0.000000001)
+                    },
+                    .Overlap { .. } => false,
+                },
+                .Overlap { a: a0, b: b0 } => match b {
+                    .Overlap { a: a1, b: b1 } => (a0 == a1 && b0 == b1) || (a0 == b1 && b0 == a1),
+                    .Point { .. } => false,
+                },
+            },
+        },
+    }
+}
+
+fn hit_point_on_both(
+    a: scarpa.loop.exact2d.Pt,
+    b: scarpa.loop.exact2d.Pt,
+    c: scarpa.loop.exact2d.Pt,
+    d: scarpa.loop.exact2d.Pt,
+    hit: Option<scarpa.loop.exact2d.SegHit>,
+) -> bool {
+    match hit {
+        .None => true,
+        .Some(h) => match h {
+            .Point { x, y, t, u } => {
+                t >= 0.0 && t <= 1.0 && u >= 0.0 && u <= 1.0
+                    && seg_dist_pt(a, b, x, y) <= 1.0
+                    && seg_dist_pt(c, d, x, y) <= 1.0
+            },
+            .Overlap { a: oa, b: ob } => {
+                oa != ob
+                    && seg_dist_pt(a, b, oa.x.to_f64(), oa.y.to_f64()) <= 1.0
+                    && seg_dist_pt(a, b, ob.x.to_f64(), ob.y.to_f64()) <= 1.0
+                    && seg_dist_pt(c, d, oa.x.to_f64(), oa.y.to_f64()) <= 1.0
+                    && seg_dist_pt(c, d, ob.x.to_f64(), ob.y.to_f64()) <= 1.0
+            },
+        },
+    }
+}
+
+fn hit_shifted_match(
+    h0: Option<scarpa.loop.exact2d.SegHit>,
+    h1: Option<scarpa.loop.exact2d.SegHit>,
+    tx: i64,
+    ty: i64,
+) -> bool {
+    match h0 {
+        .None => match h1 { .None => true, .Some(_) => false },
+        .Some(a) => match h1 {
+            .None => false,
+            .Some(b) => match a {
+                .Point { x: x0, y: y0, t: t0, u: u0 } => match b {
+                    .Point { x: x1, y: y1, t: t1, u: u1 } => {
+                        closef(x1, x0 + tx.to_f64(), 0.001)
+                            && closef(y1, y0 + ty.to_f64(), 0.001)
+                            && closef(t1, t0, 0.000000001)
+                            && closef(u1, u0, 0.000000001)
+                    },
+                    .Overlap { .. } => false,
+                },
+                .Overlap { a: a0, b: b0 } => match b {
+                    .Overlap { a: a1, b: b1 } => {
+                        a1.x == a0.x + tx && a1.y == a0.y + ty
+                            && b1.x == b0.x + tx && b1.y == b0.y + ty
+                    },
+                    .Point { .. } => false,
+                },
+            },
+        },
+    }
+}
+
+// ------------------------------------------------------------- plan helpers ----
+
+fn empty_entity(id: str, kind: str, layer: str) -> scarpa.loop.plan.Entity {
+    scarpa.loop.plan.Entity {
+        id: id.clone(),
+        kind: kind.clone(),
+        layer: layer.clone(),
+        state: "confirmed".clone(),
+        provenance: "declared".clone(),
+        sensed_id: "".clone(),
+        residual_um: 0.0,
+        confidence: 1.0,
+        a_um: [],
+        b_um: [],
+        points_um: [],
+        closed: false,
+        center_um: [],
+        radius_um: 0,
+        start_mdeg: 0,
+        sweep_mdeg: 0,
+        position_um: [],
+        height_um: 0,
+        rotation_mdeg: 0,
+        text: "".clone(),
+        bulges_mdeg: [],
+        major_radius_um: 0,
+        minor_radius_um: 0,
+        control_points_um: [],
+        degree: 0,
+    }
+}
+
+fn variant_kind(v: u64) -> str {
+    if v == 0 {
+        "line".clone()
+    } else if v <= 3u64 {
+        "polyline".clone()
+    } else if v == 4u64 {
+        "arc".clone()
+    } else if v == 5u64 {
+        "circle".clone()
+    } else if v <= 7u64 {
+        "ellipse".clone()
+    } else if v <= 9u64 {
+        "spline".clone()
+    } else {
+        "text".clone()
+    }
+}
+
+fn rand_entity(seed: u64, s0: u64, variant: u64, id: str, layer: str) -> scarpa.loop.plan.Entity {
+    let e = empty_entity(id, variant_kind(variant), layer)
+    // Common metadata: state/provenance/residual/confidence vary per entity.
+    if rng_range(seed, s0, 0, 1) == 0 {
+        e.state = "proposed".clone()
+    } else {
+        e.state = "confirmed".clone()
+    }
+    if rng_range(seed, s0 + 1, 0, 1) == 0 {
+        e.provenance = "declared".clone()
+    } else {
+        e.provenance = "sensed".clone()
+        e.sensed_id = num_token("s", (s0 % 1000u64).to_i64())
+    }
+    e.residual_um = rng_range(seed, s0 + 2, 0, 400).to_f64() * 0.25
+    e.confidence = rng_range(seed, s0 + 3, 0, 19).to_f64() * 0.05
+
+    if variant == 0u64 {
+        let ax = rng_signed(seed, s0 + 4, 50000)
+        let ay = rng_signed(seed, s0 + 5, 50000)
+        let dx = rng_signed(seed, s0 + 6, 40000)
+        let dy = rng_signed(seed, s0 + 7, 40000)
+        let fx = if dx == 0 && dy == 0 { 1 } else { dx }
+        e.a_um = [ax, ay]
+        e.b_um = [ax + fx, ay + dy]
+    } else if variant <= 3u64 {
+        let count = if variant == 3u64 {
+            rng_range(seed, s0 + 4, 3, 6)
+        } else {
+            rng_range(seed, s0 + 4, 2, 6)
+        }
+        let pts: Vec<Vec<i64>> = []
+        let px = rng_signed(seed, s0 + 5, 40000)
+        let py = rng_signed(seed, s0 + 6, 40000)
+        let x = px
+        let y = py
+        pts.push([x, y])
+        for i in 1..count.to_u64() {
+            let ddx = rng_signed(seed, s0 + 10 + i * 2u64, 20000)
+            let ddy = rng_signed(seed, s0 + 11 + i * 2u64, 20000)
+            let fx = if ddx == 0 && ddy == 0 { 7 } else { ddx }
+            x = x + fx
+            y = y + ddy
+            pts.push([x, y])
+        }
+        e.points_um = pts
+        if variant != 1u64 {
+            let bulges: Vec<i64> = []
+            for i in 0..count.to_u64() {
+                let raw = rng_range(seed, s0 + 40 + i, -180000, 180000)
+                let b = if i == 0u64 && raw == 0 { 90000 } else { raw }
+                bulges.push(b)
+            }
+            e.bulges_mdeg = bulges
+        }
+        e.closed = variant == 3u64
+    } else if variant == 4u64 {
+        e.center_um = [rng_signed(seed, s0 + 4, 50000), rng_signed(seed, s0 + 5, 50000)]
+        e.radius_um = rng_range(seed, s0 + 6, 1, 50000)
+        e.start_mdeg = rng_signed(seed, s0 + 7, 720000)
+        let mag = rng_range(seed, s0 + 8, 1, 359999)
+        if rng_bool(seed, s0 + 9) {
+            e.sweep_mdeg = mag
+        } else {
+            e.sweep_mdeg = -mag
+        }
+    } else if variant == 5u64 {
+        e.center_um = [rng_signed(seed, s0 + 4, 50000), rng_signed(seed, s0 + 5, 50000)]
+        e.radius_um = rng_range(seed, s0 + 6, 1, 50000)
+    } else if variant <= 7u64 {
+        let a = rng_range(seed, s0 + 4, 1, 50000)
+        let b = rng_range(seed, s0 + 5, 1, a)
+        e.center_um = [rng_signed(seed, s0 + 6, 50000), rng_signed(seed, s0 + 7, 50000)]
+        e.major_radius_um = a
+        e.minor_radius_um = b
+        e.rotation_mdeg = rng_signed(seed, s0 + 8, 720000)
+        e.start_mdeg = rng_signed(seed, s0 + 9, 720000)
+        if variant == 6u64 {
+            if rng_bool(seed, s0 + 10) {
+                e.sweep_mdeg = 360000
+            } else {
+                e.sweep_mdeg = -360000
+            }
+        } else {
+            let mag = rng_range(seed, s0 + 11, 1, 359999)
+            if rng_bool(seed, s0 + 12) {
+                e.sweep_mdeg = mag
+            } else {
+                e.sweep_mdeg = -mag
+            }
+        }
+    } else if variant <= 9u64 {
+        let count = rng_range(seed, s0 + 4, 4, 6)
+        let degree = rng_range(seed, s0 + 5, 1, 3)
+        let pts: Vec<Vec<i64>> = []
+        let x0 = rng_signed(seed, s0 + 6, 40000)
+        let y0 = rng_signed(seed, s0 + 7, 40000)
+        let x = x0
+        let y = y0
+        pts.push([x, y])
+        for i in 1..count.to_u64() {
+            let ddx = rng_signed(seed, s0 + 10 + i * 2u64, 25000)
+            let ddy = rng_signed(seed, s0 + 11 + i * 2u64, 25000)
+            let fx = if ddx == 0 && ddy == 0 { 11 } else { ddx }
+            x = x + fx
+            y = y + ddy
+            pts.push([x, y])
+        }
+        e.control_points_um = pts
+        e.degree = degree
+        e.closed = variant == 9u64
+    } else {
+        e.position_um = [rng_signed(seed, s0 + 4, 50000), rng_signed(seed, s0 + 5, 50000)]
+        e.height_um = rng_range(seed, s0 + 6, 1, 10000)
+        e.rotation_mdeg = rng_signed(seed, s0 + 7, 720000)
+        e.text = num_token("T", rng_range(seed, s0 + 8, 0, 9999))
+    }
+    e
+}
+
+fn rand_linetype(k: i64) -> str {
+    if k == 0 {
+        "continuous".clone()
+    } else if k == 1 {
+        "dashed".clone()
+    } else if k == 2 {
+        "center".clone()
+    } else if k == 3 {
+        "hidden".clone()
+    } else {
+        "dotted".clone()
+    }
+}
+
+fn rand_plan(seed: u64) -> scarpa.loop.plan.Plan fails { scarpa.loop.plan.PlanError } {
+    let layers: Vec<scarpa.loop.plan.Layer> = [scarpa.loop.plan.default_layer()]
+    let walls = scarpa.loop.plan.Layer {
+        name: "walls".clone(),
+        color: "#3366CC".clone(),
+        lineweight_mm: 0.5,
+        linetype: "dashed".clone(),
+        visible: true,
+        locked: false,
+    }
+    walls.lineweight_mm = rng_range(seed, 900, 0, 40).to_f64() * 0.25
+    walls.linetype = rand_linetype(rng_range(seed, 901, 0, 4))
+    walls.visible = rng_bool(seed, 902)
+    layers.push(walls)
+    let entities: Vec<scarpa.loop.plan.Entity> = []
+    for v in 0..11u64 {
+        let id = num_token("e", (v + 1u64).to_i64())
+        let layer = if v % 2u64 == 0u64 { "0".clone() } else { "walls".clone() }
+        entities.push(rand_entity(seed, 100u64 + v * 64u64, v, id, layer))
+    }
+    let plan = scarpa.loop.plan.Plan {
+        schema: scarpa.loop.plan.PLAN_SCHEMA,
+        name: num_token("prop", seed.to_i64()),
+        paper: scarpa.loop.plan.Paper {
+            width_um: rng_range(seed, 950, 10000, 420000),
+            height_um: rng_range(seed, 951, 10000, 297000),
+        },
+        layers: layers,
+        entities: entities,
+        next_id: 12,
+    }
+    scarpa.loop.plan.validate_plan(plan)?
+    plan
+}
+
+fn plan_of(entities: Vec<scarpa.loop.plan.Entity>) -> scarpa.loop.plan.Plan fails { scarpa.loop.plan.PlanError } {
+    let plan = scarpa.loop.plan.Plan {
+        schema: scarpa.loop.plan.PLAN_SCHEMA,
+        name: "prop".clone(),
+        paper: scarpa.loop.plan.Paper { width_um: 420000, height_um: 297000 },
+        layers: [scarpa.loop.plan.default_layer()],
+        entities: entities.clone(),
+        next_id: entities.len().to_i64() + 1,
+    }
+    scarpa.loop.plan.validate_plan(plan)?
+    plan
+}
+
+fn raw_plan(entities: Vec<scarpa.loop.plan.Entity>) -> scarpa.loop.plan.Plan {
+    scarpa.loop.plan.Plan {
+        schema: scarpa.loop.plan.PLAN_SCHEMA,
+        name: "prop".clone(),
+        paper: scarpa.loop.plan.Paper { width_um: 420000, height_um: 297000 },
+        layers: [scarpa.loop.plan.default_layer()],
+        entities: entities.clone(),
+        next_id: 1000,
+    }
+}
+
+fn validate_reason(p: scarpa.loop.plan.Plan) -> str {
+    match (try { scarpa.loop.plan.validate_plan(p)? }) {
+        .Ok(_) => "ok".clone(),
+        .Err(e) => scarpa.loop.plan.error_reason(e),
+    }
+}
+
+fn entity_bounds(e: scarpa.loop.plan.Entity) -> (f64, f64, f64, f64) {
+    let pts: Vec<Vec<i64>> = []
+    if e.kind == "line" {
+        pts.push(e.a_um.clone())
+        pts.push(e.b_um.clone())
+    } else if e.kind == "polyline" {
+        for p in e.points_um {
+            pts.push(p.clone())
+        }
+    } else if e.kind == "arc" || e.kind == "circle" {
+        let cx = e.center_um[0]
+        let cy = e.center_um[1]
+        let r = e.radius_um
+        pts.push([cx - r, cy - r])
+        pts.push([cx + r, cy + r])
+    } else if e.kind == "ellipse" {
+        let cx = e.center_um[0]
+        let cy = e.center_um[1]
+        let h = e.major_radius_um + e.minor_radius_um
+        pts.push([cx - h, cy - h])
+        pts.push([cx + h, cy + h])
+    } else if e.kind == "spline" {
+        for p in e.control_points_um {
+            pts.push(p.clone())
+        }
+    } else if e.kind == "text" {
+        pts.push(e.position_um.clone())
+    }
+    if pts.len() == 0 {
+        return (0.0, 0.0, 0.0, 0.0)
+    }
+    let min_x = pts[0][0].to_f64()
+    let max_x = min_x
+    let min_y = pts[0][1].to_f64()
+    let max_y = min_y
+    for p in pts {
+        let x = p[0].to_f64()
+        let y = p[1].to_f64()
+        if x < min_x { min_x = x }
+        if x > max_x { max_x = x }
+        if y < min_y { min_y = y }
+        if y > max_y { max_y = y }
+    }
+    (min_x, max_x, min_y, max_y)
+}
+
+fn opt_close(
+    a: Option<f64>,
+    b: Option<f64>,
+    rel: f64,
+    abs_floor: f64,
+) -> bool {
+    match a {
+        .None => b.is_none(),
+        .Some(x) => match b {
+            .None => false,
+            .Some(y) => close_rel(y, x, rel, abs_floor),
+        },
+    }
+}
+
+fn norm_angle_mdeg(v: i64) -> i64 {
+    let r = v % 360000
+    if r < 0 { r + 360000 } else { r }
+}
+
+fn rot_vec_quarter(p: Vec<i64>) -> Vec<i64> {
+    [-p[1], p[0]]
+}
+
+fn rotate_plan_quarter(plan: scarpa.loop.plan.Plan) -> scarpa.loop.plan.Plan fails { scarpa.loop.plan.PlanError } {
+    let out = plan.clone()
+    for i in 0..out.entities.len() {
+        let e = out.entities[i]
+        if e.kind == "line" {
+            e.a_um = rot_vec_quarter(e.a_um)
+            e.b_um = rot_vec_quarter(e.b_um)
+        } else if e.kind == "polyline" {
+            let moved: Vec<Vec<i64>> = []
+            for p in e.points_um {
+                moved.push(rot_vec_quarter(p))
+            }
+            e.points_um = moved
+        } else if e.kind == "arc" {
+            e.center_um = rot_vec_quarter(e.center_um)
+            e.start_mdeg = norm_angle_mdeg(e.start_mdeg + 90000)
+        } else if e.kind == "circle" {
+            e.center_um = rot_vec_quarter(e.center_um)
+        } else if e.kind == "ellipse" {
+            e.center_um = rot_vec_quarter(e.center_um)
+            e.rotation_mdeg = norm_angle_mdeg(e.rotation_mdeg + 90000)
+        } else if e.kind == "spline" {
+            let moved: Vec<Vec<i64>> = []
+            for p in e.control_points_um {
+                moved.push(rot_vec_quarter(p))
+            }
+            e.control_points_um = moved
+        } else if e.kind == "text" {
+            e.position_um = rot_vec_quarter(e.position_um)
+            e.rotation_mdeg = norm_angle_mdeg(e.rotation_mdeg + 90000)
+        }
+    }
+    scarpa.loop.plan.validate_plan(out)?
+    out
+}
+
+fn exec_named(
+    plan: scarpa.loop.plan.Plan,
+    name: str,
+    args_json: str,
+    mode: str,
+) -> scarpa.loop.plan.CommandExecution fails { std.json.Bad, scarpa.loop.plan.PlanError } {
+    let bytes = scarpa.loop.plan.encode_scmb(plan)?
+    let env_text = "{\"schema\":\"scarpa.command/1\",\"actor\":{\"kind\":\"agent\",\"id\":\"prop\"},\"mode\":\"${mode}\",\"name\":\"${name}\",\"version\":1,\"args\":${args_json}}"
+    let env = scarpa.loop.plan.parse_command_envelope(env_text)?
+    scarpa.loop.plan.execute_command(plan, bytes.view_of(), env, mode)?
+}
+
+fn entity_shifted_matches(
+    old: scarpa.loop.plan.Entity,
+    fresh: scarpa.loop.plan.Entity,
+    dx: i64,
+    dy: i64,
+) -> bool {
+    if old.kind != fresh.kind || old.layer != fresh.layer {
+        return false
+    }
+    if old.kind == "line" {
+        return fresh.a_um == [old.a_um[0] + dx, old.a_um[1] + dy]
+            && fresh.b_um == [old.b_um[0] + dx, old.b_um[1] + dy]
+    }
+    if old.kind == "polyline" {
+        if fresh.closed != old.closed || fresh.bulges_mdeg != old.bulges_mdeg
+            || fresh.points_um.len() != old.points_um.len() {
+            return false
+        }
+        for i in 0..old.points_um.len() {
+            let p = old.points_um[i]
+            if fresh.points_um[i] != [p[0] + dx, p[1] + dy] {
+                return false
+            }
+        }
+        return true
+    }
+    if old.kind == "arc" {
+        return fresh.center_um == [old.center_um[0] + dx, old.center_um[1] + dy]
+            && fresh.radius_um == old.radius_um
+            && fresh.start_mdeg == old.start_mdeg
+            && fresh.sweep_mdeg == old.sweep_mdeg
+    }
+    if old.kind == "circle" {
+        return fresh.center_um == [old.center_um[0] + dx, old.center_um[1] + dy]
+            && fresh.radius_um == old.radius_um
+    }
+    if old.kind == "ellipse" {
+        return fresh.center_um == [old.center_um[0] + dx, old.center_um[1] + dy]
+            && fresh.major_radius_um == old.major_radius_um
+            && fresh.minor_radius_um == old.minor_radius_um
+            && fresh.rotation_mdeg == old.rotation_mdeg
+            && fresh.start_mdeg == old.start_mdeg
+            && fresh.sweep_mdeg == old.sweep_mdeg
+    }
+    if old.kind == "spline" {
+        if fresh.degree != old.degree || fresh.closed != old.closed
+            || fresh.control_points_um.len() != old.control_points_um.len() {
+            return false
+        }
+        for i in 0..old.control_points_um.len() {
+            let p = old.control_points_um[i]
+            if fresh.control_points_um[i] != [p[0] + dx, p[1] + dy] {
+                return false
+            }
+        }
+        return true
+    }
+    if old.kind == "text" {
+        return fresh.position_um == [old.position_um[0] + dx, old.position_um[1] + dy]
+            && fresh.height_um == old.height_um
+            && fresh.rotation_mdeg == old.rotation_mdeg
+            && fresh.text == old.text
+    }
+    false
+}
+
+fn rot_about_pt(x: i64, y: i64, cx: i64, cy: i64, angle_mdeg: i64) -> Vec<i64> {
+    if angle_mdeg == 90000 {
+        [cx + cy - y, cy - cx + x]
+    } else {
+        [cx - cy + y, cy + cx - x]
+    }
+}
+
+fn rot_vec_about(p: Vec<i64>, cx: i64, cy: i64, angle_mdeg: i64) -> Vec<i64> {
+    rot_about_pt(p[0], p[1], cx, cy, angle_mdeg)
+}
+
+fn layer_fields_match(a: scarpa.loop.plan.Layer, b: scarpa.loop.plan.Layer) -> bool {
+    a.name == b.name && a.color == b.color && a.lineweight_mm == b.lineweight_mm
+        && a.linetype == b.linetype && a.visible == b.visible && a.locked == b.locked
+}
+
+// --------------------------------------------------- independent B-spline ----
+
+fn spline_knot(index: i64, p: i64, n: i64) -> f64 {
+    if index <= p {
+        0.0
+    } else if index >= n {
+        (n - p).to_f64()
+    } else {
+        (index - p).to_f64()
+    }
+}
+
+fn spline_basis(i: i64, d: i64, p: i64, n: i64, t: f64) -> f64 {
+    if d == 0 {
+        let lo = spline_knot(i, p, n)
+        let hi = spline_knot(i + 1, p, n)
+        if t >= lo && t < hi { 1.0 } else { 0.0 }
+    } else {
+        let k_i = spline_knot(i, p, n)
+        let k_id = spline_knot(i + d, p, n)
+        let k_i1 = spline_knot(i + 1, p, n)
+        let k_id1 = spline_knot(i + d + 1, p, n)
+        let left = if k_id > k_i {
+            (t - k_i) / (k_id - k_i) * spline_basis(i, d - 1, p, n, t)
+        } else {
+            0.0
+        }
+        let right = if k_id1 > k_i1 {
+            (k_id1 - t) / (k_id1 - k_i1) * spline_basis(i + 1, d - 1, p, n, t)
+        } else {
+            0.0
+        }
+        left + right
+    }
+}
+
+fn eval_open_spline(e: scarpa.loop.plan.Entity, u: f64) -> scarpa.loop.exact2d.PtF {
+    let n = e.control_points_um.len().to_i64()
+    let p = e.degree
+    let first = e.control_points_um[0]
+    let last = e.control_points_um[e.control_points_um.len() - 1]
+    if u <= 0.0 {
+        return ptf(first[0].to_f64(), first[1].to_f64())
+    }
+    if u >= 1.0 {
+        return ptf(last[0].to_f64(), last[1].to_f64())
+    }
+    let t = u * (n - p).to_f64()
+    let x = 0.0
+    let y = 0.0
+    for i in 0..n.to_u64() {
+        let w = spline_basis(i.to_i64(), p, p, n, t)
+        let cp = e.control_points_um[i]
+        x += w * cp[0].to_f64()
+        y += w * cp[1].to_f64()
+    }
+    ptf(x, y)
+}
+
+fn chain_len_ptf(points: Vec<scarpa.loop.exact2d.PtF>) -> f64 {
+    if points.len() < 2 {
+        return 0.0
+    }
+    let total = 0.0
+    for i in 1..points.len() {
+        total += std.f64.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y)
+    }
+    total
+}
+
+fn dist_to_ptf_chain(px: f64, py: f64, chain: Vec<scarpa.loop.exact2d.PtF>) -> f64 {
+    if chain.len() == 0 {
+        return 0.0
+    }
+    if chain.len() == 1 {
+        return std.f64.hypot(px - chain[0].x, py - chain[0].y)
+    }
+    let best = std.f64.hypot(px - chain[0].x, py - chain[0].y)
+    for i in 1..chain.len() {
+        let d = dist_point_segment_f(px, py, chain[i - 1].x, chain[i - 1].y, chain[i].x, chain[i].y)
+        if d < best { best = d }
+    }
+    best
+}
+
+// ============================================================ exact2d tests ----
+
+test "property orient antisymmetry translation reflection scale" {
+    for i in 0..24u64 {
+        let seed = 41_000u64 + i
+        let a = pt(rng_signed(seed, 0, 1_000_000), rng_signed(seed, 1, 1_000_000))
+        let b = pt(rng_signed(seed, 2, 1_000_000), rng_signed(seed, 3, 1_000_000))
+        let c = pt(rng_signed(seed, 4, 1_000_000), rng_signed(seed, 5, 1_000_000))
+        let o = scarpa.loop.exact2d.orient(a, b, c)
+        assert o >= -1 && o <= 1
+        // Antisymmetry: swapping two arguments flips the sign.
+        assert scarpa.loop.exact2d.orient(a, c, b) == -o
+        assert scarpa.loop.exact2d.orient(c, b, a) == -o
+        assert scarpa.loop.exact2d.orient(b, a, c) == -o
+        // Cyclic permutation preserves the sign.
+        assert scarpa.loop.exact2d.orient(b, c, a) == o
+        assert scarpa.loop.exact2d.orient(c, a, b) == o
+        // Translation invariance.
+        let tx = rng_signed(seed, 6, 500_000_000)
+        let ty = rng_signed(seed, 7, 500_000_000)
+        let a2 = pt(a.x + tx, a.y + ty)
+        let b2 = pt(b.x + tx, b.y + ty)
+        let c2 = pt(c.x + tx, c.y + ty)
+        assert scarpa.loop.exact2d.orient(a2, b2, c2) == o
+        // Positive uniform scale preserves the sign.
+        let a3 = pt(a.x * 3, a.y * 3)
+        let b3 = pt(b.x * 3, b.y * 3)
+        let c3 = pt(c.x * 3, c.y * 3)
+        assert scarpa.loop.exact2d.orient(a3, b3, c3) == o
+        // Reflection across the X axis flips the sign.
+        let ar = pt(a.x, -a.y)
+        let br = pt(b.x, -b.y)
+        let cr = pt(c.x, -c.y)
+        assert scarpa.loop.exact2d.orient(ar, br, cr) == -o
+        // Reflection across the Y axis flips the sign.
+        let ay = pt(-a.x, a.y)
+        let by = pt(-b.x, b.y)
+        let cy = pt(-c.x, c.y)
+        assert scarpa.loop.exact2d.orient(ay, by, cy) == -o
+    }
+    // Domain-edge near-collinear triples stay exact under translation.
+    for i in 0..12u64 {
+        let seed = 43_000u64 + i
+        let base = 999_999_000_000_000i64 - rng_range(seed, 0, 0, 1_000_000)
+        let x = base + rng_range(seed, 1, 0, 2000)
+        let y = -base + rng_range(seed, 2, 0, 2000)
+        let a = pt(x, y)
+        let b = pt(x + 2, y + 1)
+        let c = pt(x + 4, y + 2)
+        let o = scarpa.loop.exact2d.orient(a, b, c)
+        assert o == 0
+        let d = pt(x + 4, y + 3)
+        let o2 = scarpa.loop.exact2d.orient(a, b, d)
+        assert o2 != 0
+        assert scarpa.loop.exact2d.orient(a, d, b) == -o2
+        assert scarpa.loop.exact2d.orient(pt(a.x + 1, a.y + 1), pt(b.x + 1, b.y + 1), pt(d.x + 1, d.y + 1)) == o2
+    }
+}
+
+test "property segment intersections symmetric on-segment and translation invariant" {
+    // Structured proper crossings through a shared interior point.
+    for i in 0..24u64 {
+        let seed = 45_000u64 + i
+        let p = pt(rng_signed(seed, 0, 50_000), rng_signed(seed, 1, 50_000))
+        let d1x0 = rng_signed(seed, 2, 1000)
+        let d1y0 = rng_signed(seed, 3, 1000)
+        let d1x = if d1x0 == 0 && d1y0 == 0 { 3 } else { d1x0 }
+        let d1y = d1y0
+        let d2x = -d1y
+        let d2y = d1x
+        let a = pt(p.x - 2 * d1x, p.y - 2 * d1y)
+        let b = pt(p.x + 3 * d1x, p.y + 3 * d1y)
+        let c = pt(p.x - 2 * d2x, p.y - 2 * d2y)
+        let d = pt(p.x + 3 * d2x, p.y + 3 * d2y)
+        let hit = scarpa.loop.exact2d.segments_intersect(a, b, c, d)
+        match hit {
+            .Some(h) => match h {
+                .Point { x, y, t, u } => {
+                    assert closef(x, p.x.to_f64(), 0.001)
+                    assert closef(y, p.y.to_f64(), 0.001)
+                    assert t > 0.0 && t < 1.0 && u > 0.0 && u < 1.0
+                },
+                .Overlap { .. } => assert false,
+            },
+            .None => assert false,
+        }
+        let swapped = scarpa.loop.exact2d.segments_intersect(c, d, a, b)
+        assert hit_is_symmetric(hit, swapped)
+        assert hit_point_on_both(a, b, c, d, hit)
+        // Translation invariance.
+        let tx = rng_signed(seed, 6, 1_000_000)
+        let ty = rng_signed(seed, 7, 1_000_000)
+        let hit2 = scarpa.loop.exact2d.segments_intersect(
+            pt(a.x + tx, a.y + ty), pt(b.x + tx, b.y + ty),
+            pt(c.x + tx, c.y + ty), pt(d.x + tx, d.y + ty),
+        )
+        assert hit_shifted_match(hit, hit2, tx, ty)
+    }
+    // Arbitrary random pairs: symmetry, kind agreement and on-segment points.
+    for i in 0..32u64 {
+        let seed = 47_000u64 + i
+        let a = pt(rng_signed(seed, 0, 50_000), rng_signed(seed, 1, 50_000))
+        let bx0 = rng_signed(seed, 2, 40_000)
+        let by0 = rng_signed(seed, 3, 40_000)
+        let bx = if bx0 == 0 && by0 == 0 { 5 } else { bx0 }
+        let b = pt(a.x + bx, a.y + by0)
+        let c = pt(rng_signed(seed, 4, 50_000), rng_signed(seed, 5, 50_000))
+        let dx0 = rng_signed(seed, 6, 40_000)
+        let dy0 = rng_signed(seed, 7, 40_000)
+        let dx = if dx0 == 0 && dy0 == 0 { 7 } else { dx0 }
+        let d = pt(c.x + dx, c.y + dy0)
+        let hit = scarpa.loop.exact2d.segments_intersect(a, b, c, d)
+        let swapped = scarpa.loop.exact2d.segments_intersect(c, d, a, b)
+        assert hit_is_symmetric(hit, swapped)
+        assert hit_point_on_both(a, b, c, d, hit)
+        assert hit_point_on_both(c, d, a, b, swapped)
+    }
+}
+
+test "property parallel disjoint segments return none" {
+    for i in 0..20u64 {
+        let seed = 49_000u64 + i
+        let dx0 = rng_signed(seed, 0, 2000)
+        let dy0 = rng_signed(seed, 1, 2000)
+        let dx = if dx0 == 0 && dy0 == 0 { 11 } else { dx0 }
+        let dy = dy0
+        let ox = rng_signed(seed, 2, 20_000)
+        let oy = rng_signed(seed, 3, 20_000)
+        let k = rng_range(seed, 4, 1, 20)
+        let a = pt(ox, oy)
+        let b = pt(ox + 3 * dx, oy + 3 * dy)
+        let along = rng_range(seed, 5, -5, 5)
+        let cx = ox + k * (-dy) + along * dx
+        let cy = oy + k * dx + along * dy
+        let c = pt(cx, cy)
+        let d = pt(cx + 2 * dx, cy + 2 * dy)
+        assert scarpa.loop.exact2d.segments_intersect(a, b, c, d).is_none()
+        assert scarpa.loop.exact2d.segments_intersect(c, d, a, b).is_none()
+    }
+}
+
+test "property line circle points satisfy equations" {
+    let center = pt(12_345, -6_789)
+    let r: i64 = 5_000
+    let secant = scarpa.loop.exact2d.line_circle_points(pt(center.x - 10_000, center.y), pt(center.x + 10_000, center.y), center, r)
+    assert secant.len() == 2u64
+    assert closef(secant[0].x, (center.x - r).to_f64(), 0.01)
+    assert closef(secant[0].y, center.y.to_f64(), 0.01)
+    assert closef(secant[1].x, (center.x + r).to_f64(), 0.01)
+    let tangent = scarpa.loop.exact2d.line_circle_points(pt(center.x - 10_000, center.y + r), pt(center.x + 10_000, center.y + r), center, r)
+    assert tangent.len() == 1u64
+    assert closef(tangent[0].x, center.x.to_f64(), 0.01)
+    assert closef(tangent[0].y, (center.y + r).to_f64(), 0.01)
+    assert scarpa.loop.exact2d.line_circle_points(center, center, center, r).len() == 0u64
+    assert scarpa.loop.exact2d.line_circle_points(pt(0, 0), pt(100, 0), center, 0).len() == 0u64
+    assert scarpa.loop.exact2d.line_circle_points(pt(0, 0), pt(100, 0), center, -5).len() == 0u64
+
+    for i in 0..24u64 {
+        let seed = 51_000u64 + i
+        let cx = rng_signed(seed, 0, 50_000)
+        let cy = rng_signed(seed, 1, 50_000)
+        let radius = rng_range(seed, 2, 100, 20_000)
+        let c = pt(cx, cy)
+        let a = pt(rng_signed(seed, 3, 50_000), rng_signed(seed, 4, 50_000))
+        let ux0 = rng_signed(seed, 5, 20_000)
+        let uy0 = rng_signed(seed, 6, 20_000)
+        let ux = if ux0 == 0 && uy0 == 0 { 13 } else { ux0 }
+        let b = pt(a.x + ux, a.y + uy0)
+        let points = scarpa.loop.exact2d.line_circle_points(a, b, c, radius)
+        assert points.len() <= 2u64
+        let dlen = std.f64.hypot(ux.to_f64(), uy0.to_f64())
+        let tol_xy = if radius.to_f64() * 0.000001 > 0.001 { radius.to_f64() * 0.000001 } else { 0.001 }
+        for p in points {
+            let dist = std.f64.hypot(p.x - cx.to_f64(), p.y - cy.to_f64())
+            assert closef(dist, radius.to_f64(), tol_xy)
+            let line_d = point_line_dist_f(p.x, p.y, a.x.to_f64(), a.y.to_f64(), b.x.to_f64(), b.y.to_f64())
+            assert line_d <= tol_xy
+            // The point lies on the infinite line through a and b.
+            let cross = (ux.to_f64()) * (p.y - a.y.to_f64()) - (uy0.to_f64()) * (p.x - a.x.to_f64())
+            assert absf(cross) / dlen <= tol_xy * 2.0
+        }
+        if points.len() == 2u64 {
+            let t0 = ((points[0].x - a.x.to_f64()) * ux.to_f64() + (points[0].y - a.y.to_f64()) * uy0.to_f64()) / (dlen * dlen)
+            let t1 = ((points[1].x - a.x.to_f64()) * ux.to_f64() + (points[1].y - a.y.to_f64()) * uy0.to_f64()) / (dlen * dlen)
+            assert t0 <= t1 + 0.000000001
+        }
+    }
+}
+
+test "property convex polygon containment translation and boundary" {
+    for i in 0..20u64 {
+        let seed = 53_000u64 + i
+        let x0 = 2 * rng_signed(seed, 0, 40_000)
+        let y0 = 2 * rng_signed(seed, 1, 40_000)
+        let w = 2 * rng_range(seed, 2, 1_000, 20_000)
+        let h = 2 * rng_range(seed, 3, 1_000, 20_000)
+        let shear = 2 * rng_signed(seed, 4, 2_000)
+        let v0 = pt(x0, y0)
+        let v1 = pt(x0 + w, y0)
+        let v2 = pt(x0 + w + shear, y0 + h)
+        let v3 = pt(x0 + shear, y0 + h)
+        let ring: [scarpa.loop.exact2d.Pt] = [v0, v1, v2, v3]
+        let cx = x0 + w / 2 + shear / 2
+        let cy = y0 + h / 2
+        let centroid = pt(cx, cy)
+        let m0 = pt((v0.x + v1.x) / 2, (v0.y + v1.y) / 2)
+        let m1 = pt((v1.x + v2.x) / 2, (v1.y + v2.y) / 2)
+        let m2 = pt((v2.x + v3.x) / 2, (v2.y + v3.y) / 2)
+        let m3 = pt((v3.x + v0.x) / 2, (v3.y + v0.y) / 2)
+        let min_y = y0
+        let max_y = y0 + h
+        let far = w + h + abs_i64(shear) + 10
+        let outside: [scarpa.loop.exact2d.Pt] = [
+            pt(centroid.x + far, centroid.y),
+            pt(centroid.x - far, centroid.y),
+            pt(centroid.x, max_y + 10),
+            pt(centroid.x, min_y - 10),
+        ]
+        let inside_pts: [scarpa.loop.exact2d.Pt] = [centroid, v0, v1, v2, v3, m0, m1, m2, m3]
+        for p in inside_pts {
+            assert scarpa.loop.exact2d.point_in_polygon(p, ring)
+        }
+        for p in outside {
+            assert !scarpa.loop.exact2d.point_in_polygon(p, ring)
+        }
+        // Clockwise ring agrees.
+        let cw: [scarpa.loop.exact2d.Pt] = [v0, v3, v2, v1]
+        assert scarpa.loop.exact2d.point_in_polygon(centroid, cw)
+        assert scarpa.loop.exact2d.point_in_polygon(m1, cw)
+        assert !scarpa.loop.exact2d.point_in_polygon(outside[0], cw)
+        // Translation invariance for every sample point.
+        let tx = rng_signed(seed, 5, 1_000_000)
+        let ty = rng_signed(seed, 6, 1_000_000)
+        let shifted: [scarpa.loop.exact2d.Pt] = [
+            pt(v0.x + tx, v0.y + ty), pt(v1.x + tx, v1.y + ty),
+            pt(v2.x + tx, v2.y + ty), pt(v3.x + tx, v3.y + ty),
+        ]
+        for p in inside_pts {
+            assert scarpa.loop.exact2d.point_in_polygon(pt(p.x + tx, p.y + ty), shifted)
+        }
+        for p in outside {
+            assert !scarpa.loop.exact2d.point_in_polygon(pt(p.x + tx, p.y + ty), shifted)
+        }
+    }
+}
+
+fn abs_i64(v: i64) -> i64 {
+    if v < 0 { -v } else { v }
+}
+
+test "property polygon area translation rotation scale invariance" {
+    for i in 0..20u64 {
+        let seed = 55_000u64 + i
+        let cx = rng_signed(seed, 0, 40_000)
+        let cy = rng_signed(seed, 1, 40_000)
+        let n = rng_range(seed, 2, 3, 7)
+        let r0 = rng_range(seed, 3, 5_000, 30_000)
+        let ring: Vec<scarpa.loop.exact2d.Pt> = []
+        for k in 0..n.to_u64() {
+            let angle = 2.0 * std.f64.PI * k.to_f64() / n.to_f64()
+            let rk = (r0 + (k % 3u64).to_i64() * 1_500).to_f64()
+            let px = cx + std.f64.round(rk * std.f64.cos(angle)).to_i64()
+            let py = cy + std.f64.round(rk * std.f64.sin(angle)).to_i64()
+            ring.push(pt(px, py))
+        }
+        let area = scarpa.loop.exact2d.polygon_area_um2(ring.view_of())
+        assert area > 1_000.0
+        // Translation invariance (fan triangulation keeps integer differences).
+        let tx = rng_signed(seed, 4, 1_000_000)
+        let ty = rng_signed(seed, 5, 1_000_000)
+        let shifted: Vec<scarpa.loop.exact2d.Pt> = []
+        let rotated: Vec<scarpa.loop.exact2d.Pt> = []
+        let scaled: Vec<scarpa.loop.exact2d.Pt> = []
+        for p in ring {
+            shifted.push(pt(p.x + tx, p.y + ty))
+            rotated.push(pt(-p.y, p.x))
+            scaled.push(pt(p.x * 3, p.y * 3))
+        }
+        let area_shift = scarpa.loop.exact2d.polygon_area_um2(shifted.view_of())
+        assert close_rel(area_shift, area, 0.000000001, 0.01)
+        let area_rot = scarpa.loop.exact2d.polygon_area_um2(rotated.view_of())
+        assert close_rel(area_rot, area, 0.000000001, 0.01)
+        let area_scale = scarpa.loop.exact2d.polygon_area_um2(scaled.view_of())
+        assert close_rel(area_scale, area * 9.0, 0.000000001, 0.05)
+    }
+}
+
+test "property polyline length translation invariance" {
+    for i in 0..24u64 {
+        let seed = 57_000u64 + i
+        let n = rng_range(seed, 0, 2, 6)
+        let line: Vec<scarpa.loop.exact2d.Pt> = []
+        let shifted: Vec<scarpa.loop.exact2d.Pt> = []
+        let tx = rng_signed(seed, 20, 1_000_000)
+        let ty = rng_signed(seed, 21, 1_000_000)
+        let x0 = rng_signed(seed, 1, 50_000)
+        let y0 = rng_signed(seed, 2, 50_000)
+        let x = x0
+        let y = y0
+        line.push(pt(x, y))
+        shifted.push(pt(x + tx, y + ty))
+        for k in 1..n.to_u64() {
+            let dx = rng_signed(seed, 5 + k * 2u64, 20_000)
+            let dy = rng_signed(seed, 6 + k * 2u64, 20_000)
+            x = x + dx
+            y = y + dy
+            line.push(pt(x, y))
+            shifted.push(pt(x + tx, y + ty))
+        }
+        let len1 = scarpa.loop.exact2d.polyline_length_um(line.view_of())
+        let len2 = scarpa.loop.exact2d.polyline_length_um(shifted.view_of())
+        assert close_rel(len2, len1, 0.000000001, 0.001)
+        assert len1 >= scarpa.loop.exact2d.dist_um(line[0], line[line.len() - 1]) - 0.000001
+        // Reverse traversal has the same length.
+        let rev: Vec<scarpa.loop.exact2d.Pt> = []
+        for p in line {
+            rev.push(p)
+        }
+        let rev2: Vec<scarpa.loop.exact2d.Pt> = []
+        for k in 0..rev.len() {
+            rev2.push(rev[rev.len() - 1 - k])
+        }
+        assert closef(scarpa.loop.exact2d.polyline_length_um(rev2.view_of()), len1, 0.000001)
+        // dist_um is translation invariant.
+        let a = line[0]
+        let b = line[line.len() - 1]
+        assert closef(
+            scarpa.loop.exact2d.dist_um(pt(a.x + tx, a.y + ty), pt(b.x + tx, b.y + ty)),
+            scarpa.loop.exact2d.dist_um(a, b),
+            0.000001,
+        )
+    }
+}
+
+test "property trim keeps picked side on original line" {
+    for i in 0..20u64 {
+        let seed = 59_000u64 + i
+        let kx0 = rng_signed(seed, 0, 20_000)
+        let ky0 = rng_signed(seed, 1, 20_000)
+        let kx = if kx0 == 0 && ky0 == 0 { 5 } else { kx0 }
+        let ky = ky0
+        let ax = rng_signed(seed, 2, 50_000)
+        let ay = rng_signed(seed, 3, 50_000)
+        let a = pt(ax, ay)
+        let b = pt(ax + 4 * kx, ay + 4 * ky)
+        let m = pt(ax + kx, ay + ky)
+        let c = pt(m.x - 5 * (-ky), m.y - 5 * kx)
+        let d = pt(m.x + 5 * (-ky), m.y + 5 * kx)
+        // Pick on the a-side keeps a->m; pick on the b-side keeps m->b.
+        let keep_a = scarpa.loop.exact2d.trim(a, b, c, d, a)
+        match keep_a {
+            .Some(pair) => {
+                assert pair.0 == a
+                assert abs_i64(pair.1.x - m.x) <= 1
+                assert abs_i64(pair.1.y - m.y) <= 1
+                assert scarpa.loop.exact2d.orient(a, b, pair.0) == 0
+                assert scarpa.loop.exact2d.orient(a, b, pair.1) == 0
+            },
+            .None => assert false,
+        }
+        let keep_b = scarpa.loop.exact2d.trim(a, b, c, d, b)
+        match keep_b {
+            .Some(pair) => {
+                assert pair.1 == b
+                assert abs_i64(pair.0.x - m.x) <= 1
+                assert abs_i64(pair.0.y - m.y) <= 1
+                assert scarpa.loop.exact2d.orient(a, b, pair.0) == 0
+                assert scarpa.loop.exact2d.orient(a, b, pair.1) == 0
+            },
+            .None => assert false,
+        }
+        // Trimming away from the intersection or against a parallel cutter fails.
+        assert scarpa.loop.exact2d.trim(a, b, pt(ax + 10, ay + 10), pt(ax + 10 + kx, ay + 10 + ky), a).is_none()
+        assert scarpa.loop.exact2d.trim(a, b, pt(ax, ay + 7), pt(ax + kx, ay + ky + 7), b).is_none()
+        assert scarpa.loop.exact2d.trim(a, a, c, d, a).is_none()
+    }
+}
+
+// ============================================================== plan tests ----
+
+test "property plan file round trip every kind seeded" {
+    let open_d1: u64 = 0
+    let open_d2: u64 = 0
+    let open_d3: u64 = 0
+    let closed_d1: u64 = 0
+    let closed_d2: u64 = 0
+    let closed_d3: u64 = 0
+    let saw_full_ellipse = false
+    let saw_arc_ellipse = false
+    let saw_bulged_open = false
+    let saw_bulged_closed = false
+    for i in 0..10u64 {
+        let seed = 61_000u64 + i
+        let plan = rand_plan(seed)?
+        // Every kind/variant is present in a random plan.
+        assert plan.entities.len() == 11u64
+        for e in plan.entities.clone() {
+            if e.kind == "spline" {
+                if e.closed {
+                    if e.degree == 1 { closed_d1 += 1u64 } else if e.degree == 2 { closed_d2 += 1u64 } else { closed_d3 += 1u64 }
+                } else {
+                    if e.degree == 1 { open_d1 += 1u64 } else if e.degree == 2 { open_d2 += 1u64 } else { open_d3 += 1u64 }
+                }
+            } else if e.kind == "ellipse" {
+                if e.sweep_mdeg == 360000 || e.sweep_mdeg == -360000 { saw_full_ellipse = true } else { saw_arc_ellipse = true }
+            } else if e.kind == "polyline" {
+                let bulged = false
+                for b in e.bulges_mdeg {
+                    if b != 0 { bulged = true }
+                }
+                if bulged && e.closed { saw_bulged_closed = true }
+                if bulged && !e.closed { saw_bulged_open = true }
+            }
+        }
+        let bytes = scarpa.loop.plan.encode_scmb(plan)?
+        let decoded = scarpa.loop.plan.decode_scmb(bytes.view_of())?
+        assert decoded == plan
+        let bytes2 = scarpa.loop.plan.encode_scmb(decoded)?
+        assert bytes_same(bytes.view_of(), bytes2.view_of())
+        let checked = scarpa.loop.plan.encode_scmb_checked(plan)?
+        assert bytes_same(bytes.view_of(), checked.view_of())
+        // Debug JSON also round-trips to the same plan and same bytes.
+        let json = scarpa.loop.plan.debug_json(plan)?
+        let from_json = scarpa.loop.plan.plan_from_json(json)?
+        assert from_json == plan
+        assert bytes_same(scarpa.loop.plan.encode_scmb(from_json)?.view_of(), bytes.view_of())
+    }
+    assert open_d1 > 0 && open_d2 > 0 && open_d3 > 0
+    assert closed_d1 > 0 && closed_d2 > 0 && closed_d3 > 0
+    assert saw_full_ellipse && saw_arc_ellipse
+    assert saw_bulged_open && saw_bulged_closed
+}
+
+test "property invalid plans are refused seeded" {
+    for i in 0..12u64 {
+        let seed = 63_000u64 + i
+        // Bulge length mismatch.
+        let n = rng_range(seed, 0, 2, 5)
+        let pts: Vec<Vec<i64>> = []
+        for k in 0..n.to_u64() {
+            pts.push([k.to_i64() * 1000, if k % 2u64 == 0u64 { 0 } else { 500 }])
+        }
+        let bad_len: i64 = if rng_bool(seed, 1) { n + 1 } else { n - 1 }
+        let bulges: Vec<i64> = []
+        for k in 0..bad_len.to_u64() {
+            bulges.push(if k == 0u64 { 90000 } else { 0 })
+        }
+        let e1 = empty_entity("e1", "polyline", "0")
+        e1.points_um = pts
+        e1.bulges_mdeg = bulges
+        let r1 = validate_reason(raw_plan([e1]))
+        assert r1 != "ok" && r1.contains("bulges_mdeg")
+
+        // Bad radii and sweeps.
+        let bad = rng_range(seed, 2, 0, 4)
+        if bad == 0 {
+            let e = empty_entity("e1", "circle", "0")
+            e.center_um = [0, 0]
+            e.radius_um = if rng_bool(seed, 3) { 0 } else { -rng_range(seed, 4, 1, 1000) }
+            let r = validate_reason(raw_plan([e]))
+            assert r != "ok" && r.contains("radius")
+        } else if bad == 1 {
+            let e = empty_entity("e1", "arc", "0")
+            e.center_um = [0, 0]
+            e.radius_um = rng_range(seed, 4, 1, 1000)
+            let sweep_pick = rng_range(seed, 5, 0, 2)
+            e.sweep_mdeg = if sweep_pick == 0 { 0 } else if sweep_pick == 1 { 360000 } else { -rng_range(seed, 6, 360000, 500000) }
+            let r = validate_reason(raw_plan([e]))
+            assert r != "ok" && r.contains("sweep_mdeg")
+        } else if bad == 2 {
+            let e = empty_entity("e1", "ellipse", "0")
+            e.center_um = [0, 0]
+            e.major_radius_um = rng_range(seed, 4, 1, 1000)
+            e.minor_radius_um = e.major_radius_um + rng_range(seed, 5, 1, 100)
+            e.sweep_mdeg = 360000
+            let r = validate_reason(raw_plan([e]))
+            assert r != "ok" && r.contains("minor_radius_um")
+        } else if bad == 3 {
+            let e = empty_entity("e1", "ellipse", "0")
+            e.center_um = [0, 0]
+            e.major_radius_um = rng_range(seed, 4, 1, 1000)
+            e.minor_radius_um = e.major_radius_um
+            let sp = rng_range(seed, 5, 0, 2)
+            e.sweep_mdeg = if sp == 0 { 0 } else if sp == 1 { 360001 } else { -400000 }
+            let r = validate_reason(raw_plan([e]))
+            assert r != "ok" && r.contains("sweep_mdeg")
+        } else {
+            let e = empty_entity("e1", "text", "0")
+            e.position_um = [0, 0]
+            e.height_um = if rng_bool(seed, 3) { 0 } else { -5 }
+            e.text = "X".clone()
+            let r = validate_reason(raw_plan([e]))
+            assert r != "ok" && r.contains("height_um")
+        }
+
+        // Degree greater than points - 1 (and out of 1..3 where applicable).
+        let count = rng_range(seed, 7, 2, 4)
+        let cps: Vec<Vec<i64>> = []
+        for k in 0..count.to_u64() {
+            cps.push([k.to_i64() * 100, 0])
+        }
+        let sp = empty_entity("e1", "spline", "0")
+        sp.control_points_um = cps
+        sp.degree = count
+        let rs = validate_reason(raw_plan([sp]))
+        assert rs != "ok" && rs.contains("degree")
+
+        // Out-of-domain coordinate in a random entity kind.
+        let limit: i64 = 1_000_000_000_000_000
+        let out_v = limit + rng_range(seed, 8, 1, 1_000_000)
+        let out_pos = if rng_bool(seed, 9) { out_v } else { -out_v }
+        let kind_pick = rng_range(seed, 10, 0, 6)
+        if kind_pick == 0 {
+            let e = empty_entity("e1", "line", "0")
+            e.a_um = [out_pos, 0]
+            e.b_um = [10, 0]
+            let r = validate_reason(raw_plan([e]))
+            assert r != "ok" && r.contains("bounded coordinate domain")
+        } else if kind_pick == 1 {
+            let e = empty_entity("e1", "polyline", "0")
+            e.points_um = [[0, 0], [out_pos, 10]]
+            let r = validate_reason(raw_plan([e]))
+            assert r != "ok" && r.contains("bounded coordinate domain")
+        } else if kind_pick == 2 {
+            let e = empty_entity("e1", "arc", "0")
+            e.center_um = [0, out_pos]
+            e.radius_um = 10
+            e.sweep_mdeg = 90000
+            let r = validate_reason(raw_plan([e]))
+            assert r != "ok" && r.contains("bounded coordinate domain")
+        } else if kind_pick == 3 {
+            let e = empty_entity("e1", "circle", "0")
+            e.center_um = [out_pos, 0]
+            e.radius_um = 10
+            let r = validate_reason(raw_plan([e]))
+            assert r != "ok" && r.contains("bounded coordinate domain")
+        } else if kind_pick == 4 {
+            let e = empty_entity("e1", "ellipse", "0")
+            e.center_um = [0, out_pos]
+            e.major_radius_um = 10
+            e.minor_radius_um = 5
+            e.sweep_mdeg = 360000
+            let r = validate_reason(raw_plan([e]))
+            assert r != "ok" && r.contains("bounded coordinate domain")
+        } else if kind_pick == 5 {
+            let e = empty_entity("e1", "spline", "0")
+            e.control_points_um = [[0, 0], [out_pos, 0]]
+            e.degree = 1
+            let r = validate_reason(raw_plan([e]))
+            assert r != "ok" && r.contains("bounded coordinate domain")
+        } else {
+            let e = empty_entity("e1", "text", "0")
+            e.position_um = [0, out_pos]
+            e.height_um = 100
+            e.text = "X".clone()
+            let r = validate_reason(raw_plan([e]))
+            assert r != "ok" && r.contains("bounded coordinate domain")
+        }
+    }
+}
+
+test "property accept is idempotent and changes only state" {
+    for i in 0..8u64 {
+        let seed = 65_000u64 + i
+        let plan = rand_plan(seed)?
+        let before = plan.clone()
+        let accepted_all = scarpa.loop.plan.accept(plan, [])?
+        assert scarpa.loop.plan.proposed_count(accepted_all) == 0u64
+        assert scarpa.loop.plan.confirmed_count(accepted_all) == before.entities.len()
+        for k in 0..before.entities.len() {
+            let e = accepted_all.entities[k].clone()
+            e.state = before.entities[k].state.clone()
+            assert e == before.entities[k]
+            assert accepted_all.entities[k].state == "confirmed"
+        }
+        let again = scarpa.loop.plan.accept(accepted_all, [])?
+        assert again == accepted_all
+        // Selected accept: only selected proposed ids flip, everything else is untouched.
+        let ids: Vec<str> = []
+        for k in 0..plan.entities.len() {
+            if plan.entities[k].state == "proposed" && k % 2u64 == 0u64 {
+                ids.push(plan.entities[k].id.clone())
+            }
+        }
+        let accepted_some = scarpa.loop.plan.accept(plan, ids.clone())?
+        for k in 0..plan.entities.len() {
+            let want_confirmed = plan.entities[k].state == "confirmed" || ids.contains(plan.entities[k].id)
+            if want_confirmed {
+                assert accepted_some.entities[k].state == "confirmed"
+            } else {
+                assert accepted_some.entities[k].state == "proposed"
+            }
+            let e = accepted_some.entities[k].clone()
+            e.state = plan.entities[k].state.clone()
+            assert e == plan.entities[k]
+        }
+        let some_again = scarpa.loop.plan.accept(accepted_some, ids)?
+        assert some_again == accepted_some
+    }
+}
+
+test "property move preserves length area bounds and is invertible" {
+    for i in 0..8u64 {
+        let seed = 67_000u64 + i
+        let plan = rand_plan(seed)?
+        let total_len_before = total_length(plan)
+        let total_area_before = total_area(plan)
+        for pick in 0..4u64 {
+            let idx = rng_range(seed, 200 + pick, 0, plan.entities.len().to_i64() - 1).to_u64()
+            let entity = plan.entities[idx]
+            let bounds0 = entity_bounds(entity)
+            let dx = rng_signed(seed, 210 + pick, 40_000)
+            let dy0 = rng_signed(seed, 220 + pick, 40_000)
+            let dy = if dx == 0 && dy0 == 0 { 3 } else { dy0 }
+            let moved = scarpa.loop.plan.move_entity(plan, entity.id.clone(), dx, dy)?
+            let moved_entity = moved.entities[idx]
+            // Bounds shift by exactly the translation delta.
+            let bounds1 = entity_bounds(moved_entity)
+            assert closef(bounds1.0, bounds0.0 + dx.to_f64(), 0.000001)
+            assert closef(bounds1.1, bounds0.1 + dx.to_f64(), 0.000001)
+            assert closef(bounds1.2, bounds0.2 + dy.to_f64(), 0.000001)
+            assert closef(bounds1.3, bounds0.3 + dy.to_f64(), 0.000001)
+            // Length and area of the moved entity are preserved.
+            assert opt_close(scarpa.loop.plan.entity_length_um(entity), scarpa.loop.plan.entity_length_um(moved_entity), 0.000001, 0.01)
+            assert opt_close(scarpa.loop.plan.entity_area_um2(entity), scarpa.loop.plan.entity_area_um2(moved_entity), 0.000001, 0.01)
+            // Every other entity, the id/layer/state and next_id are untouched.
+            for k in 0..plan.entities.len() {
+                if k != idx {
+                    assert moved.entities[k] == plan.entities[k]
+                }
+            }
+            assert moved_entity.id == entity.id
+            assert moved_entity.layer == entity.layer
+            assert moved_entity.state == entity.state
+            assert moved_entity.provenance == entity.provenance
+            assert moved.next_id == plan.next_id
+            // Moving back by (-dx, -dy) is the exact original plan.
+            let back = scarpa.loop.plan.move_entity(moved, entity.id.clone(), -dx, -dy)?
+            assert back == plan
+            // Total plan length/area are translation invariant.
+            assert close_rel(total_length(moved), total_len_before, 0.000001, 0.05)
+            assert close_rel(total_area(moved), total_area_before, 0.000001, 0.05)
+        }
+    }
+}
+
+fn total_length(plan: scarpa.loop.plan.Plan) -> f64 {
+    let total = 0.0
+    for e in plan.entities {
+        match scarpa.loop.plan.entity_length_um(e) {
+            .Some(v) => total += v,
+            .None => {},
+        }
+    }
+    total
+}
+
+fn total_area(plan: scarpa.loop.plan.Plan) -> f64 {
+    let total = 0.0
+    for e in plan.entities {
+        match scarpa.loop.plan.entity_area_um2(e) {
+            .Some(v) => total += v,
+            .None => {},
+        }
+    }
+    total
+}
+
+test "property quarter turn rotation preserves length and area" {
+    for i in 0..8u64 {
+        let seed = 69_000u64 + i
+        let plan = rand_plan(seed)?
+        let rotated = rotate_plan_quarter(plan)?
+        assert rotated.entities.len() == plan.entities.len()
+        assert rotated.next_id == plan.next_id
+        assert close_rel(total_length(rotated), total_length(plan), 0.000001, 0.05)
+        assert close_rel(total_area(rotated), total_area(plan), 0.000001, 0.05)
+        for k in 0..plan.entities.len() {
+            let a = plan.entities[k]
+            let b = rotated.entities[k]
+            assert a.id == b.id && a.kind == b.kind && a.state == b.state && a.layer == b.layer
+            assert opt_close(scarpa.loop.plan.entity_length_um(a), scarpa.loop.plan.entity_length_um(b), 0.000001, 0.02)
+            assert opt_close(scarpa.loop.plan.entity_area_um2(a), scarpa.loop.plan.entity_area_um2(b), 0.000001, 0.02)
+            // Rotation by a quarter turn keeps bulges/bulge signs unchanged.
+            assert a.bulges_mdeg == b.bulges_mdeg
+        }
+        // Rotating four quarter turns returns the original geometry.
+        let r2 = rotate_plan_quarter(rotated)?
+        let r3 = rotate_plan_quarter(r2)?
+        let r4 = rotate_plan_quarter(r3)?
+        assert close_rel(total_length(r4), total_length(plan), 0.000001, 0.05)
+        assert close_rel(total_area(r4), total_area(plan), 0.000001, 0.05)
+        for k in 0..plan.entities.len() {
+            assert opt_close(scarpa.loop.plan.entity_length_um(plan.entities[k]), scarpa.loop.plan.entity_length_um(r4.entities[k]), 0.000001, 0.02)
+            assert opt_close(scarpa.loop.plan.entity_area_um2(plan.entities[k]), scarpa.loop.plan.entity_area_um2(r4.entities[k]), 0.000001, 0.02)
+        }
+    }
+}
+
+test "property bulge polyline closed area matches analytic" {
+    // Rounded rectangles: 4 straight edges + 4 quarter-circle corners.
+    for i in 0..16u64 {
+        let seed = 71_000u64 + i
+        let r = 2 * rng_range(seed, 0, 500, 3000)
+        let w = 4 * r + 2 * rng_range(seed, 1, 5_000, 30_000)
+        let h = 4 * r + 2 * rng_range(seed, 2, 5_000, 20_000)
+        let pts: Vec<Vec<i64>> = [
+            [r, 0], [w - r, 0], [w, r], [w, h - r],
+            [w - r, h], [r, h], [0, h - r], [0, r],
+        ]
+        let bulges: Vec<i64> = [0, 90000, 0, 90000, 0, 90000, 0, 90000]
+        let flip = rng_bool(seed, 3)
+        let e = empty_entity("e1", "polyline", "0")
+        e.closed = true
+        if flip {
+            // Same rounded rectangle traversed clockwise with negated bulges.
+            let rpts: Vec<Vec<i64>> = []
+            let rbul: Vec<i64> = []
+            for k in 0..8u64 {
+                rpts.push(pts[(8u64 - k) % 8u64].clone())
+            }
+            for k in 0..8u64 {
+                rbul.push(-bulges[(7u64 - k) % 8u64])
+            }
+            e.points_um = rpts
+            e.bulges_mdeg = rbul
+        } else {
+            e.points_um = pts
+            e.bulges_mdeg = bulges
+        }
+        let plan = plan_of([e])?
+        let len_opt = scarpa.loop.plan.entity_length_um(plan.entities[0])
+        let area_opt = scarpa.loop.plan.entity_area_um2(plan.entities[0])
+        let expect_len = 2.0 * w.to_f64() + 2.0 * h.to_f64() - 8.0 * r.to_f64() + 2.0 * std.f64.PI * r.to_f64()
+        let expect_area = w.to_f64() * h.to_f64() - (4.0 - std.f64.PI) * r.to_f64() * r.to_f64()
+        match (len_opt, area_opt) {
+            (.Some(len), .Some(area)) => {
+                assert close_rel(len, expect_len, 0.000001, 0.05)
+                assert close_rel(area, expect_area, 0.000001, 0.1)
+            },
+            _ => assert false,
+        }
+        // Every bulged closed polyline also has a positive area and exact closing edge.
+        assert scarpa.loop.exact2d.orient(
+            pt(plan.entities[0].points_um[0][0], plan.entities[0].points_um[0][1]),
+            pt(plan.entities[0].points_um[1][0], plan.entities[0].points_um[1][1]),
+            pt(plan.entities[0].points_um[2][0], plan.entities[0].points_um[2][1]),
+        ) != 0
+    }
+    // Stadiums: two straight edges + two semicircular caps.
+    for i in 0..12u64 {
+        let seed = 73_000u64 + i
+        let l = 2 * rng_range(seed, 0, 10_000, 50_000)
+        let r = rng_range(seed, 1, 2_000, 20_000)
+        let half = l / 2
+        let pts: Vec<Vec<i64>> = [
+            [-half, -r], [half, -r], [half, r], [-half, r],
+        ]
+        let e = empty_entity("e1", "polyline", "0")
+        e.points_um = pts
+        e.bulges_mdeg = [0, 180000, 0, 180000]
+        e.closed = true
+        let plan = plan_of([e])?
+        let expect_len = 2.0 * l.to_f64() + 2.0 * std.f64.PI * r.to_f64()
+        let expect_area = 2.0 * r.to_f64() * l.to_f64() + std.f64.PI * r.to_f64() * r.to_f64()
+        match (scarpa.loop.plan.entity_length_um(plan.entities[0]), scarpa.loop.plan.entity_area_um2(plan.entities[0])) {
+            (.Some(len), .Some(area)) => {
+                assert close_rel(len, expect_len, 0.000001, 0.05)
+                assert close_rel(area, expect_area, 0.000001, 0.1)
+            },
+            _ => assert false,
+        }
+    }
+}
+
+test "property ellipse area piab and partial ellipse no area" {
+    for i in 0..12u64 {
+        let seed = 75_000u64 + i
+        let a = rng_range(seed, 0, 1_000, 50_000)
+        let b = rng_range(seed, 1, 1, a)
+        let e = empty_entity("e1", "ellipse", "0")
+        e.center_um = [rng_signed(seed, 2, 50_000), rng_signed(seed, 3, 50_000)]
+        e.major_radius_um = a
+        e.minor_radius_um = b
+        e.rotation_mdeg = rng_signed(seed, 4, 720_000)
+        e.start_mdeg = rng_signed(seed, 5, 720_000)
+        e.sweep_mdeg = if rng_bool(seed, 6) { 360000 } else { -360000 }
+        let plan = plan_of([e])?
+        let expected = std.f64.PI * a.to_f64() * b.to_f64()
+        match scarpa.loop.plan.entity_area_um2(plan.entities[0]) {
+            .Some(area) => assert close_rel(area, expected, 0.000000001, 0.01),
+            .None => assert false,
+        }
+        match scarpa.loop.plan.entity_length_um(plan.entities[0]) {
+            .Some(len) => assert len > 0.0,
+            .None => assert false,
+        }
+        // A partial ellipse keeps a length but has no area.
+        let arc_ent = plan.entities[0].clone()
+        let mag = rng_range(seed, 7, 1, 359999)
+        arc_ent.sweep_mdeg = if rng_bool(seed, 8) { mag } else { -mag }
+        let arc_plan = plan_of([arc_ent])?
+        assert scarpa.loop.plan.entity_area_um2(arc_plan.entities[0]).is_none()
+        match (scarpa.loop.plan.entity_length_um(arc_plan.entities[0]), scarpa.loop.plan.entity_length_um(plan.entities[0])) {
+            (.Some(part), .Some(full)) => {
+                assert part > 0.0
+                assert part < full
+            },
+            _ => assert false,
+        }
+    }
+}
+
+test "property spline flattening sagitta and length tolerance" {
+    let sag = scarpa.loop.plan.CURVE_FLATTEN_SAGITTA_UM
+    for i in 0..10u64 {
+        let seed = 77_000u64 + i
+        let count = rng_range(seed, 0, 3, 5)
+        let cap = if count - 1 < 3 { count - 1 } else { 3 }
+        let degree = rng_range(seed, 1, 1, cap)
+        let cps: Vec<Vec<i64>> = []
+        let x = rng_signed(seed, 2, 30_000)
+        let y = rng_signed(seed, 3, 30_000)
+        cps.push([x, y])
+        for k in 1..count.to_u64() {
+            let dx = rng_signed(seed, 5 + k * 2u64, 20_000)
+            let dy = rng_signed(seed, 6 + k * 2u64, 20_000)
+            let fx = if dx == 0 && dy == 0 { 9 } else { dx }
+            cps.push([cps[cps.len() - 1][0] + fx, cps[cps.len() - 1][1] + dy])
+        }
+        let e = empty_entity("e1", "spline", "0")
+        e.control_points_um = cps
+        e.degree = degree
+        let plan = plan_of([e])?
+        let entity = plan.entities[0]
+        let flat = scarpa.loop.plan.flatten_entity_points_um(entity)
+        assert flat.len() >= 2u64
+        // Clamped open spline passes through its first and last control point.
+        assert closef(flat[0].x, entity.control_points_um[0][0].to_f64(), 0.000001)
+        assert closef(flat[0].y, entity.control_points_um[0][1].to_f64(), 0.000001)
+        let last_i = entity.control_points_um.len() - 1
+        assert closef(flat[flat.len() - 1].x, entity.control_points_um[last_i][0].to_f64(), 0.000001)
+        assert closef(flat[flat.len() - 1].y, entity.control_points_um[last_i][1].to_f64(), 0.000001)
+        let flat_len = chain_len_ptf(flat)
+        match scarpa.loop.plan.entity_length_um(entity) {
+            .Some(reported) => assert closef(reported, flat_len, 0.000001),
+            .None => assert false,
+        }
+        if degree == 1 {
+            assert flat.len() == count.to_u64()
+            for k in 0..count.to_u64() {
+                assert closef(flat[k].x, entity.control_points_um[k][0].to_f64(), 0.000001)
+                assert closef(flat[k].y, entity.control_points_um[k][1].to_f64(), 0.000001)
+            }
+            // Degree 1 is exactly the straight control polygon.
+            let ctrl: Vec<scarpa.loop.exact2d.Pt> = []
+            for cp in entity.control_points_um {
+                ctrl.push(pt(cp[0], cp[1]))
+            }
+            let exact = scarpa.loop.exact2d.polyline_length_um(ctrl.view_of())
+            assert closef(flat_len, exact, 0.000001)
+        } else {
+            // Independently sample the clamped uniform B-spline and verify the
+            // flattened chord chain stays within the declared sagitta and that
+            // its length agrees with a much finer sample within the tolerance-
+            // derived chord-excess bound.
+            let samples: u64 = 512u64
+            let fine: Vec<scarpa.loop.exact2d.PtF> = []
+            let max_dist = 0.0
+            for s in 0..samples {
+                let u = s.to_f64() / (samples - 1u64).to_f64()
+                let q = eval_open_spline(entity, u)
+                fine.push(q)
+                let d = dist_to_ptf_chain(q.x, q.y, flat)
+                if d > max_dist { max_dist = d }
+            }
+            assert max_dist <= sag + 0.5
+            let fine_len = chain_len_ptf(fine)
+            let diff = absf(fine_len - flat_len)
+            // Chord excess of a sag-50 chord chain: |arc - chord| <= (8/3) s^2 / c.
+            let bound = (8.0 / 3.0) * sag * sag * chord_inverse_sum(flat) + 0.01
+            assert diff <= bound
+        }
+    }
+    // Closed splines close exactly in flattening and have positive area.
+    for i in 0..6u64 {
+        let seed = 79_000u64 + i
+        let count = rng_range(seed, 0, 3, 6)
+        let cap = if count - 1 < 3 { count - 1 } else { 3 }
+        let degree = rng_range(seed, 1, 1, cap)
+        let cps: Vec<Vec<i64>> = []
+        for k in 0..count.to_u64() {
+            cps.push([rng_signed(seed, 10 + k * 2u64, 30_000), rng_signed(seed, 11 + k * 2u64, 30_000)])
+        }
+        let e = empty_entity("e1", "spline", "0")
+        e.control_points_um = cps
+        e.degree = degree
+        e.closed = true
+        let plan = plan_of([e])?
+        let entity = plan.entities[0]
+        let flat = scarpa.loop.plan.flatten_entity_points_um(entity)
+        assert flat.len() >= 3u64
+        assert closef(flat[0].x, flat[flat.len() - 1].x, 0.000001)
+        assert closef(flat[0].y, flat[flat.len() - 1].y, 0.000001)
+        match scarpa.loop.plan.entity_length_um(entity) {
+            .Some(v) => assert v > 0.0,
+            .None => assert false,
+        }
+        match scarpa.loop.plan.entity_area_um2(entity) {
+            .Some(v) => assert v > 0.0,
+            .None => assert false,
+        }
+    }
+}
+
+fn chord_inverse_sum(chain: Vec<scarpa.loop.exact2d.PtF>) -> f64 {
+    let total = 0.0
+    if chain.len() < 2 {
+        return 0.0
+    }
+    for i in 1..chain.len() {
+        let c = std.f64.hypot(chain[i].x - chain[i - 1].x, chain[i].y - chain[i - 1].y)
+        if c > 0.0 {
+            total += 1.0 / c
+        }
+    }
+    total
+}
+
+fn hits_symmetric(a_list: Vec<scarpa.loop.plan.Intersection>, b_list: Vec<scarpa.loop.plan.Intersection>) -> bool {
+    if a_list.len() != b_list.len() {
+        return false
+    }
+    for i in 0..a_list.len() {
+        let a = a_list[i]
+        let found = false
+        for j in 0..b_list.len() {
+            let b = b_list[j]
+            if a.kind == b.kind
+                && abs_i64(a.x_um - b.x_um) <= 1 && abs_i64(a.y_um - b.y_um) <= 1 {
+                found = true
+            }
+        }
+        if !found {
+            return false
+        }
+    }
+    true
+}
+
+fn hits_deduped(list: Vec<scarpa.loop.plan.Intersection>) -> bool {
+    for i in 0..list.len() {
+        for j in i + 1..list.len() {
+            let dx = (list[i].x_um - list[j].x_um).to_f64()
+            let dy = (list[i].y_um - list[j].y_um).to_f64()
+            if std.f64.hypot(dx, dy) <= 1.0 {
+                return false
+            }
+        }
+    }
+    true
+}
+
+test "property plan intersections symmetric dedup and accurate" {
+    for i in 0..10u64 {
+        let seed = 81_000u64 + i
+        // A line through the circle centre always meets it at exactly two proper points.
+        let cx = rng_signed(seed, 0, 50_000)
+        let cy = rng_signed(seed, 1, 50_000)
+        let r = rng_range(seed, 2, 200, 2_000)
+        let dx = 1_000 + rng_range(seed, 3, 0, 2_000)
+        let dy = 1_000 + rng_range(seed, 4, 0, 2_000)
+        let sdx = if rng_bool(seed, 5) { dx } else { -dx }
+        let sdy = if rng_bool(seed, 6) { dy } else { -dy }
+        let line = empty_entity("e1", "line", "0")
+        line.a_um = [cx - 3 * sdx, cy - 3 * sdy]
+        line.b_um = [cx + 3 * sdx, cy + 3 * sdy]
+        let circle = empty_entity("e2", "circle", "0")
+        circle.center_um = [cx, cy]
+        circle.radius_um = r
+        let plan1 = plan_of([line.clone(), circle.clone()])?
+        let plan2 = plan_of([circle.clone(), line.clone()])?
+        let hits1 = scarpa.loop.plan.intersections(plan1)
+        let hits2 = scarpa.loop.plan.intersections(plan2)
+        assert hits1.len() == 2u64
+        assert hits2.len() == 2u64
+        assert hits_symmetric(hits1, hits2)
+        assert hits_deduped(hits1)
+        for h in hits1 {
+            assert h.kind == "proper"
+            let dist = std.f64.hypot(h.x_um.to_f64() - cx.to_f64(), h.y_um.to_f64() - cy.to_f64())
+            assert closef(dist, r.to_f64(), 1.0)
+            let on_line = dist_point_segment_f(
+                h.x_um.to_f64(), h.y_um.to_f64(),
+                line.a_um[0].to_f64(), line.a_um[1].to_f64(),
+                line.b_um[0].to_f64(), line.b_um[1].to_f64(),
+            )
+            assert on_line <= 1.0
+        }
+    }
+    // Arbitrary random line/circle pairs: symmetric, deduplicated, on both.
+    for i in 0..12u64 {
+        let seed = 83_000u64 + i
+        let ax = rng_signed(seed, 0, 40_000)
+        let ay = rng_signed(seed, 1, 40_000)
+        let ux0 = rng_signed(seed, 2, 20_000)
+        let uy0 = rng_signed(seed, 3, 20_000)
+        let ux = if ux0 == 0 && uy0 == 0 { 17 } else { ux0 }
+        let line = empty_entity("e1", "line", "0")
+        line.a_um = [ax, ay]
+        line.b_um = [ax + ux, ay + uy0]
+        let circle = empty_entity("e2", "circle", "0")
+        circle.center_um = [rng_signed(seed, 4, 40_000), rng_signed(seed, 5, 40_000)]
+        circle.radius_um = rng_range(seed, 6, 100, 8_000)
+        let plan1 = plan_of([line.clone(), circle.clone()])?
+        let plan2 = plan_of([circle.clone(), line.clone()])?
+        let hits1 = scarpa.loop.plan.intersections(plan1)
+        let hits2 = scarpa.loop.plan.intersections(plan2)
+        assert hits1.len() <= 2u64
+        assert hits_symmetric(hits1, hits2)
+        assert hits_deduped(hits1)
+        for h in hits1 {
+            let dist = std.f64.hypot(
+                h.x_um.to_f64() - circle.center_um[0].to_f64(),
+                h.y_um.to_f64() - circle.center_um[1].to_f64(),
+            )
+            assert closef(dist, circle.radius_um.to_f64(), 1.0)
+            let on_line = dist_point_segment_f(
+                h.x_um.to_f64(), h.y_um.to_f64(),
+                line.a_um[0].to_f64(), line.a_um[1].to_f64(),
+                line.b_um[0].to_f64(), line.b_um[1].to_f64(),
+            )
+            assert on_line <= 1.0
+        }
+    }
+}
+
+test "property preview equals commit plan seeded" {
+    for i in 0..8u64 {
+        let seed = 85_000u64 + i
+        let plan = rand_plan(seed)?
+        let base_bytes = scarpa.loop.plan.encode_scmb(plan)?
+        let idx = rng_range(seed, 0, 0, plan.entities.len().to_i64() - 1).to_u64()
+        let id = plan.entities[idx].id.clone()
+        let dx = rng_signed(seed, 1, 30_000)
+        let dy = rng_signed(seed, 2, 30_000)
+        let args = "{\"id\":\"${id}\",\"dx_um\":${dx},\"dy_um\":${dy}}"
+        let preview = exec_named(plan, "drawing.move", args.clone(), "preview")?
+        let commit = exec_named(plan, "drawing.move", args, "commit")?
+        assert preview.plan == commit.plan
+        assert bytes_same(preview.bytes.view_of(), commit.bytes.view_of())
+        assert preview.affected_ids == commit.affected_ids
+        assert preview.affected_ids.len() == 1u64 && preview.affected_ids[0] == id
+        assert preview.result_json.contains("\"mode\":\"preview\"")
+        assert commit.result_json.contains("\"mode\":\"commit\"")
+        assert preview.result_json.contains("\"after_sha256\":\"${scarpa.loop.plan.sha256_hex(preview.bytes.view_of())}\"")
+        assert commit.result_json.contains("\"after_sha256\":\"${scarpa.loop.plan.sha256_hex(commit.bytes.view_of())}\"")
+        // The pure executor leaves the input plan/bytes untouched.
+        let reencoded = scarpa.loop.plan.encode_scmb(plan)?
+        assert bytes_same(base_bytes.view_of(), reencoded.view_of())
+    }
+}
+
+test "property layer.set changes only the layer" {
+    for i in 0..8u64 {
+        let seed = 87_000u64 + i
+        let plan = rand_plan(seed)?
+        let before_bytes = scarpa.loop.plan.encode_scmb(plan)?
+        let target = plan.layers[1].clone()
+        let all_fields = rng_bool(seed, 0)
+        let single = rng_range(seed, 1, 0, 4)
+        let args = if all_fields {
+            "{\"name\":\"walls\",\"color\":\"#00AA55\",\"lineweight_mm\":2.5,\"linetype\":\"center\",\"visible\":false,\"locked\":true}".clone()
+        } else if single == 0 {
+            "{\"name\":\"walls\",\"color\":\"#00AA55\"}".clone()
+        } else if single == 1 {
+            "{\"name\":\"walls\",\"lineweight_mm\":2.5}".clone()
+        } else if single == 2 {
+            "{\"name\":\"walls\",\"linetype\":\"center\"}".clone()
+        } else if single == 3 {
+            "{\"name\":\"walls\",\"visible\":false}".clone()
+        } else {
+            "{\"name\":\"walls\",\"locked\":true}".clone()
+        }
+        let preview = exec_named(plan, "layer.set", args.clone(), "preview")?
+        let commit = exec_named(plan, "layer.set", args, "commit")?
+        assert preview.plan == commit.plan
+        assert bytes_same(preview.bytes.view_of(), commit.bytes.view_of())
+        let out = preview.plan
+        // Existing entities are untouched; other layers and next_id are untouched.
+        assert out.entities == plan.entities
+        assert out.layers.len() == plan.layers.len()
+        assert layer_fields_match(out.layers[0], plan.layers[0])
+        assert out.next_id == plan.next_id
+        assert out.name == plan.name
+        assert out.paper == plan.paper
+        // Only the requested layer fields changed.
+        let got = out.layers[1]
+        assert got.name == target.name
+        let expect_color = if all_fields || single == 0 { "#00AA55".clone() } else { target.color.clone() }
+        let expect_lw = if all_fields || single == 1 { 2.5 } else { target.lineweight_mm }
+        let expect_lt = if all_fields || single == 2 { "center".clone() } else { target.linetype.clone() }
+        let expect_vis = if all_fields || single == 3 { false } else { target.visible }
+        let expect_lock = if all_fields || single == 4 { true } else { target.locked }
+        assert got.color == expect_color
+        assert got.lineweight_mm == expect_lw
+        assert got.linetype == expect_lt
+        assert got.visible == expect_vis
+        assert got.locked == expect_lock
+        // Original bytes still encode identically (executor did not mutate input).
+        assert bytes_same(scarpa.loop.plan.encode_scmb(plan)?.view_of(), before_bytes.view_of())
+    }
+}
+
+test "property copy preserves geometry" {
+    for i in 0..11u64 {
+        let seed = 89_000u64 + i
+        let plan = rand_plan(seed)?
+        let idx = i % plan.entities.len()
+        let old = plan.entities[idx]
+        let dx = rng_signed(seed, 1, 30_000)
+        let dy0 = rng_signed(seed, 2, 30_000)
+        let dy = if dx == 0 && dy0 == 0 { 5 } else { dy0 }
+        let args = "{\"id\":\"${old.id}\",\"dx_um\":${dx},\"dy_um\":${dy}}"
+        let preview = exec_named(plan, "drawing.copy", args.clone(), "preview")?
+        let commit = exec_named(plan, "drawing.copy", args, "commit")?
+        assert preview.plan == commit.plan
+        assert bytes_same(preview.bytes.view_of(), commit.bytes.view_of())
+        assert preview.affected_ids.len() == 1u64
+        let new_id = preview.affected_ids[0].clone()
+        let out = preview.plan
+        assert out.entities.len() == plan.entities.len() + 1u64
+        assert out.next_id == plan.next_id + 1
+        // All original entities are unchanged.
+        for k in 0..plan.entities.len() {
+            assert out.entities[k] == plan.entities[k]
+        }
+        let fresh = out.entities[out.entities.len() - 1]
+        assert fresh.id == new_id && fresh.state == "confirmed" && fresh.provenance == "declared"
+        assert entity_shifted_matches(old, fresh, dx, dy)
+        assert opt_close(scarpa.loop.plan.entity_length_um(old), scarpa.loop.plan.entity_length_um(fresh), 0.000001, 0.02)
+        assert opt_close(scarpa.loop.plan.entity_area_um2(old), scarpa.loop.plan.entity_area_um2(fresh), 0.000001, 0.02)
+    }
+}
+
+test "property rotate command quarter turn preserves length and area" {
+    for i in 0..8u64 {
+        let seed = 91_000u64 + i
+        let plan = rand_plan(seed)?
+        let idx = rng_range(seed, 0, 0, plan.entities.len().to_i64() - 1).to_u64()
+        let old = plan.entities[idx]
+        let cx = rng_signed(seed, 1, 30_000)
+        let cy = rng_signed(seed, 2, 30_000)
+        let angle: i64 = if rng_bool(seed, 3) { 90000 } else { -90000 }
+        let args = "{\"id\":\"${old.id}\",\"center_um\":[${cx},${cy}],\"angle_mdeg\":${angle}}"
+        let preview = exec_named(plan, "drawing.rotate", args.clone(), "preview")?
+        let commit = exec_named(plan, "drawing.rotate", args, "commit")?
+        assert preview.plan == commit.plan
+        assert bytes_same(preview.bytes.view_of(), commit.bytes.view_of())
+        assert preview.affected_ids == [old.id.clone()]
+        let out = preview.plan
+        assert out.entities.len() == plan.entities.len()
+        for k in 0..plan.entities.len() {
+            if k != idx {
+                assert out.entities[k] == plan.entities[k]
+            }
+        }
+        let fresh = out.entities[idx]
+        assert fresh.kind == old.kind && fresh.layer == old.layer
+        // Length and area survive a quarter turn about an integer centre.
+        assert opt_close(scarpa.loop.plan.entity_length_um(old), scarpa.loop.plan.entity_length_um(fresh), 0.000001, 0.02)
+        assert opt_close(scarpa.loop.plan.entity_area_um2(old), scarpa.loop.plan.entity_area_um2(fresh), 0.000001, 0.02)
+        // Coordinates are the exact integer quarter-turn transform.
+        if old.kind == "line" {
+            assert fresh.a_um == rot_vec_about(old.a_um, cx, cy, angle)
+            assert fresh.b_um == rot_vec_about(old.b_um, cx, cy, angle)
+        } else if old.kind == "polyline" {
+            assert fresh.bulges_mdeg == old.bulges_mdeg
+            assert fresh.closed == old.closed
+            for k in 0..old.points_um.len() {
+                assert fresh.points_um[k] == rot_vec_about(old.points_um[k], cx, cy, angle)
+            }
+        } else if old.kind == "arc" {
+            assert fresh.center_um == rot_vec_about(old.center_um, cx, cy, angle)
+            assert fresh.radius_um == old.radius_um && fresh.sweep_mdeg == old.sweep_mdeg
+            assert fresh.start_mdeg == norm_angle_mdeg(old.start_mdeg + angle)
+        } else if old.kind == "circle" {
+            assert fresh.center_um == rot_vec_about(old.center_um, cx, cy, angle)
+            assert fresh.radius_um == old.radius_um
+        } else if old.kind == "ellipse" {
+            assert fresh.center_um == rot_vec_about(old.center_um, cx, cy, angle)
+            assert fresh.major_radius_um == old.major_radius_um
+            assert fresh.minor_radius_um == old.minor_radius_um
+            assert fresh.start_mdeg == old.start_mdeg && fresh.sweep_mdeg == old.sweep_mdeg
+            assert fresh.rotation_mdeg == norm_angle_mdeg(old.rotation_mdeg + angle)
+        } else if old.kind == "spline" {
+            assert fresh.degree == old.degree && fresh.closed == old.closed
+            for k in 0..old.control_points_um.len() {
+                assert fresh.control_points_um[k] == rot_vec_about(old.control_points_um[k], cx, cy, angle)
+            }
+        } else if old.kind == "text" {
+            assert fresh.position_um == rot_vec_about(old.position_um, cx, cy, angle)
+            assert fresh.height_um == old.height_um && fresh.text == old.text
+            assert fresh.rotation_mdeg == norm_angle_mdeg(old.rotation_mdeg + angle)
+        }
+    }
+}

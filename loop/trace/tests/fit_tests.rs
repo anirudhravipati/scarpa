@@ -335,7 +335,7 @@ fn fit_paper_rect_calibration_with_anisotropic_scale() {
         radius: 28_000.0,
     };
     let mut canvas = scarpa_trace::synth::Canvas::new(W, H, 245);
-    canvas.stroke_curve(&truth, &calib, 3.0, 25, true, 20.0);
+    canvas.stroke_curve(&truth, &calib, 3.0, 25, true, 20.0).expect("fixture flattens");
     std::fs::write(dir.join("aniso.png"), canvas.to_png()).unwrap();
     let roi = [130.0, 100.0, 390.0, 335.0];
     let spec = json!({

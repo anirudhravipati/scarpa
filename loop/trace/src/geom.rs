@@ -347,8 +347,31 @@ impl Sampled {
         best
     }
 
+    /// Segment index containing arc-length position `s` (`0..=total_length()`), found by
+    /// binary search over the non-decreasing cumulative lengths. Returns
+    /// `(segment_index, segment_start_arc, segment_length)`.
+    fn segment_at_arc(&self, s: f64) -> (usize, f64, f64) {
+        let n = self.pts.len();
+        let segs = self.segment_count();
+        if segs == 0 {
+            return (0, 0.0, 0.0);
+        }
+        // First sample whose cumulative length is >= s; its predecessor's segment holds s.
+        // Zero-length segments are skipped naturally because the first boundary wins.
+        let p = self.cum.partition_point(|&c| c < s);
+        let i = p.saturating_sub(1).min(segs - 1);
+        let (a, b) = self.segment(i);
+        let start = self.cum[i];
+        let end = if i + 1 < n {
+            self.cum[i + 1]
+        } else {
+            start + dist(a, b)
+        };
+        (i, start, end - start)
+    }
+
     /// Point at arc-length fraction `u` in `0..=1` (clamped), measured along the flattened
-    /// curve (including the closing segment when closed).
+    /// curve (including the closing segment when closed). O(log segments).
     pub fn point_at_fraction(&self, u: f64) -> Pt {
         let n = self.pts.len();
         if n == 0 {
@@ -362,23 +385,13 @@ impl Sampled {
             return self.pts[0];
         }
         let s = u.clamp(0.0, 1.0) * total;
-        let segs = self.segment_count();
-        // Find the segment whose arc range contains s.
-        for i in 0..segs {
-            let (a, b) = self.segment(i);
-            let seg_len = dist(a, b);
-            let start = self.cum[i];
-            let end = start + seg_len;
-            let is_last = i + 1 == segs;
-            if s <= end || is_last {
-                if seg_len <= 0.0 {
-                    return a;
-                }
-                let t = ((s - start) / seg_len).clamp(0.0, 1.0);
-                return Pt::new(a.x + t * (b.x - a.x), a.y + t * (b.y - a.y));
-            }
+        let (i, start, len) = self.segment_at_arc(s);
+        let (a, b) = self.segment(i);
+        if len <= 0.0 {
+            return a;
         }
-        self.pts[0]
+        let t = ((s - start) / len).clamp(0.0, 1.0);
+        Pt::new(a.x + t * (b.x - a.x), a.y + t * (b.y - a.y))
     }
 
     /// Interpolated native parameter at a nearest point returned by [`Sampled::nearest`]
@@ -423,29 +436,334 @@ impl Sampled {
             return Some(self.params[0]);
         }
         let s = u.clamp(0.0, 1.0) * total;
-        let segs = self.segment_count();
-        for i in 0..segs {
-            let (a, b) = self.segment(i);
-            let seg_len = dist(a, b);
-            let start = self.cum[i];
-            let end = start + seg_len;
-            let is_last = i + 1 == segs;
-            if s <= end || is_last {
-                let t = if seg_len <= 0.0 {
-                    0.0
-                } else {
-                    ((s - start) / seg_len).clamp(0.0, 1.0)
-                };
-                let pa = self.params[i];
-                let pb = if i + 1 < self.params.len() {
-                    self.params[i + 1]
-                } else {
-                    self.params[0]
-                };
-                return Some(pa + t * (pb - pa));
-            }
+        let (i, start, len) = self.segment_at_arc(s);
+        let t = if len <= 0.0 {
+            0.0
+        } else {
+            ((s - start) / len).clamp(0.0, 1.0)
+        };
+        let pa = self.params[i];
+        let pb = if i + 1 < self.params.len() {
+            self.params[i + 1]
+        } else {
+            self.params[0]
+        };
+        Some(pa + t * (pb - pa))
+    }
+
+    /// Nearest point on the flattened curve via a spatial index (same result as
+    /// [`Sampled::nearest`]; ties broken by lowest segment index).
+    pub fn nearest_indexed(&self, index: &PolylineIndex, p: Pt) -> Nearest {
+        index.nearest(self, p)
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// Spatial indices (deterministic; used to avoid quadratic brute-force nearest queries)
+// ---------------------------------------------------------------------------------------
+
+/// Bounding-volume hierarchy over the segments of a flattened curve. `nearest` returns
+/// exactly the same result as [`Sampled::nearest`] (minimum distance, ties broken by the
+/// lowest segment index), pruning subtrees whose bounding box is farther than the best
+/// distance found so far. Build is O(S log² S); average query is O(log S).
+#[derive(Clone, Debug)]
+pub struct PolylineIndex {
+    nodes: Vec<BvhNode>,
+    order: Vec<u32>,
+    total_segs: usize,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct BvhNode {
+    min_x: f64,
+    min_y: f64,
+    max_x: f64,
+    max_y: f64,
+    /// `left == u32::MAX` marks a leaf (`start`, `count` index into `order`).
+    left: u32,
+    right: u32,
+    start: u32,
+    count: u32,
+}
+
+#[inline]
+fn bbox_distance(min_x: f64, min_y: f64, max_x: f64, max_y: f64, p: Pt) -> f64 {
+    let dx = if p.x < min_x {
+        min_x - p.x
+    } else if p.x > max_x {
+        p.x - max_x
+    } else {
+        0.0
+    };
+    let dy = if p.y < min_y {
+        min_y - p.y
+    } else if p.y > max_y {
+        p.y - max_y
+    } else {
+        0.0
+    };
+    dx.hypot(dy)
+}
+
+const LEAF_SIZE: usize = 8;
+
+fn build_bvh(
+    items: &mut [u32],
+    boxes: &[[f64; 4]],
+    nodes: &mut Vec<BvhNode>,
+    order: &mut Vec<u32>,
+) -> u32 {
+    let mut bb = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+    for &idx in items.iter() {
+        let b = boxes[idx as usize];
+        bb[0] = bb[0].min(b[0]);
+        bb[1] = bb[1].min(b[1]);
+        bb[2] = bb[2].max(b[2]);
+        bb[3] = bb[3].max(b[3]);
+    }
+    let node_idx = nodes.len() as u32;
+    nodes.push(BvhNode {
+        min_x: bb[0],
+        min_y: bb[1],
+        max_x: bb[2],
+        max_y: bb[3],
+        left: u32::MAX,
+        right: u32::MAX,
+        start: 0,
+        count: items.len() as u32,
+    });
+    if items.len() <= LEAF_SIZE {
+        let start = order.len() as u32;
+        order.extend_from_slice(items);
+        nodes[node_idx as usize].start = start;
+        return node_idx;
+    }
+    let axis_x = (bb[2] - bb[0]) >= (bb[3] - bb[1]);
+    items.sort_unstable_by(|&a, &b| {
+        let ca = boxes[a as usize];
+        let cb = boxes[b as usize];
+        let ka = if axis_x { ca[0] + ca[2] } else { ca[1] + ca[3] };
+        let kb = if axis_x { cb[0] + cb[2] } else { cb[1] + cb[3] };
+        ka.total_cmp(&kb).then(a.cmp(&b))
+    });
+    let mid = items.len() / 2;
+    let (l, r) = items.split_at_mut(mid);
+    let li = build_bvh(l, boxes, nodes, order);
+    let ri = build_bvh(r, boxes, nodes, order);
+    nodes[node_idx as usize].left = li;
+    nodes[node_idx as usize].right = ri;
+    node_idx
+}
+
+impl PolylineIndex {
+    /// Build the index for the segments of `s`.
+    pub fn build(s: &Sampled) -> PolylineIndex {
+        let segs = s.segment_count();
+        if segs == 0 {
+            return PolylineIndex {
+                nodes: Vec::new(),
+                order: Vec::new(),
+                total_segs: 0,
+            };
         }
-        Some(self.params[0])
+        let mut boxes: Vec<[f64; 4]> = Vec::with_capacity(segs);
+        for i in 0..segs {
+            let (a, b) = s.segment(i);
+            boxes.push([
+                a.x.min(b.x),
+                a.y.min(b.y),
+                a.x.max(b.x),
+                a.y.max(b.y),
+            ]);
+        }
+        let mut items: Vec<u32> = (0..segs as u32).collect();
+        let mut nodes = Vec::with_capacity(2 * segs);
+        let mut order = Vec::with_capacity(segs);
+        build_bvh(&mut items, &boxes, &mut nodes, &mut order);
+        PolylineIndex {
+            nodes,
+            order,
+            total_segs: segs,
+        }
+    }
+
+    /// Exact nearest point on `s` to `p` (falls back to the linear scan when the index was
+    /// built for a different segment count).
+    pub fn nearest(&self, s: &Sampled, p: Pt) -> Nearest {
+        if self.nodes.is_empty() || self.total_segs != s.segment_count() || s.pts.is_empty() {
+            return s.nearest(p);
+        }
+        let mut best = Nearest {
+            dist: f64::INFINITY,
+            point: s.pts[0],
+            seg: 0,
+            arc: 0.0,
+        };
+        self.visit(0, s, p, &mut best);
+        best
+    }
+
+    fn visit(&self, node: u32, s: &Sampled, p: Pt, best: &mut Nearest) {
+        let n = &self.nodes[node as usize];
+        if bbox_distance(n.min_x, n.min_y, n.max_x, n.max_y, p) > best.dist {
+            return;
+        }
+        if n.left == u32::MAX {
+            for k in n.start..n.start + n.count {
+                let i = self.order[k as usize] as usize;
+                let (a, b) = s.segment(i);
+                let (q, d, t) = nearest_on_segment(p, a, b);
+                let better = d < best.dist || (d == best.dist && i < best.seg);
+                if better {
+                    let seg_len = dist(a, b);
+                    *best = Nearest {
+                        dist: d,
+                        point: q,
+                        seg: i,
+                        arc: s.cum[i] + t * seg_len,
+                    };
+                }
+            }
+            return;
+        }
+        let l = &self.nodes[n.left as usize];
+        let r = &self.nodes[n.right as usize];
+        let dl = bbox_distance(l.min_x, l.min_y, l.max_x, l.max_y, p);
+        let dr = bbox_distance(r.min_x, r.min_y, r.max_x, r.max_y, p);
+        // Nearer child first; prune children whose box is farther than the current best
+        // (ties are not pruned so the lowest segment index wins).
+        let (first, d_first, second, d_second) = if dl <= dr {
+            (n.left, dl, n.right, dr)
+        } else {
+            (n.right, dr, n.left, dl)
+        };
+        if d_first <= best.dist {
+            self.visit(first, s, p, best);
+        }
+        if d_second <= best.dist {
+            self.visit(second, s, p, best);
+        }
+    }
+}
+
+/// Balanced 2D kd-tree over a point list for exact nearest-point queries (ties broken by
+/// lowest point index). Deterministic. Build is O(N log² N); average query O(log N).
+#[derive(Clone, Debug)]
+pub struct PointIndex {
+    nodes: Vec<BvhNode>,
+    order: Vec<u32>,
+    count: usize,
+}
+
+fn build_kd(items: &mut [u32], pts: &[Pt], nodes: &mut Vec<BvhNode>, order: &mut Vec<u32>) -> u32 {
+    let mut bb = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+    for &idx in items.iter() {
+        let q = pts[idx as usize];
+        bb[0] = bb[0].min(q.x);
+        bb[1] = bb[1].min(q.y);
+        bb[2] = bb[2].max(q.x);
+        bb[3] = bb[3].max(q.y);
+    }
+    let node_idx = nodes.len() as u32;
+    nodes.push(BvhNode {
+        min_x: bb[0],
+        min_y: bb[1],
+        max_x: bb[2],
+        max_y: bb[3],
+        left: u32::MAX,
+        right: u32::MAX,
+        start: 0,
+        count: items.len() as u32,
+    });
+    if items.len() <= LEAF_SIZE {
+        let start = order.len() as u32;
+        order.extend_from_slice(items);
+        nodes[node_idx as usize].start = start;
+        return node_idx;
+    }
+    let axis_x = (bb[2] - bb[0]) >= (bb[3] - bb[1]);
+    items.sort_unstable_by(|&a, &b| {
+        let pa = pts[a as usize];
+        let pb = pts[b as usize];
+        let ka = if axis_x { pa.x } else { pa.y };
+        let kb = if axis_x { pb.x } else { pb.y };
+        ka.total_cmp(&kb).then(a.cmp(&b))
+    });
+    let mid = items.len() / 2;
+    let (l, r) = items.split_at_mut(mid);
+    let li = build_kd(l, pts, nodes, order);
+    let ri = build_kd(r, pts, nodes, order);
+    nodes[node_idx as usize].left = li;
+    nodes[node_idx as usize].right = ri;
+    node_idx
+}
+
+impl PointIndex {
+    pub fn build(pts: &[Pt]) -> PointIndex {
+        let n = pts.len();
+        if n == 0 {
+            return PointIndex {
+                nodes: Vec::new(),
+                order: Vec::new(),
+                count: 0,
+            };
+        }
+        let mut items: Vec<u32> = (0..n as u32).collect();
+        let mut nodes = Vec::with_capacity(2 * n);
+        let mut order = Vec::with_capacity(n);
+        build_kd(&mut items, pts, &mut nodes, &mut order);
+        PointIndex {
+            nodes,
+            order,
+            count: n,
+        }
+    }
+
+    /// Nearest point in `pts` to `q`: `Some((index, distance))`, ties broken by lowest
+    /// index. Returns `None` when empty or when `pts` does not match the indexed count.
+    pub fn nearest(&self, pts: &[Pt], q: Pt) -> Option<(usize, f64)> {
+        if self.count == 0 || self.count != pts.len() || self.nodes.is_empty() {
+            return None;
+        }
+        let mut best: (usize, f64) = (usize::MAX, f64::INFINITY);
+        self.visit(0, pts, q, &mut best);
+        if best.0 == usize::MAX {
+            None
+        } else {
+            Some(best)
+        }
+    }
+
+    fn visit(&self, node: u32, pts: &[Pt], q: Pt, best: &mut (usize, f64)) {
+        let n = &self.nodes[node as usize];
+        if bbox_distance(n.min_x, n.min_y, n.max_x, n.max_y, q) > best.1 {
+            return;
+        }
+        if n.left == u32::MAX {
+            for k in n.start..n.start + n.count {
+                let i = self.order[k as usize] as usize;
+                let d = dist(q, pts[i]);
+                if d < best.1 || (d == best.1 && i < best.0) {
+                    *best = (i, d);
+                }
+            }
+            return;
+        }
+        let l = &self.nodes[n.left as usize];
+        let r = &self.nodes[n.right as usize];
+        let dl = bbox_distance(l.min_x, l.min_y, l.max_x, l.max_y, q);
+        let dr = bbox_distance(r.min_x, r.min_y, r.max_x, r.max_y, q);
+        let (first, d_first, second, d_second) = if dl <= dr {
+            (n.left, dl, n.right, dr)
+        } else {
+            (n.right, dr, n.left, dl)
+        };
+        if d_first <= best.1 {
+            self.visit(first, pts, q, best);
+        }
+        if d_second <= best.1 {
+            self.visit(second, pts, q, best);
+        }
     }
 }
 
@@ -596,5 +914,160 @@ mod tests {
         assert_eq!(wrap_mdeg_i64(450_000), 90_000);
         assert_eq!(round_dp(-0.00001, 2), 0.0);
         approx(wrap_deg(-90.0), 270.0, 1e-12);
+    }
+
+    fn lcg(state: &mut u64) -> f64 {
+        *state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((*state >> 33) as f64) / (u32::MAX as f64)
+    }
+
+    fn brute_nearest(pts: &[Pt], q: Pt) -> (usize, f64) {
+        let mut best = (usize::MAX, f64::INFINITY);
+        for (i, p) in pts.iter().enumerate() {
+            let d = dist(q, *p);
+            if d < best.1 || (d == best.1 && i < best.0) {
+                best = (i, d);
+            }
+        }
+        best
+    }
+
+    #[test]
+    fn polyline_index_matches_linear_scan() {
+        // Dense wiggly closed curve (200 segments, many beyond the leaf size of 8).
+        let n = 200;
+        let pts: Vec<Pt> = (0..n)
+            .map(|i| {
+                let t = std::f64::consts::TAU * i as f64 / n as f64;
+                Pt::new(
+                    100.0 + 60.0 * t.cos() + 10.0 * (3.0 * t).sin(),
+                    50.0 + 40.0 * t.sin(),
+                )
+            })
+            .collect();
+        let s = Sampled::from_polyline(pts, true);
+        let idx = PolylineIndex::build(&s);
+        let mut state = 0x1234_5678_9abc_def0u64;
+        for _ in 0..400 {
+            let p = Pt::new(-50.0 + 300.0 * lcg(&mut state), -60.0 + 220.0 * lcg(&mut state));
+            let a = s.nearest(p);
+            let b = idx.nearest(&s, p);
+            approx(a.dist, b.dist, 1e-9);
+            assert_eq!(a.seg, b.seg, "segment index for {p:?}");
+            approx(a.point.x, b.point.x, 1e-9);
+            approx(a.point.y, b.point.y, 1e-9);
+            approx(a.arc, b.arc, 1e-9);
+        }
+        // Open curve, queries beyond both endpoints and exactly on vertices.
+        let open = Sampled::from_polyline(
+            vec![
+                Pt::new(0.0, 0.0),
+                Pt::new(10.0, 0.0),
+                Pt::new(10.0, 10.0),
+                Pt::new(0.0, 8.0),
+            ],
+            false,
+        );
+        let oi = PolylineIndex::build(&open);
+        for q in [
+            Pt::new(-5.0, 3.0),
+            Pt::new(5.0, 5.0),
+            Pt::new(12.0, 12.0),
+            Pt::new(15.0, -2.0),
+            Pt::new(10.0, 0.0),
+            Pt::new(0.0, 8.0),
+        ] {
+            let a = open.nearest(q);
+            let b = oi.nearest(&open, q);
+            approx(a.dist, b.dist, 1e-12);
+            assert_eq!(a.seg, b.seg);
+        }
+        // Degenerate: single point curve, empty-ish (one point) fallback.
+        let one = Sampled::from_polyline(vec![Pt::new(3.0, 4.0)], false);
+        let one_idx = PolylineIndex::build(&one);
+        approx(one_idx.nearest(&one, Pt::new(0.0, 0.0)).dist, 5.0, 1e-12);
+        assert!(PolylineIndex::build(&Sampled::from_polyline(vec![], false))
+            .nearest(&Sampled::from_polyline(vec![], false), Pt::new(0.0, 0.0))
+            .dist
+            .is_infinite());
+    }
+
+    #[test]
+    fn point_index_matches_brute_force_nearest() {
+        let mut state = 0x0fed_cba9_8765_4321u64;
+        let mut pts = Vec::new();
+        for _ in 0..1500 {
+            pts.push(Pt::new(1000.0 * lcg(&mut state), 1000.0 * lcg(&mut state)));
+        }
+        let idx = PointIndex::build(&pts);
+        for _ in 0..500 {
+            let q = Pt::new(-200.0 + 1400.0 * lcg(&mut state), -200.0 + 1400.0 * lcg(&mut state));
+            let (bi, bd) = brute_nearest(&pts, q);
+            let (i, d) = idx.nearest(&pts, q).unwrap();
+            assert_eq!(i, bi, "index mismatch for {q:?}: {i} ({d}) vs {bi} ({bd})");
+            approx(d, bd, 1e-12);
+        }
+        // Points on a regular grid (exact distance ties) and query on lattice points.
+        let grid: Vec<Pt> = (0..12)
+            .flat_map(|r| (0..12).map(move |c| Pt::new(c as f64, r as f64)))
+            .collect();
+        let gi = PointIndex::build(&grid);
+        for q in [Pt::new(3.0, 4.0), Pt::new(5.5, 5.5), Pt::new(-2.0, 0.5), Pt::new(11.2, 13.7)] {
+            let (bi, bd) = brute_nearest(&grid, q);
+            let (i, d) = gi.nearest(&grid, q).unwrap();
+            assert_eq!(i, bi);
+            approx(d, bd, 1e-12);
+        }
+        // Empty and single-point clouds.
+        let empty = PointIndex::build(&[]);
+        assert!(empty.nearest(&[], Pt::new(0.0, 0.0)).is_none());
+        let single = [Pt::new(2.0, 3.0)];
+        let si = PointIndex::build(&single);
+        assert_eq!(si.nearest(&single, Pt::new(0.0, 0.0)), Some((0, 13.0f64.sqrt())));
+    }
+
+    #[test]
+    fn binary_search_arc_fraction_handles_zero_length_segments_and_closed_duplicates() {
+        // Closed spline representation: first point repeated at the end, closed = true.
+        let sq = vec![
+            Pt::new(0.0, 0.0),
+            Pt::new(10.0, 0.0),
+            Pt::new(10.0, 10.0),
+            Pt::new(0.0, 10.0),
+            Pt::new(0.0, 0.0),
+        ];
+        let s = Sampled::from_polyline(sq, true);
+        approx(s.total_length(), 40.0, 1e-12);
+        for u in [0.0, 0.1, 0.25, 0.5, 0.75, 0.9, 1.0] {
+            let p = s.point_at_fraction(u);
+            // brute reference: walk segments linearly
+            let total = s.total_length();
+            let target = u * total;
+            let mut acc = 0.0;
+            let mut expect = s.pts[0];
+            for i in 0..s.segment_count() {
+                let (a, b) = s.segment(i);
+                let len = dist(a, b);
+                if target <= acc + len + 1e-12 {
+                    let t = if len > 0.0 { ((target - acc) / len).clamp(0.0, 1.0) } else { 0.0 };
+                    expect = Pt::new(a.x + t * (b.x - a.x), a.y + t * (b.y - a.y));
+                    break;
+                }
+                acc += len;
+            }
+            approx(p.x, expect.x, 1e-9);
+            approx(p.y, expect.y, 1e-9);
+        }
+        // Polyline with a repeated interior vertex (zero-length segment).
+        let dup = Sampled::from_polyline(
+            vec![Pt::new(0.0, 0.0), Pt::new(5.0, 0.0), Pt::new(5.0, 0.0), Pt::new(10.0, 0.0)],
+            false,
+        );
+        approx(dup.total_length(), 10.0, 1e-12);
+        approx(dup.point_at_fraction(0.5).x, 5.0, 1e-12);
+        approx(dup.point_at_fraction(0.75).x, 7.5, 1e-12);
+        approx(dup.point_at_fraction(1.0).x, 10.0, 1e-12);
     }
 }

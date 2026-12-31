@@ -13,6 +13,32 @@ fn parse(entities: &str) -> scarpa_sense::schema::SensedDrawing {
     parse_dxf(&dxf_bytes(entities), "plan.dxf", &DxfOptions::default()).unwrap()
 }
 
+/// Build a SPLINE entity body for generated fixtures.
+fn spline_body(
+    flags: i64,
+    degree: i64,
+    knots: &[f64],
+    ctrl: &[(f64, f64)],
+    weights: &[f64],
+    declare_counts: bool,
+) -> String {
+    let mut s = String::from("0\nSPLINE\n8\nCURVES\n");
+    s.push_str(&format!("70\n{flags}\n71\n{degree}\n"));
+    if declare_counts {
+        s.push_str(&format!("72\n{}\n73\n{}\n", knots.len(), ctrl.len()));
+    }
+    for k in knots {
+        s.push_str(&format!("40\n{k:e}\n"));
+    }
+    for w in weights {
+        s.push_str(&format!("41\n{w:e}\n"));
+    }
+    for (x, y) in ctrl {
+        s.push_str(&format!("10\n{x:e}\n20\n{y:e}\n"));
+    }
+    s
+}
+
 const ALL_ENTITIES: &str = "\
 0
 LINE
@@ -499,6 +525,36 @@ fn malformed_inputs_are_typed_errors() {
             ),
         ),
         (
+            "spline zero weight",
+            dxf_bytes(
+                "0\nSPLINE\n71\n1\n72\n4\n73\n2\n40\n0\n40\n0\n40\n1\n40\n1\n41\n0\n41\n1\n10\n0\n20\n0\n10\n1\n20\n1\n",
+            ),
+        ),
+        (
+            "spline negative weight",
+            dxf_bytes(
+                "0\nSPLINE\n71\n1\n72\n4\n73\n2\n40\n0\n40\n0\n40\n1\n40\n1\n41\n-2\n41\n1\n10\n0\n20\n0\n10\n1\n20\n1\n",
+            ),
+        ),
+        (
+            "spline zero degree",
+            dxf_bytes(
+                "0\nSPLINE\n71\n0\n72\n3\n73\n2\n40\n0\n40\n0\n40\n1\n10\n0\n20\n0\n10\n1\n20\n1\n",
+            ),
+        ),
+        (
+            "spline non-finite knot",
+            dxf_bytes(
+                "0\nSPLINE\n71\n1\n72\n4\n73\n2\n40\n0\n40\n0\n40\nNaN\n40\n1\n10\n0\n20\n0\n10\n1\n20\n1\n",
+            ),
+        ),
+        (
+            "spline huge declared control count",
+            dxf_bytes(
+                "0\nSPLINE\n71\n1\n72\n4\n73\n1000000000\n40\n0\n40\n0\n40\n1\n40\n1\n10\n0\n20\n0\n10\n1\n20\n1\n",
+            ),
+        ),
+        (
             "polyline too short",
             dxf_bytes("0\nLWPOLYLINE\n90\n1\n10\n0\n20\n0\n"),
         ),
@@ -846,6 +902,8 @@ fn spline_uniform_clamped_open_and_closed() {
     assert!(report.skipped.is_empty());
     assert!(report.approximated.is_empty());
     assert_eq!(report.skipped_splines, 0);
+    assert_eq!(report.closed_clamped_splines, 0);
+    assert!(report.skipped_spline_reasons.is_empty());
     assert!(report.warnings().is_empty());
 
     let v: Value = serde_json::from_str(&open.to_json().unwrap()).unwrap();
@@ -859,6 +917,8 @@ fn spline_uniform_clamped_open_and_closed() {
     assert_eq!(js["closed"], json!(false));
     assert!(js.get("points_um").is_none());
 
+    // A DXF closed flag on clamped knots does NOT mean periodic control-polygon wrap:
+    // the clamped curve is emitted as an open spline (exact clamped geometry) with a warning.
     let (closed, creport) = parse_dxf_with_report(
         &dxf_bytes(UNIFORM_CLOSED_SPLINE),
         "closed.dxf",
@@ -867,13 +927,171 @@ fn spline_uniform_clamped_open_and_closed() {
     .unwrap();
     let c = &closed.entities[0];
     assert_eq!(c.kind, EntityKind::Spline);
-    assert_eq!(c.closed, Some(true));
+    assert_eq!(c.closed, Some(false));
     assert_eq!(c.degree, Some(3));
     assert_eq!(
         c.control_points_um,
         Some(vec![[0, 0], [10_000, 0], [10_000, 10_000], [0, 10_000]])
     );
-    assert!(creport.warnings().is_empty());
+    assert!(creport.skipped.is_empty());
+    assert!(creport.approximated.is_empty());
+    assert_eq!(creport.closed_clamped_splines, 1);
+    assert_eq!(
+        creport.warnings(),
+        vec!["scarpa-sense: imported SPLINE (closed clamped spline kept open)".to_string()]
+    );
+    let cv: Value = serde_json::from_str(&closed.to_json().unwrap()).unwrap();
+    assert_eq!(cv["entities"][0]["kind"], json!("spline"));
+    assert_eq!(cv["entities"][0]["closed"], json!(false));
+}
+
+#[test]
+fn closed_clamped_spline_with_coincident_endpoints_stays_open_clamped_curve() {
+    // Closed clamped cubic with P0 == P4: the clamped curve already starts and ends at the
+    // same point; emitting it open preserves the exact DXF geometry (no periodic rewrite).
+    let body = "\
+0
+SPLINE
+8
+CURVES
+70
+1
+71
+3
+72
+9
+73
+5
+40
+0
+40
+0
+40
+0
+40
+0
+40
+1
+40
+2
+40
+2
+40
+2
+40
+2
+10
+0
+20
+0
+10
+10
+20
+0
+10
+10
+20
+10
+10
+0
+20
+10
+10
+0
+20
+0
+";
+    let (d, report) =
+        parse_dxf_with_report(&dxf_bytes(body), "loop.dxf", &DxfOptions::default()).unwrap();
+    let s = &d.entities[0];
+    assert_eq!(s.kind, EntityKind::Spline);
+    assert_eq!(s.closed, Some(false));
+    let pts = s.control_points_um.as_ref().unwrap();
+    assert_eq!(pts.len(), 5);
+    assert_eq!(pts.first(), Some(&[0, 0]));
+    assert_eq!(pts.last(), Some(&[0, 0]));
+    assert_eq!(report.closed_clamped_splines, 1);
+    assert_eq!(
+        report.warnings(),
+        vec!["scarpa-sense: imported SPLINE (closed clamped spline kept open)".to_string()]
+    );
+}
+
+#[test]
+fn closed_clamped_non_uniform_spline_flattens_open_without_closing_chord() {
+    // Same non-uniform clamped spline as the open test but with DXF closed flag bit 1:
+    // clamped => flattened as an open polyline (true end-to-end segment is not a chord).
+    let body = "\
+0
+SPLINE
+8
+CURVES
+70
+1
+71
+3
+72
+9
+73
+5
+40
+0
+40
+0
+40
+0
+40
+0
+40
+0.3
+40
+1
+40
+1
+40
+1
+40
+1
+10
+0
+20
+0
+10
+10
+20
+10
+10
+20
+20
+0
+10
+30
+20
+10
+10
+40
+20
+0
+";
+    let (d, report) =
+        parse_dxf_with_report(&dxf_bytes(body), "closed_nonuniform.dxf", &DxfOptions::default())
+            .unwrap();
+    let e = &d.entities[0];
+    assert_eq!(e.kind, EntityKind::Polyline);
+    assert_eq!(e.closed, Some(false));
+    let pts = e.points_um.as_ref().unwrap();
+    assert_eq!(pts.first(), Some(&[0, 0]));
+    assert_eq!(pts.last(), Some(&[40_000, 0]));
+    assert_ne!(pts.first(), pts.last());
+    assert_eq!(report.closed_clamped_splines, 1);
+    assert_eq!(report.approximated.get("non-uniform knots"), Some(&1));
+    assert_eq!(
+        report.warnings(),
+        vec![
+            "scarpa-sense: imported SPLINE (closed clamped spline kept open)".to_string(),
+            "scarpa-sense: approximated SPLINE (non-uniform knots) as polyline".to_string(),
+        ]
+    );
 }
 
 #[test]
@@ -1084,6 +1302,370 @@ LINE
     assert_eq!(
         report.warnings(),
         vec!["scarpa-sense: skipped SPLINE (no control points)".to_string()]
+    );
+}
+
+#[test]
+fn spline_degree_4_to_8_flattens_with_unsupported_degree_warning() {
+    // Degree 4, 5 control points, clamped uniform knots 0x5 then 1x5.
+    let knots = [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0];
+    let ctrl = [(0.0, 0.0), (10.0, 10.0), (20.0, 0.0), (30.0, 10.0), (40.0, 0.0)];
+    let body = spline_body(0, 4, &knots, &ctrl, &[], true);
+    let (d, report) = parse_dxf_with_report(&dxf_bytes(&body), "quartic.dxf", &DxfOptions::default())
+        .unwrap();
+    let e = &d.entities[0];
+    assert_eq!(e.kind, EntityKind::Polyline);
+    assert_eq!(e.closed, Some(false));
+    assert_eq!(e.residual_um, 0.0);
+    assert_eq!(e.confidence, 1.0);
+    let pts = e.points_um.as_ref().unwrap();
+    assert_eq!(pts.first(), Some(&[0, 0]));
+    assert_eq!(pts.last(), Some(&[40_000, 0]));
+    assert!(report.skipped_spline_reasons.is_empty());
+    assert_eq!(report.approximated.get("unsupported degree"), Some(&1));
+    assert_eq!(
+        report.warnings(),
+        vec!["scarpa-sense: approximated SPLINE (unsupported degree) as polyline".to_string()]
+    );
+}
+
+#[test]
+fn spline_high_degree_is_skipped_with_warning_and_bounded_time() {
+    // Review P1-7 shape: p = 1000, n = 1001 control points, n + p + 1 = 2002 knots.
+    // Must be skipped before any de Boor work (never O(p^2) x samples).
+    let degree = 1000usize;
+    let n = 1001usize;
+    let mut knots: Vec<f64> = Vec::with_capacity(n + degree + 1);
+    for i in 0..(n + degree + 1) {
+        knots.push(i as f64 * 0.001);
+    }
+    let ctrl: Vec<(f64, f64)> = (0..n)
+        .map(|i| (i as f64 * 0.1, ((i % 7) as f64) * 0.2))
+        .collect();
+    let body = spline_body(0, degree as i64, &knots, &ctrl, &[], true);
+    let started = std::time::Instant::now();
+    let (d, report) =
+        parse_dxf_with_report(&dxf_bytes(&body), "highdegree.dxf", &DxfOptions::default()).unwrap();
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed.as_secs() < 5,
+        "high-degree SPLINE must be rejected/skipped promptly, took {elapsed:?}"
+    );
+    assert!(d.entities.is_empty());
+    assert!(report.skipped.is_empty());
+    assert!(report.approximated.is_empty());
+    assert_eq!(report.skipped_spline_reasons.get("unsupported degree"), Some(&1));
+    assert_eq!(
+        report.warnings(),
+        vec!["scarpa-sense: skipped SPLINE (unsupported degree)".to_string()]
+    );
+}
+
+#[test]
+fn spline_control_point_and_knot_caps_are_enforced_with_warnings() {
+    // Exactly 1024 control points, degree 1, clamped uniform: direct spline import.
+    let n = 1024usize;
+    let mut knots: Vec<f64> = Vec::with_capacity(n + 2);
+    knots.push(0.0);
+    knots.push(0.0);
+    for i in 1..=(n - 2) {
+        knots.push(i as f64);
+    }
+    knots.push((n - 1) as f64);
+    knots.push((n - 1) as f64);
+    assert_eq!(knots.len(), n + 2);
+    let ctrl: Vec<(f64, f64)> = (0..n).map(|i| (i as f64 * 0.1, 0.0)).collect();
+    let body = spline_body(0, 1, &knots, &ctrl, &[], true);
+    let started = std::time::Instant::now();
+    let (d, report) =
+        parse_dxf_with_report(&dxf_bytes(&body), "atcap.dxf", &DxfOptions::default()).unwrap();
+    assert!(started.elapsed().as_secs() < 5);
+    assert_eq!(d.entities.len(), 1);
+    assert_eq!(d.entities[0].kind, EntityKind::Spline);
+    assert_eq!(d.entities[0].control_points_um.as_ref().unwrap().len(), 1024);
+    assert_eq!(d.entities[0].closed, Some(false));
+    assert!(report.warnings().is_empty());
+
+    // 1025 control points: skipped with a deterministic warning (memory stays capped at 1024).
+    let n2 = 1025usize;
+    let mut knots2: Vec<f64> = Vec::with_capacity(n2 + 2);
+    knots2.push(0.0);
+    knots2.push(0.0);
+    for i in 1..=(n2 - 2) {
+        knots2.push(i as f64);
+    }
+    knots2.push((n2 - 1) as f64);
+    knots2.push((n2 - 1) as f64);
+    let ctrl2: Vec<(f64, f64)> = (0..n2).map(|i| (i as f64 * 0.1, 0.0)).collect();
+    let body2 = spline_body(0, 1, &knots2, &ctrl2, &[], true);
+    let started2 = std::time::Instant::now();
+    let (d2, report2) =
+        parse_dxf_with_report(&dxf_bytes(&body2), "toomany.dxf", &DxfOptions::default()).unwrap();
+    assert!(started2.elapsed().as_secs() < 5);
+    assert!(d2.entities.is_empty());
+    assert_eq!(
+        report2.skipped_spline_reasons.get("too many control points"),
+        Some(&1)
+    );
+    assert_eq!(
+        report2.warnings(),
+        vec!["scarpa-sense: skipped SPLINE (too many control points)".to_string()]
+    );
+
+    // 2049 knots (> 2048 cap): skipped with a deterministic warning.
+    let mut knot_fields = String::new();
+    for _ in 0..2049 {
+        knot_fields.push_str("40\n0\n");
+    }
+    let oversized_knots = format!(
+        "0\nSPLINE\n71\n3\n72\n2049\n73\n4\n{knot_fields}10\n0\n20\n0\n10\n1\n20\n1\n10\n2\n20\n2\n10\n3\n20\n3\n"
+    );
+    let (d3, report3) = parse_dxf_with_report(
+        &dxf_bytes(&oversized_knots),
+        "manyknots.dxf",
+        &DxfOptions::default(),
+    )
+    .unwrap();
+    assert!(d3.entities.is_empty());
+    assert_eq!(report3.skipped_spline_reasons.get("too many knots"), Some(&1));
+    assert_eq!(
+        report3.warnings(),
+        vec!["scarpa-sense: skipped SPLINE (too many knots)".to_string()]
+    );
+}
+
+#[test]
+fn spline_extreme_non_finite_knot_span_is_a_typed_error() {
+    // Finite extreme knots whose span overflows f64 -> typed error, never NaN/panic.
+    let body = spline_body(
+        0,
+        1,
+        &[-1e308, -1e308, 1e308, 1e308],
+        &[(0.0, 0.0), (1.0, 1.0)],
+        &[],
+        true,
+    );
+    let err = parse_dxf(&dxf_bytes(&body), "extreme.dxf", &DxfOptions::default()).unwrap_err();
+    assert!(matches!(err, SenseError::Dxf(_)), "{err:?}");
+    assert!(err.to_string().contains("knot domain"), "{err}");
+
+    // Non-finite knot text is rejected at parse time.
+    let bad = spline_body(0, 1, &[0.0, 0.0, f64::INFINITY, 1.0], &[(0.0, 0.0), (1.0, 1.0)], &[], true);
+    let err2 = parse_dxf(&dxf_bytes(&bad), "inf.dxf", &DxfOptions::default()).unwrap_err();
+    assert!(matches!(err2, SenseError::Dxf(_)), "{err2:?}");
+}
+
+fn lcg_next(state: &mut u64) -> u64 {
+    *state = state
+        .wrapping_mul(6364136223846793005)
+        .wrapping_add(1442695040888963407);
+    *state >> 33
+}
+
+#[test]
+fn random_malformed_spline_inputs_never_panic_and_stay_bounded() {
+    let mut state: u64 = 0x9E37_79B9_7F4A_7C15;
+    let degrees = [-7i64, 0, 1, 2, 3, 4, 8, 9, 1000, 1_000_000];
+    let numbers = [
+        "0", "1", "-1", "0.5", "-0.5", "2", "1e-300", "1e308", "-1e308", "nan", "inf", "-inf",
+        "abc", "", "1e-320",
+    ];
+    let started = std::time::Instant::now();
+    for case in 0..150usize {
+        let mut s = String::from("0\nSPLINE\n");
+        if lcg_next(&mut state) % 4 != 0 {
+            s.push_str(&format!("70\n{}\n", lcg_next(&mut state) % 32));
+        }
+        let deg = if lcg_next(&mut state) % 5 == 0 {
+            lcg_next(&mut state) as i64 % 12
+        } else {
+            degrees[(lcg_next(&mut state) as usize) % degrees.len()]
+        };
+        s.push_str(&format!("71\n{deg}\n"));
+        if lcg_next(&mut state) % 2 == 0 {
+            let declared = [0i64, 1, 2, 4, 8, 100, 1024, 1025, 1_000_000]
+                [(lcg_next(&mut state) as usize) % 9];
+            s.push_str(&format!("72\n{declared}\n"));
+        }
+        if lcg_next(&mut state) % 2 == 0 {
+            let declared = [0i64, 1, 2, 4, 8, 100, 1024, 1025, 1_000_000]
+                [(lcg_next(&mut state) as usize) % 9];
+            s.push_str(&format!("73\n{declared}\n"));
+        }
+        // Mix of plausible field orderings and junk group codes.
+        let field_count = (lcg_next(&mut state) % 80) as usize;
+        for _ in 0..field_count {
+            match lcg_next(&mut state) % 9 {
+                0 | 1 => {
+                    let v = numbers[(lcg_next(&mut state) as usize) % numbers.len()];
+                    s.push_str(&format!("40\n{v}\n"));
+                }
+                2 => {
+                    let v = numbers[(lcg_next(&mut state) as usize) % numbers.len()];
+                    s.push_str(&format!("41\n{v}\n"));
+                }
+                3 => {
+                    let x = numbers[(lcg_next(&mut state) as usize) % numbers.len()];
+                    s.push_str(&format!("10\n{x}\n"));
+                }
+                4 => {
+                    let y = numbers[(lcg_next(&mut state) as usize) % numbers.len()];
+                    s.push_str(&format!("20\n{y}\n"));
+                }
+                5 => s.push_str(&format!("11\n{}\n21\n{}\n", lcg_next(&mut state) % 9, lcg_next(&mut state) % 9)),
+                6 => s.push_str(&format!("74\n{}\n", lcg_next(&mut state) % 100)),
+                7 => s.push_str(&format!("42\n{}\n", lcg_next(&mut state) % 10)),
+                _ => s.push_str("8\nLAYER\n"),
+            }
+        }
+        // Structured variants exercise the valid-ish flatten paths with random degrees/knots.
+        if case % 3 == 0 {
+            let n = 2 + (lcg_next(&mut state) % 8) as usize;
+            let p = 1 + (lcg_next(&mut state) % 5) as usize;
+            if p < n {
+                let total_knots = n + p + 1;
+                let mut knots = Vec::with_capacity(total_knots);
+                for i in 0..total_knots {
+                    let base = if i <= p {
+                        0.0
+                    } else if i >= n {
+                        1.0
+                    } else {
+                        i as f64 / (n - p) as f64
+                    };
+                    knots.push(base + if lcg_next(&mut state) % 6 == 0 { 0.137 } else { 0.0 });
+                }
+                let ctrl: Vec<(f64, f64)> = (0..n)
+                    .map(|i| (i as f64, ((lcg_next(&mut state) % 5) as f64)))
+                    .collect();
+                let weights: Vec<f64> = if lcg_next(&mut state) % 3 == 0 {
+                    (0..n).map(|_| 0.5 + (lcg_next(&mut state) % 5) as f64).collect()
+                } else {
+                    Vec::new()
+                };
+                let flags = lcg_next(&mut state) % 4;
+                let body = spline_body(flags as i64, p as i64, &knots, &ctrl, &weights, true);
+                match parse_dxf_with_report(
+                    &dxf_bytes(&body),
+                    "structured_fuzz.dxf",
+                    &DxfOptions::default(),
+                ) {
+                    Ok((d, report)) => {
+                        let _ = d.to_json().unwrap();
+                        let _ = report.warnings();
+                    }
+                    Err(e) => {
+                        assert!(matches!(e, SenseError::Dxf(_)), "case {case}: {e:?}");
+                    }
+                }
+            }
+        }
+        let bytes = dxf_bytes(&s);
+        match parse_dxf_with_report(&bytes, "fuzz.dxf", &DxfOptions::default()) {
+            Ok((d, report)) => {
+                let _ = d.to_json().unwrap();
+                let _ = report.warnings();
+            }
+            Err(e) => {
+                assert!(matches!(e, SenseError::Dxf(_)), "case {case}: unexpected error {e:?}");
+                assert_eq!(e.exit_code(), 1, "case {case}");
+            }
+        }
+    }
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed.as_secs() < 30,
+        "150 malformed/random SPLINE inputs took {elapsed:?}"
+    );
+}
+
+#[test]
+fn non_token_layer_names_are_sanitised_with_warning() {
+    let long_raw = "L".repeat(70);
+    let body = format!(
+        "\
+0
+LINE
+8
+Walls - 1
+10
+0
+20
+0
+11
+10
+21
+0
+0
+CIRCLE
+8
+K{ue}che
+10
+50
+20
+50
+40
+10
+0
+LINE
+8
+{long_raw}
+10
+0
+20
+0
+11
+10
+21
+10
+0
+LINE
+8
+Clean_Layer-1.#
+10
+0
+20
+0
+11
+10
+21
+0
+",
+        ue = '\u{00fc}'
+    );
+    let (d, report) =
+        parse_dxf_with_report(&dxf_bytes(&body), "layers.dxf", &DxfOptions::default()).unwrap();
+    assert_eq!(d.entities.len(), 4);
+    assert_eq!(d.entities[0].layer, "Walls_-_1");
+    assert_eq!(d.entities[1].layer, "K_che");
+    assert_eq!(d.entities[2].layer, "L".repeat(64));
+    assert_eq!(d.entities[3].layer, "Clean_Layer-1.#");
+    for e in &d.entities {
+        assert!(!e.layer.is_empty() && e.layer.len() <= 64);
+        assert!(
+            e.layer
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b'#')),
+            "layer {:?} is not a plan token",
+            e.layer
+        );
+    }
+    assert_eq!(report.sanitised_layers.len(), 3);
+    assert_eq!(
+        report.warnings(),
+        vec!["scarpa-sense: sanitised 3 layer names to ASCII tokens".to_string()]
+    );
+
+    // A single sanitised layer uses the singular warning.
+    let one = parse_dxf_with_report(
+        &dxf_bytes("0\nLINE\n8\nWalls - 1\n10\n0\n20\n0\n11\n10\n21\n0\n"),
+        "one.dxf",
+        &DxfOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(
+        one.1.warnings(),
+        vec!["scarpa-sense: sanitised 1 layer name to an ASCII token".to_string()]
     );
 }
 

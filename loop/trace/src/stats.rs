@@ -1,11 +1,17 @@
 //! Fit / check statistics: support association, ink→curve residuals, curve coverage and
 //! the tolerance verdict. Everything here is measured; nothing is assumed.
+//!
+//! Nearest-point queries are accelerated with spatial indices (a segment BVH over the
+//! flattened curve and a kd-tree over ink pixels), so dense ROIs do not degrade to
+//! quadratic scans; `point_at_fraction` is O(log segments). The curve flattenings are
+//! passed in by the caller so a single flattening is reused for both paper and pixel
+//! measurements.
 
 use serde::Serialize;
 
 use crate::calib::Calibration;
 use crate::curve::Curve;
-use crate::geom::{dist, round_dp, Nearest, Pt, Sampled};
+use crate::geom::{dist, round_dp, PointIndex, PolylineIndex, Pt, Sampled};
 use crate::image::Roi;
 
 /// An ink pixel with both pixel and paper coordinates.
@@ -78,49 +84,49 @@ pub struct Evaluation {
     pub notes: Vec<String>,
 }
 
-/// Ink indices within `assoc_px` of the curve's pixel-space flattening.
+/// Ink indices within `assoc_px` of the curve's pixel-space flattening, using the curve's
+/// segment index (`curve_index` must have been built from `curve_px`).
 pub fn associate(
     ink: &[InkPoint],
     curve_px: &Sampled,
+    curve_index: &PolylineIndex,
     assoc_px: f64,
 ) -> Vec<usize> {
     let mut out = Vec::new();
     for (i, p) in ink.iter().enumerate() {
-        if curve_px.nearest(p.px).dist <= assoc_px + 1e-9 {
+        if curve_index.nearest(curve_px, p.px).dist <= assoc_px + 1e-9 {
             out.push(i);
         }
     }
     out
 }
 
-/// Nearest ink pixel to `p` by brute force (deterministic first-minimum tie break).
-fn nearest_ink<'a>(ink: &'a [InkPoint], p: Pt) -> Option<(usize, f64)> {
-    let mut best: Option<(usize, f64)> = None;
-    for (i, q) in ink.iter().enumerate() {
-        let d = dist(p, q.px);
-        match best {
-            Some((_, bd)) if d >= bd => {}
-            _ => best = Some((i, d)),
-        }
-    }
-    best
-}
-
-/// Measure `curve` against `ink`. `support_idx` is the ink within the association radius of
-/// `curve_px` (computed here when `None`).
+/// Measure `curve` against `ink`.
+///
+/// * `paper` — the curve flattened in paper space at the requested sagitta;
+/// * `curve_px` — the same flattening mapped to pixel space;
+/// * `support_idx` — precomputed support indices (computed here when `None`).
+///
+/// Nearest queries use a segment BVH over both flattenings and a kd-tree over the ink
+/// pixels, so cost is roughly O((ink + support + samples) · log(...)) instead of
+/// quadratic in the number of segments / ink pixels.
 pub fn evaluate(
     curve: &Curve,
+    paper: &Sampled,
+    curve_px: &Sampled,
     ink: &[InkPoint],
     calib: &Calibration,
     opts: &EvalOptions,
     support_idx: Option<Vec<usize>>,
 ) -> Evaluation {
     let mut notes = Vec::new();
-    let paper = curve.sample(opts.sagitta_um);
-    let curve_px = curve.sample_px(opts.sagitta_um, calib);
+    let px_index = PolylineIndex::build(curve_px);
+    let paper_index = PolylineIndex::build(paper);
+    let ink_px: Vec<Pt> = ink.iter().map(|p| p.px).collect();
+    let ink_index = PointIndex::build(&ink_px);
     let support_idx = match support_idx {
         Some(s) => s,
-        None => associate(ink, &curve_px, opts.assoc_radius_px),
+        None => associate(ink, curve_px, &px_index, opts.assoc_radius_px),
     };
 
     // --- coverage over curve samples inside the ROI -------------------------------------
@@ -140,10 +146,9 @@ pub fn evaluate(
             continue;
         }
         judged += 1;
-        if ink.is_empty() {
+        let Some((idx, d)) = ink_index.nearest(&ink_px, q) else {
             continue;
-        }
-        let (idx, d) = nearest_ink(ink, q).unwrap();
+        };
         sample_px_dists.push(d);
         let q_paper = calib.px_to_paper(q);
         sample_um_dists.push(dist(q_paper, ink[idx].paper));
@@ -178,12 +183,12 @@ pub fn evaluate(
         let mut mx = 0.0f64;
         for &i in &support_idx {
             let p = ink[i];
-            let n: Nearest = curve_px.nearest(p.px);
-            sum_px += n.dist * n.dist;
-            if n.dist > mx {
-                mx = n.dist;
+            let d_px = px_index.nearest(curve_px, p.px).dist;
+            sum_px += d_px * d_px;
+            if d_px > mx {
+                mx = d_px;
             }
-            let d_um = curve.distance_paper(p.paper, &paper);
+            let d_um = curve.distance_paper_indexed(p.paper, paper, &paper_index);
             sum_um += d_um * d_um;
         }
         let k = support_idx.len() as f64;
@@ -239,7 +244,7 @@ pub fn evaluate(
     Evaluation {
         stats,
         support_idx,
-        curve_px,
+        curve_px: curve_px.clone(),
         whiskers,
         coverage_samples: judged,
         coverage_outside_roi: outside,

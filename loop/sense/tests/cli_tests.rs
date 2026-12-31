@@ -678,6 +678,95 @@ EOF
 }
 
 #[test]
+fn dxf_cli_keeps_closed_clamped_spline_open_with_warning() {
+    let dir = temp_dir("dxfclosedspline");
+    let input = dir.join("closed.dxf");
+    let output = dir.join("closed.sensed.json");
+    let fixture = "\
+0
+SECTION
+2
+ENTITIES
+0
+SPLINE
+8
+CURVES
+70
+1
+71
+3
+72
+8
+73
+4
+40
+0
+40
+0
+40
+0
+40
+0
+40
+1
+40
+1
+40
+1
+40
+1
+10
+0
+20
+0
+10
+10
+20
+0
+10
+10
+20
+10
+10
+0
+20
+10
+0
+ENDSEC
+0
+EOF
+";
+    fs::write(&input, fixture).unwrap();
+    let in_s = input.to_string_lossy().into_owned();
+    let out_s = output.to_string_lossy().into_owned();
+    let o = run(&["dxf", &in_s, &out_s]);
+    assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
+    assert!(stdout(&o).is_empty());
+    assert_eq!(
+        stderr(&o),
+        "scarpa-sense: imported SPLINE (closed clamped spline kept open)\n"
+    );
+    let bytes = fs::read(&output).unwrap();
+    let v: Value = serde_json::from_slice(&bytes).unwrap();
+    let ents = v["entities"].as_array().unwrap();
+    assert_eq!(ents.len(), 1);
+    assert_eq!(ents[0]["kind"], "spline");
+    assert_eq!(ents[0]["closed"], false);
+    assert_eq!(ents[0]["degree"], 3);
+    assert_eq!(
+        ents[0]["control_points_um"],
+        serde_json::json!([[0, 0], [10_000, 0], [10_000, 10_000], [0, 10_000]])
+    );
+
+    // Same input and command: byte-identical JSON and warning.
+    let o2 = run(&["dxf", &in_s, &out_s]);
+    assert_eq!(o2.status.code(), Some(0));
+    assert_eq!(stderr(&o2), stderr(&o));
+    assert_eq!(fs::read(&output).unwrap(), bytes);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn image_cli_end_to_end() {
     let dir = temp_dir("image");
     let png = dir.join("sheet.png");

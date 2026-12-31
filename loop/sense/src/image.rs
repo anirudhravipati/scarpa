@@ -61,6 +61,9 @@ pub const NOMINAL_RESIDUAL_UM: f64 = 2000.0;
 const MIN_COMPONENT_AREA_AT_1200: f64 = 40.0;
 const MAX_PIXELS: usize = 100_000_000;
 const MAX_SIDE: usize = 20_000;
+/// Maximum normalised decoded frame the sensor will allocate (4 bytes × MAX_PIXELS:
+/// worst-case RGBA-normalised 100 MP frame = 400 MB; luma output adds 100 MB).
+const MAX_DECODED_FRAME_BYTES: usize = MAX_PIXELS * 4;
 /// Chains at a junction merge when their outgoing directions are at least 155° apart
 /// (`cos 25°`), i.e. within 25° of a straight continuation.
 const MERGE_COS: f64 = 0.906_307_786_787_011_6; // cos(25°)
@@ -98,27 +101,49 @@ fn over_white(c: u8, a: u8) -> u8 {
     ((c as u32 * a as u32 + 255 * (255 - a as u32)) / 255) as u8
 }
 
-fn decode_gray(bytes: &[u8]) -> Result<Gray, SenseError> {
-    let mut dec = png::Decoder::new(std::io::Cursor::new(bytes));
-    dec.set_transformations(png::Transformations::normalize_to_color8());
-    let mut reader = dec
-        .read_info()
-        .map_err(|e| png_err(format!("cannot decode PNG: {e}")))?;
-    let size = reader
-        .output_buffer_size()
-        .ok_or_else(|| png_err("PNG image is too large to decode"))?;
-    let mut buf = vec![0u8; size];
-    let info = reader
-        .next_frame(&mut buf)
-        .map_err(|e| png_err(format!("cannot decode PNG frame: {e}")))?;
-    let w = info.width as usize;
-    let h = info.height as usize;
+fn validate_dimensions(w: usize, h: usize) -> Result<(), SenseError> {
     if w < 16 || h < 16 {
         return Err(png_err(format!("image too small ({w}x{h} px); need at least 16x16")));
     }
     if w > MAX_SIDE || h > MAX_SIDE || w.saturating_mul(h) > MAX_PIXELS {
         return Err(png_err(format!(
             "image dimensions {w}x{h} exceed limits ({MAX_SIDE} px per side, 100 MP)"
+        )));
+    }
+    Ok(())
+}
+
+fn decode_gray(bytes: &[u8]) -> Result<Gray, SenseError> {
+    let mut dec = png::Decoder::new_with_limits(
+        std::io::Cursor::new(bytes),
+        png::Limits { bytes: MAX_DECODED_FRAME_BYTES },
+    );
+    dec.set_transformations(png::Transformations::normalize_to_color8());
+    let mut reader = dec
+        .read_info()
+        .map_err(|e| png_err(format!("cannot decode PNG: {e}")))?;
+    // Validate header dimensions before computing/allocating any frame-sized buffer.
+    let (w, h) = {
+        let header = reader.info();
+        (header.width as usize, header.height as usize)
+    };
+    validate_dimensions(w, h)?;
+    let size = reader
+        .output_buffer_size()
+        .ok_or_else(|| png_err("PNG image is too large to decode"))?;
+    if size > MAX_DECODED_FRAME_BYTES {
+        return Err(png_err(format!(
+            "decoded PNG frame {size} bytes exceeds limit ({MAX_DECODED_FRAME_BYTES} bytes)"
+        )));
+    }
+    let mut buf = vec![0u8; size];
+    let info = reader
+        .next_frame(&mut buf)
+        .map_err(|e| png_err(format!("cannot decode PNG frame: {e}")))?;
+    if info.width as usize != w || info.height as usize != h {
+        return Err(png_err(format!(
+            "decoded PNG frame is {}x{} px but the header declared {w}x{h} px",
+            info.width, info.height
         )));
     }
     if info.bit_depth != png::BitDepth::Eight {
@@ -1532,6 +1557,72 @@ mod tests {
         let (e, shape) = simplify_chain(&pixels, false, 4.0, 4.0, 210.0).unwrap();
         assert_eq!(e.kind, crate::schema::EntityKind::Line);
         assert!(shape.points.len() == 2);
+    }
+
+    fn crc32(bytes: &[u8]) -> u32 {
+        let mut crc = 0xFFFF_FFFFu32;
+        for &b in bytes {
+            crc ^= b as u32;
+            for _ in 0..8 {
+                crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+            }
+        }
+        !crc
+    }
+
+    fn mini_png_16x16() -> Vec<u8> {
+        let mut out = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut out, 16, 16);
+            encoder.set_color(png::ColorType::Rgb);
+            encoder.set_depth(png::BitDepth::Eight);
+            let mut writer = encoder.write_header().unwrap();
+            let data = vec![200u8; 16 * 16 * 3];
+            writer.write_image_data(&data).unwrap();
+            writer.finish().unwrap();
+        }
+        out
+    }
+
+    fn decode_err(png: &[u8]) -> SenseError {
+        match decode_gray(png) {
+            Ok(_) => panic!("expected decode_gray to fail"),
+            Err(e) => e,
+        }
+    }
+
+    fn patch_png_ihdr_size(png: &mut [u8], w: u32, h: u32) {
+        // Signature (8) + length (4) + "IHDR" (4) => IHDR data starts at 16; CRC at 29.
+        assert_eq!(&png[12..16], b"IHDR");
+        png[16..20].copy_from_slice(&w.to_be_bytes());
+        png[20..24].copy_from_slice(&h.to_be_bytes());
+        let crc = crc32(&png[12..29]);
+        png[29..33].copy_from_slice(&crc.to_be_bytes());
+    }
+
+    #[test]
+    fn rejects_oversized_png_header_before_frame_allocation() {
+        let mut png = mini_png_16x16();
+        patch_png_ihdr_size(&mut png, 30_000, 30_000);
+        let started = std::time::Instant::now();
+        let err = decode_err(&png);
+        assert!(err.to_string().contains("exceed limits"), "{err}");
+        assert!(started.elapsed().as_secs() < 2, "must reject before allocating the frame");
+
+        let mut png2 = mini_png_16x16();
+        patch_png_ihdr_size(&mut png2, 20_001, 16);
+        let err2 = decode_err(&png2);
+        assert!(err2.to_string().contains("exceed limits"), "{err2}");
+
+        // 10001 x 10001 is under the per-side cap but over the 100 MP cap.
+        let mut png3 = mini_png_16x16();
+        patch_png_ihdr_size(&mut png3, 10_001, 10_001);
+        let err3 = decode_err(&png3);
+        assert!(err3.to_string().contains("exceed limits"), "{err3}");
+
+        // Sanity: an unpatched 16x16 decodes.
+        let g = decode_gray(&mini_png_16x16()).unwrap();
+        assert_eq!((g.w, g.h), (16, 16));
     }
 
     #[test]

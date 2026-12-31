@@ -110,6 +110,8 @@ impl Canvas {
     }
 
     /// Draw a paper-space curve through the calibration, flattening at `sagitta_um`.
+    /// Returns the flattening refusal when the curve cannot meet `sagitta_um` within the
+    /// chord budget (nothing is drawn in that case).
     pub fn stroke_curve(
         &mut self,
         curve: &Curve,
@@ -118,8 +120,8 @@ impl Canvas {
         ink: u8,
         anti_alias: bool,
         sagitta_um: f64,
-    ) {
-        let s = curve.sample(sagitta_um);
+    ) -> Result<(), crate::curve::FlattenError> {
+        let s = curve.flatten(sagitta_um)?;
         let px: Vec<Pt> = s.pts.iter().map(|p| calib.paper_to_px(*p)).collect();
         let closed = s.closed;
         // For closed curves the flattened sample already repeats the start point at the
@@ -134,6 +136,7 @@ impl Canvas {
             }
         }
         self.stroke_polyline(&pts, closed, width_px, ink, anti_alias);
+        Ok(())
     }
 
     /// Deterministic speckle: each pixel is replaced by a pseudo-random grey with
@@ -171,7 +174,9 @@ impl Canvas {
 }
 
 impl Curve {
-    /// Convenience for tests: draw this curve on a canvas using `calib`.
+    /// Convenience for tests: draw this curve on a canvas using `calib`. Panics only if the
+    /// fixture cannot be flattened at 20 µm within the chord budget (test fixtures are
+    /// small by construction); use [`Canvas::stroke_curve`] to handle the error instead.
     pub fn draw_on(
         &self,
         canvas: &mut Canvas,
@@ -180,6 +185,8 @@ impl Curve {
         ink: u8,
         anti_alias: bool,
     ) {
-        canvas.stroke_curve(self, calib, width_px, ink, anti_alias, 20.0);
+        canvas
+            .stroke_curve(self, calib, width_px, ink, anti_alias, 20.0)
+            .expect("synthetic fixture flattens at 20 um");
     }
 }

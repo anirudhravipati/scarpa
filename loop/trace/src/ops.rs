@@ -4,10 +4,10 @@
 use serde_json::json;
 
 use crate::calib::{fmt_num, Calibration};
-use crate::curve::{describe_curve, parse_entity_json, Curve, ModelKind};
+use crate::curve::{describe_curve, map_sampled_to_px, parse_entity_json, Curve, ModelKind};
 use crate::fitcore::{self, EllipseParams};
-use crate::geom::{Pt, Sampled};
-use crate::image::{extract_ink, load_luma, GrayImage, InkResult, Roi};
+use crate::geom::{PolylineIndex, Pt, Sampled};
+use crate::image::{extract_ink, load_luma, GrayImage, InkFailure, InkResult, Roi};
 use crate::overlay::{render_png, OverlayInput};
 use crate::result::{Command, TraceResult, RESULT_SCHEMA};
 use crate::spec::{SeedFailure, Spec};
@@ -93,7 +93,7 @@ fn fit_failure_output(
     seed_px: Option<&Sampled>,
     notes: Vec<String>,
     min_support: usize,
-) -> RunOutput {
+) -> Result<RunOutput, TraceError> {
     let legend = vec![
         format!("FIT {} FAIL", upper(model)),
         format!("REASON {}", upper(reason)),
@@ -110,8 +110,8 @@ fn fit_failure_output(
         whiskers: &[],
         curve_good: false,
         legend: &legend,
-    });
-    RunOutput {
+    })?;
+    Ok(RunOutput {
         result: TraceResult {
             schema: RESULT_SCHEMA,
             op: "fit",
@@ -124,7 +124,7 @@ fn fit_failure_output(
             notes,
         },
         overlay_png,
-    }
+    })
 }
 
 /// Run `op = fit`.
@@ -140,22 +140,31 @@ pub fn run_fit(spec: &Spec) -> Result<RunOutput, TraceError> {
     let mut notes: Vec<String> = Vec::new();
     notes.push(spec.calibration.note());
 
-    let ink_result = match extract_ink(&img, roi, spec.options.ink_threshold) {
+    let ink_result = match extract_ink(
+        &img,
+        roi,
+        spec.options.ink_threshold,
+        spec.options.max_ink_points,
+    ) {
         Ok(r) => r,
-        Err(msg) => {
-            let reason = msg.split(':').next().unwrap_or("ink_threshold_failed").to_string();
-            notes.push(msg);
-            let stats = Statistics::zero(0);
-            return Ok(fit_failure_output(
+        Err(failure) => {
+            let reason = failure.reason();
+            notes.push(failure.message());
+            let ink_count = match failure {
+                InkFailure::TooManyInk { ink_points, .. } => ink_points,
+                InkFailure::Threshold { .. } => 0,
+            };
+            let stats = Statistics::zero(ink_count);
+            return fit_failure_output(
                 &img,
                 roi,
                 model.name(),
-                &reason,
+                reason,
                 stats,
                 None,
                 notes,
                 spec.options.min_support_px,
-            ));
+            );
         }
     };
     notes.push(ink_note(&ink_result, roi));
@@ -177,7 +186,7 @@ pub fn run_fit(spec: &Spec) -> Result<RunOutput, TraceError> {
             "no ink pixels in the ROI at threshold {} ({})",
             ink_result.threshold, ink_result.mode
         ));
-        return Ok(fit_failure_output(
+        return fit_failure_output(
             &img,
             roi,
             model.name(),
@@ -186,14 +195,14 @@ pub fn run_fit(spec: &Spec) -> Result<RunOutput, TraceError> {
             None,
             notes,
             spec.options.min_support_px,
-        ));
+        );
     }
 
     let seed_curve = match seed.initial_curve() {
         Ok(c) => c,
         Err(SeedFailure { reason, message }) => {
             notes.push(message);
-            return Ok(fit_failure_output(
+            return fit_failure_output(
                 &img,
                 roi,
                 model.name(),
@@ -202,15 +211,41 @@ pub fn run_fit(spec: &Spec) -> Result<RunOutput, TraceError> {
                 None,
                 notes,
                 spec.options.min_support_px,
-            ));
+            );
         }
     };
-    let seed_px = seed_curve.sample_px(spec.options.sagitta_um, &spec.calibration);
-    let seed_sampled = seed_curve.sample(spec.options.sagitta_um);
-    let support0 = associate(&ink, &seed_px, assoc_px);
+    // Flatten the seed once in paper space (sagitta-checked; a refusal means the seed can
+    // never be measured honestly at the requested tolerance) and map it to pixels.
+    let seed_sampled = match seed_curve.flatten(spec.options.sagitta_um) {
+        Ok(s) => s,
+        Err(e) => {
+            notes.push(e.message.clone());
+            return fit_failure_output(
+                &img,
+                roi,
+                model.name(),
+                e.reason,
+                Statistics::zero(ink.len() as u64),
+                None,
+                notes,
+                spec.options.min_support_px,
+            );
+        }
+    };
+    let seed_px = map_sampled_to_px(&seed_sampled, &spec.calibration);
+    let seed_px_index = PolylineIndex::build(&seed_px);
+    let support0 = associate(&ink, &seed_px, &seed_px_index, assoc_px);
 
     if support0.len() < spec.options.min_support_px {
-        let eval = evaluate(&seed_curve, &ink, &spec.calibration, &eval_opts, Some(support0.clone()));
+        let eval = evaluate(
+            &seed_curve,
+            &seed_sampled,
+            &seed_px,
+            &ink,
+            &spec.calibration,
+            &eval_opts,
+            Some(support0.clone()),
+        );
         let mut stats = eval.stats.clone();
         stats.within_tolerance = false;
         stats.confidence = 0.0;
@@ -220,7 +255,7 @@ pub fn run_fit(spec: &Spec) -> Result<RunOutput, TraceError> {
             fmt_num(assoc_px),
             spec.options.min_support_px
         ));
-        return Ok(fit_failure_output(
+        return fit_failure_output(
             &img,
             roi,
             model.name(),
@@ -229,7 +264,7 @@ pub fn run_fit(spec: &Spec) -> Result<RunOutput, TraceError> {
             Some(&seed_px),
             notes,
             spec.options.min_support_px,
-        ));
+        );
     }
 
     // --- deterministic fit rounds with support re-association ---------------------------
@@ -248,11 +283,21 @@ pub fn run_fit(spec: &Spec) -> Result<RunOutput, TraceError> {
                 break;
             }
         }
-        let cpx = fitted
-            .as_ref()
-            .unwrap()
-            .sample_px(spec.options.sagitta_um, &spec.calibration);
-        let new_support = associate(&ink, &cpx, assoc_px);
+        let Some(candidate) = fitted.as_ref() else {
+            fail = Some(("cannot_fit", "fit produced no curve".to_string()));
+            break;
+        };
+        let candidate_paper = match candidate.flatten(spec.options.sagitta_um) {
+            Ok(s) => s,
+            Err(e) => {
+                fail = Some((e.reason, e.message));
+                fitted = None;
+                break;
+            }
+        };
+        let cpx = map_sampled_to_px(&candidate_paper, &spec.calibration);
+        let cpx_index = PolylineIndex::build(&cpx);
+        let new_support = associate(&ink, &cpx, &cpx_index, assoc_px);
         if new_support.len() < spec.options.min_support_px {
             fail = Some((
                 "insufficient_support",
@@ -273,9 +318,18 @@ pub fn run_fit(spec: &Spec) -> Result<RunOutput, TraceError> {
         support_idx = new_support;
     }
 
-    // Helper: evaluate the seed curve for failure statistics (never reported as within tolerance).
+    // Helper: evaluate the seed curve for failure statistics (never reported as within
+    // tolerance). Reuses the seed flattening already computed above.
     let seed_failure_stats = |notes: &mut Vec<String>, message: String| -> Statistics {
-        let eval = evaluate(&seed_curve, &ink, &spec.calibration, &eval_opts, None);
+        let eval = evaluate(
+            &seed_curve,
+            &seed_sampled,
+            &seed_px,
+            &ink,
+            &spec.calibration,
+            &eval_opts,
+            None,
+        );
         let mut stats = eval.stats.clone();
         stats.within_tolerance = false;
         stats.confidence = 0.0;
@@ -287,7 +341,7 @@ pub fn run_fit(spec: &Spec) -> Result<RunOutput, TraceError> {
     let Some(fitted_raw) = fitted else {
         let (reason, message) = fail.unwrap_or(("cannot_fit", "fit produced no curve".to_string()));
         let stats = seed_failure_stats(&mut notes, message);
-        return Ok(fit_failure_output(
+        return fit_failure_output(
             &img,
             roi,
             model.name(),
@@ -296,13 +350,13 @@ pub fn run_fit(spec: &Spec) -> Result<RunOutput, TraceError> {
             Some(&seed_px),
             notes,
             spec.options.min_support_px,
-        ));
+        );
     };
 
     let quantised = fitted_raw.quantize();
     if let Err((reason, message)) = validate_fitted(&quantised) {
         let stats = seed_failure_stats(&mut notes, message);
-        return Ok(fit_failure_output(
+        return fit_failure_output(
             &img,
             roi,
             model.name(),
@@ -311,11 +365,37 @@ pub fn run_fit(spec: &Spec) -> Result<RunOutput, TraceError> {
             Some(&seed_px),
             notes,
             spec.options.min_support_px,
-        ));
+        );
     }
 
-    // Statistics are measured on the quantised command curve (what will be committed).
-    let eval = evaluate(&quantised, &ink, &spec.calibration, &eval_opts, None);
+    // Statistics are measured on the quantised command curve (what will be committed):
+    // flatten it once in paper space and map that flattening to pixels.
+    let quant_paper = match quantised.flatten(spec.options.sagitta_um) {
+        Ok(s) => s,
+        Err(e) => {
+            let stats = seed_failure_stats(&mut notes, e.message.clone());
+            return fit_failure_output(
+                &img,
+                roi,
+                model.name(),
+                e.reason,
+                stats,
+                Some(&seed_px),
+                notes,
+                spec.options.min_support_px,
+            );
+        }
+    };
+    let quant_px = map_sampled_to_px(&quant_paper, &spec.calibration);
+    let eval = evaluate(
+        &quantised,
+        &quant_paper,
+        &quant_px,
+        &ink,
+        &spec.calibration,
+        &eval_opts,
+        None,
+    );
     if (eval.stats.support_points as usize) < spec.options.min_support_px {
         let mut stats = eval.stats.clone();
         stats.within_tolerance = false;
@@ -324,7 +404,7 @@ pub fn run_fit(spec: &Spec) -> Result<RunOutput, TraceError> {
             "the quantised fitted curve has only {} support ink pixel(s) (< min_support_px {}); no command emitted",
             eval.stats.support_points, spec.options.min_support_px
         ));
-        return Ok(fit_failure_output(
+        return fit_failure_output(
             &img,
             roi,
             model.name(),
@@ -333,7 +413,7 @@ pub fn run_fit(spec: &Spec) -> Result<RunOutput, TraceError> {
             Some(&seed_px),
             notes,
             spec.options.min_support_px,
-        ));
+        );
     }
 
     let within = eval.stats.within_tolerance;
@@ -360,7 +440,7 @@ pub fn run_fit(spec: &Spec) -> Result<RunOutput, TraceError> {
         whiskers: &eval.whiskers,
         curve_good: within,
         legend: &legend,
-    });
+    })?;
     Ok(RunOutput {
         result: TraceResult {
             schema: RESULT_SCHEMA,
@@ -624,11 +704,12 @@ fn fit_model(
             // cross-section at each end of the seed parameter range (a band about 1.25 px
             // of arc length wide). Using a band instead of the single extreme pixel keeps
             // the anchor on the stroke centreline rather than on a cap edge.
+            let seed_index = PolylineIndex::build(seed_sampled);
             let mut us: Vec<f64> = Vec::with_capacity(pts.len());
             let mut u_min = f64::INFINITY;
             let mut u_max = f64::NEG_INFINITY;
             for p in pts.iter() {
-                let n = seed_sampled.nearest(*p);
+                let n = seed_index.nearest(seed_sampled, *p);
                 let u = seed_sampled.param_of_nearest(&n).unwrap_or(0.0).clamp(0.0, 1.0);
                 us.push(u);
                 if u < u_min {
@@ -710,40 +791,58 @@ pub fn run_check(spec: &Spec) -> Result<RunOutput, TraceError> {
     let mut notes: Vec<String> = Vec::new();
     notes.push(spec.calibration.note());
 
-    let ink_result = match extract_ink(&img, roi, spec.options.ink_threshold) {
+    // Typed check refusal: render the crop with the verdict legend and no curve/stats.
+    let check_refusal = |img: &GrayImage,
+                         kind: &str,
+                         reason: &str,
+                         stats: Statistics,
+                         notes: Vec<String>|
+     -> Result<RunOutput, TraceError> {
+        let legend = vec![
+            format!("CHECK {} FAIL", upper(kind)),
+            format!("REASON {}", upper(reason)),
+            "NO INK MEASUREMENT".to_string(),
+        ];
+        let overlay_png = render_png(&OverlayInput {
+            img,
+            roi,
+            curve_px: None,
+            seed_px: None,
+            whiskers: &[],
+            curve_good: false,
+            legend: &legend,
+        })?;
+        Ok(RunOutput {
+            result: TraceResult {
+                schema: RESULT_SCHEMA,
+                op: "check",
+                ok: false,
+                model: kind.to_string(),
+                reason: Some(reason.to_string()),
+                command: None,
+                statistics: stats,
+                overlay: Some("overlay.png".to_string()),
+                notes,
+            },
+            overlay_png,
+        })
+    };
+
+    let ink_result = match extract_ink(
+        &img,
+        roi,
+        spec.options.ink_threshold,
+        spec.options.max_ink_points,
+    ) {
         Ok(r) => r,
-        Err(msg) => {
-            let reason = msg.split(':').next().unwrap_or("ink_threshold_failed").to_string();
-            notes.push(msg);
-            let stats = Statistics::zero(0);
-            let legend = vec![
-                format!("CHECK {} FAIL", upper(kind)),
-                format!("REASON {}", upper(&reason)),
-                "NO INK MEASUREMENT".to_string(),
-            ];
-            let overlay_png = render_png(&OverlayInput {
-                img: &img,
-                roi,
-                curve_px: None,
-                seed_px: None,
-                whiskers: &[],
-                curve_good: false,
-                legend: &legend,
-            });
-            return Ok(RunOutput {
-                result: TraceResult {
-                    schema: RESULT_SCHEMA,
-                    op: "check",
-                    ok: false,
-                    model: kind.to_string(),
-                    reason: Some(reason),
-                    command: None,
-                    statistics: stats,
-                    overlay: Some("overlay.png".to_string()),
-                    notes,
-                },
-                overlay_png,
-            });
+        Err(failure) => {
+            let reason = failure.reason();
+            notes.push(failure.message());
+            let ink_count = match failure {
+                InkFailure::TooManyInk { ink_points, .. } => ink_points,
+                InkFailure::Threshold { .. } => 0,
+            };
+            return check_refusal(&img, kind, reason, Statistics::zero(ink_count), notes);
         }
     };
     notes.push(ink_note(&ink_result, roi));
@@ -762,7 +861,25 @@ pub fn run_check(spec: &Spec) -> Result<RunOutput, TraceError> {
             ink_result.threshold, ink_result.mode
         ));
     }
-    let eval = evaluate(&curve, &ink, &spec.calibration, &eval_opts, None);
+    // Flatten the authored entity once in paper space (sagitta-checked; a refusal is a
+    // typed ok:false result, never a silent tolerance overrun) and map to pixels.
+    let paper = match curve.flatten(spec.options.sagitta_um) {
+        Ok(s) => s,
+        Err(e) => {
+            notes.push(e.message.clone());
+            return check_refusal(&img, kind, e.reason, Statistics::zero(ink.len() as u64), notes);
+        }
+    };
+    let curve_px = map_sampled_to_px(&paper, &spec.calibration);
+    let eval = evaluate(
+        &curve,
+        &paper,
+        &curve_px,
+        &ink,
+        &spec.calibration,
+        &eval_opts,
+        None,
+    );
     notes.push(format!("checked {source}: {}", describe_curve(&curve)));
     if !eval.stats.within_tolerance {
         notes.push(tolerance_note(&eval.stats, &spec.options));
@@ -778,7 +895,7 @@ pub fn run_check(spec: &Spec) -> Result<RunOutput, TraceError> {
         whiskers: &eval.whiskers,
         curve_good: within,
         legend: &legend,
-    });
+    })?;
     Ok(RunOutput {
         result: TraceResult {
             schema: RESULT_SCHEMA,

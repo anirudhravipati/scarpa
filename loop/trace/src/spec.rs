@@ -5,8 +5,20 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value};
 
 use crate::calib::{num, point, rect, Calibration};
-use crate::curve::{Curve, ModelKind};
+use crate::curve::{
+    Curve, ModelKind, ANGLE_LIMIT_MDEG, COORD_LIMIT_UM, MAX_FIT_SPLINE_CONTROL_POINTS,
+    MAX_SPLINE_POINTS,
+};
 use crate::geom::{dist, Pt};
+
+/// Default maximum number of ink pixels measured per run (`options.max_ink_points`).
+pub const DEFAULT_MAX_INK_POINTS: usize = 100_000;
+/// Hard ceiling for `options.max_ink_points` (raising the option above this is a spec error).
+pub const HARD_MAX_INK_POINTS: usize = 1_000_000;
+/// Hard ceiling for `options.min_support_px`.
+pub const HARD_MAX_MIN_SUPPORT_PX: usize = 10_000_000;
+/// Hard ceiling for `options.max_residual_px`.
+pub const HARD_MAX_RESIDUAL_PX: f64 = 1_000_000.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Op {
@@ -34,6 +46,9 @@ pub struct Options {
     pub min_coverage: f64,
     /// `None` → Otsu; `Some(t)` → ink = luma ≤ t.
     pub ink_threshold: Option<u8>,
+    /// Maximum ink pixels measured per run (default 100 000, hard ceiling 1 000 000). A
+    /// denser ROI is refused with the typed reason `too_many_ink_points`.
+    pub max_ink_points: usize,
 }
 
 impl Default for Options {
@@ -45,6 +60,7 @@ impl Default for Options {
             assoc_radius_px: None,
             min_coverage: 0.8,
             ink_threshold: None,
+            max_ink_points: DEFAULT_MAX_INK_POINTS,
         }
     }
 }
@@ -441,7 +457,9 @@ pub fn parse_spec(v: &Value, cli_op: Op, base_dir: &Path) -> Result<Spec, String
 
     // seed (fit) / entity (check)
     let seed = if op == Op::Fit {
-        let m = model.unwrap();
+        let Some(m) = model else {
+            return Err("spec.model is required for op \"fit\"".to_string());
+        };
         let sv = obj
             .get("seed")
             .ok_or_else(|| format!("spec.seed is required for model {:?}", m.name()))?;
@@ -472,13 +490,14 @@ pub fn parse_spec(v: &Value, cli_op: Op, base_dir: &Path) -> Result<Spec, String
 }
 
 fn parse_options(o: &Map<String, Value>) -> Result<Options, String> {
-    const ALLOWED: [&str; 6] = [
+    const ALLOWED: [&str; 7] = [
         "sagitta_um",
         "max_residual_px",
         "min_support_px",
         "assoc_radius_px",
         "min_coverage",
         "ink_threshold",
+        "max_ink_points",
     ];
     for k in o.keys() {
         if !ALLOWED.contains(&k.as_str()) {
@@ -501,8 +520,10 @@ fn parse_options(o: &Map<String, Value>) -> Result<Options, String> {
     if let Some(v) = o.get("max_residual_px") {
         if !v.is_null() {
             let x = num(Some(v), "options.max_residual_px")?;
-            if !(x > 0.0) {
-                return Err("options.max_residual_px must be > 0".to_string());
+            if !(x > 0.0 && x <= HARD_MAX_RESIDUAL_PX) {
+                return Err(format!(
+                    "options.max_residual_px must be > 0 and <= {HARD_MAX_RESIDUAL_PX}"
+                ));
             }
             opt.max_residual_px = x;
         }
@@ -515,6 +536,11 @@ fn parse_options(o: &Map<String, Value>) -> Result<Options, String> {
                 .ok_or_else(|| "options.min_support_px must be a non-negative integer".to_string())?;
             if x == 0 {
                 return Err("options.min_support_px must be at least 1".to_string());
+            }
+            if x > HARD_MAX_MIN_SUPPORT_PX as u64 {
+                return Err(format!(
+                    "options.min_support_px must be <= {HARD_MAX_MIN_SUPPORT_PX}"
+                ));
             }
             opt.min_support_px = x as usize;
         }
@@ -548,10 +574,77 @@ fn parse_options(o: &Map<String, Value>) -> Result<Options, String> {
             opt.ink_threshold = Some(x as u8);
         }
     }
+    if let Some(v) = o.get("max_ink_points") {
+        if !v.is_null() {
+            let x = v
+                .as_u64()
+                .or_else(|| v.as_f64().filter(|f| f.fract() == 0.0 && *f >= 0.0).map(|f| f as u64))
+                .ok_or_else(|| "options.max_ink_points must be an integer".to_string())?;
+            if x == 0 || x > HARD_MAX_INK_POINTS as u64 {
+                return Err(format!(
+                    "options.max_ink_points must be within 1..={HARD_MAX_INK_POINTS}"
+                ));
+            }
+            opt.max_ink_points = x as usize;
+        }
+    }
     Ok(opt)
 }
 
-fn points_array(v: Option<&Value>, what: &str, min_len: usize) -> Result<Vec<Pt>, String> {
+/// Reject keys in a seed object that are not part of the chosen seed shape. Seeds are
+/// strict (typos like `radius_mm` are errors, not silently ignored defaults).
+fn check_seed_keys(obj: &Map<String, Value>, allowed: &[&str], shape: &str) -> Result<(), String> {
+    for k in obj.keys() {
+        if !allowed.contains(&k.as_str()) {
+            return Err(format!(
+                "invalid seed: unknown key {k:?} for the {shape} seed (allowed: {})",
+                allowed.join(", ")
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn seed_coord(p: Pt, what: &str) -> Result<Pt, String> {
+    if !p.is_finite() {
+        return Err(format!("invalid seed: {what} must be finite"));
+    }
+    if p.x.abs() > COORD_LIMIT_UM || p.y.abs() > COORD_LIMIT_UM {
+        return Err(format!(
+            "invalid seed: {what} exceeds the coordinate domain (+-1e15 um)"
+        ));
+    }
+    Ok(p)
+}
+
+fn seed_len(v: f64, what: &str) -> Result<f64, String> {
+    if !v.is_finite() || v <= 0.0 {
+        return Err(format!("invalid seed: {what} must be a positive finite number"));
+    }
+    if v > COORD_LIMIT_UM {
+        return Err(format!("invalid seed: {what} exceeds the coordinate domain"));
+    }
+    Ok(v)
+}
+
+fn seed_angle(v: f64, what: &str) -> Result<f64, String> {
+    if !v.is_finite() {
+        return Err(format!("invalid seed: {what} must be finite"));
+    }
+    if v.abs() > ANGLE_LIMIT_MDEG {
+        return Err(format!(
+            "invalid seed: {what} exceeds the angle domain (+-1e9 mdeg)"
+        ));
+    }
+    Ok(v)
+}
+
+fn points_array(
+    v: Option<&Value>,
+    what: &str,
+    min_len: usize,
+    max_len: usize,
+) -> Result<Vec<Pt>, String> {
     let v = v.ok_or_else(|| format!("missing {what}"))?;
     let arr = v
         .as_array()
@@ -559,9 +652,16 @@ fn points_array(v: Option<&Value>, what: &str, min_len: usize) -> Result<Vec<Pt>
     if arr.len() < min_len {
         return Err(format!("{what} needs at least {min_len} points (got {})", arr.len()));
     }
+    if arr.len() > max_len {
+        return Err(format!(
+            "{what} must have at most {max_len} points (got {})",
+            arr.len()
+        ));
+    }
     let mut out = Vec::with_capacity(arr.len());
     for (i, p) in arr.iter().enumerate() {
-        out.push(point(Some(p), &format!("{what}[{i}]"))?);
+        let pt = point(Some(p), &format!("{what}[{i}]"))?;
+        out.push(seed_coord(pt, &format!("{what}[{i}]"))?);
     }
     Ok(out)
 }
@@ -573,8 +673,9 @@ fn parse_seed(model: ModelKind, sv: &Value) -> Result<Seed, String> {
     let err = |m: String| format!("invalid seed: {m}");
     match model {
         ModelKind::Line => {
-            let a = point(obj.get("a_um"), "seed.a_um").map_err(err)?;
-            let b = point(obj.get("b_um"), "seed.b_um").map_err(err)?;
+            check_seed_keys(obj, &["a_um", "b_um"], "line")?;
+            let a = seed_coord(point(obj.get("a_um"), "seed.a_um").map_err(err)?, "seed.a_um")?;
+            let b = seed_coord(point(obj.get("b_um"), "seed.b_um").map_err(err)?, "seed.b_um")?;
             if dist(a, b) <= 1e-6 {
                 return Err(err("seed.a_um equals seed.b_um".to_string()));
             }
@@ -582,31 +683,65 @@ fn parse_seed(model: ModelKind, sv: &Value) -> Result<Seed, String> {
         }
         ModelKind::Circle => {
             if obj.contains_key("points_um") {
-                let points = points_array(obj.get("points_um"), "seed.points_um", 3).map_err(err)?;
+                check_seed_keys(obj, &["points_um"], "circle points")?;
+                let points = points_array(
+                    obj.get("points_um"),
+                    "seed.points_um",
+                    3,
+                    MAX_SPLINE_POINTS,
+                )
+                .map_err(err)?;
                 Ok(Seed::CirclePoints { points })
             } else {
-                let center = point(obj.get("center_um"), "seed.center_um").map_err(err)?;
-                let radius = num(obj.get("radius_um"), "seed.radius_um").map_err(err)?;
-                if !(radius > 0.0) {
-                    return Err(err("seed.radius_um must be positive".to_string()));
-                }
+                check_seed_keys(obj, &["center_um", "radius_um"], "circle center/radius")?;
+                let center = seed_coord(
+                    point(obj.get("center_um"), "seed.center_um").map_err(err)?,
+                    "seed.center_um",
+                )?;
+                let radius = seed_len(
+                    num(obj.get("radius_um"), "seed.radius_um").map_err(err)?,
+                    "seed.radius_um",
+                )?;
                 Ok(Seed::Circle { center, radius })
             }
         }
         ModelKind::Arc => {
             if obj.contains_key("points_um") {
-                let points = points_array(obj.get("points_um"), "seed.points_um", 3).map_err(err)?;
+                check_seed_keys(obj, &["points_um"], "arc points")?;
+                let points = points_array(
+                    obj.get("points_um"),
+                    "seed.points_um",
+                    3,
+                    MAX_SPLINE_POINTS,
+                )
+                .map_err(err)?;
                 Ok(Seed::ArcPoints { points })
             } else {
-                let center = point(obj.get("center_um"), "seed.center_um").map_err(err)?;
-                let radius = num(obj.get("radius_um"), "seed.radius_um").map_err(err)?;
-                let start_mdeg = num(obj.get("start_mdeg"), "seed.start_mdeg").map_err(err)?;
-                let sweep_mdeg = num(obj.get("sweep_mdeg"), "seed.sweep_mdeg").map_err(err)?;
-                if !(radius > 0.0) {
-                    return Err(err("seed.radius_um must be positive".to_string()));
-                }
+                check_seed_keys(
+                    obj,
+                    &["center_um", "radius_um", "start_mdeg", "sweep_mdeg"],
+                    "arc center/radius/angles",
+                )?;
+                let center = seed_coord(
+                    point(obj.get("center_um"), "seed.center_um").map_err(err)?,
+                    "seed.center_um",
+                )?;
+                let radius = seed_len(
+                    num(obj.get("radius_um"), "seed.radius_um").map_err(err)?,
+                    "seed.radius_um",
+                )?;
+                let start_mdeg = seed_angle(
+                    num(obj.get("start_mdeg"), "seed.start_mdeg").map_err(err)?,
+                    "seed.start_mdeg",
+                )?;
+                let sweep_mdeg = seed_angle(
+                    num(obj.get("sweep_mdeg"), "seed.sweep_mdeg").map_err(err)?,
+                    "seed.sweep_mdeg",
+                )?;
                 if sweep_mdeg == 0.0 || sweep_mdeg.abs() >= 360_000.0 {
-                    return Err(err("seed.sweep_mdeg must be nonzero with |sweep_mdeg| < 360000".to_string()));
+                    return Err(err(
+                        "seed.sweep_mdeg must be nonzero with |sweep_mdeg| < 360000".to_string(),
+                    ));
                 }
                 Ok(Seed::Arc {
                     center,
@@ -618,39 +753,83 @@ fn parse_seed(model: ModelKind, sv: &Value) -> Result<Seed, String> {
         }
         ModelKind::Ellipse => {
             if obj.contains_key("bbox_um") {
+                check_seed_keys(obj, &["bbox_um", "rotation_mdeg"], "ellipse bbox")?;
                 let bbox = rect(obj.get("bbox_um"), "seed.bbox_um").map_err(err)?;
+                for (v, name) in bbox.iter().zip(["bbox_um x0", "bbox_um y0", "bbox_um x1", "bbox_um y1"]) {
+                    if !v.is_finite() {
+                        return Err(err(format!("seed.{name} must be finite")));
+                    }
+                    if v.abs() > COORD_LIMIT_UM {
+                        return Err(err(format!("seed.{name} exceeds the coordinate domain (+-1e15 um)")));
+                    }
+                }
+                if !(bbox[0] < bbox[2] && bbox[1] < bbox[3]) {
+                    return Err(err("seed.bbox_um must satisfy x0 < x1 and y0 < y1".to_string()));
+                }
                 let rotation_mdeg = match obj.get("rotation_mdeg") {
                     None | Some(Value::Null) => 0.0,
-                    _ => num(obj.get("rotation_mdeg"), "seed.rotation_mdeg").map_err(err)?,
+                    _ => seed_angle(
+                        num(obj.get("rotation_mdeg"), "seed.rotation_mdeg").map_err(err)?,
+                        "seed.rotation_mdeg",
+                    )?,
                 };
                 Ok(Seed::EllipseBbox {
                     bbox_um: bbox,
                     rotation_mdeg,
                 })
             } else {
-                let center = point(obj.get("center_um"), "seed.center_um").map_err(err)?;
-                let major = num(obj.get("major_radius_um"), "seed.major_radius_um").map_err(err)?;
-                let minor = num(obj.get("minor_radius_um"), "seed.minor_radius_um").map_err(err)?;
+                check_seed_keys(
+                    obj,
+                    &[
+                        "center_um",
+                        "major_radius_um",
+                        "minor_radius_um",
+                        "rotation_mdeg",
+                        "start_mdeg",
+                        "sweep_mdeg",
+                    ],
+                    "ellipse center/radii/angles",
+                )?;
+                let center = seed_coord(
+                    point(obj.get("center_um"), "seed.center_um").map_err(err)?,
+                    "seed.center_um",
+                )?;
+                let major = seed_len(
+                    num(obj.get("major_radius_um"), "seed.major_radius_um").map_err(err)?,
+                    "seed.major_radius_um",
+                )?;
+                let minor = seed_len(
+                    num(obj.get("minor_radius_um"), "seed.minor_radius_um").map_err(err)?,
+                    "seed.minor_radius_um",
+                )?;
                 let rotation_mdeg = match obj.get("rotation_mdeg") {
                     None | Some(Value::Null) => 0.0,
-                    _ => num(obj.get("rotation_mdeg"), "seed.rotation_mdeg").map_err(err)?,
+                    _ => seed_angle(
+                        num(obj.get("rotation_mdeg"), "seed.rotation_mdeg").map_err(err)?,
+                        "seed.rotation_mdeg",
+                    )?,
                 };
                 let start_mdeg = match obj.get("start_mdeg") {
                     None | Some(Value::Null) => 0.0,
-                    _ => num(obj.get("start_mdeg"), "seed.start_mdeg").map_err(err)?,
+                    _ => seed_angle(
+                        num(obj.get("start_mdeg"), "seed.start_mdeg").map_err(err)?,
+                        "seed.start_mdeg",
+                    )?,
                 };
                 let sweep_mdeg = match obj.get("sweep_mdeg") {
                     None | Some(Value::Null) => 360_000.0,
-                    _ => num(obj.get("sweep_mdeg"), "seed.sweep_mdeg").map_err(err)?,
+                    _ => seed_angle(
+                        num(obj.get("sweep_mdeg"), "seed.sweep_mdeg").map_err(err)?,
+                        "seed.sweep_mdeg",
+                    )?,
                 };
-                if !(major > 0.0 && minor > 0.0) {
-                    return Err(err("seed major_radius_um and minor_radius_um must be positive".to_string()));
-                }
                 if minor > major {
                     return Err(err("seed.minor_radius_um must not exceed seed.major_radius_um (swap the radii and add 90000 to rotation_mdeg)".to_string()));
                 }
                 if sweep_mdeg == 0.0 || sweep_mdeg.abs() > 360_000.0 {
-                    return Err(err("seed.sweep_mdeg must be nonzero with |sweep_mdeg| <= 360000".to_string()));
+                    return Err(err(
+                        "seed.sweep_mdeg must be nonzero with |sweep_mdeg| <= 360000".to_string(),
+                    ));
                 }
                 Ok(Seed::Ellipse {
                     center,
@@ -663,29 +842,34 @@ fn parse_seed(model: ModelKind, sv: &Value) -> Result<Seed, String> {
             }
         }
         ModelKind::Bezier => {
-            let pts = points_array(obj.get("control_points_um"), "seed.control_points_um", 4).map_err(err)?;
-            if pts.len() != 4 {
-                return Err(err(format!(
-                    "bezier seed.control_points_um must have exactly 4 points (got {})",
-                    pts.len()
-                )));
-            }
+            check_seed_keys(obj, &["control_points_um"], "bezier")?;
+            let pts = points_array(obj.get("control_points_um"), "seed.control_points_um", 4, 4)
+                .map_err(err)?;
             Ok(Seed::Bezier {
                 control: [pts[0], pts[1], pts[2], pts[3]],
             })
         }
         ModelKind::BSpline => {
-            let pts = points_array(obj.get("control_points_um"), "seed.control_points_um", 2).map_err(err)?;
-            if pts.len() > 1024 {
+            check_seed_keys(obj, &["control_points_um", "degree", "closed"], "bspline")?;
+            let pts = points_array(
+                obj.get("control_points_um"),
+                "seed.control_points_um",
+                2,
+                MAX_SPLINE_POINTS,
+            )
+            .map_err(err)?;
+            if pts.len() > MAX_FIT_SPLINE_CONTROL_POINTS {
                 return Err(err(format!(
-                    "bspline seed.control_points_um must have at most 1024 points (got {})",
+                    "bspline seed.control_points_um has {} points; fit supports at most {MAX_FIT_SPLINE_CONTROL_POINTS} control points (spline entities up to {MAX_SPLINE_POINTS} points can still be checked)",
                     pts.len()
                 )));
             }
             let degree = match obj.get("degree") {
                 None | Some(Value::Null) => 3u8,
                 Some(d) => {
-                    let di = d.as_i64().ok_or_else(|| err("seed.degree must be an integer 1..=3".to_string()))?;
+                    let di = d
+                        .as_i64()
+                        .ok_or_else(|| err("seed.degree must be an integer 1..=3".to_string()))?;
                     if !(1..=3).contains(&di) {
                         return Err(err("seed.degree must be 1, 2 or 3".to_string()));
                     }

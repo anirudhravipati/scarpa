@@ -26,7 +26,8 @@ Dependencies (exact pins in `Cargo.toml`, all from the local cargo registry cach
 | `src/image.rs` | PNG → paper quad → homography → rectified ink → skeleton → line/polyline fit |
 | `src/main.rs` | CLI and argument parsing |
 | `src/atomic.rs` | all-or-nothing multi-file writes (stage temps, flush+sync, rename with backup rollback) |
-| `tests/dxf_tests.rs` | DXF entity/units/error coverage, full-turn ARC → circle, bulge/ellipse/spline mapping, spline fallback and skip warnings, skipped-entity report |
+| `tests/dxf_tests.rs` | DXF entity/units/error coverage, full-turn ARC → circle, bulge/ellipse/spline mapping, closed clamped semantics, spline caps/fallback/skip warnings, random malformed SPLINE robustness |
+| `tests/property_tests.rs` | property-based JSON/schema/DXF robustness checks (added by the test/property pod) |
 | `tests/roundtrip_tests.rs` | synthetic → image round-trip, calibration, determinism, malformed PNG |
 | `tests/cli_tests.rs` | binary exit codes, typed stderr, rollback atomicity, warnings, curve JSON determinism, end-to-end subcommands |
 
@@ -136,38 +137,53 @@ read until `ENDSEC`/`EOF`.
 | `ARC` | 10/20 centre, 40 radius, 50 start°, 51 end° | `start_mdeg` normalised to `[0, 360000)`; `sweep_mdeg` positive CCW: `end ≤ start` adds 360°. A full-turn ARC (`start == end` after normalisation, e.g. `0/0`, `45/45`, `450/90`, `360/0`, `180/-180`) is emitted as a `circle` `{center_um, radius_um}`, never as an `arc` with `sweep_mdeg ≥ 360000` |
 | `CIRCLE` | 10/20, 40 | radius must be positive |
 | `ELLIPSE` | 10/20 centre, 11/21 major-axis endpoint vector (relative to centre), 40 minor/major ratio, 41/42 start/end parameter (radians) | major radius = vector length in µm (rounded, must be > 0); minor radius = `round(major × ratio)` (ratio in `(0, 1]`, minor > 0 and ≤ major); `rotation_mdeg = atan2(y, x)` normalised to `[0, 360000)`; parameters are CCW, `end ≤ start` adds 360°, defaults are `0..2π`, and equal parameters (including `0..2π`) yield `sweep_mdeg = 360000` (full ellipse) |
-| `SPLINE` | 70 flags (bit 1 = closed), 71 degree (default 3), 72/73 knot/control counts, 40 knots, 10/20 control points, 41 weights | emitted as `spline` when degree is 1..3, all weights are 1, and the knot vector is clamped uniform for the control count within tolerance (`1e-6 × knot span`, any affine parameter scaling); otherwise flattened with de Boor (non-uniform knots, rational weights supported in homogeneous form, unsupported degree) to a `polyline` with an approximated warning; a SPLINE with no control points (fit points only) is skipped with a warning |
+| `SPLINE` | 70 flags (bit 1 = closed), 71 degree (default 3), 72/73 knot/control counts, 40 knots, 10/20 control points, 41 weights | emitted as **open** `spline` (`closed: false`) when degree is 1..3, all weights are 1, and the knot vector is clamped uniform for the control count within tolerance (`1e-6 × knot span`, any affine parameter scaling). A clamped knot vector defines the open clamped curve over its control points; `scarpa.plan/1`'s `closed` means periodic control-polygon wrap, so a DXF closed flag on clamped knots is cleared (kept open, exact clamped geometry) and counted with a warning. Other splines of degree 1..8 (non-uniform knots, rational weights supported in homogeneous form, degree 4..8) are flattened with de Boor to a `polyline` with an approximated warning; clamped splines are flattened open (never with a spurious closing chord). Fit-point-only splines, degrees > 8, > 1024 control points and > 2048 knots are skipped with deterministic warnings |
 | `TEXT` | 10/20, 40 height, 50 rotation (default 0), 1 text | alignment/justification ignored |
 | `MTEXT` | 10/20, 40 height, 50 rotation (default 0), 3 chunks + 1 text | code-3 chunks are concatenated before code 1; formatting codes are kept verbatim; direction vector 11/21 is ignored |
 
-Layer = group code 8 (trimmed, default `"0"`). Coordinates and radii are converted from the
-declared drawing units to integer micrometres (rounded); angles/ratios are unitless. Unsupported
-entity types (`INSERT`, `HATCH`, `DIMENSION`, `POINT`, …) are skipped, never guessed. Only
-unsupported entities inside the `ENTITIES` section are counted (other sections are skipped
-wholesale). On success the CLI prints deterministic warning lines to stderr in fixed order:
+Layer = group code 8 (trimmed, default `"0"`). Valid plan tokens (`[A-Za-z0-9_\-.#]`, ≤ 64
+bytes) pass through unchanged; any other layer name is deterministically sanitised (invalid
+characters → `_`, truncated to 64 bytes, empty → `"0"`) and counted with a warning so
+`import-sensed` can accept the file. Coordinates and radii are converted from the declared
+drawing units to integer micrometres (rounded); angles/ratios are unitless. Unsupported entity
+types (`INSERT`, `HATCH`, `DIMENSION`, `POINT`, …) are skipped, never guessed. Only unsupported
+entities inside the `ENTITIES` section are counted (other sections are skipped wholesale). On
+success the CLI prints deterministic warning lines to stderr in fixed order:
 
 1. unsupported entities, sorted by upper-case type with counts, e.g.
    `scarpa-sense: skipped 3 unsupported entities (HATCH=2, INSERT=1)`;
-2. skipped fit-point-only splines, e.g. `scarpa-sense: skipped SPLINE (no control points)`;
-3. splines flattened to polylines, sorted by reason and counted, e.g.
+2. sanitised layer names, e.g. `scarpa-sense: sanitised 1 layer name to an ASCII token`
+   (plural: `sanitised N layer names to ASCII tokens`);
+3. skipped fit-point-only splines, e.g. `scarpa-sense: skipped SPLINE (no control points)`;
+4. skipped splines by reason, sorted, e.g. `scarpa-sense: skipped SPLINE (unsupported degree)`
+   (`too many control points`, `too many knots`);
+5. closed clamped splines kept open, e.g.
+   `scarpa-sense: imported SPLINE (closed clamped spline kept open)`;
+6. splines flattened to polylines, sorted by reason and counted, e.g.
    `scarpa-sense: approximated SPLINE (non-uniform knots) as polyline` (plural:
    `scarpa-sense: approximated 2 SPLINE entities (non-uniform knots) as polyline`).
 
 Clean input is silent, stdout stays empty and the emitted `scarpa.sensed/1` JSON is unchanged
 (unsupported entities simply do not appear). The `DxfReport` returned by
-`parse_dxf_with_report` carries `skipped`, `approximated` (reason → count) and `skipped_splines`.
+`parse_dxf_with_report` carries `skipped`, `approximated` (reason → count), `skipped_splines`,
+`skipped_spline_reasons` (reason → count), `closed_clamped_splines` and `sanitised_layers`.
 
 Assumptions / limits: 2D WCS only (extrusion 210/220/230 and OCS are ignored); `INSERT`/blocks
 are not exploded; binary DXF, UTF-16 DXF and invalid UTF-8 are typed errors; the paper frame
 is assumed A3 landscape unless `--paper` is given (the note says "assumed"); `calibration` is
 `known` because the drawing units are declared and vector input has no measurement error.
 Malformed pairs, non-numeric codes/values, missing required codes, zero-length lines, negative
-or zero radii, invalid ellipse vectors/ratios, spline degree > control points − 1 and mismatched
-vertex/knot/control-point counts are typed errors with the line number. Flattened non-uniform
-splines are sampled deterministically over the knot domain (`clamp(32·(n + degree), 64, 4096)`
-steps, rounded to integer µm, consecutive duplicates removed, repeated closing point dropped
-when closed) — they are approximations, not exact spline geometry, and carry `residual_um: 0`,
-`confidence: 1`. SPLINE fit points (11/21) are ignored when control points exist.
+or zero radii, invalid ellipse vectors/ratios, spline degree < 1 or > control points − 1,
+non-positive weights, non-finite/degenerate knot domains and mismatched
+vertex/knot/control-point counts are typed errors with the line number. Hostile-input caps:
+input ≤ 64 MiB (`MAX_DXF_BYTES`), ≤ 2,000,000 group/value pairs, ≤ 200,000 entities; SPLINE
+direct import accepts degree 1..3 and ≤ 1024 control points / ≤ 2048 knots (matching the plan
+spline contract); degree 4..8 is flattened; degree > 8 and larger counts are skipped with a
+warning. Flattened splines are sampled deterministically over the knot domain
+(`clamp(32·(n + degree), 64, 4096)` steps, rounded to integer µm, consecutive duplicates
+removed, repeated closing point dropped when a periodic closed spline repeats its start) — they
+are approximations, not exact spline geometry, and carry `residual_um: 0`, `confidence: 1`.
+SPLINE fit points (11/21) are ignored when control points exist.
 
 ## Synthetic generator (`src/synthetic.rs`)
 
@@ -206,7 +222,11 @@ the nine primitives above converted exactly to integer µm, `residual_um = 0.0`,
 ## Raster image sensor (`src/image.rs`, `src/geom.rs`)
 
 Input: PNG (8/16-bit grey, grey+alpha, RGB, RGBA, palette; expanded to 8-bit luma, alpha
-composited over white; 16..20000 px per side, ≤ 100 MP). Output: `scarpa.sensed/1` with
+composited over white; 16..20000 px per side, ≤ 100 MP). Header dimensions are validated
+before any frame-sized buffer is allocated; the decoder uses an explicit
+`png::Limits { bytes: 400 MiB }` and rejects frames over 400 MiB (`MAX_PIXELS × 4`, worst-case
+normalised RGBA). Worst-case allowed peak allocation is ~500 MB (400 MB normalised frame +
+100 MB luma); all smaller images allocate proportionally. Output: `scarpa.sensed/1` with
 `source.kind = "image"`.
 
 1. **Paper quad.** Otsu threshold on luma (requires a luma gap ≥ 25 between class means and a
@@ -291,7 +311,11 @@ composited over white; 16..20000 px per side, ≤ 100 MP). Output: `scarpa.sense
   given. LWPOLYLINE bulges become exact integer millidegrees (`|θ| < 360000`, clamped at
   `±359999` near a full turn); ELLIPSE arcs are CCW parametric ranges only; SPLINE knots outside
   clamped-uniform/degree 1..3/unit-weight are flattened to a sampled polyline with a counted
-  warning, and fit-point-only splines are skipped with a warning — never silently guessed.
+  warning, and fit-point-only splines, degree > 8 and oversized splines are skipped with a
+  warning — never silently guessed. A DXF closed flag on clamped SPLINE knots is kept open
+  (with a warning): the plan spline's `closed` means periodic control-polygon wrap, not a
+  clamped curve; closed periodic/non-clamped splines flattened to polyline keep the closed
+  flag and repeat-drop their coincident start/end sample.
 * **Determinism** holds for the same binary and platform: no clock, randomness (only the
   fixed-seed synthetic speckle), hash-map iteration order (chains/components are sorted or
   indexed deterministically), locale or network. `f64` transcendental functions
@@ -306,15 +330,16 @@ Host: Windows, worktree on C:, cargo target dir on C: (`scripts/env.ps1`), cargo
 
 ### Tests (debug, `cargo test --offline`)
 
-79 tests pass, 0 failed (measured 2026-12-31, curves extension):
+100 tests pass, 0 failed (measured 2026-12-31, review-001 fixes):
 
 | target | tests | time |
 |---|---|---|
-| unit tests in `src/` (atomic, schema, geom, dxf, synthetic, image) | 38 | 0.03 s |
-| `tests/dxf_tests.rs` (incl. bulges, ELLIPSE, SPLINE uniform/fallback/skip) | 21 | 0.01 s |
-| `tests/roundtrip_tests.rs` | 11 | 18.00 s |
-| `tests/cli_tests.rs` (incl. curves JSON determinism and spline warnings) | 9 | 6.72 s |
-| **test execution total** | **79** | **~24.8 s** (budget < 30 s debug); incremental recompile 2.68 s; release build 6.03 s |
+| unit tests in `src/` (atomic, schema, geom, dxf, synthetic, image) | 39 | 0.02 s |
+| `tests/dxf_tests.rs` (incl. closed clamped semantics, high degree/caps, layer tokens, random SPLINE fuzz) | 29 | 0.04 s |
+| `tests/property_tests.rs` | 11 | 0.16 s |
+| `tests/roundtrip_tests.rs` | 11 | 18.33 s |
+| `tests/cli_tests.rs` (incl. curves JSON determinism and spline warnings) | 10 | 6.85 s |
+| **test execution total** | **100** | **~25.5 s** (budget < 30 s debug); incremental recompile ~5 s; release build ~5 s |
 
 Round-trip thresholds asserted in `tests/roundtrip_tests.rs`: every one of the 6 truth lines
 matched one-to-one with endpoints ≤ 2.0 mm and line angle < 2.0°; precision/recall of all

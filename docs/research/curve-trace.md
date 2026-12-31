@@ -153,3 +153,56 @@ only model above 70 ms. Release build 5.8 s (cached), binary ≈ 2.0 MB.
   within the association radius can fail the default 2 px tolerance; use a looser
   `max_residual_px`, a fixed `ink_threshold` or a tighter ROI).
 * Determinism is for the same binary/platform (`f64` transcendentals).
+
+## Review-001 follow-up (2026-12-31) — trace findings fixed
+
+All trace-crate findings from `docs/paper-loop/reviews/review-001-command-curves-trace.md`
+were addressed in `loop/trace/` only (`loop/sense`, `loop/src`, `loop/eval` untouched by
+this pass). The contract and exact limits are in `loop/trace/README.md`; test count is now
+90 (55 unit, 13 fit, 4 check, 5 CLI, 8 hardening regressions, 5 seeded proptest).
+
+- **P0-1 atomic writer (`src/atomic.rs`)**: rollback now removes only outputs newly placed by
+  this call, restores every pre-existing target from its backup and **keeps** it (restored
+  targets are never deleted), leaves a backup that cannot be restored in place with the old
+  bytes, and cleans all temps. Unit tests inject placement and restore failures (including
+  failure on the second output after the first was placed) plus a real directory target;
+  old bytes are preserved byte-for-byte with no temp/backup leftovers.
+- **P0-2 flattening (`src/curve.rs`)**: circles/arcs/ellipses use analytic chord counts with
+  no minimum-step floor or clamping; splines are converted exactly to Bézier pieces via Boehm
+  knot insertion and subdivided with de Casteljau until every interior control point lies
+  within `sagitta_um` of the chord (convex-hull proof for every accepted chord). Curves that
+  need more than 65 536 chords or depth 64 (e.g. a legal `r = 1e15 µm` circle/ellipse or a
+  full-domain spline) are refused with typed `flatten_tolerance_exceeded` (`ok:false`, no
+  command) instead of being flattened beyond tolerance. Closed periodic splines naturally
+  end on their start (zero-length closing edge; endpoint never overwritten) and closed
+  ellipse/circle closing edges are the regular final analytic step — no spurious closing
+  chord. Unit tests verify the per-chord bound for sagittas 0.5–500 µm and high-curvature
+  degree 1–3 splines, knot-insertion pieces against spline evaluation, and closed endpoints.
+- **P1-2 nearest neighbours / work bounds**: segment BVH for point-to-curve nearest, kd-tree
+  for nearest ink, binary-search arc-fraction sampling, and one paper-space flattening reused
+  for pixel space. Ink budget `options.max_ink_points` (default 100 000, hard ceiling
+  1 000 000) with typed `too_many_ink_points` (full count still reported, stored pixels
+  bounded by the budget). Dense regression: 29 040-ink ROI checked with a 1024-control-point
+  closed spline completes in well under a second (debug).
+- **P1-3 image decode-after-size-check**: the image file size is capped at 64 MiB from file
+  metadata before any parsing; header dimensions are then read without allocating a pixel
+  buffer and checked against side ≤ 10 000 px and ≤ 25 MP before `decode()`; decode runs with
+  `image::Limits` (`max_alloc` 256 MiB); common 8-bit layouts convert to luma without an
+  extra full-size RGBA copy. A < 1 KB PNG declaring 20 000×20 000 px is rejected in < 1 s
+  with a typed `image:` error naming the limit and stating it was rejected from its header
+  before decoding; a 64 MiB + 1 byte file is rejected from metadata before parsing;
+  corrupt/truncated PNG/JPEG/TIFF inputs are typed errors (tests, no panics). Working memory
+  for an accepted 25 MP frame is ≈ 130 MB (8-bit RGBA) and ≈ 330 MB worst case (16-bit RGBA).
+- **P1-6 spline fit O(n³)**: `fit` seeds are capped at 64 control points (typed spec error
+  naming the cap); `check` still evaluates spline entities up to 1024 control points (tested
+  with a 1024-point closed cubic drawn to its own raster, within tolerance).
+- **P2 trace items**: dead `seed_c` removed from `fit_ellipse`; seed JSON is strict (unknown
+  keys rejected) and bounded (coordinates ±1e15 µm, radii (0, 1e15] µm, angles ±1e9 mdeg,
+  `points_um` ≤ 1024, Bézier exactly 4); option ranges bounded; named command objects
+  require `version: 1`; entity metadata keys are documented as ignored; remaining non-test
+  panics removed (overlay PNG encoding returns a typed `io:` error, result serialisation has
+  a typed fallback, fitted-curve invariant and spec unwrap removed).
+
+Release timings after the fixes are unchanged within noise (fit 17–60 ms for
+line/circle/arc/ellipse/bezier, 138–250 ms for B-splines, check circle 20–41 ms); the
+synthetic accuracy table is unchanged to within 0.01 px (see `loop/trace/README.md`).

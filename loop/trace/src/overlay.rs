@@ -29,8 +29,9 @@ pub struct OverlayInput<'a> {
     pub legend: &'a [String],
 }
 
-/// Render the overlay and encode it as an 8-bit RGB PNG. Deterministic.
-pub fn render_png(input: &OverlayInput) -> Vec<u8> {
+/// Render the overlay and encode it as an 8-bit RGB PNG. Deterministic. Returns a typed
+/// error if PNG encoding fails (never panics on encoder errors).
+pub fn render_png(input: &OverlayInput) -> Result<Vec<u8>, crate::TraceError> {
     let w = input.roi.width();
     let h = input.roi.height();
     let mut rgb = vec![0u8; w * h * 3];
@@ -332,16 +333,28 @@ fn draw_legend(rgb: &mut [u8], w: usize, h: usize, lines: &[String], accent: [u8
     }
 }
 
-fn encode_png(rgb: &[u8], w: usize, h: usize) -> Vec<u8> {
+fn encode_png(rgb: &[u8], w: usize, h: usize) -> Result<Vec<u8>, crate::TraceError> {
+    if w == 0 || h == 0 || w > u32::MAX as usize || h > u32::MAX as usize || rgb.len() != w * h * 3 {
+        return Err(crate::TraceError::Io(format!(
+            "cannot encode overlay PNG: invalid buffer ({}x{}, {} bytes)",
+            w,
+            h,
+            rgb.len()
+        )));
+    }
     let mut out = Vec::new();
     {
         let mut enc = png::Encoder::new(&mut out, w as u32, h as u32);
         enc.set_color(png::ColorType::Rgb);
         enc.set_depth(png::BitDepth::Eight);
-        let mut writer = enc.write_header().expect("png header");
-        writer.write_image_data(rgb).expect("png data");
+        let mut writer = enc
+            .write_header()
+            .map_err(|e| crate::TraceError::Io(format!("cannot encode overlay PNG header: {e}")))?;
+        writer
+            .write_image_data(rgb)
+            .map_err(|e| crate::TraceError::Io(format!("cannot encode overlay PNG data: {e}")))?;
     }
-    out
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -381,8 +394,8 @@ mod tests {
             curve_good: true,
             legend: &legend,
         };
-        let a = render_png(&input);
-        let b = render_png(&input);
+        let a = render_png(&input).expect("overlay encodes");
+        let b = render_png(&input).expect("overlay encodes");
         assert_eq!(a, b);
         assert_eq!(&a[..8], &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]);
         // IHDR width/height at bytes 16..24 (big endian)
