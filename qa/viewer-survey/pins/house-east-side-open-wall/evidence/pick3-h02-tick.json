@@ -1,0 +1,12 @@
+{
+  "schema": "scarpa.view.pick/1",
+  "x_px": 360,
+  "y_px": 174,
+  "window_x_px": 360,
+  "window_y_px": 230,
+  "hover_item": "partition-ground/s1/datum/a1-/projected-field/insulation-wool/-/0",
+  "hover_source": "gpu-async",
+  "gpu_item_index": 127,
+  "hover_agree": true,
+  "cpu": { "item_id": "partition-ground/s1/datum/a1-/projected-field/insulation-wool/-/0", "entity_id": "partition-ground", "face_group": "Datum", "material_id": "insulation-wool", "world_m": [11.375, 4.200, 1.543] }
+}

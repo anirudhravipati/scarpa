@@ -1,0 +1,12 @@
+{
+  "schema": "scarpa.view.pick/1",
+  "x_px": 325,
+  "y_px": 159,
+  "window_x_px": 325,
+  "window_y_px": 215,
+  "hover_item": "east-wall/s0/cut/a0+/section-layer/insulation-wool/1/1",
+  "hover_source": "gpu-async",
+  "gpu_item_index": 104,
+  "hover_agree": false,
+  "cpu": { "item_id": "east-wall/s0/cut/a0+/section-layer/brick/0/0", "entity_id": "east-wall", "face_group": "Cut", "material_id": "brick", "world_m": [12.000, 0.344, 4.983] }
+}
