@@ -39,63 +39,66 @@ root (`README.md`, `BUILD.md`, `AGENTS.md`, this file).
 ## How a changed oracle file is classified
 
 **ADDITION — allowed.** A newly added file, or a text diff for an oracle text
-file that exists on both sides where every hunk adds lines only and is one of:
+file that exists on both sides where every hunk adds lines only and passes the
+rule for that file.
+
+In a Python oracle file (`scripts/design-eval.py`,
+`scripts/eval-report-compare.py`, `scripts/oracle-guard.py`) an added line at
+column 0 is an addition only if it is blank, a comment, a fresh `def`/`class`,
+a single fresh `NAME = ...` assignment, a recognised check row or stage-table
+row (or a continuation line of one of those). A name is *fresh* when it is not
+a Python builtin, not bound by an import in the old file, not already bound at
+column 0 in the old file, and not bound earlier in the same added lines. The
+recognised rows are a bracket-balanced `counts_check(checks, '…'` or
+`not_implemented(checks, '…'` statement, and a `('P10-19', ['viewer',
+'viewer-sweep']),` stage-table row after a line ending with `[` or `,`. Anything
+else at column 0 — an import, a `del`, a tuple assignment, a
+`globals()[...] = ...`, a bare call, an augmented assignment — is a change even
+though no line was removed. That includes a compound statement opener (`if`,
+`for`, `while`, `with`, `try`, `else`, …) together with the indented lines
+under it, a decorator `@…`, a bare module-level string literal, a walrus
+assignment `:=`, a semicolon-separated pair of statements on one line, a chained
+assignment, and any name that is not fresh: `len = ...` or `def open(x)`
+(shadows a builtin), `json = None` or `import os as json` (shadows a name bound
+by an import), a second `def counts_check` or `counts_check = None` (rebinds an
+existing name).
+
+In the other oracle text files the allowed shapes are:
 
 - an append after the last line of the file;
-- a new top-level definition at column 0 — `def `, `class `, `fn `, `pub fn `,
-  `test "`, `function `, or a comment heading `#` (Python, PowerShell) or `//`
-  (Blood, Rust) — whose following added lines are blank, indented, closing
-  delimiters or another top-level starter; in a Python file the insertion
-  point is at bracket depth 0 and outside a string;
-- a new check row in `scripts/design-eval.py`: the first non-blank added line
-  stripped starts with `counts_check(checks, '` or `not_implemented(checks, '`,
-  the added lines are bracket-balanced, the last one ends with `)` or `),`,
-  and the insertion point is at Python statement level (bracket depth 0,
-  outside a string);
-- a new stage-table row in `scripts/design-eval.py` — `('P10-19', ['viewer',
-  'viewer-sweep']),` — bracket-balanced, ending with `),`, inserted after a
-  line ending with `[` or `,`;
+- a new top-level definition at column 0 — `fn `, `pub fn `, `test "`,
+  `function `, or a comment heading `#` (PowerShell) or `//` (Blood, Rust) —
+  whose following added lines are blank, indented, closing delimiters or
+  another top-level starter;
 - in a scenario JSON, one complete new step object `{ … }` (brace-balanced)
   inserted after a line ending with `[`, `},` or `{` — the lines just after
   `"steps": [` or after a previous step.
 
 That is what "pure addition" means exactly: not one line is removed or
-modified, and every new line is a new top-level thing or appended at the end.
-Workers may make these freely, in the same change as product code or on their
-own. A file that is rewritten — even with the same content and different line
-endings — is not an addition: every line shows as removed and re-added.
+modified, and every new line is one of those shapes. Workers may make them
+freely, in the same change as product code or on their own. A file that is
+rewritten — even with the same content and different line endings — is not an
+addition: every line shows as removed and re-added.
 
 An inserted line inside an existing block is a change, not an addition — it
 alters what the existing code does even though no line was removed. The guard
 flags, for example: `    passed = True` inserted inside `def counts_check(…)`,
 a line added inside an existing `test "…" { … }` body, `$UpdateGoldens =
-$true` inserted into `scripts/design-eval.ps1`, a duplicate `"expect"` key
-line inserted inside an existing scenario step object, and any line inserted
-into `scripts/oracle-guard.py`, `scripts/eval-report-compare.py` or
-`tools/evalkit/**` other than an append at the end or a new top-level
-definition.
-
-In a Python oracle file (`scripts/design-eval.py`,
-`scripts/eval-report-compare.py`, `scripts/oracle-guard.py`) a new top-level
-definition or assignment that rebinds a name already bound at module level —
-a second `def counts_check`, an appended `counts_check = None`, `class` or
-`NAME +=` — is a change too, because the later definition replaces the earlier
-one at import even though no line was removed. A new top-level name that the
-old file does not bind (`def new_helper`, `NEW_LIMIT = 5`) is still an
-addition. In a Python oracle file an added top-level binding that shadows a
-Python builtin or a name bound by an import (`len = ...`, `open = ...`,
-`json = None`) is a change, because the rest of the file would call the new
-value.
+$true` inserted into `scripts/design-eval.ps1`, and a duplicate `"expect"` key
+line inserted inside an existing scenario step object. In a Python oracle file
+the insertion point must be at statement level (bracket depth 0, outside a
+string), and only a recognised check row or stage-table row may be added inside
+an existing function body; a fresh `def`/`class` may carry its own indented
+body.
 
 **CHANGE — needs a declaration, and must be its own change.** A deleted file,
 a text diff with any removed or modified line, an inserted line inside an
-existing block, a Python top-level rebinding of an existing module name, a
-Python top-level binding that shadows a builtin or an imported name, a
-golden whose bytes changed (a re-pin — `-UpdateGoldens` shows up here), or a
-report whose expectation fields changed (see below). A changed oracle file is
-*mixed* when the same diff also changes a product file. A mixed change is
-flagged whatever the declaration says: it must be split, with the oracle change
-in its own PR.
+existing block, a Python line at column 0 that is not one of the allowed
+shapes, a golden whose bytes changed (a re-pin — `-UpdateGoldens` shows up
+here), or a report whose expectation fields changed (see below). A changed
+oracle file is *mixed* when the same diff also changes a product file. A mixed
+change is flagged whatever the declaration says: it must be split, with the
+oracle change in its own PR.
 
 ## Declaration forms
 
@@ -192,7 +195,7 @@ python scripts/oracle-guard.py --base $mb --head $sha --pr-body pr-body.md
 
 `python scripts/oracle-guard.py --self-test` builds throwaway git
 repositories under the system temp directory (never inside this checkout) and
-runs the same classifier on synthetic commits: 46 cases, positive and
+runs the same classifier on synthetic commits: 60 cases, positive and
 negative, and it exits 0 only when every case agrees. The captured output of
 the last run is in [oracle-guard-selftest.txt](oracle-guard-selftest.txt).
 
@@ -221,11 +224,14 @@ the last run is in [oracle-guard-selftest.txt](oracle-guard-selftest.txt).
   paths, so an edited `#[test]` assertion in the same diff as product code is
   not flagged: the guard cannot tell a test assertion from product code in a
   Rust source file. The reviewer reads those diffs.
-- **A weak or sabotaging addition.** The guard only proves that no existing
-  oracle line was removed or altered. A legitimately appended check row, stage
-  row, step or new test can still be weak, or can sabotage a later check (for
-  example an appended line that mutates shared state before another check
-  runs). The reviewer reads the diff.
+- **A weak or wrong addition.** With the Python allowlist the guard proves
+  that no existing oracle line was removed or altered, and that an added line
+  at column 0 is only a fresh `def`/`class`, a single fresh `NAME = ...`
+  assignment, a recognised check row or stage-table row (or a blank line, a
+  comment, or a continuation line of one of those). It cannot judge the added
+  code itself: a legitimately added fresh function or new check row can be
+  weak, wrong, or can interfere with a later check through shared state. The
+  reviewer reads the diff.
 - **A re-written history.** Two diffs of the same branch can hide what was
   there before. Do not force-push a branch under review; compare the recorded
   head.

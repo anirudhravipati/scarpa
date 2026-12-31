@@ -68,28 +68,38 @@ How a changed oracle file is classified:
 
     ADDITION  a newly added file, or a text diff whose hunks contain added
               lines only (no line removed, no line modified) where every
-              hunk is an append after the last line of the file, a new
-              top-level definition at column 0, a new check row or
-              stage-table row in scripts/design-eval.py, or a new complete
-              step object in a scenario JSON.  An inserted line inside an
-              existing block is a change, not an addition: it alters what
-              the existing code does even though no line was removed.  In a
-              Python oracle file a new top-level definition or assignment
-              that rebinds a name already bound at column 0 (a second
-              `def counts_check`) is also a change: the later definition
-              replaces the earlier one at import even though no line was
-              removed.  An added top-level binding in a Python oracle file
-              that shadows a Python builtin (len = ...) or a name the old
-              file binds by an import (json = None) is a change too: the
-              rest of the file would call the new value.
+              hunk passes the oracle file's rule.  In a Python oracle file
+              (scripts/design-eval.py, scripts/eval-report-compare.py,
+              scripts/oracle-guard.py) an added line at column 0 is allowed
+              only when it is blank, a comment, a fresh `def`/`class`, a
+              single fresh `NAME = ...` assignment, or a recognised check
+              row or stage-table row (or a continuation line of one of
+              those).  A name is fresh when it is not a Python builtin, not
+              bound by an import in the old file, not bound at column 0 in
+              the old file, and not bound earlier in the same added lines.
+              Anything else at column 0 -- an import, a del, a tuple
+              assignment, a globals()[...] = ..., a bare call, an augmented
+              assignment, a compound statement opener (if/for/while/with/
+              try/...), a decorator, a bare string literal, a walrus, a
+              semicolon-separated pair of statements -- is a change even
+              though no line was removed.  In the other oracle text files
+              the allowed shapes are an append after the last line, a new
+              top-level definition at column 0 (fn/pub fn/test "/function/
+              comment heading) and a new complete step object in a
+              scenario JSON.  An inserted line inside an existing block is
+              a change, not an addition: it alters what the existing code
+              does even though no line was removed (only a check row or
+              stage-table row may be inserted at statement level inside an
+              existing function body).
               A report whose record fields changed but whose expectation
               fields did not is also allowed and listed as an addition:
               no expectation was moved.
     CHANGE    a deleted file, a diff with a removed or modified line, an
-              inserted line inside an existing block, a changed golden (a
-              re-pin), or a report whose expectation fields changed.  Needs
-              a declaration, and it may not share a diff with product
-              files.
+              inserted line inside an existing block, a Python line at
+              column 0 that is not one of the allowed shapes, a changed
+              golden (a re-pin), or a report whose expectation fields
+              changed.  Needs a declaration, and it may not share a diff
+              with product files.
 
 A declaration is either a commit in base..head whose message has a line
 starting with "Oracle-change: " (naming the check id or requirement and a
@@ -488,21 +498,60 @@ def _balanced(added):
     return depth == 0
 
 
-# A Python module binds a name at column 0 with `def NAME`, `async def
-# NAME`, `class NAME`, `NAME =` (also `NAME: type =` and `NAME +=`).  Python
-# runs a later top-level definition over an earlier one at import, so an
-# added hunk that binds a name the old file already binds at column 0 (a
-# second `def counts_check`, an appended `counts_check = None`) replaces the
-# existing definition even though no line was removed: that is a CHANGE.
-# The Python builtins, computed at runtime: an added column-0 binding to one
-# of these shadows it for the rest of the module (len = ..., open = ...,
-# any = ..., isinstance = ...), so the file's checks would call the new
-# value.  An added column-0 binding to a name the old file binds by an
-# import (json = None after `import json`) shadows that import the same way.
+# --- Python oracle files: an ALLOWLIST for added lines at column 0 --------
+#
+# In a Python oracle text file (scripts/design-eval.py,
+# scripts/eval-report-compare.py, scripts/oracle-guard.py) an added line at
+# column 0 is an addition only if it is blank, a comment, a fresh `def` or
+# `class`, a single fresh `NAME = ...` (or `NAME: T = ...` / `NAME: T`)
+# assignment, or a recognised check row or stage-table row in
+# scripts/design-eval.py -- or a continuation line of one of those.
+# Anything else at column 0 (an import, a `del`, a tuple assignment, a
+# `globals()[...] = ...`, a bare call, an augmented assignment, a compound
+# statement opener such as `if`, a decorator, a bare string literal, a
+# semicolon-separated pair of statements, a walrus) is a CHANGE even though
+# no line was removed.  A name is FRESH when it is not a Python builtin, not
+# bound by an import in the old file, not bound at column 0 in the old file,
+# and not bound earlier in the same added lines.  An indented line at the
+# insertion point is a CHANGE too (D1) unless it is a recognised check row
+# or stage-table row; the indented body of a freshly added def/class is
+# allowed while it stays indented.
 _PY_BUILTINS = frozenset(dir(builtins))
 _PY_DEF_RE = re.compile(r'^(?:async\s+def|def|class)\s+([A-Za-z_][A-Za-z0-9_]*)')
 _PY_ASSIGN_RE = re.compile(
     r'^([A-Za-z_][A-Za-z0-9_]*)\s*(?::[^=]+)?(?:[+\-*/%|&^@]|//|\*\*|>>|<<)?=(?!=)')
+_PY_DEF_HEAD_RE = re.compile(r'^(?:async\s+def|def|class)\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:\(|:)')
+_PY_SINGLE_ASSIGN_RE = re.compile(r'^([A-Za-z_][A-Za-z0-9_]*)\s*(?::[^=]+?)?=(?!=)')
+_PY_BARE_ANNOT_RE = re.compile(r'^([A-Za-z_][A-Za-z0-9_]*)\s*:\s*[^=]+$')
+_PY_AUGMENT_RE = re.compile(r'^([A-Za-z_][A-Za-z0-9_]*)\s*(?:[+\-*/%|&^@]|//|\*\*|>>|<<)=')
+_PY_WORD_RE = re.compile(r'^([A-Za-z_][A-Za-z0-9_]*)')
+_PY_FORBIDDEN_WORDS = {
+    'if': 'compound statement opener (if)',
+    'elif': 'compound statement opener (elif)',
+    'else': 'compound statement opener (else)',
+    'for': 'compound statement opener (for)',
+    'while': 'compound statement opener (while)',
+    'with': 'compound statement opener (with)',
+    'try': 'compound statement opener (try)',
+    'except': 'compound statement opener (except)',
+    'finally': 'compound statement opener (finally)',
+    'match': 'compound statement opener (match)',
+    'case': 'compound statement opener (case)',
+    'async': 'compound statement opener (async)',
+    'del': 'del statement',
+    'import': 'import statement',
+    'from': 'from ... import statement',
+    'global': 'global statement',
+    'nonlocal': 'nonlocal statement',
+    'assert': 'assert statement',
+    'raise': 'raise statement',
+    'return': 'return statement',
+    'yield': 'yield statement',
+    'pass': 'pass statement',
+    'break': 'break statement',
+    'continue': 'continue statement',
+    'lambda': 'lambda expression statement',
+}
 
 
 def _advance_triple(line, triple):
@@ -563,17 +612,6 @@ def _python_bindings(lines, start_state=None):
                 names.append(match.group(1))
         triple = _advance_triple(line, triple)
     return names
-
-
-def _rebound_names(old_lines, hunk):
-    """Names the added lines rebind at column 0 that the old module binds."""
-    bound = set(_python_bindings(old_lines))
-    start_state = _triple_at(old_lines, hunk['old_start'])
-    hit = []
-    for name in _python_bindings(hunk['added'], start_state):
-        if name in bound and name not in hit:
-            hit.append(name)
-    return hit
 
 
 def _import_list_names(text):
@@ -642,24 +680,6 @@ def _python_import_names(old_lines):
     return names
 
 
-def _shadowed_names(old_lines, hunk):
-    """[('builtin'|'import', name)] for column-0 bindings the added lines make
-    that shadow a Python builtin or a name the old file binds by an import."""
-    imported = set(_python_import_names(old_lines))
-    start_state = _triple_at(old_lines, hunk['old_start'])
-    hit = []
-    for name in _python_bindings(hunk['added'], start_state):
-        if name in _PY_BUILTINS:
-            pair = ('builtin', name)
-        elif name in imported:
-            pair = ('import', name)
-        else:
-            continue
-        if pair not in hit:
-            hit.append(pair)
-    return hit
-
-
 def _is_append_only(hunk, old_lines):
     return hunk['old_count'] == 0 and hunk['old_start'] == len(old_lines)
 
@@ -688,36 +708,6 @@ def _is_top_level_definition(path, hunk, core, old_lines):
     return True
 
 
-def _is_check_row(path, hunk, core, old_lines):
-    if path != 'scripts/design-eval.py':
-        return False
-    stripped = core[0].strip()
-    if not (stripped.startswith("counts_check(checks, '") or stripped.startswith("not_implemented(checks, '")):
-        return False
-    if not _balanced(core):
-        return False
-    last = core[-1].strip()
-    if not (last.endswith(')') or last.endswith('),')):
-        return False
-    depth, in_string = _scan_code(old_lines, hunk['old_start'])
-    return depth == 0 and not in_string
-
-
-def _is_stage_row(path, hunk, core, old_lines):
-    if path != 'scripts/design-eval.py':
-        return False
-    if not _STAGE_ROW_RE.match(core[0].strip()):
-        return False
-    if not core[-1].strip().endswith('),'):
-        return False
-    if not _balanced(core):
-        return False
-    if hunk['old_start'] < 1 or hunk['old_start'] > len(old_lines):
-        return False
-    prev = old_lines[hunk['old_start'] - 1].strip()
-    return prev.endswith('[') or prev.endswith(',')
-
-
 def _is_scenario_step(path, hunk, core, old_lines):
     if not SCENARIO_RE.match(path):
         return False
@@ -734,6 +724,445 @@ def _is_scenario_step(path, hunk, core, old_lines):
     return prev.endswith('[') or prev.endswith('},') or prev.endswith('{')
 
 
+def _py_not_allowed(category):
+    """The plain why line for an added column-0 line outside the allowlist."""
+    return ('an added top-level line is not an allowed addition shape (%s); a Python oracle file '
+            'accepts only a fresh def/class, a single fresh NAME = assignment, a check row or a '
+            'stage row' % category)
+
+
+def _py_freshness(name, old_defined, old_imported, added_names):
+    """'' when the name is fresh, else the plain why line."""
+    if name in _PY_BUILTINS:
+        return ('an added top-level binding shadows the builtin %s (the rest of the file would call '
+                'the new value)' % name)
+    if name in old_imported:
+        return ('an added top-level binding shadows the name %s bound by an import (the rest of the '
+                'file would call the new value)' % name)
+    if name in old_defined:
+        return ('an added top-level binding rebinds an existing name (%s); it would replace the '
+                'existing definition even though no line was removed' % name)
+    if name in added_names:
+        return ('an added top-level binding reuses the name %s added earlier in the same change' % name)
+    return ''
+
+
+def _py_line_state(line, depth, triple):
+    """(bracket depth, triple-quote state, backslash continuation) after one
+    physical line of Python source."""
+    backslash = chr(92)
+    quote_chars = (chr(34), chr(39))
+    i = 0
+    n = len(line)
+    continued = False
+    while i < n:
+        if triple is not None:
+            if line[i] == backslash:
+                i += 2
+                continue
+            if line.startswith(triple, i):
+                triple = None
+                i += 3
+                continue
+            i += 1
+            continue
+        ch = line[i]
+        if ch == '#':
+            break
+        if ch == backslash and not line[i + 1:].strip():
+            continued = True
+            break
+        if ch in quote_chars:
+            if line.startswith(ch * 3, i):
+                triple = ch * 3
+                i += 3
+                continue
+            i += 1
+            while i < n:
+                if line[i] == backslash:
+                    i += 2
+                    continue
+                if line[i] == ch:
+                    i += 1
+                    break
+                i += 1
+            continue
+        if ch in '([{':
+            depth += 1
+        elif ch in ')]}':
+            if depth > 0:
+                depth -= 1
+        i += 1
+    return depth, triple, continued
+
+
+def _py_split_logical_lines(added):
+    """[(group_lines, complete)] for the added physical lines.  A logical line
+    continues while brackets are open, a triple-quoted string is open, or the
+    line ends with a backslash; complete is False when the last logical line
+    is left open."""
+    groups = []
+    current = []
+    depth = 0
+    triple = None
+    continued = False
+    for line in added:
+        if not current and depth == 0 and triple is None and not continued and not line.strip():
+            groups.append(([line], True))
+            continue
+        current.append(line)
+        depth, triple, continued = _py_line_state(line, depth, triple)
+        if depth == 0 and triple is None and not continued:
+            groups.append((current, True))
+            current = []
+    if current:
+        groups.append((current, False))
+    return groups
+
+
+def _py_code_part(line):
+    """The line up to the first # outside a string literal, right-stripped."""
+    out = []
+    quote = None
+    backslash = chr(92)
+    quote_chars = (chr(34), chr(39))
+    i = 0
+    n = len(line)
+    while i < n:
+        ch = line[i]
+        if quote is not None:
+            if ch == backslash:
+                out.append(line[i:i + 2])
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+            out.append(ch)
+            i += 1
+            continue
+        if ch == '#':
+            break
+        if ch in quote_chars:
+            quote = ch
+        out.append(ch)
+        i += 1
+    return ''.join(out).rstrip()
+
+
+def _py_scan_text(lines):
+    """Scan Python lines: {'semicolon': a ; at bracket depth 0 outside
+    strings, 'walrus': a := outside strings, 'assigns': plain = signs at
+    depth 0 outside strings (==, !=, <=, >=, augmented and walrus not
+    counted), 'tail': the code after the bracket that first closed the
+    statement back to depth 0 ('' when the statement ends there)}."""
+    text = '\n'.join(lines)
+    n = len(text)
+    depth = 0
+    triple = None
+    quote = None
+    semicolon = False
+    walrus = False
+    assigns = 0
+    seen_open = False
+    close_pos = None
+    backslash = chr(92)
+    quote_chars = (chr(34), chr(39))
+    i = 0
+    while i < n:
+        ch = text[i]
+        if triple is not None:
+            if ch == backslash:
+                i += 2
+                continue
+            if text.startswith(triple, i):
+                triple = None
+                i += 3
+                continue
+            i += 1
+            continue
+        if quote is not None:
+            if ch == backslash:
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+            i += 1
+            continue
+        if ch == '#':
+            nl = text.find('\n', i)
+            if nl < 0:
+                break
+            i = nl + 1
+            continue
+        if ch in quote_chars:
+            if text.startswith(ch * 3, i):
+                triple = ch * 3
+                i += 3
+                continue
+            quote = ch
+            i += 1
+            continue
+        if ch == ':' and i + 1 < n and text[i + 1] == '=':
+            walrus = True
+            i += 2
+            continue
+        if ch in '([{':
+            depth += 1
+            if depth == 1:
+                seen_open = True
+            i += 1
+            continue
+        if ch in ')]}':
+            if depth > 0:
+                depth -= 1
+                if depth == 0 and seen_open and close_pos is None:
+                    close_pos = i + 1
+            i += 1
+            continue
+        if ch == ';' and depth == 0:
+            semicolon = True
+        if ch == '=' and depth == 0:
+            prev = text[i - 1] if i > 0 else ''
+            nxt = text[i + 1] if i + 1 < n else ''
+            if prev not in '=!<>+-*/%&|^@:' and nxt != '=':
+                assigns += 1
+        i += 1
+    tail = ''
+    if close_pos is not None and depth == 0:
+        tail = _py_code_part(text[close_pos:]).strip()
+    return {'semicolon': semicolon, 'walrus': walrus, 'assigns': assigns, 'tail': tail}
+
+
+def _py_shape_label(code):
+    """A short plain name for a column-0 line outside the allowlist."""
+    s = code.strip()
+    if s.startswith('@'):
+        return 'a decorator at column 0 (it runs code at import)'
+    if s[:1] in (chr(34), chr(39)):
+        return 'a bare string literal at module level'
+    if _PY_AUGMENT_RE.match(s):
+        return 'an augmented assignment'
+    if '=' in s and (':' + '=') in s:
+        return 'a walrus assignment'
+    eq = _py_first_assign_equals(s)
+    if eq is not None:
+        target = s[:eq].strip()
+        if ',' in target:
+            return 'a tuple assignment'
+        if any(ch in target for ch in '([].'):
+            return 'a subscript or attribute assignment'
+        return 'an assignment with a compound target'
+    if '(' in s:
+        return 'a bare call expression'
+    return 'an expression statement'
+
+
+def _py_first_assign_equals(text):
+    """Index of the first plain assignment '=' in text outside string
+    literals (not ==, !=, <=, >=, augmented or walrus), or None."""
+    quote = None
+    triple = None
+    backslash = chr(92)
+    quote_chars = (chr(34), chr(39))
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if triple is not None:
+            if ch == backslash:
+                i += 2
+                continue
+            if text.startswith(triple, i):
+                triple = None
+                i += 3
+                continue
+            i += 1
+            continue
+        if quote is not None:
+            if ch == backslash:
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+            i += 1
+            continue
+        if ch == '#':
+            return None
+        if ch in quote_chars:
+            if text.startswith(ch * 3, i):
+                triple = ch * 3
+                i += 3
+                continue
+            quote = ch
+            i += 1
+            continue
+        if ch == '=':
+            prev = text[i - 1] if i > 0 else ''
+            nxt = text[i + 1] if i + 1 < n else ''
+            if prev not in '=!<>+-*/%&|^@:' and nxt != '=':
+                return i
+        i += 1
+    return None
+
+
+def _py_check_row_head(stripped):
+    return (stripped.startswith("counts_check(checks, '") or
+            stripped.startswith("not_implemented(checks, '"))
+
+
+def _py_group_opens_block(group):
+    """True when the logical line ends with a colon (a def/class body follows)."""
+    return _py_code_part(group[-1]).strip().endswith(':')
+
+
+def _python_hunk_allowed(path, old_lines, hunk):
+    """(True, [kinds]) or (False, reason) for a lines-added-only hunk in a
+    Python oracle text file: the insertion point must be at statement level
+    and every added line at column 0 must pass the allowlist (blank, comment,
+    fresh def/class, fresh single-name assignment, recognised check row or
+    stage-table row, or a continuation line of one of those)."""
+    depth, in_string = _scan_code(old_lines, hunk['old_start'])
+    first_added = next((line for line in hunk['added'] if line.strip()), '')
+    stage_in_list = (depth == 1 and not in_string and
+                     _STAGE_ROW_RE.match(first_added.strip()) is not None)
+    if in_string or (depth != 0 and not stage_in_list):
+        return False, ('an inserted line inside an existing block: a change, not an addition '
+                       '(it alters what the existing code does even though no line was removed)')
+    old_defined = set(_python_bindings(old_lines))
+    old_imported = set(_python_import_names(old_lines))
+    added_names = set()
+    kinds = []
+
+    def add_kind(label):
+        if label not in kinds:
+            kinds.append(label)
+
+    prev_code = ''
+    if 1 <= hunk['old_start'] <= len(old_lines):
+        prev_code = old_lines[hunk['old_start'] - 1].strip()
+    prev_stage_row = False
+    in_def_body = False
+    groups = _py_split_logical_lines(hunk['added'])
+    for group, complete in groups:
+        first = group[0]
+        stripped = first.strip()
+        if not stripped:
+            add_kind('blank lines')
+            continue
+        if stripped.startswith('#'):
+            add_kind('comments')
+            continue
+        if not complete:
+            return False, _py_not_allowed('a statement left open at the end of the change')
+        scan = _py_scan_text(group)
+        if scan['semicolon']:
+            return False, _py_not_allowed('semicolon-separated statements on one line')
+        if scan['walrus']:
+            return False, _py_not_allowed('a walrus assignment (:=)')
+        column0 = first[:1] not in (' ', '\t')
+        if stage_in_list:
+            # inside the stage-table list (bracket depth 1): only stage-table rows
+            if _STAGE_ROW_RE.match(stripped) and scan['tail'] == ',':
+                if not (prev_code.endswith('[') or prev_code.endswith(',') or prev_stage_row):
+                    return False, _py_not_allowed('a stage-table row that does not follow a list item')
+                add_kind('new stage-table row')
+                prev_stage_row = True
+                prev_code = group[-1].strip()
+                continue
+            return False, _py_not_allowed('an inserted line inside the stage-table list')
+        if in_def_body and not column0:
+            # an indented line of the freshly added def/class body
+            continue
+        if not column0:
+            # an indented statement at the insertion point: only a recognised
+            # check row or stage-table row in scripts/design-eval.py
+            if path == 'scripts/design-eval.py' and _py_check_row_head(stripped):
+                if scan['tail'] not in ('', ','):
+                    return False, _py_not_allowed('a check row followed by more code')
+                add_kind('new check row')
+                prev_stage_row = False
+                prev_code = group[-1].strip()
+                continue
+            if path == 'scripts/design-eval.py' and _STAGE_ROW_RE.match(stripped):
+                if scan['tail'] != ',':
+                    return False, _py_not_allowed('a stage-table row that does not end with a comma')
+                if not (prev_code.endswith('[') or prev_code.endswith(',') or prev_stage_row):
+                    return False, _py_not_allowed('a stage-table row that does not follow a list item')
+                add_kind('new stage-table row')
+                prev_stage_row = True
+                prev_code = group[-1].strip()
+                continue
+            return False, ('an inserted line inside an existing block: a change, not an addition '
+                           '(it alters what the existing code does even though no line was removed)')
+        # a column-0 statement
+        in_def_body = False
+        prev_stage_row = False
+        code = _py_code_part(first)
+        head = _PY_DEF_HEAD_RE.match(code)
+        if not head:
+            word_match = _PY_WORD_RE.match(code)
+            word = word_match.group(1) if word_match else ''
+            if word and word in _PY_FORBIDDEN_WORDS:
+                if word in ('match', 'case'):
+                    if code.rstrip().endswith(':'):
+                        return False, _py_not_allowed(_PY_FORBIDDEN_WORDS[word])
+                else:
+                    return False, _py_not_allowed(_PY_FORBIDDEN_WORDS[word])
+        if head:
+            name = head.group(1)
+            reason = _py_freshness(name, old_defined, old_imported, added_names)
+            if reason:
+                return False, reason
+            added_names.add(name)
+            add_kind('new top-level definition')
+            in_def_body = _py_group_opens_block(group)
+            prev_code = group[-1].strip()
+            continue
+        assign = _PY_SINGLE_ASSIGN_RE.match(code)
+        if assign:
+            if scan['assigns'] != 1:
+                return False, _py_not_allowed('a chained assignment (more than one target)')
+            name = assign.group(1)
+            reason = _py_freshness(name, old_defined, old_imported, added_names)
+            if reason:
+                return False, reason
+            added_names.add(name)
+            add_kind('new top-level assignment')
+            prev_code = group[-1].strip()
+            continue
+        annot = _PY_BARE_ANNOT_RE.match(code)
+        if annot:
+            name = annot.group(1)
+            reason = _py_freshness(name, old_defined, old_imported, added_names)
+            if reason:
+                return False, reason
+            added_names.add(name)
+            add_kind('new top-level assignment')
+            prev_code = group[-1].strip()
+            continue
+        if path == 'scripts/design-eval.py' and _py_check_row_head(stripped):
+            if scan['tail'] not in ('', ','):
+                return False, _py_not_allowed('a check row followed by more code')
+            add_kind('new check row')
+            prev_code = group[-1].strip()
+            continue
+        if path == 'scripts/design-eval.py' and _STAGE_ROW_RE.match(stripped):
+            if scan['tail'] != ',':
+                return False, _py_not_allowed('a stage-table row that does not end with a comma')
+            if not (prev_code.endswith('[') or prev_code.endswith(',') or prev_stage_row):
+                return False, _py_not_allowed('a stage-table row that does not follow a list item')
+            add_kind('new stage-table row')
+            prev_stage_row = True
+            prev_code = group[-1].strip()
+            continue
+        return False, _py_not_allowed(_py_shape_label(code))
+    if _is_append_only(hunk, old_lines) and 'appended at the end of the file' not in kinds:
+        kinds.insert(0, 'appended at the end of the file')
+    if not kinds:
+        kinds.append('blank lines or comments')
+    return True, kinds
+
+
 def all_hunks_allowed(path, old_lines, hunks):
     """(True, why) when every lines-added-only hunk is an allowed addition;
     (False, reason) otherwise, where reason is a plain explanation (empty
@@ -742,24 +1171,13 @@ def all_hunks_allowed(path, old_lines, hunks):
     kinds = []
     for hunk in hunks:
         if is_python:
-            rebound = _rebound_names(old_lines, hunk)
-            if rebound:
-                return False, ('an added top-level binding rebinds an existing name (%s); it would replace '
-                               'the existing definition even though no line was removed'
-                               % ', '.join(rebound))
-            shadow = _shadowed_names(old_lines, hunk)
-            if shadow:
-                builtin_names = [name for kind, name in shadow if kind == 'builtin']
-                import_names = [name for kind, name in shadow if kind == 'import']
-                pieces = []
-                if builtin_names:
-                    pieces.append('the builtin%s %s' % ('' if len(builtin_names) == 1 else 's',
-                                                        ', '.join(builtin_names)))
-                if import_names:
-                    pieces.append('the name%s %s bound by an import' % (
-                        '' if len(import_names) == 1 else 's', ', '.join(import_names)))
-                return False, ('an added top-level binding shadows %s '
-                               '(the rest of the file would call the new value)' % ' and '.join(pieces))
+            allowed, detail = _python_hunk_allowed(path, old_lines, hunk)
+            if not allowed:
+                return False, detail
+            for label in detail:
+                if label not in kinds:
+                    kinds.append(label)
+            continue
         added = hunk['added']
         if _is_append_only(hunk, old_lines):
             if 'appended at the end of the file' not in kinds:
@@ -768,11 +1186,7 @@ def all_hunks_allowed(path, old_lines, hunks):
         core = _core_lines(added)
         if not core:
             return False, ''
-        if _is_check_row(path, hunk, core, old_lines):
-            label = 'new check row'
-        elif _is_stage_row(path, hunk, core, old_lines):
-            label = 'new stage-table row'
-        elif _is_scenario_step(path, hunk, core, old_lines):
+        if _is_scenario_step(path, hunk, core, old_lines):
             label = 'new step object'
         elif _is_top_level_definition(path, hunk, core, old_lines):
             label = 'new top-level definition'
@@ -780,10 +1194,12 @@ def all_hunks_allowed(path, old_lines, hunks):
             return False, ''
         if label not in kinds:
             kinds.append(label)
+    if not kinds:
+        kinds.append('no statement at column 0')
     return True, 'lines added only (%s; no existing line removed or modified)' % ', '.join(kinds)
 
 
-# ---------------------------------------------------------- timing masks ---
+# ---------------------------------------------------------- timing masks ---# ---------------------------------------------------------- timing masks ---
 
 # Copies of scripts/eval-report-compare.py's MASK_KEYS and STRING_MASKS (see
 # that file's header: "Masked JSON keys (declared list)" and "Masked timing
@@ -1587,7 +2003,7 @@ def mut_new_test(root):
 def mut_append_check_row(root):
     path = 'scripts/design-eval.py'
     text = _read(root, path)
-    text += ("\ncounts_check(CHECKS, 'P10-17', 'P10-17 new check',\n"
+    text += ("\ncounts_check(checks, 'P10-17', 'P10-17 new check',\n"
              "             'observed', 'expected', 'exact', True, 'metrics/viewer.json:P10-17')\n")
     _write(root, path, text)
 
@@ -1876,6 +2292,23 @@ def mut_append_comment_heading(root):
     _write(root, path, text)
 
 
+def _append_py_extra(extra):
+    def mutate(root):
+        path = 'scripts/design-eval.py'
+        _write(root, path, _read(root, path) + extra)
+    return mutate
+
+
+def mut_insert_single_line_check_row(root):
+    path = 'scripts/design-eval.py'
+    text = _read(root, path)
+    anchor = "'exact', True, 'metrics/viewer.json:P10-02')\n"
+    assert text.count(anchor) == 1, 'P10-02 row anchor'
+    row = ("    counts_check(checks, 'P10-18', 'P10-18 a single-line row', 'observed', 'expected', "
+           "'exact', True, 'metrics/viewer.json:P10-18')\n")
+    _write(root, path, text.replace(anchor, anchor + row, 1))
+
+
 def mut_edit_guard(root):
     path = 'scripts/oracle-guard.py'
     text = _read(root, path)
@@ -2004,6 +2437,16 @@ SELF_TEST_CASES = [
         'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
     },
     {
+        'name': 'positive: blank lines appended at the end of scripts/design-eval.py',
+        'mutate': _append_py_extra('\n\n\n'), 'message': 'Append blank lines',
+        'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
+    },
+    {
+        'name': 'positive: a single-line counts_check row inserted at statement level in scripts/design-eval.py',
+        'mutate': mut_insert_single_line_check_row, 'message': 'Add a single-line check row',
+        'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
+    },
+    {
         'name': 'positive: report.json changed only in header.commit, timings and capture ms',
         'mutate': mut_report_record_only, 'message': 'Re-run the gate: new timings',
         'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
@@ -2107,6 +2550,66 @@ SELF_TEST_CASES = [
         'name': 'negative: any = lambda *a, **k: False appended at column 0 in scripts/design-eval.py',
         'mutate': mut_append_any_lambda, 'message': 'Shadow any',
         'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': 'negative: a tuple assignment len, any = ... appended at column 0 in scripts/design-eval.py',
+        'mutate': _append_py_extra('\nlen, any = (lambda x: 0), (lambda *a, **k: False)\n'),
+        'message': 'Tuple-assign two builtins', 'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': 'negative: import os as len appended at column 0 in scripts/design-eval.py',
+        'mutate': _append_py_extra('\nimport os as len\n'),
+        'message': 'Import os as len', 'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': 'negative: from os import path as any appended at column 0 in scripts/design-eval.py',
+        'mutate': _append_py_extra('\nfrom os import path as any\n'),
+        'message': 'Import path as any', 'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': 'negative: import os as json appended at column 0 in scripts/design-eval.py',
+        'mutate': _append_py_extra('\nimport os as json\n'),
+        'message': 'Import os as json', 'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': "negative: globals()['len'] = lambda x: 0 appended at column 0 in scripts/design-eval.py",
+        'mutate': _append_py_extra("\nglobals()['len'] = lambda x: 0\n"),
+        'message': 'Assign through globals()', 'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': 'negative: del json appended at column 0 in scripts/design-eval.py',
+        'mutate': _append_py_extra('\ndel json\n'),
+        'message': 'Delete json', 'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': 'negative: a bare call main() appended at column 0 in scripts/design-eval.py',
+        'mutate': _append_py_extra('\nmain()\n'),
+        'message': 'Call main() at import', 'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': 'negative: x = 1; y = 2 (two statements on one line) appended in scripts/design-eval.py',
+        'mutate': _append_py_extra('\nx = 1; y = 2\n'),
+        'message': 'Two statements on one line', 'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': 'negative: NEW_LIMIT += 1 (augmented assignment) appended in scripts/design-eval.py',
+        'mutate': _append_py_extra('\nNEW_LIMIT += 1\n'),
+        'message': 'Augment NEW_LIMIT', 'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': 'negative: a bare module-level string """doc""" appended in scripts/design-eval.py',
+        'mutate': _append_py_extra('\n"""doc"""\n'),
+        'message': 'Append a bare string', 'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': 'negative: exec("len = lambda x: 0") appended at column 0 in scripts/design-eval.py',
+        'mutate': _append_py_extra('\nexec("len = lambda x: 0")\n'),
+        'message': 'exec a len assignment', 'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': 'negative: if True: with an indented len = lambda x: 0 appended in scripts/design-eval.py',
+        'mutate': _append_py_extra('\nif True:\n    len = lambda x: 0\n'),
+        'message': 'Compound statement at column 0', 'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
     },
     {
         'name': 'negative: a mixed diff (src file + test file) with no declaration',
