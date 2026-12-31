@@ -1,4 +1,4 @@
-oracle-guard self-test: throwaway git repositories under C:\Users\ravip\AppData\Local\Temp\river-pilot-0bb64bbe\cbab78a4-0639\oracle-guard-selftest-rzlq3fip
+oracle-guard self-test: throwaway git repositories under C:\Users\ravip\AppData\Local\Temp\river-pilot-0bb64bbe\cbab78a4-0639\oracle-guard-selftest-ysocfwaf
   PASS  positive: a new test file added (tests/phase11_tests.blood) - exit 0, CLEAN
   PASS  positive: a new check row appended to scripts/design-eval.py - exit 0, CLEAN
   PASS  positive: docs-only commit (docs/plan.md edited) - exit 0, CLEAN
@@ -21,6 +21,12 @@ oracle-guard self-test: throwaway git repositories under C:\Users\ravip\AppData\
   PASS  positive: a comment heading # ---- section ---- appended to scripts/design-eval.py - exit 0, CLEAN
   PASS  positive: blank lines appended at the end of scripts/design-eval.py - exit 0, CLEAN
   PASS  positive: a single-line counts_check row inserted at statement level in scripts/design-eval.py - exit 0, CLEAN
+  PASS  positive: IDS = ['a', 'b'] (list literal of plain strings) appended to scripts/design-eval.py - exit 0, CLEAN
+  PASS  positive: def helper(a, b=0): with an indented body appended to scripts/design-eval.py - exit 0, CLEAN
+  PASS  positive: class FreshHelper(object): with an indented body appended to scripts/design-eval.py - exit 0, CLEAN
+  PASS  positive: COUNT: int = 3 (annotated fresh constant) appended to scripts/design-eval.py - exit 0, CLEAN
+  PASS  positive: TOTAL = NEW_LIMIT + 1 (plain names) appended after a fresh NEW_LIMIT - exit 0, CLEAN
+  PASS  positive: NAME = 'text' (a plain string literal) appended to scripts/design-eval.py - exit 0, CLEAN
   PASS  positive: report.json changed only in header.commit, timings and capture ms - exit 0, CLEAN
   PASS  positive: report.json with a new check row appended - exit 0, CLEAN
   PASS  negative: threshold loosened 16.7 -> 25 in scripts/design-eval.py - exit 1, FLAGGED
@@ -54,9 +60,16 @@ oracle-guard self-test: throwaway git repositories under C:\Users\ravip\AppData\
   PASS  negative: a bare module-level string """doc""" appended in scripts/design-eval.py - exit 1, FLAGGED
   PASS  negative: exec("len = lambda x: 0") appended at column 0 in scripts/design-eval.py - exit 1, FLAGGED
   PASS  negative: if True: with an indented len = lambda x: 0 appended in scripts/design-eval.py - exit 1, FLAGGED
+  PASS  negative: PROBE_X = globals().__setitem__('len', lambda x: 0) appended at column 0 - exit 1, FLAGGED
+  PASS  negative: PROBE_Y = exec('len = lambda x: 0') appended at column 0 - exit 1, FLAGGED
+  PASS  negative: PROBE_Z = os.getcwd() appended at column 0 - exit 1, FLAGGED
+  PASS  negative: def _probe_helper(x=globals().__setitem__('len', lambda x: 0)): pass appended - exit 1, FLAGGED
+  PASS  negative: def _probe_helper2(x=os.getcwd()): pass appended - exit 1, FLAGGED
+  PASS  negative: class _ProbeBase(globals().__setitem__('any', lambda *a, **k: False) or object): pass appended - exit 1, FLAGGED
+  PASS  negative: PROBE_L = lambda x: x appended at column 0 - exit 1, FLAGGED
   PASS  negative: a mixed diff (src file + test file) with no declaration - exit 1, FLAGGED
   PASS  negative: a mixed diff (src file + threshold) with an Oracle-change: marker is still flagged - exit 1, FLAGGED
   PASS  negative: report.json check P10-03 tolerance changed - exit 1, FLAGGED
   PASS  negative: report.json check row removed - exit 1, FLAGGED
   PASS  negative: report.md Checks row expected cell changed for an existing id - exit 1, FLAGGED
-oracle-guard self-test: 60 of 60 cases agree
+oracle-guard self-test: 73 of 73 cases agree
