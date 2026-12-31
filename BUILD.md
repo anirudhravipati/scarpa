@@ -1513,15 +1513,18 @@ New: `examples/design-eval/viewer/scripts/cut-section-clip.scenario.json`,
 control, three tampered expects, inject both ways); evidence
 `docs/design-eval/phase10/clip-line/` (before/after state, layout, shot:
 before PNGs equal the tester pin's bytes; after PNGs differ only inside the
-status bar — section 801 px, plan 768 px, 0 px above). Verified at code head
-`dd004a7` (the gate ran at `a39a5a3`, the identical tree — `git diff a39a5a3
-dd004a7` is empty — after the branch was rebased onto main `60782a6`):
-**native Blood tests 372 listed, 372 executed, 372 passed** (wall 946 s, quiet host),
+status bar — section 801 px, plan 768 px, 0 px above). Verified at the final
+code head `7a0a519` (main `a020b98` — zoom #33 + chrome #34 — merged in; the
+code blobs are the reviewed ones: `viewer_window.blood` e18a2ba0…, cut
+scenarios unchanged, `viewer_layout.blood` is main's, tests = main's + this
+PR's one test):
+**native Blood tests 374 listed, 374 executed, 374 passed** (wall 1027 s, quiet host),
 `blood check --all-errors` ok, `blood lint src tests` 0 findings, `blood build -o build\scarpa-phase10.exe` ok (sha256
-`8012269d37312bb04b66e27a6861fb8c6cb82ed5f7fd67059bbe2bf7776063d0`); **harness 60 checks — 60 PASS, 0 FAIL, 0 NOT IMPLEMENTED, overall PASS**
-(`-Out build\clip-line\eval-a39a5a3 -SkipBuild -SkipViewerBuild`, wall 248 s, gpu_use exit 0 before and after), P9-14 145/145,
+`61b5b16bf8cb24980ecf6ee40e818ebb339ba7ea64981089797be85d293ec41f`); **harness 60 checks — 60 PASS, 0 FAIL, 0 NOT IMPLEMENTED, overall PASS**
+(`-Out build\clip-line\eval-7a0a519 -SkipBuild -SkipViewerBuild`, wall 246 s, gpu_use exit 0 before and after), P9-14 145/145,
 regen [], 17 viewer golden triples 0 problems (15 sheet goldens 0.0 % differing), P10-02 13/13,
-P10-15/P10-16/P10-17 PASS. Known limit (pre-existing in `viewer_layout.blood`,
+P10-15/P10-16/P10-17 PASS. (The first gate, at `a39a5a3` on zoom-only main
+`60782a6` before the chrome #34 merge, gave 372/372 native and 60/60 harness.) Known limit (pre-existing in `viewer_layout.blood`,
 follow-up): below about 640 px wide a cut view's clip cell overprints the cursor
 readout (row 1) and a selection summary (row 2) — recorded in
 `docs/phase10-viewer.md` §10.3. Contract: `docs/phase10-window-contract.md`
