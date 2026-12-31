@@ -1,0 +1,21 @@
+{
+  "id": "window",
+  "view": "section:x:6000:-x",
+  "projection": "ortho",
+  "camera":   {
+    "target_m": [8.682051, 3.2, 2.775],
+    "yaw_deg": 90,
+    "pitch_deg": 0,
+    "distance_m": 41.190847,
+    "ortho_height_m": 7.3125
+  },
+  "clip": { "axis": "x", "position_m": 6, "keep": "negative" },
+  "hover": null,
+  "selected": [],
+  "legend": "open",
+  "phase": "ready",
+  "loading_progress": 0,
+  "error_message": "",
+  "motion": null,
+  "ui_scale": 1
+}

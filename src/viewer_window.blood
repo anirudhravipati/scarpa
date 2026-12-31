@@ -285,6 +285,10 @@ pub struct PickRequest {
 pub struct WindowSession {
     pub building_path: str,
     pub view_token: str,
+    /// The clip the view token's resolved cut plane describes: the canonical
+    /// state's `clip` (and so the status bar's clip text and the layout's
+    /// `clip_active`) for a `section:`/`plan:` view, `.None` for an uncut view.
+    pub clip: Option<scarpa.viewer_state.ClipSpec>,
     pub session: scarpa.viewer_session.Session,
     pub window_w: u64,
     pub window_h: u64,
@@ -343,12 +347,53 @@ pub struct WindowSession {
     pub shots: u64,
 }
 
+/// The clip spec a resolved cut view describes. A `section:` cut looks toward
+/// the side it keeps (`.TowardNegativeAxis` keeps the negative side,
+/// `.TowardPositiveAxis` the positive side); a `plan:` cut keeps the geometry
+/// below the plane (the negative z side). An uncut view has no clip. This is
+/// the same mapping `scarpa.viewer.effective_view` applies to a state clip
+/// (section cuts by look, a z clip only keeping the negative side).
+fn view_clip(definition: scarpa.scene.ViewDefinition) -> Option<scarpa.viewer_state.ClipSpec> {
+    match definition.cut {
+        .Some(cut) => {
+            let keep_positive = cut.axis != 2 && cut.look == .TowardPositiveAxis
+            .Some(scarpa.viewer_state.ClipSpec { axis: cut.axis, position_m: cut.position_um.to_f64() / 1_000_000.0, keep_positive: keep_positive })
+        },
+        .None => .None,
+    }
+}
+
+/// True when two optional clip specs describe the same plane (same axis, the
+/// same position within 1e-3 m as camera expectations compare, same keep side).
+fn clip_same(a: Option<scarpa.viewer_state.ClipSpec>, b: Option<scarpa.viewer_state.ClipSpec>) -> bool {
+    match a {
+        .Some(x) => match b {
+            .Some(y) => x.axis == y.axis && std.f64.abs(x.position_m - y.position_m) <= 1e-3 && x.keep_positive == y.keep_positive,
+            .None => false,
+        },
+        .None => b is .None,
+    }
+}
+
+/// The clip label in the status bar's vocabulary (`x = 6.000 m, keep negative`)
+/// or `null`; used in expect mismatch messages.
+fn clip_label(clip: Option<scarpa.viewer_state.ClipSpec>) -> str {
+    match clip {
+        .Some(c) => {
+            let axis = if c.axis == 0 { "x" } else if c.axis == 1 { "y" } else { "z" }
+            let keep = if c.keep_positive { "positive" } else { "negative" }
+            "${axis} = ${scarpa.viewer_json.metres3(c.position_m)} m, keep ${keep}"
+        },
+        .None => "null",
+    }
+}
+
 fn state_of(ws: WindowSession) -> scarpa.viewer_state.ViewState {
     scarpa.viewer_state.ViewState {
         id: "window",
         view: ws.view_token.clone(),
         camera: ws.session.camera.clone(),
-        clip: .None,
+        clip: ws.clip,
         hover: ws.hover_point,
         selected: ws.selected.clone(),
         legend_collapsed: ws.legend_collapsed,
@@ -1169,6 +1214,7 @@ fn open_session(scene: WindowScene, building_path: str, view_token: str, window_
     let seed = WindowSession {
         building_path: building_path.clone(),
         view_token: view_token.clone(),
+        clip: view_clip(scene.definition),
         session: session0,
         window_w: window_w,
         window_h: window_h,
@@ -1316,6 +1362,9 @@ pub struct Expect {
     pub hover: Option<Option<scarpa.viewer_state.HoverSpec>>,
     pub hover_item: Option<Option<str>>,
     pub legend: Option<str>,
+    pub clip: Option<Option<scarpa.viewer_state.ClipSpec>>,
+    pub clip_active: Option<bool>,
+    pub clip_plane: Option<Option<str>>,
     pub window_focused: Option<bool>,
     pub focus_id: Option<Option<str>>,
     pub pick_item: Option<Option<str>>,
@@ -1331,7 +1380,7 @@ fn empty_expect() -> Expect {
         cam_target_x: .None, cam_target_y: .None, cam_target_z: .None,
         cam_yaw: .None, cam_pitch: .None, cam_distance: .None, cam_ortho: .None, cam_fov: .None,
         selected: .None, selected_count: .None,
-        hover: .None, hover_item: .None, legend: .None, window_focused: .None, focus_id: .None,
+        hover: .None, hover_item: .None, legend: .None, clip: .None, clip_active: .None, clip_plane: .None, window_focused: .None, focus_id: .None,
         pick_item: .None, hover_agree: .None, closed: .None, frames_used: .None, shot_kind: .None,
     }
 }
@@ -1341,7 +1390,7 @@ fn expect_any(ex: Expect) -> bool {
     if ex.cam_target_x is .Some(_) || ex.cam_target_y is .Some(_) || ex.cam_target_z is .Some(_) { return true }
     if ex.cam_yaw is .Some(_) || ex.cam_pitch is .Some(_) || ex.cam_distance is .Some(_) || ex.cam_ortho is .Some(_) || ex.cam_fov is .Some(_) { return true }
     if ex.selected is .Some(_) || ex.selected_count is .Some(_) { return true }
-    if ex.hover is .Some(_) || ex.hover_item is .Some(_) || ex.legend is .Some(_) || ex.window_focused is .Some(_) || ex.focus_id is .Some(_) { return true }
+    if ex.hover is .Some(_) || ex.hover_item is .Some(_) || ex.legend is .Some(_) || ex.clip is .Some(_) || ex.clip_active is .Some(_) || ex.clip_plane is .Some(_) || ex.window_focused is .Some(_) || ex.focus_id is .Some(_) { return true }
     if ex.pick_item is .Some(_) || ex.hover_agree is .Some(_) || ex.closed is .Some(_) || ex.frames_used is .Some(_) || ex.shot_kind is .Some(_) { return true }
     false
 }
@@ -1557,6 +1606,52 @@ fn parse_expect(mut p: std.json.Pull, move prefix: str) -> Expect fails { Script
                     let v = p_str(mut p, move "${prefix}.legend")?
                     if v != "open" && v != "collapsed" { fail p_err("${prefix}.legend", "must be open or collapsed") }
                     ex.legend = .Some(v)
+                } else if key == "clip" {
+                    if p_peek(mut p, move "${prefix}.clip")? == .Null {
+                        p_null(mut p, move "${prefix}.clip")?
+                        ex.clip = .Some(.None)
+                    } else {
+                        let cp = "${prefix}.clip"
+                        p_enter_object(mut p, cp.clone())?
+                        let caxis: u8 = 0
+                        let cpos: f64 = 0.0
+                        let ckeep = false
+                        let has_axis = false
+                        let has_pos = false
+                        let has_keep = false
+                        let cseen = Set.new<str>()
+                        let cdone = false
+                        while !cdone {
+                            match p_next_key(mut p, cp.clone())? {
+                                .Some(ck) => {
+                                    if !cseen.insert(ck.clone()) { fail p_err("${cp}.${ck}", "duplicate key") }
+                                    if ck == "axis" {
+                                        has_axis = true
+                                        let v = p_str(mut p, move "${cp}.axis")?
+                                        if v == "x" { caxis = 0 } else if v == "y" { caxis = 1 } else if v == "z" { caxis = 2 } else { fail p_err("${cp}.axis", "must be x, y or z") }
+                                    } else if ck == "position_m" { has_pos = true; cpos = p_f64(mut p, move "${cp}.position_m")? }
+                                    else if ck == "keep" {
+                                        has_keep = true
+                                        let v = p_str(mut p, move "${cp}.keep")?
+                                        if v == "positive" { ckeep = true } else if v == "negative" { ckeep = false } else { fail p_err("${cp}.keep", "must be positive or negative") }
+                                    } else { fail p_err("${cp}.${ck}", "unknown expect key") }
+                                },
+                                .None => { cdone = true },
+                            }
+                        }
+                        if !has_axis { fail p_err("${cp}.axis", "is required") }
+                        if !has_pos { fail p_err("${cp}.position_m", "is required") }
+                        if !has_keep { fail p_err("${cp}.keep", "is required") }
+                        ex.clip = .Some(.Some(scarpa.viewer_state.ClipSpec { axis: caxis, position_m: cpos, keep_positive: ckeep }))
+                    }
+                } else if key == "clip_active" { ex.clip_active = .Some(p_bool(mut p, move "${prefix}.clip_active")?) }
+                else if key == "clip_plane" {
+                    if p_peek(mut p, move "${prefix}.clip_plane")? == .Null {
+                        p_null(mut p, move "${prefix}.clip_plane")?
+                        ex.clip_plane = .Some(.None)
+                    } else {
+                        ex.clip_plane = .Some(.Some(p_str(mut p, move "${prefix}.clip_plane")?))
+                    }
                 } else if key == "window_focused" { ex.window_focused = .Some(p_bool(mut p, move "${prefix}.window_focused")?) }
                 else if key == "focus_id" {
                     if p_peek(mut p, move "${prefix}.focus_id")? == .Null {
@@ -1751,6 +1846,7 @@ pub struct Observation {
     pub hover: Option<scarpa.viewer_state.HoverSpec>,
     pub hover_item: Option<str>,
     pub legend: str,
+    pub clip: Option<scarpa.viewer_state.ClipSpec>,
     pub window_focused: bool,
     pub focus_id: str,
     pub closed: bool,
@@ -1767,6 +1863,7 @@ fn observe(ws: WindowSession, shot_kind: str) -> Observation {
         hover: ws.hover_point,
         hover_item: ws.hover_item.clone(),
         legend: if ws.legend_collapsed { "collapsed" } else { "open" },
+        clip: ws.clip,
         window_focused: ws.window_focused,
         focus_id: ws.focus_id.clone(),
         closed: ws.closed,
@@ -1790,7 +1887,116 @@ fn check_f64(field: str, want: f64, got: f64) -> str {
     ""
 }
 
-fn check_expect(ex: Expect, o: Observation) -> str {
+/// The clip facts of the last painted frame's measured layout document:
+/// `state.clip_active` and the `clip.plane` text run ("" when the run is absent).
+/// `has_layout` is false when no layout was available yet.
+@derive(std.Eq)
+pub struct LayoutClip {
+    pub has_layout: bool,
+    pub active: bool,
+    pub plane: str,
+}
+
+fn pull_key_loose(mut p: std.json.Pull) -> Option<str> {
+    let attempt = try { p.next_field_key()? }
+    match attempt {
+        .Ok(raw) => match raw {
+            .Some(bytes) => {
+                let key_attempt = try { std.json.key_str(bytes)? }
+                match key_attempt {
+                    .Ok(k) => .Some(pull_str_of(k)),
+                    .Err(_) => .None,
+                }
+            },
+            .None => .None,
+        },
+        .Err(_) => .None,
+    }
+}
+
+/// Read the two clip facts from the measured layout document (the same
+/// document the layout observer writes): `state.clip_active` and the
+/// `clip.plane` text run. Every other key is skipped.
+fn parse_layout_clip(text: str) -> LayoutClip {
+    let out = LayoutClip { has_layout: false, active: false, plane: "" }
+    let p = std.json.Pull.new(text)
+    let root = try { p.enter_object()? }
+    match root {
+        .Ok(_) => {},
+        .Err(_) => return out,
+    }
+    out.has_layout = true
+    let done = false
+    while !done {
+        match pull_key_loose(mut p) {
+            .Some(key) => {
+                if key == "state" {
+                    let sa = try { p.enter_object()? }
+                    match sa {
+                        .Ok(_) => {
+                            let sdone = false
+                            while !sdone {
+                                match pull_key_loose(mut p) {
+                                    .Some(sk) => {
+                                        if sk == "clip_active" { out.active = pull_bool(mut p) }
+                                        else { pull_skip(mut p) }
+                                    },
+                                    .None => { sdone = true },
+                                }
+                            }
+                        },
+                        .Err(_) => { return out },
+                    }
+                } else if key == "texts" {
+                    let ta = try { p.enter_array()? }
+                    match ta {
+                        .Ok(_) => {
+                            let tdone = false
+                            while !tdone {
+                                let ek = try { p.next_elem_kind()? }
+                                match ek {
+                                    .Ok(kind) => match kind {
+                                        .Some(_) => {
+                                            let ea = try { p.enter_object()? }
+                                            match ea {
+                                                .Ok(_) => {
+                                                    let tid = ""
+                                                    let ttxt = ""
+                                                    let edone = false
+                                                    while !edone {
+                                                        match pull_key_loose(mut p) {
+                                                            .Some(ekey) => {
+                                                                if ekey == "id" { tid = pull_str(mut p) }
+                                                                else if ekey == "text" { ttxt = pull_str(mut p) }
+                                                                else { pull_skip(mut p) }
+                                                            },
+                                                            .None => { edone = true },
+                                                        }
+                                                    }
+                                                    if tid == "clip.plane" { out.plane = ttxt.clone() }
+                                                },
+                                                .Err(_) => { tdone = true },
+                                            }
+                                        },
+                                        .None => { tdone = true },
+                                    },
+                                    .Err(_) => { tdone = true },
+                                }
+                            }
+                        },
+                        .Err(_) => { return out },
+                    }
+                } else {
+                    pull_skip(mut p)
+                }
+            },
+            .None => { done = true },
+        }
+    }
+    out
+}
+
+fn check_expect(ex: Expect, o: Observation, lc: LayoutClip) -> str {
     match ex.projection {
         .Some(want) => { if o.projection != want { return "projection expected ${want} got ${o.projection}" } },
         .None => {},
@@ -1843,6 +2049,30 @@ fn check_expect(ex: Expect, o: Observation) -> str {
     }
     match ex.legend {
         .Some(want) => { if o.legend != want { return "legend expected ${want} got ${o.legend}" } },
+        .None => {},
+    }
+    match ex.clip {
+        .Some(want) => {
+            if !clip_same(want, o.clip) { return "clip expected ${clip_label(want)} got ${clip_label(o.clip)}" }
+        },
+        .None => {},
+    }
+    match ex.clip_active {
+        .Some(want) => {
+            let w = if want { "true" } else { "false" }
+            if !lc.has_layout { return "clip_active expected ${w} but no painted frame's measured layout is available (tick a frame before this expect)" }
+            let g = if lc.active { "true" } else { "false" }
+            if w != g { return "clip_active expected ${w} got ${g}" }
+        },
+        .None => {},
+    }
+    match ex.clip_plane {
+        .Some(want) => {
+            let want_text = opt_text(want)
+            if !lc.has_layout { return "clip_plane expected ${want_text} but no painted frame's measured layout is available (tick a frame before this expect)" }
+            let got_text = if lc.plane.len() == 0 { "null" } else { lc.plane.clone() }
+            if want_text != got_text { return "clip_plane expected ${want_text} got ${got_text}" }
+        },
         .None => {},
     }
     match ex.window_focused {
@@ -2010,6 +2240,17 @@ fn inject_state(ws: WindowSession, scene: WindowScene, path: str) -> (WindowSess
     }
     if state.phase != .Ready {
         return (ws.clone(), "scarpa view: state ${path}: phase a window session is always ready (phase must be ready)")
+    }
+    // The clip is fixed by the view token (the draw list and the SCN1 bytes are
+    // cut once at session open): an injected state must describe the same clip
+    // the session carries — null for an uncut view, the token's cut plane for a
+    // section:/plan: view — so the canonical state stays honest.
+    if !clip_same(state.clip, ws.clip) {
+        let want = match ws.clip {
+            .Some(_) => "the token's cut plane ${clip_label(ws.clip)}",
+            .None => "null for an uncut view",
+        }
+        return (ws.clone(), "scarpa view: state ${path}: clip a window session's clip is fixed by the view token (clip must be ${want})")
     }
     let out = ws.clone()
     out.session = ws.session.clone()
@@ -2193,7 +2434,18 @@ fn run_script_text(building_path: str, building: scarpa.model.Building, view_tok
             }
             if !failed && expect_any(step.expect) {
                 expects_checked += 1
-                let mismatch = check_expect(step.expect, observe(ws, last_shot_kind))
+                // clip_active / clip_plane read the last painted frame's measured
+                // layout (the host's layout observer), not the state summary.
+                let lc = LayoutClip { has_layout: false, active: false, plane: "" }
+                if step.expect.clip_active is .Some(_) || step.expect.clip_plane is .Some(_) {
+                    let ebuf: Vec<u8> = []
+                    std.Vec.resize_u8(mut ebuf, 1_048_576, 0)
+                    let eln = ViewerWindow.layout(mut ebuf, 1_048_576)
+                    if eln > 0 {
+                        lc = parse_layout_clip(std.text.from_utf8_lossy(ebuf.view_of()[0..eln.to_u64()]))
+                    }
+                }
+                let mismatch = check_expect(step.expect, observe(ws, last_shot_kind), lc)
                 if mismatch.len() > 0 {
                     failed = true
                     exit_code = 1

@@ -248,19 +248,35 @@ Handler rules (all in Blood, `src/viewer_window.blood`):
   empty space clears the selection.
 - **Status bar:** `units: m`, the cursor coordinate (3 dp, equal to the CPU pick's
   `world_m`, or `cursor: not claimed`), the selection summary and the clip text. The
-  bar's **shape depends only on the window width**, never on the state: a wide window
+  clip text is the canonical state's `clip` (§7): a `section:`/`plan:` view token
+  resolves to its cut plane at session open and the window's state carries it, so
+  opening `section:x:6000:-x` shows `clip: x = 6.000 m, keep negative` (a plan cut
+  keeps the geometry below the plane — axis z, keep negative:
+  `clip: z = 1.200 m, keep negative`) with `clip_active`
+  true and the `clip-control` region in the layout; an uncut view has no clip and no
+  clip text. The
+  bar's **shape depends on the window width and whether the view shows a clip**
+  (a cut view token, fixed at session open), never on the pointer: a wide window
   (single-row selection slot `>= 400 px * ui_scale`) lays out one row
   `units | cursor | selection`; a narrow window always uses at least two rows — row 1
-  `units | cursor`, row 2 the selection summary across `w - 2*p16`. The selection
+  `units | cursor`, row 2 the selection summary across `w - 2*p16`. When the view
+  has a clip, the `clip-control` region sits at the right of the bar across its full
+  height and its width is reserved out of the single-row selection slot, so a cut
+  view reaches the two-row layout at a wider window than an uncut one (at 800 px
+  wide: uncut `[0, 208, 800, 32]`, cut `[0, 192, 800, 48]`). The selection
   wrap reserves the widest cursor readout, so a selection summary that fits row 2
   keeps the bar two lines tall and the viewport rect constant for a given window size
-  and whatever the pointer says (the pass-1 layout and the final layout agree, and the
-  pick is computed against the same viewport the frame is drawn in: before any pick
-  ray is cast the session's viewport is refreshed from that frame's layout). A
-  summary that wraps adds a line per wrapped row — the declared escape hatch: at
-  320 px wide a single office-archetype item id already takes three rows (status
-  80 px, viewport 32 px, against 64 px idle) — so a selection can shorten the
-  viewport.
+  and view and whatever the pointer says (the pass-1 layout and the final layout
+  agree, and the pick is computed against the same viewport the frame is drawn in:
+  before any pick ray is cast the session's viewport is refreshed from that frame's
+  layout). A summary that wraps adds a line per wrapped row — the declared escape
+  hatch: at 320 px wide a single office-archetype item id already takes three rows
+  (status 80 px, viewport 32 px, against 64 px idle) — so a selection can shorten
+  the viewport. Known limit (pre-existing in `viewer_layout.blood`; named in
+  docs/phase10-viewer.md §10.3): at and below 320 px wide (and with a real hover
+  readout below about 412 px) the cut view's clip text overprints the cursor readout,
+  and below about 640 px wide it overprints a selection summary on row 2 (measured at
+  400 × 300: selection `[16, 278, 299, 12]` under `clip-control` `[200, 252, 192, 48]`).
 - **Close:** `close` (the window's close button) or the event loop exiting always
   closes. **Esc clears a non-empty selection first** (`escape_clear_selection`); with
   nothing selected Esc closes the session (`escape`).
@@ -419,7 +435,11 @@ reports them through the layout observer and the event log — never by adding k
 the canonical state (which would break `--state`'s fail-closed validation).
 
 - **Dump:** every `state` step (and the end of a scripted run) writes
-  `<out>/<id>.state.json` = the canonical echo.
+  `<out>/<id>.state.json` = the canonical echo. The window's `clip` is the view
+  token's resolved cut plane — `section:x:6000:-x` dumps `"clip": { "axis": "x",
+  "position_m": 6, "keep": "negative" }`, `plan:ground:1200` dumps `"clip": {
+  "axis": "z", "position_m": 1.2, "keep": "negative" }` (a plan cut keeps the
+  geometry below the plane — axis z, keep negative), an uncut view dumps `"clip": null`.
 - **Inject:** `{ "op": "state", "inject": "<path>" }` reads the file, validates it with
   `viewer_state.parse_state` (unknown key / wrong type / out-of-range → exit 2,
   `scarpa view: state <path>: <field> <problem>`, nothing written), validates `hover`
@@ -427,7 +447,12 @@ the canonical state (which would break `--state`'s fail-closed validation).
   exit 2), then sets the session camera (and its projection), hover point, selection
   and legend from it. `home` is not replaced (R resets to the opening home camera).
   `motion` must be `null` in an injected state (a scripted inject is a pose, not a
-  playback).
+  playback). The `clip` is fixed by the view token (the draw list and the SCN1 bytes
+  are cut once at session open), so the injected `clip` must equal the session's:
+  `null` for an uncut view, the token's cut plane for a `section:`/`plan:` view; a
+  mismatch is refused exit 2 (`scarpa view: state <path>: clip a window session's
+  clip is fixed by the view token (clip must be ...)`). A dumped state always
+  re-injects cleanly.
 
 ## 8. The scenario format `scarpa.view.scenario/1`
 
@@ -473,6 +498,17 @@ cpu:{...}|null, hover_agree}`). The event log always records every step.
 - `selected`: array of item ids (exact); `selected_count`: integer
 - `hover`: `null` or `{"x_px", "y_px"}`; `hover_item`: string or `null`
 - `legend`: `"open"` | `"collapsed"`; `window_focused`: bool; `focus_id`: string or `null`
+- `clip`: `null` or `{axis: "x"|"y"|"z", position_m: number, keep: "positive"|"negative"}`
+  — the canonical state's clip (the view token's cut plane for a cut view, `null`
+  for an uncut view; position compared within 1e-3 m)
+- `clip_active`: bool — the last painted frame's measured layout `state.clip_active`
+  (the host's layout observer; an `expect` on an `event` step reads the layout the
+  previous painted frame left — tick after a resize or a state change when the
+  check must see the new frame's layout)
+- `clip_plane`: string or `null` — the measured layout's `clip.plane` text run
+  (e.g. `"clip: x = 6.000 m, keep negative"`), `null` when the run is absent (same
+  last-painted-frame rule; when no frame has painted yet the expect fails exit 1
+  naming that)
 - `pick_item`: string or `null`; `hover_agree`: bool
 - `closed`: bool; `frames_used`: integer; `shot_kind`: `"offscreen"`
 

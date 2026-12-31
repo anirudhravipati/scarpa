@@ -1,0 +1,13 @@
+{
+  "schema": "scarpa.view.scenario/1",
+  "name": "cut-section-clip",
+  "description": "A section view token describes its cut plane: the canonical state's clip, and the measured layout's clip_active / clip.plane text / clip-control region (the same clip description the capture path gives a state clip). Run with: scarpa view examples/ordinary-house.scarpa section:x:6000:-x --script examples/design-eval/viewer/scripts/cut-section-clip.scenario.json --out DIR --size 640x400 --dpr 1 --adapter cpu . Before the fix the canonical clip is null, clip_active is false and the clip.plane run is absent, so the first step fails.",
+  "frame_ms": 16,
+  "frame_budget": 8,
+  "steps": [
+    { "op": "tick", "frames": 2, "id": "v01-open", "observe": ["state", "layout"],
+      "expect": { "clip": { "axis": "x", "position_m": 6.0, "keep": "negative" }, "clip_active": true, "clip_plane": "clip: x = 6.000 m, keep negative", "selected": [], "hover": null, "legend": "open" } },
+    { "op": "shot", "id": "v02-shot",
+      "expect": { "shot_kind": "offscreen", "clip_active": true, "clip_plane": "clip: x = 6.000 m, keep negative" } }
+  ]
+}

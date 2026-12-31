@@ -996,12 +996,23 @@ UI vertices, builds a `PreparedRender` on the session's `GpuContext`
 frame) and encodes the frame.
 - **Status bar:** `units: m`, `cursor: <x>, <y>, <z> m` at 3 dp equal to
 the CPU pick's `world_m` (or `cursor: not claimed` when no item is picked),
-the selection summary, the clip text when a cut view is active. The
+the selection summary, the clip text when a cut view is active: the window's
+canonical state carries the cut view token's plane in `clip` (a `section:`
+cut by its look side, a `plan:` cut as axis z keeping the negative side), so
+opening `section:x:6000:-x` shows `clip: x = 6.000 m, keep negative` and
+`plan:ground:1200` shows `clip: z = 1.200 m, keep negative`, with
+`clip_active: true` and the `clip-control` region in the measured layout —
+the same clip description the capture path gives a state `clip`. The
 capture layout is unchanged; in the window and scripted modes the bar's
-shape depends on the window width only (contract §3: two rows at narrow
-widths, so the viewport rect is constant for a given window size whatever
-is selected, and the session viewport is refreshed from the frame's layout
-before any pick is cast).
+shape depends on the window width and whether the view shows a clip (a cut
+view token; contract §3: two rows at narrow
+widths, so the viewport rect is constant for a given window size and view
+whatever is selected, and the session viewport is refreshed from the frame's layout
+before any pick is cast). With a clip the `clip-control` region takes the right
+of the bar and its width is reserved out of the single-row selection slot (at
+800 px wide a cut view is two rows `[0, 192, 800, 48]` where an uncut view is one
+row `[0, 208, 800, 32]`); at and below 320 px wide the clip text overprints the
+cursor readout — a known narrow-window limit (§10.3).
 
 ### 10.2 Scripted mode (`--script FILE --out DIR`)
 
@@ -1038,7 +1049,10 @@ outer limit, one ortho notch in (173.901993) and P back to perspective
 (209.918275). The harness recomputes both limits independently in Python
 from the manifest Scene bounds (the inner from the pre-stop camera and the
 cursor, the outer from the bounds box at the observed yaw/pitch and
-viewport); §8 of the
+viewport). `cut-section-clip.scenario.json` and `cut-plan-clip.scenario.json`
+pin the status bar's clip text for the cut view tokens (run with
+`section:x:6000:-x` and `plan:ground:1200` on `examples/ordinary-house.scarpa`);
+§8 of the
 contract documents every `op` (`tick`, `event`, `semantic`, `state`,
 `shot`), every `expect` key and every observer file. Artefacts written to
 `DIR`: `event-log.json` (one record per step: id, op, action, detail, event,
@@ -1069,7 +1083,9 @@ injected state exits 2 with the `--state` wording.
 `hover` inside the viewport and every `selected` id in the visible item set,
 and applies camera, projection, hover point, selection and legend; `motion`
 must be null and `phase` must be `ready` (a window session is a pose, not a
-playback).
+playback); the injected `clip` must equal the session's (the clip is fixed
+by the view token: null for an uncut view, the token's cut plane for a
+`section:`/`plan:` view) or the inject is refused exit 2.
 - **The shot sidecar** (`scarpa.view.shot/1`) is written beside every shot
 PNG. Scripted shots say `"kind": "offscreen"`, `"presented": false`,
 `"captured_at": "virtual-frame:<n>"` and a note saying the pixels are the
@@ -1154,12 +1170,14 @@ selection (`escape_clear_selection`); a second Esc (with nothing selected)
 closes. The window's close button (`close`) always closes. A scripted
 scenario can therefore drive the clear-then-close sequence with two `key`
 steps, as the smoke scenario does.
-- **The status bar's shape depends on the window width only.** A wide window
+- **The status bar's shape depends on the window width and on whether the view
+shows a clip** (a cut view token, fixed at session open) — never on the pointer. A wide window
 single row `units | cursor | selection`; a narrow window (the single-row
-selection slot under 400 × ui_scale px) always uses at least two rows — row 1
+selection slot under 400 × ui_scale px, with the `clip-control` width reserved
+when the view has a clip) always uses at least two rows — row 1
 units and cursor, row 2 the selection summary across the window. A summary
 that fits row 2 keeps the bar two lines tall and the viewport rect constant
-for a given window size. The 1600 × 1000 goldens keep the single-row layout
+for a given window size (and view). The 1600 × 1000 goldens keep the single-row layout
 (unchanged). A summary that wraps adds a line per wrapped row — the declared
 escape hatch: at 320 px wide a single office-archetype item id already takes
 three rows (status 80 px, viewport 32 px, against 64 px idle), so a selection
@@ -1167,7 +1185,23 @@ can shorten the viewport. Before any pick ray is cast the
 session's viewport is refreshed from the frame's layout, so the CPU ray, the
 hover sampling and the cursor readout use the viewport the frame is drawn
 in (the window's `hover_agree` holds after a selection changes the layout,
-P10-15).
+P10-15). Known limit: below about 640 px wide the layout does not reserve the
+clip cell's width when placing the other status texts, so a cut view's clip
+text overprints them on both rows — row 1, the cursor readout: at 320 × 240
+cursor `[76, 203, 93, 10]` against clip `[128, 203, 153, 12]` (41 px), 5 px
+with a live hover readout at 400 × 300 (`cursor: 6.000, 4.092, 5.450 m`
+`[76, 264, 137, 10]` against `clip.plane` `[208, 263, 153, 12]`; the overlap
+begins below about 412 px wide with a real hover readout); row 2, the
+selection summary: at 400 × 300 with one item selected `status.selection`
+`[16, 278, 299, 12]` against `clip-control` `[200, 252, 192, 48]` (115 × 12
+px, the clip text printing across the selected id). Clear at 640 × 400
+(cursor ends at 213, selection at 360, clip starts at 448). It is a
+pre-existing status-bar layout behaviour, also seen in the capture path's S4
+state at 320 × 240 and 400 × 300 on main `a4b36fcc`; the layout does not
+reserve the clip region for either row. Not fixed in this pass — follow-up in
+`viewer_layout.blood` (reserve the clip cell's width for both rows: wrap the
+selection at `w - 2*p16 - clip_w` when a clip is active and cap the cursor
+slot before the clip cell; or give the clip line its own row).
 - **Not a presented frame.** The scripted pixels are the offscreen target;
 the sidecar says so. No swapchain, no window manager, no OS input queue:
 a scripted `resize` event is a size the window was never asked to have, and
@@ -1191,8 +1225,10 @@ error code (see `panicked()` in `window.rs`). DPI in the real window is
 the true `dpi_scale`).
 - **Not the canonical state's full vocabulary.** The canonical state
 document is exactly `--state`'s (id `window`, the view token, camera,
-projection, hover point, selected, legend, phase, ui_scale; clip, motion,
-error, loading are null/default). Window-only facts — window focus, the
+projection, `clip`, hover point, selected, legend, phase, ui_scale). `clip`
+is the view token's resolved cut plane for a `section:`/`plan:` view (the
+same schema `--state` takes: axis, position_m, keep) and null for an uncut
+view; motion, error, loading are null/default. Window-only facts — window focus, the
 keyboard focus target, the hover item, the frame counter — live in the
 layout observer (`focus`), the pick observer and the event log; they are
 not added to the state document (which would break `--state`'s fail-closed
