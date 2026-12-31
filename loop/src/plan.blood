@@ -882,8 +882,8 @@ pub fn validate_sensed(doc: SensedDocument) -> () fails { PlanError } {
     if doc.schema != SENSED_SCHEMA {
         fail invalid("unsupported sensed schema '${doc.schema}' (expected ${SENSED_SCHEMA})")
     }
-    if !(doc.source.kind == "dxf" || doc.source.kind == "image" || doc.source.kind == "synthetic") {
-        fail invalid("sensed source kind '${doc.source.kind}' must be dxf|image|synthetic")
+    if !(doc.source.kind == "dxf" || doc.source.kind == "image" || doc.source.kind == "synthetic" || doc.source.kind == "paper") {
+        fail invalid("sensed source kind '${doc.source.kind}' must be dxf|image|synthetic|paper")
     }
     if !(doc.paper.calibration == "known" || doc.paper.calibration == "unclaimed") {
         fail invalid("sensed paper calibration '${doc.paper.calibration}' must be known|unclaimed")
@@ -1071,6 +1071,14 @@ pub fn find_entity_index(plan: Plan, id: str) -> Option<u64> {
 
 fn checked_add_i64(a: i64, b: i64, what: str) -> i64 fails { PlanError } {
     let result = try { std.i64.checked_add(a, b)? }
+    match result {
+        .Ok(value) => value,
+        .Err(_) => fail invalid("${what}: coordinate arithmetic overflow"),
+    }
+}
+
+fn checked_sub_i64(a: i64, b: i64, what: str) -> i64 fails { PlanError } {
+    let result = try { std.i64.checked_sub(a, b)? }
     match result {
         .Ok(value) => value,
         .Err(_) => fail invalid("${what}: coordinate arithmetic overflow"),
@@ -1892,6 +1900,491 @@ pub fn drawing_trim(plan: Plan, args: view std.json.Value) -> CommandOutcome fai
     let id_json = json_quote(target_id)
     let result = "{\"entity_id\":${id_json}}"
     CommandOutcome { plan: updated, affected_ids: [target_id], result_json: result }
+}
+
+@derive(std.Json)
+struct LayerSummary {
+    layer: str,
+    color: str,
+    lineweight_mm: f64,
+    linetype: str,
+    visible: bool,
+    locked: bool,
+}
+
+/// `layer.set`: update an existing layer's style/flags in place. At least one
+/// optional field is required; existing entities are unchanged. Returns the
+/// updated layer summary.
+pub fn layer_set(plan: Plan, args: view std.json.Value) -> CommandOutcome fails { PlanError } {
+    validate_plan(plan)?
+    check_args(args, ["name", "color", "lineweight_mm", "linetype", "visible", "locked"], ["name"])?
+    let name = arg_token(args, "name")?
+    let index = match find_layer_index(plan, name) {
+        .Some(i) => i,
+        .None => fail invalid("unknown layer '${name}'"),
+    }
+    let any_field = arg_has(args, "color") || arg_has(args, "lineweight_mm") || arg_has(args, "linetype") || arg_has(args, "visible") || arg_has(args, "locked")
+    if !any_field {
+        fail invalid("layer.set requires at least one field (color, lineweight_mm, linetype, visible, locked)")
+    }
+    let out = plan.clone()
+    if arg_has(args, "color") {
+        let color = arg_str(args, "color")?
+        if !is_hex_color(color) {
+            fail invalid("layer color must be #RRGGBB hex, found '${color}'")
+        }
+        out.layers[index].color = color
+    }
+    if arg_has(args, "lineweight_mm") {
+        let lineweight = arg_f64(args, "lineweight_mm")?
+        if lineweight < 0.0 || lineweight > 10.0 {
+            fail invalid("layer lineweight_mm must be between 0 and 10 mm")
+        }
+        out.layers[index].lineweight_mm = lineweight
+    }
+    if arg_has(args, "linetype") {
+        let linetype = arg_str(args, "linetype")?
+        if !is_known_linetype(linetype) {
+            fail invalid("layer linetype '${linetype}' is not known (continuous|dashed|center|hidden|dotted)")
+        }
+        out.layers[index].linetype = linetype
+    }
+    if arg_has(args, "visible") {
+        out.layers[index].visible = arg_bool(args, "visible")?
+    }
+    if arg_has(args, "locked") {
+        out.layers[index].locked = arg_bool(args, "locked")?
+    }
+    validate_plan(out)?
+    let updated = out.layers[index]
+    let summary = LayerSummary {
+        layer: updated.name.clone(),
+        color: updated.color.clone(),
+        lineweight_mm: updated.lineweight_mm,
+        linetype: updated.linetype.clone(),
+        visible: updated.visible,
+        locked: updated.locked,
+    }
+    CommandOutcome { plan: out, affected_ids: [], result_json: std.json.encode(summary) }
+}
+
+fn add_angle_mdeg(base: i64, delta: i64, what: str) -> i64 fails { PlanError } {
+    let sum = checked_add_i64(base, delta, what)?
+    min_mdeg(sum)
+}
+
+/// Rotate an integer point about an integer centre by CCW millidegrees.
+/// Quarter turns are exact integer arithmetic; other angles round to the
+/// nearest micrometre.
+fn rotate_point_about(px: i64, py: i64, cx: i64, cy: i64, angle_mdeg: i64, what: str) -> Vec<i64> fails { PlanError } {
+    let a = min_mdeg(angle_mdeg)
+    if a == 0 {
+        return [px, py]
+    }
+    let dx = checked_sub_i64(px, cx, what)?
+    let dy = checked_sub_i64(py, cy, what)?
+    if a == 90_000 {
+        return [checked_sub_i64(cx, dy, what)?, checked_add_i64(cy, dx, what)?]
+    }
+    if a == 180_000 {
+        return [checked_sub_i64(cx, dx, what)?, checked_sub_i64(cy, dy, what)?]
+    }
+    if a == 270_000 {
+        return [checked_add_i64(cx, dy, what)?, checked_sub_i64(cy, dx, what)?]
+    }
+    let radians = a.to_f64() * std.f64.PI / 180_000.0
+    let c = std.f64.cos(radians)
+    let s = std.f64.sin(radians)
+    let dxf = dx.to_f64()
+    let dyf = dy.to_f64()
+    let nx = std.f64.round(cx.to_f64() + dxf * c - dyf * s).to_i64()
+    let ny = std.f64.round(cy.to_f64() + dxf * s + dyf * c).to_i64()
+    [nx, ny]
+}
+
+fn round_coordinate(value: f64, what: str) -> i64 fails { PlanError } {
+    if !std.f64.is_finite(value) || value > 9.0e15 || value < -9.0e15 {
+        fail invalid("${what} lies outside the bounded coordinate domain +/-1e15 um")
+    }
+    std.f64.round(value).to_i64()
+}
+
+fn clone_as_declared(plan: Plan, source: Entity) -> Entity fails { PlanError } {
+    let id = next_entity_id(plan)?
+    let e = source.clone()
+    e.id = id
+    e.state = STATE_CONFIRMED.clone()
+    e.provenance = "declared".clone()
+    e.sensed_id = "".clone()
+    e.residual_um = 0.0
+    e.confidence = 1.0
+    e
+}
+
+/// `drawing.copy`: append a translated confirmed declared copy of any entity
+/// kind with the next id. The source entity is unchanged.
+pub fn drawing_copy(plan: Plan, args: view std.json.Value) -> CommandOutcome fails { PlanError } {
+    validate_plan(plan)?
+    check_args(args, ["id", "dx_um", "dy_um"], ["id", "dx_um", "dy_um"])?
+    let id = arg_token(args, "id")?
+    let dx = arg_i64(args, "dx_um")?
+    let dy = arg_i64(args, "dy_um")?
+    let index = match find_entity_index(plan, id) {
+        .Some(i) => i,
+        .None => fail invalid("unknown entity id '${id}'"),
+    }
+    require_unlocked_layer(plan, plan.entities[index].layer)?
+    let source = plan.entities[index]
+    let e = clone_as_declared(plan, source)?
+    let kind = source.kind.clone()
+    if kind == "line" {
+        e.a_um = shift_point(source.a_um, dx, dy, "copy ${e.id} a_um")?
+        e.b_um = shift_point(source.b_um, dx, dy, "copy ${e.id} b_um")?
+    } else if kind == "polyline" {
+        let moved: Vec<Vec<i64>> = []
+        for point in source.points_um {
+            moved.push(shift_point(point, dx, dy, "copy ${e.id} point")?)
+        }
+        e.points_um = moved
+    } else if kind == "arc" || kind == "circle" || kind == "ellipse" {
+        e.center_um = shift_point(source.center_um, dx, dy, "copy ${e.id} center_um")?
+    } else if kind == "spline" {
+        let moved: Vec<Vec<i64>> = []
+        for point in source.control_points_um {
+            moved.push(shift_point(point, dx, dy, "copy ${e.id} control point")?)
+        }
+        e.control_points_um = moved
+    } else if kind == "text" {
+        e.position_um = shift_point(source.position_um, dx, dy, "copy ${e.id} position_um")?
+    } else {
+        fail PlanError.Unsupported { feature: "drawing.copy", detail: "copy does not support entity kind '${kind}'" }
+    }
+    let outcome = finish_created(plan, e)?
+    outcome
+}
+
+/// `drawing.rotate`: rotate one entity about a centre by CCW millidegrees.
+pub fn drawing_rotate(plan: Plan, args: view std.json.Value) -> CommandOutcome fails { PlanError } {
+    validate_plan(plan)?
+    check_args(args, ["id", "center_um", "angle_mdeg"], ["id", "center_um", "angle_mdeg"])?
+    let id = arg_token(args, "id")?
+    let center = arg_point(args, "center_um")?
+    let angle = arg_i64(args, "angle_mdeg")?
+    point_in_domain(center, "arg 'center_um'")?
+    let index = match find_entity_index(plan, id) {
+        .Some(i) => i,
+        .None => fail invalid("unknown entity id '${id}'"),
+    }
+    require_unlocked_layer(plan, plan.entities[index].layer)?
+    let out = plan.clone()
+    let kind = out.entities[index].kind.clone()
+    let cx = center[0]
+    let cy = center[1]
+    if kind == "line" {
+        let a = out.entities[index].a_um
+        let b = out.entities[index].b_um
+        out.entities[index].a_um = rotate_point_about(a[0], a[1], cx, cy, angle, "line ${id} a_um")?
+        out.entities[index].b_um = rotate_point_about(b[0], b[1], cx, cy, angle, "line ${id} b_um")?
+    } else if kind == "polyline" {
+        let rotated: Vec<Vec<i64>> = []
+        for point in out.entities[index].points_um {
+            rotated.push(rotate_point_about(point[0], point[1], cx, cy, angle, "polyline ${id} point")?)
+        }
+        out.entities[index].points_um = rotated
+    } else if kind == "arc" {
+        let c = out.entities[index].center_um
+        out.entities[index].center_um = rotate_point_about(c[0], c[1], cx, cy, angle, "arc ${id} center_um")?
+        let old_start = out.entities[index].start_mdeg
+        out.entities[index].start_mdeg = add_angle_mdeg(old_start, angle, "arc ${id} start_mdeg")?
+    } else if kind == "circle" {
+        let c = out.entities[index].center_um
+        out.entities[index].center_um = rotate_point_about(c[0], c[1], cx, cy, angle, "circle ${id} center_um")?
+    } else if kind == "ellipse" {
+        let c = out.entities[index].center_um
+        out.entities[index].center_um = rotate_point_about(c[0], c[1], cx, cy, angle, "ellipse ${id} center_um")?
+        let old_rot = out.entities[index].rotation_mdeg
+        out.entities[index].rotation_mdeg = add_angle_mdeg(old_rot, angle, "ellipse ${id} rotation_mdeg")?
+    } else if kind == "spline" {
+        let rotated: Vec<Vec<i64>> = []
+        for point in out.entities[index].control_points_um {
+            rotated.push(rotate_point_about(point[0], point[1], cx, cy, angle, "spline ${id} control point")?)
+        }
+        out.entities[index].control_points_um = rotated
+    } else if kind == "text" {
+        let p = out.entities[index].position_um
+        out.entities[index].position_um = rotate_point_about(p[0], p[1], cx, cy, angle, "text ${id} position_um")?
+        let old_rot = out.entities[index].rotation_mdeg
+        out.entities[index].rotation_mdeg = add_angle_mdeg(old_rot, angle, "text ${id} rotation_mdeg")?
+    } else {
+        fail PlanError.Unsupported { feature: "drawing.rotate", detail: "rotate does not support entity kind '${kind}'" }
+    }
+    validate_plan(out)?
+    let id_json = json_quote(id)
+    let result = "{\"entity_id\":${id_json}}"
+    CommandOutcome { plan: out, affected_ids: [id], result_json: result }
+}
+
+struct ExtendHit {
+    t: f64,
+    x: f64,
+    y: f64,
+}
+
+fn infinite_line_intersection(a: scarpa.loop.exact2d.Pt, b: scarpa.loop.exact2d.Pt, c: scarpa.loop.exact2d.Pt, d: scarpa.loop.exact2d.Pt) -> Option<ExtendHit> {
+    let rxi = b.x - a.x
+    let ryi = b.y - a.y
+    let sxi = d.x - c.x
+    let syi = d.y - c.y
+    let origin = scarpa.loop.exact2d.Pt { x: 0, y: 0 }
+    let rdir = scarpa.loop.exact2d.Pt { x: rxi, y: ryi }
+    let sdir = scarpa.loop.exact2d.Pt { x: sxi, y: syi }
+    if scarpa.loop.exact2d.orient(origin, rdir, sdir) == 0 {
+        return .None
+    }
+    let rxf = rxi.to_f64()
+    let ryf = ryi.to_f64()
+    let sxf = sxi.to_f64()
+    let syf = syi.to_f64()
+    let denom = rxf * syf - ryf * sxf
+    if denom == 0.0 {
+        return .None
+    }
+    let qx = (c.x - a.x).to_f64()
+    let qy = (c.y - a.y).to_f64()
+    let t = (qx * syf - qy * sxf) / denom
+    let x = a.x.to_f64() + t * rxf
+    let y = a.y.to_f64() + t * ryf
+    if !std.f64.is_finite(t) || !std.f64.is_finite(x) || !std.f64.is_finite(y) {
+        return .None
+    }
+    .Some(ExtendHit { t, x, y })
+}
+
+fn dist_sq_f(a: scarpa.loop.exact2d.Pt, b: scarpa.loop.exact2d.Pt) -> f64 {
+    let dx = (a.x - b.x).to_f64()
+    let dy = (a.y - b.y).to_f64()
+    dx * dx + dy * dy
+}
+
+/// `drawing.extend`: extend a line target to its intersection with an
+/// infinite boundary line, moving the endpoint nearer `pick_um` to the first
+/// intersection beyond it.
+pub fn drawing_extend(plan: Plan, args: view std.json.Value) -> CommandOutcome fails { PlanError } {
+    validate_plan(plan)?
+    check_args(args, ["id", "boundary_id", "pick_um"], ["id", "boundary_id", "pick_um"])?
+    let id = arg_token(args, "id")?
+    let boundary_id = arg_token(args, "boundary_id")?
+    let pick_v = arg_point(args, "pick_um")?
+    point_in_domain(pick_v, "arg 'pick_um'")?
+    let target_index = match find_entity_index(plan, id) {
+        .Some(i) => i,
+        .None => fail invalid("unknown entity id '${id}'"),
+    }
+    let boundary_index = match find_entity_index(plan, boundary_id) {
+        .Some(i) => i,
+        .None => fail invalid("unknown entity id '${boundary_id}'"),
+    }
+    let target = plan.entities[target_index]
+    let boundary = plan.entities[boundary_index]
+    if target.kind != "line" {
+        fail PlanError.Unsupported { feature: "drawing.extend", detail: "extend supports only line targets; '${id}' is '${target.kind}'" }
+    }
+    if boundary.kind != "line" {
+        fail PlanError.Unsupported { feature: "drawing.extend", detail: "extend supports only line boundaries; '${boundary_id}' is '${boundary.kind}'" }
+    }
+    require_unlocked_layer(plan, target.layer)?
+    let a = scarpa.loop.exact2d.Pt { x: target.a_um[0], y: target.a_um[1] }
+    let b = scarpa.loop.exact2d.Pt { x: target.b_um[0], y: target.b_um[1] }
+    let c = scarpa.loop.exact2d.Pt { x: boundary.a_um[0], y: boundary.a_um[1] }
+    let d = scarpa.loop.exact2d.Pt { x: boundary.b_um[0], y: boundary.b_um[1] }
+    let pick = scarpa.loop.exact2d.Pt { x: pick_v[0], y: pick_v[1] }
+    let hit = match infinite_line_intersection(a, b, c, d) {
+        .Some(h) => h,
+        .None => fail invalid("extend: target '${id}' and boundary '${boundary_id}' are parallel or collinear (no single intersection)"),
+    }
+    let near_a = dist_sq_f(pick, a) <= dist_sq_f(pick, b)
+    let near_x = if near_a { a.x } else { b.x }
+    let near_y = if near_a { a.y } else { b.y }
+    if hit.t >= 0.0 && hit.t <= 1.0 {
+        fail invalid("extend: target '${id}' already intersects boundary '${boundary_id}'")
+    }
+    let beyond = if near_a { hit.t < 0.0 } else { hit.t > 1.0 }
+    if !beyond {
+        fail invalid("extend: boundary '${boundary_id}' has no intersection beyond the pick end of '${id}'")
+    }
+    let ix = round_coordinate(hit.x, "extend intersection")?
+    let iy = round_coordinate(hit.y, "extend intersection")?
+    if ix == near_x && iy == near_y {
+        fail invalid("extend: target '${id}' already intersects boundary '${boundary_id}' at the pick end")
+    }
+    let out = plan.clone()
+    if near_a {
+        out.entities[target_index].a_um = [ix, iy]
+    } else {
+        out.entities[target_index].b_um = [ix, iy]
+    }
+    validate_plan(out)?
+    let id_json = json_quote(id)
+    let result = "{\"entity_id\":${id_json}}"
+    CommandOutcome { plan: out, affected_ids: [id], result_json: result }
+}
+
+struct OffsetSeg {
+    tx: f64,
+    ty: f64,
+    nx: f64,
+    ny: f64,
+}
+
+fn polyline_offset_segments(points: Vec<Vec<i64>>, closed: bool, id: str) -> Vec<OffsetSeg> fails { PlanError } {
+    let n = points.len()
+    if n < 2 {
+        fail invalid("polyline '${id}' needs at least two points")
+    }
+    let count = if closed { n } else { n - 1u64 }
+    let segs: Vec<OffsetSeg> = []
+    for i in 0..count {
+        let p = points[i]
+        let j = if i + 1u64 >= n { 0u64 } else { i + 1u64 }
+        let q = points[j]
+        let dx = (q[0] - p[0]).to_f64()
+        let dy = (q[1] - p[1]).to_f64()
+        let len = std.f64.hypot(dx, dy)
+        if len <= 0.0 {
+            fail invalid("offset polyline '${id}' has a zero-length segment at index ${i}")
+        }
+        let tx = dx / len
+        let ty = dy / len
+        segs.push(OffsetSeg { tx, ty, nx: -ty, ny: tx })
+    }
+    segs
+}
+
+fn offset_miter(px: i64, py: i64, prev: OffsetSeg, next: OffsetSeg, s: f64, what: str) -> (f64, f64) fails { PlanError } {
+    let ax = px.to_f64() + s * prev.nx
+    let ay = py.to_f64() + s * prev.ny
+    let bx = px.to_f64() + s * next.nx
+    let by = py.to_f64() + s * next.ny
+    let denom = prev.tx * next.ty - prev.ty * next.tx
+    if std.f64.abs(denom) < 1e-12 {
+        let dot = prev.tx * next.tx + prev.ty * next.ty
+        if dot > 0.0 {
+            return (ax, ay)
+        }
+        fail invalid("offset polyline '${what}' cannot miter a 180-degree reversal")
+    }
+    let qx = bx - ax
+    let qy = by - ay
+    let u = (qx * next.ty - qy * next.tx) / denom
+    (ax + u * prev.tx, ay + u * prev.ty)
+}
+
+fn offset_polyline_points(points: Vec<Vec<i64>>, closed: bool, side: str, distance: i64, id: str) -> Vec<Vec<i64>> fails { PlanError } {
+    let segs = polyline_offset_segments(points, closed, id)?
+    let s = if side == "left" { distance.to_f64() } else { -distance.to_f64() }
+    let n = points.len()
+    let out: Vec<Vec<i64>> = []
+    if !closed {
+        let p0 = points[0]
+        let x0 = round_coordinate(p0[0].to_f64() + s * segs[0].nx, "offset polyline '${id}' point")?
+        let y0 = round_coordinate(p0[1].to_f64() + s * segs[0].ny, "offset polyline '${id}' point")?
+        out.push([x0, y0])
+        for i in 1..n - 1u64 {
+            let pi = points[i]
+            let (mx, my) = offset_miter(pi[0], pi[1], segs[i - 1u64], segs[i], s, "${id} at vertex ${i}")?
+            let rx = round_coordinate(mx, "offset polyline '${id}' miter point")?
+            let ry = round_coordinate(my, "offset polyline '${id}' miter point")?
+            out.push([rx, ry])
+        }
+        let plast = points[n - 1u64]
+        let slast = segs[segs.len() - 1u64]
+        let xe = round_coordinate(plast[0].to_f64() + s * slast.nx, "offset polyline '${id}' point")?
+        let ye = round_coordinate(plast[1].to_f64() + s * slast.ny, "offset polyline '${id}' point")?
+        out.push([xe, ye])
+    } else {
+        for i in 0..n {
+            let prev_index = if i == 0u64 { n - 1u64 } else { i - 1u64 }
+            let pi = points[i]
+            let (mx, my) = offset_miter(pi[0], pi[1], segs[prev_index], segs[i], s, "${id} at vertex ${i}")?
+            let rx = round_coordinate(mx, "offset polyline '${id}' miter point")?
+            let ry = round_coordinate(my, "offset polyline '${id}' miter point")?
+            out.push([rx, ry])
+        }
+    }
+    out
+}
+
+/// `drawing.offset`: offset a line, circle, arc or straight-segment polyline
+/// by a positive distance on its left (+90 degree normal / outward for
+/// circles and arcs) or right side, joining polyline segments with miters.
+/// Creates a new confirmed declared entity with the next id.
+pub fn drawing_offset(plan: Plan, args: view std.json.Value) -> CommandOutcome fails { PlanError } {
+    validate_plan(plan)?
+    check_args(args, ["id", "distance_um", "side"], ["id", "distance_um", "side"])?
+    let id = arg_token(args, "id")?
+    let distance = arg_i64(args, "distance_um")?
+    let side = arg_str(args, "side")?
+    if !(side == "left" || side == "right") {
+        fail invalid("offset side must be left|right, got '${side}'")
+    }
+    if distance <= 0 {
+        fail invalid("offset distance_um must be positive")
+    }
+    if distance > COORDINATE_LIMIT_UM {
+        fail invalid("offset distance_um ${distance} exceeds the bounded coordinate domain +/-1e15 um")
+    }
+    let index = match find_entity_index(plan, id) {
+        .Some(i) => i,
+        .None => fail invalid("unknown entity id '${id}'"),
+    }
+    let source = plan.entities[index]
+    require_unlocked_layer(plan, source.layer)?
+    let kind = source.kind.clone()
+    let e = clone_as_declared(plan, source)?
+    if kind == "line" {
+        let a = source.a_um
+        let b = source.b_um
+        let dx = (b[0] - a[0]).to_f64()
+        let dy = (b[1] - a[1]).to_f64()
+        let len = std.f64.hypot(dx, dy)
+        if len <= 0.0 {
+            fail invalid("line '${id}' has zero length")
+        }
+        let s = if side == "left" { distance.to_f64() } else { -distance.to_f64() }
+        let ox = s * (-dy / len)
+        let oy = s * (dx / len)
+        let ax = round_coordinate(a[0].to_f64() + ox, "offset line '${e.id}' point")?
+        let ay = round_coordinate(a[1].to_f64() + oy, "offset line '${e.id}' point")?
+        let bx = round_coordinate(b[0].to_f64() + ox, "offset line '${e.id}' point")?
+        let by = round_coordinate(b[1].to_f64() + oy, "offset line '${e.id}' point")?
+        e.a_um = [ax, ay]
+        e.b_um = [bx, by]
+    } else if kind == "circle" || kind == "arc" {
+        let delta = if side == "left" { distance } else { -distance }
+        let new_radius = checked_add_i64(source.radius_um, delta, "offset radius")?
+        if new_radius <= 0 {
+            fail invalid("offset ${kind} '${id}' radius must stay positive (radius ${source.radius_um}, distance ${distance}, side '${side}')")
+        }
+        if new_radius > COORDINATE_LIMIT_UM {
+            fail invalid("offset ${kind} '${id}' radius exceeds the coordinate domain")
+        }
+        e.radius_um = new_radius
+    } else if kind == "polyline" {
+        let bulged = false
+        for b in source.bulges_mdeg {
+            if b != 0 {
+                bulged = true
+            }
+        }
+        if bulged {
+            fail PlanError.Unsupported { feature: "drawing.offset", detail: "offset of bulge polyline segments is unsupported for v0 ('${id}')" }
+        }
+        e.points_um = offset_polyline_points(source.points_um, source.closed, side, distance, id)?
+    } else {
+        fail PlanError.Unsupported { feature: "drawing.offset", detail: "offset supports line, circle, arc and straight-segment polyline; '${id}' is '${kind}'" }
+    }
+    let outcome = finish_created(plan, e)?
+    outcome
 }
 
 // ------------------------------------------------------- measurements ----
@@ -3983,6 +4476,94 @@ pub fn command_catalog() -> Vec<CommandDescriptor> {
             false,
             ["SPL".clone()],
         ),
+        command_descriptor(
+            "layer.set",
+            "Update a layer's style and flags.",
+            "Update an existing layer's color (#RRGGBB), lineweight_mm (0..10), linetype (continuous|dashed|center|hidden|dotted), visible or locked flag; at least one field is required, unknown fields and unknown layers are refused typed, and existing entities are unchanged.",
+            [
+                command_arg("name", "layer_name", true),
+                command_arg("color", "hex_color", false),
+                command_arg("lineweight_mm", "millimetre", false),
+                command_arg("linetype", "linetype", false),
+                command_arg("visible", "bool", false),
+                command_arg("locked", "bool", false),
+            ],
+            "document",
+            false,
+            false,
+            ["LS".clone()],
+        ),
+        command_descriptor(
+            "drawing.copy",
+            "Copy an entity by an exact offset.",
+            "Append a translated confirmed declared copy of any entity kind on the source entity's unlocked layer with the next entity id; the source is unchanged and copied geometry must stay in the bounded coordinate domain.",
+            [
+                command_arg("id", "entity_id", true),
+                command_arg("dx_um", "integer_um", true),
+                command_arg("dy_um", "integer_um", true),
+            ],
+            "document",
+            false,
+            false,
+            ["CO".clone()],
+        ),
+        command_descriptor(
+            "drawing.rotate",
+            "Rotate an entity about a centre.",
+            "Rotate any entity kind about center_um by angle_mdeg counterclockwise (nearest micrometre; quarter turns exact); arc start and ellipse/text rotation are normalised modulo 360000, polyline bulges keep their sign, and locked layers refuse the edit.",
+            [
+                command_arg("id", "entity_id", true),
+                command_arg("center_um", "point_um", true),
+                command_arg("angle_mdeg", "angle_mdeg", true),
+            ],
+            "document",
+            false,
+            false,
+            ["RO".clone()],
+        ),
+        command_descriptor(
+            "drawing.extend",
+            "Extend a line to a boundary line.",
+            "Extend a line target to its single intersection with an infinite boundary line, moving the endpoint nearer pick_um to the first intersection beyond it; non-line targets/boundaries are typed Unsupported and locked target layers refuse the edit.",
+            [
+                command_arg("id", "entity_id", true),
+                command_arg("boundary_id", "entity_id", true),
+                command_arg("pick_um", "point_um", true),
+            ],
+            "document",
+            false,
+            false,
+            ["EX".clone()],
+        ),
+        command_descriptor(
+            "drawing.offset",
+            "Offset an entity by a distance.",
+            "Create a new confirmed declared entity offset from a line, circle, arc or straight-segment polyline by a positive distance_um on side left (+90 degree normal; outward for circles/arcs) or right (inward for circles/arcs); polyline segments are joined with miters, bulge segments and other kinds are typed Unsupported.",
+            [
+                command_arg("id", "entity_id", true),
+                command_arg("distance_um", "positive_um", true),
+                command_arg("side", "offset_side", true),
+            ],
+            "document",
+            false,
+            false,
+            ["O".clone()],
+        ),
+        command_descriptor(
+            "exec-batch",
+            "Apply a command batch atomically.",
+            "Apply a scarpa.command.batch/1 JSON file of scarpa.command/1 commands sequentially to a binary .scarpa plan as one atomic write; any failure aborts the whole batch naming the command index and name, --preview has zero side effects, and the deterministic scarpa.command.batch.result/1 envelope reports per-command actors/results/affected_ids plus aggregate affected_ids, before/after hashes and the register.",
+            [
+                command_arg("PLAN.scarpa", "plan_path", true),
+                command_arg("BATCH.json", "batch_json_path", true),
+                command_arg("--out", "plan_path", false),
+                command_arg("--preview", "flag", false),
+            ],
+            "document",
+            false,
+            false,
+            ["EB".clone()],
+        ),
     ]
 }
 
@@ -4220,6 +4801,8 @@ pub fn sha256_hex(bytes: [u8]) -> str {
 fn dispatch_command(plan: Plan, name: str, args: view std.json.Value) -> CommandOutcome fails { PlanError } {
     if name == "layer.create" {
         layer_create(plan, args)?
+    } else if name == "layer.set" {
+        layer_set(plan, args)?
     } else if name == "drawing.line.create" {
         drawing_line_create(plan, args)?
     } else if name == "drawing.polyline.create" {
@@ -4242,7 +4825,15 @@ fn dispatch_command(plan: Plan, name: str, args: view std.json.Value) -> Command
         drawing_accept(plan, args)?
     } else if name == "drawing.trim" {
         drawing_trim(plan, args)?
-    } else if name == "import-sensed" || name == "accept" || name == "move" || name == "add-line" || name == "trim" || name == "report" || name == "render" || name == "export-json" || name == "commands" {
+    } else if name == "drawing.copy" {
+        drawing_copy(plan, args)?
+    } else if name == "drawing.rotate" {
+        drawing_rotate(plan, args)?
+    } else if name == "drawing.extend" {
+        drawing_extend(plan, args)?
+    } else if name == "drawing.offset" {
+        drawing_offset(plan, args)?
+    } else if name == "import-sensed" || name == "accept" || name == "move" || name == "add-line" || name == "trim" || name == "report" || name == "render" || name == "export-json" || name == "commands" || name == "exec-batch" {
         fail invalid("command '${name}' is CLI-only in the envelope")
     } else {
         fail invalid("unknown command '${name}'")
@@ -4315,6 +4906,313 @@ pub fn execute_command(
         bytes,
         affected_ids: outcome.affected_ids,
         result_json: result,
+    }
+}
+
+// ------------------------------------------------------ command batch ----
+
+pub const COMMAND_BATCH_SCHEMA: str = "scarpa.command.batch/1"
+pub const COMMAND_BATCH_RESULT_SCHEMA: str = "scarpa.command.batch.result/1"
+
+@derive(std.Eq)
+pub struct BatchCommand {
+    pub actor_kind: str,
+    pub actor_id: str,
+    pub mode: str,
+    pub name: str,
+    pub version: i64,
+    pub args: std.json.Value,
+}
+
+@derive(std.Eq)
+pub struct CommandBatch {
+    pub schema: str,
+    pub base_sha256: Option<str>,
+    pub commands: Vec<BatchCommand>,
+}
+
+/// A batch candidate plus its deterministic batch result JSON. Preview and
+/// commit compute the same candidate bytes; only the CLI writes on commit.
+pub struct BatchExecution {
+    pub plan: Plan,
+    pub bytes: Vec<u8>,
+    pub affected_ids: Vec<str>,
+    pub result_json: str,
+}
+
+fn prefixed_error(label: str, e: PlanError) -> PlanError {
+    match e {
+        .InvalidModel { detail } => PlanError.InvalidModel { detail: "${label}: ${detail.clone()}" },
+        .Unsupported { feature, detail } => PlanError.Unsupported { feature: feature.clone(), detail: "${label}: ${detail.clone()}" },
+        .NotPlanFile { detail } => PlanError.NotPlanFile { detail: "${label}: ${detail.clone()}" },
+    }
+}
+
+fn parse_batch_command(value: view std.json.Value, index: u64) -> BatchCommand fails { PlanError } {
+    let prefix = "command index ${index}"
+    match value {
+        .Object { keys, .. } => {
+            let seen = Set.new<str>()
+            for i in 0..keys.len() {
+                let key = keys[i]
+                if !seen.insert(key.clone()) {
+                    fail invalid("${prefix}: duplicate key '${key}'")
+                }
+                if key == "base_sha256" {
+                    fail invalid("${prefix}: base_sha256 is not allowed on an inner command (use batch-level base_sha256)")
+                }
+                let known = key == "schema" || key == "actor" || key == "mode" || key == "name" || key == "version" || key == "args"
+                if !known {
+                    fail invalid("${prefix}: unknown key '${key}'")
+                }
+            }
+            let has_name = false
+            let has_version = false
+            let has_args = false
+            for i in 0..keys.len() {
+                if keys[i] == "name" { has_name = true }
+                if keys[i] == "version" { has_version = true }
+                if keys[i] == "args" { has_args = true }
+            }
+            if !has_name {
+                fail invalid("${prefix}: missing key 'name'")
+            }
+            if !has_version {
+                fail invalid("${prefix}: missing key 'version'")
+            }
+            if !has_args {
+                fail invalid("${prefix}: missing args")
+            }
+        },
+        _ => fail invalid("${prefix}: command must be a JSON object"),
+    }
+    let name = match object_get(value, "name") {
+        .Some(v) => match v {
+            .Str { value } => value.clone(),
+            _ => fail invalid("${prefix}: name must be a JSON string"),
+        },
+        .None => fail invalid("${prefix}: missing key 'name'"),
+    }
+    let label = "command index ${index} '${name}'"
+    match object_get(value, "schema") {
+        .Some(v) => match v {
+            .Str { value } => {
+                if value != COMMAND_SCHEMA {
+                    fail invalid("${label}: schema must be ${COMMAND_SCHEMA}")
+                }
+            },
+            _ => fail invalid("${label}: schema must be a JSON string"),
+        },
+        .None => {},
+    }
+    let actor_kind = "script".clone()
+    let actor_id = "batch".clone()
+    match object_get(value, "actor") {
+        .Some(actor) => {
+            check_actor_keys(actor) catch { e => { fail prefixed_error(label, e) } }
+            let kind = match object_get(actor, "kind") {
+                .Some(v) => match v {
+                    .Str { value } => value.clone(),
+                    _ => fail invalid("${label}: actor.kind must be a JSON string"),
+                },
+                .None => fail invalid("${label}: actor is missing key 'kind'"),
+            }
+            if !(kind == "human" || kind == "agent" || kind == "script") {
+                fail invalid("${label}: actor.kind must be human|agent|script")
+            }
+            let aid = match object_get(actor, "id") {
+                .Some(v) => match v {
+                    .Str { value } => value.clone(),
+                    _ => fail invalid("${label}: actor.id must be a JSON string"),
+                },
+                .None => fail invalid("${label}: actor is missing key 'id'"),
+            }
+            if !valid_name_token(aid) {
+                fail invalid("${label}: actor.id must be an ASCII token (letters, digits, _ - . #) of at most 64 characters")
+            }
+            actor_kind = kind
+            actor_id = aid
+        },
+        .None => {},
+    }
+    let mode = match object_get(value, "mode") {
+        .Some(v) => match v {
+            .Str { value } => value.clone(),
+            _ => fail invalid("${label}: mode must be a JSON string"),
+        },
+        .None => "commit".clone(),
+    }
+    if mode != "commit" {
+        fail invalid("${label}: mode must be commit")
+    }
+    let version = match object_get(value, "version") {
+        .Some(v) => match v {
+            .Number { .. } => value_i64(v, "version") catch { e => { fail prefixed_error(label, e) } },
+            _ => fail invalid("${label}: version must be an integer"),
+        },
+        .None => fail invalid("${label}: missing key 'version'"),
+    }
+    validate_envelope_command(name, version) catch { e => { fail prefixed_error(label, e) } }
+    let args_value: std.json.Value = match object_get(value, "args") {
+        .Some(v) => match v {
+            .Object { .. } => v.to_owned(),
+            _ => fail invalid("${label}: args must be a JSON object"),
+        },
+        .None => fail invalid("${label}: missing args"),
+    }
+    BatchCommand {
+        actor_kind,
+        actor_id,
+        mode,
+        name,
+        version,
+        args: args_value,
+    }
+}
+
+/// Parse and strictly validate a `scarpa.command.batch/1` document: unknown/
+/// duplicate keys refused, batch schema enforced, per-command schema/actor/
+/// mode/name/version/args validated as in `scarpa.command/1`, inner
+/// base_sha256 refused and batch-level base_sha256 optional.
+pub fn parse_command_batch(text: str) -> CommandBatch fails { std.json.Bad, PlanError } {
+    let root = std.json.Value.parse(text)?
+    match root {
+        .Object { keys, .. } => {
+            let seen = Set.new<str>()
+            let allowed = ["schema", "commands", "base_sha256"]
+            for i in 0..keys.len() {
+                let key = keys[i]
+                if !seen.insert(key.clone()) {
+                    fail invalid("duplicate key '${key}'")
+                }
+                let known = false
+                for a in allowed {
+                    if key == a { known = true }
+                }
+                if !known {
+                    fail invalid("unknown key '${key}'")
+                }
+            }
+            let required = ["schema", "commands"]
+            for req in required {
+                let found = false
+                for i in 0..keys.len() {
+                    if keys[i] == req { found = true }
+                }
+                if !found {
+                    if req == "commands" {
+                        fail invalid("missing commands")
+                    }
+                    fail invalid("missing key '${req}'")
+                }
+            }
+        },
+        _ => fail invalid("command batch must be a JSON object"),
+    }
+    let schema = match object_get(root, "schema") {
+        .Some(v) => value_str(v, "schema")?,
+        .None => fail invalid("missing key 'schema'"),
+    }
+    if schema != COMMAND_BATCH_SCHEMA {
+        fail invalid("schema must be ${COMMAND_BATCH_SCHEMA}")
+    }
+    let base_sha256: Option<str> = match object_get(root, "base_sha256") {
+        .Some(v) => match v {
+            .Str { value } => .Some(value.clone()),
+            _ => fail invalid("base_sha256 must be a string"),
+        },
+        .None => .None,
+    }
+    let commands: Vec<BatchCommand> = []
+    match object_get(root, "commands") {
+        .Some(v) => match v {
+            .List { items } => {
+                for i in 0..items.len() {
+                    commands.push(parse_batch_command(items[i], i)?)
+                }
+            },
+            _ => fail invalid("commands must be a JSON array"),
+        },
+        .None => fail invalid("missing commands"),
+    }
+    CommandBatch { schema, base_sha256, commands }
+}
+
+/// Pure batch executor: validates the optional batch base revision against the
+/// input `.scarpa` bytes, applies every command sequentially in memory (each
+/// validated; any failure aborts naming index + command), self-checks the
+/// candidate encoding (without writing), and returns candidate bytes plus the
+/// deterministic `scarpa.command.batch.result/1` JSON. Preview and commit run
+/// the same computation; only the CLI writes on commit.
+pub fn execute_batch(
+    plan: Plan,
+    input_bytes: [u8],
+    batch: CommandBatch,
+    effective_mode: str,
+) -> BatchExecution fails { PlanError } {
+    validate_plan(plan)?
+    if batch.schema != COMMAND_BATCH_SCHEMA {
+        fail invalid("schema must be ${COMMAND_BATCH_SCHEMA}")
+    }
+    if !(effective_mode == "preview" || effective_mode == "commit") {
+        fail invalid("mode must be preview|commit")
+    }
+    let before = sha256_hex(input_bytes)
+    match batch.base_sha256 {
+        .Some(expected) => {
+            if expected != before {
+                fail invalid("stale base revision")
+            }
+        },
+        .None => {},
+    }
+    let current = plan.clone()
+    let results: Vec<str> = []
+    let aggregate: Vec<str> = []
+    let seen_ids = Set.new<str>()
+    let count = batch.commands.len()
+    for idx in 0..count {
+        let cmd = batch.commands[idx].clone()
+        let label = "command index ${idx} '${cmd.name}'"
+        let outcome = dispatch_command(current, cmd.name, cmd.args) catch {
+            e => { fail prefixed_error(label, e) },
+        }
+        current = outcome.plan.clone()
+        for k in 0..outcome.affected_ids.len() {
+            let aid = outcome.affected_ids[k].clone()
+            if seen_ids.insert(aid.clone()) {
+                aggregate.push(aid)
+            }
+        }
+        let actor_json = "{\"kind\":${json_quote(cmd.actor_kind)},\"id\":${json_quote(cmd.actor_id)}}"
+        let name_json = json_quote(cmd.name)
+        let ids_json = json_string_array(outcome.affected_ids)
+        let item = "{\"ok\":true,\"name\":${name_json},\"version\":${cmd.version},\"actor\":${actor_json},\"result\":${outcome.result_json},\"affected_ids\":${ids_json}}"
+        results.push(item)
+    }
+    let bytes = encode_scmb_checked(current)?
+    let after = sha256_hex(bytes.view_of())
+    let register = register_line(current)
+    let results_json: str = "["
+    for i in 0..results.len() {
+        if i > 0 {
+            results_json.push(",")
+        }
+        results_json.push(results[i].clone())
+    }
+    results_json.push("]")
+    let schema_json = json_quote(COMMAND_BATCH_RESULT_SCHEMA)
+    let mode_json = json_quote(effective_mode)
+    let aggregate_json = json_string_array(aggregate)
+    let before_json = json_quote(before)
+    let after_json = json_quote(after)
+    let register_json = json_quote(register)
+    let out = "{\"schema\":${schema_json},\"ok\":true,\"mode\":${mode_json},\"results\":${results_json},\"affected_ids\":${aggregate_json},\"before_sha256\":${before_json},\"after_sha256\":${after_json},\"register\":${register_json}}\n"
+    BatchExecution {
+        plan: current,
+        bytes,
+        affected_ids: aggregate,
+        result_json: out,
     }
 }
 
