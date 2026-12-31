@@ -1,0 +1,17 @@
+﻿{
+  "schema": "scarpa.view.scenario/1",
+  "name": "office-plusx-strip-pick",
+  "frame_ms": 16,
+  "frame_budget": 40,
+  "steps": [
+    { "op": "tick", "frames": 2, "id": "s00-open", "observe": ["state"] },
+    { "op": "shot", "id": "s00-open" },
+    { "op": "event", "kind": "pointer_move", "x_px": 148, "y_px": 170, "id": "s01-move-strip" },
+    { "op": "tick", "frames": 2, "id": "s01-strip-tick", "observe": ["pick"] },
+    { "op": "event", "kind": "pointer_move", "x_px": 151, "y_px": 170, "id": "s02-move-just-right" },
+    { "op": "tick", "frames": 2, "id": "s02-just-right-tick", "observe": ["pick"] },
+    { "op": "event", "kind": "pointer_move", "x_px": 250, "y_px": 170, "id": "s03-move-middle" },
+    { "op": "tick", "frames": 2, "id": "s03-middle-tick", "observe": ["pick"] }
+  ]
+}
+
