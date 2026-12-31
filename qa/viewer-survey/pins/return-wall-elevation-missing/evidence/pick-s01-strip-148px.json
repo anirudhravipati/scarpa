@@ -1,0 +1,12 @@
+{
+  "schema": "scarpa.view.pick/1",
+  "x_px": 148,
+  "y_px": 114,
+  "window_x_px": 148,
+  "window_y_px": 170,
+  "hover_item": "wall-e-l4/s0/cut/a0+/section-layer/precast-concrete/2/2",
+  "hover_source": "gpu-async",
+  "gpu_item_index": 528,
+  "hover_agree": true,
+  "cpu": { "item_id": "wall-e-l4/s0/cut/a0+/section-layer/precast-concrete/2/2", "entity_id": "wall-e-l4", "face_group": "Cut", "material_id": "precast-concrete", "world_m": [38.000, 0.478, 16.111] }
+}
