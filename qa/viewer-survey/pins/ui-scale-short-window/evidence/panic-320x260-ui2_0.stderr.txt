@@ -1,0 +1,13 @@
+thread '<unnamed>' (19332) panicked at 
+C:\Users\ravip\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\wgpu-core-31.0.1\src\command\mod.rs:1414:18:
+wgpu error: Validation Error
+
+Caused by:
+  In CommandEncoder::finish, label = 'frame'
+    In a set_scissor_rect command
+      Scissor Rect { x: 0, y: 336, w: 320, h: 1 } is not contained in the render target (320, 260, 1)
+
+
+stack backtrace:
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+scarpa view: viewer backend panicked

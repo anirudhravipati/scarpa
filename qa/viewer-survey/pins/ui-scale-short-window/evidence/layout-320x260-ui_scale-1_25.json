@@ -1,0 +1,244 @@
+{
+  "schema": "scarpa.view.layout/1",
+  "viewport": {
+    "logical": [
+      320,
+      260
+    ],
+    "dpr": 1
+  },
+  "text_metrics": "fontdue 0.9.5 Segoe UI (segoeui.ttf 400 / seguisb.ttf 600 / segoeuib.ttf 700), per-glyph fallback: msyh.ttc Microsoft YaHei → seguisym.ttf Segoe UI Symbol → seguiemj.ttf Segoe UI Emoji (monochrome): measured advance widths and glyph ink boxes at capture DPR, converted to logical px (no kerning)",
+  "regions": [
+    {
+      "id": "top-strip",
+      "rect_px": [
+        0,
+        0,
+        320,
+        128
+      ],
+      "role": "chrome"
+    },
+    {
+      "id": "status-bar",
+      "rect_px": [
+        0,
+        204,
+        320,
+        56
+      ],
+      "role": "chrome"
+    },
+    {
+      "id": "legend",
+      "rect_px": [
+        0,
+        136,
+        320,
+        48
+      ],
+      "role": "chrome"
+    },
+    {
+      "id": "viewport",
+      "rect_px": [
+        0,
+        128,
+        320,
+        76
+      ],
+      "role": "content"
+    }
+  ],
+  "texts": [
+    {
+      "id": "top.line1[0]",
+      "text": "axonometric · ortho ·",
+      "rect_px": [
+        24.0,
+        13.0,
+        157.0,
+        14.0
+      ],
+      "font_px": 16.5,
+      "weight": 600,
+      "colour": "#1B222A",
+      "role": "title",
+      "glyph_missing": 0
+    },
+    {
+      "id": "top.line1[1]",
+      "text": "ordinary-house · design",
+      "rect_px": [
+        24.0,
+        35.0,
+        177.0,
+        17.0
+      ],
+      "font_px": 16.5,
+      "weight": 600,
+      "colour": "#1B222A",
+      "role": "title",
+      "glyph_missing": 0
+    },
+    {
+      "id": "top.line1[2]",
+      "text": "13be9e55ca69",
+      "rect_px": [
+        24.0,
+        57.0,
+        105.0,
+        14.0
+      ],
+      "font_px": 16.5,
+      "weight": 600,
+      "colour": "#1B222A",
+      "role": "title",
+      "glyph_missing": 0
+    },
+    {
+      "id": "top.register[0]",
+      "text": "nominal — not a surveyed building · a",
+      "rect_px": [
+        25.0,
+        83.0,
+        234.0,
+        15.0
+      ],
+      "font_px": 14,
+      "weight": 400,
+      "colour": "#4B5560",
+      "role": "body",
+      "glyph_missing": 0
+    },
+    {
+      "id": "top.register[1]",
+      "text": "view, not the issued drawing",
+      "rect_px": [
+        24.0,
+        102.0,
+        175.0,
+        15.0
+      ],
+      "font_px": 14,
+      "weight": 400,
+      "colour": "#4B5560",
+      "role": "body",
+      "glyph_missing": 0
+    },
+    {
+      "id": "status.units",
+      "text": "units: m",
+      "rect_px": [
+        24.0,
+        216.0,
+        49.0,
+        12.0
+      ],
+      "font_px": 14,
+      "weight": 400,
+      "colour": "#4B5560",
+      "role": "status",
+      "glyph_missing": 0
+    },
+    {
+      "id": "status.cursor",
+      "text": "cursor: not claimed",
+      "rect_px": [
+        105.0,
+        216.0,
+        117.0,
+        12.0
+      ],
+      "font_px": 14,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "status",
+      "glyph_missing": 0
+    },
+    {
+      "id": "status.selection",
+      "text": "selection: none",
+      "rect_px": [
+        24.0,
+        235.0,
+        93.0,
+        12.0
+      ],
+      "font_px": 14,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "status",
+      "glyph_missing": 0
+    },
+    {
+      "id": "legend.title",
+      "text": "Materials (9)",
+      "rect_px": [
+        9.0,
+        149.0,
+        92.0,
+        16.0
+      ],
+      "font_px": 16.5,
+      "weight": 600,
+      "colour": "#1B222A",
+      "role": "title",
+      "glyph_missing": 0
+    },
+    {
+      "id": "legend.toggle",
+      "text": "Hide (L)",
+      "rect_px": [
+        243.0,
+        153.0,
+        50.0,
+        15.0
+      ],
+      "font_px": 15,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "label",
+      "glyph_missing": 0
+    },
+    {
+      "id": "legend.more",
+      "text": "… 9 more not shown (9 materials)",
+      "rect_px": [
+        8.0,
+        188.0,
+        206.0,
+        14.0
+      ],
+      "font_px": 14,
+      "weight": 400,
+      "colour": "#4B5560",
+      "role": "label",
+      "glyph_missing": 0
+    }
+  ],
+  "swatches": [],
+  "focus": null,
+  "hit_targets": [
+    {
+      "id": "legend-toggle",
+      "rect_px": [
+        224,
+        144,
+        88,
+        32
+      ],
+      "role": "button",
+      "name": "Hide legend"
+    }
+  ],
+  "state": {
+    "hover_id": null,
+    "selected_count": 0,
+    "legend": "open",
+    "clip_active": false,
+    "phase": "ready"
+  },
+  "glyph_missing": 0,
+  "glyph_faces": "Segoe UI 400/600/700 → msyh.ttc Microsoft YaHei → seguisym.ttf Segoe UI Symbol → seguiemj.ttf Segoe UI Emoji (monochrome)"
+}
