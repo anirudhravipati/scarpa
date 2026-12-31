@@ -1,0 +1,139 @@
+{
+ "schema": "scarpa.mutation-run/1",
+ "base_commit": "2995c3072f7ce56421c4303a7bc6450071470b43",
+ "exe_build_sha256": "7f8c2e3b89d5919c8b64ed155b2de4df4ae16e9c2dfe84b3a93137f28c454736",
+ "rows": [
+  {
+   "id": "M01",
+   "name": "drop the status-line clip plane text emitted by the layout",
+   "file": "src/viewer_layout.blood",
+   "target": "P10-11 clip.plane text equality on S4-section-clip-house (design-eval.py:4133)",
+   "probe": "harness-literal: P10-11 literal on S4-section-clip-house at 1600x1000 (design-eval.py:4133, clip_plane)",
+   "red": true,
+   "ms_build": 10856,
+   "ms_probe": 5248,
+   "evidence_line": "P10-11 (design-eval.py:4133): clip.plane text '' != 'clip: x = 6.000 m, keep negative'"
+  },
+  {
+   "id": "M02",
+   "name": "world coordinates printed at 2 decimals instead of 3 (status.cursor / clip.plane text)",
+   "file": "src/viewer_json.blood",
+   "target": "P10-05 / P10-08 status.cursor 3 dp == CPU pick world_m on S5-hover-office (design-eval.py:3337-3339, 3917-3921)",
+   "probe": "harness-literal: P10-05/P10-08 literal on S5-hover-office at 1600x1000 (design-eval.py:3337,3917, cursor_3dp)",
+   "red": true,
+   "ms_build": 4932,
+   "ms_probe": 5000,
+   "evidence_line": "P10-05 (design-eval.py:3337-3339): status.cursor 'cursor: 36.45, 0.00, 23.42 m' does not match the pick world_m [36.45, 0.0, 23.42] at 3 dp"
+  },
+  {
+   "id": "M03",
+   "name": "pitch clamp widened from +/-89 deg to +/-90 deg",
+   "file": "src/viewer_camera.blood",
+   "target": "P10-15 focused scenario orbit-drag: expect camera.pitch_deg 89.0 at o11-pitch-clamped",
+   "probe": "scenario: orbit-drag exit code",
+   "red": true,
+   "ms_build": 3547,
+   "ms_probe": 6901,
+   "evidence_line": "scarpa view for examples/office-archetype.scarpa.json: script step 10 (o11-pitch-clamped): camera.pitch_deg expected 89 got 90"
+  },
+  {
+   "id": "M04",
+   "name": "wheel zoom step 0.9 per notch changed to 0.8",
+   "file": "src/viewer_camera.blood",
+   "target": "P10-15 focused scenario zoom-at-cursor: expect ortho_height_m 52.495627 at z03-zoomed-in",
+   "probe": "scenario: zoom-at-cursor exit code",
+   "red": true,
+   "ms_build": 3596,
+   "ms_probe": 6938,
+   "evidence_line": "scarpa view for examples/office-archetype.scarpa.json: script step 2 (z03-zoomed-in): camera.target_m[0] expected 22.983693 got 26.54805"
+  },
+  {
+   "id": "M05",
+   "name": "default window width changed from 1600 to 1400 (default_size_w)",
+   "file": "src/viewer.blood",
+   "target": "P10-16 window smoke / golden captures, which all pass an explicit --size",
+   "probe": "golden: S1-idle-ortho-office at 1600x1000 vs S1-idle-ortho-office.png (P10-09 budget 0.10% tol 2)",
+   "red": false,
+   "ms_build": 2755,
+   "ms_probe": 4857,
+   "evidence_line": "SURVIVED: every check captures with an explicit --size (640x400 window smoke, 1600x1000 goldens, 640x400 scripted runs), so the default window size is never exercised by any artefact. [golden diff changed 0 of 1600000 px (0.0000 %) within the 0.10 % budget at tol 2]"
+  },
+  {
+   "id": "M06",
+   "name": "legend overflow row \"legend.more\" placed 40 px below the legend panel",
+   "file": "src/viewer_layout.blood",
+   "target": "P10-01 layout predicate on S8-legend-open-many-materials: text legend.more outside region legend",
+   "probe": "layout: S8-legend-open-many-materials 640x400 viewer_layout_problems",
+   "red": true,
+   "ms_build": 3971,
+   "ms_probe": 4743,
+   "evidence_line": "text legend.more outside region legend"
+  },
+  {
+   "id": "M07",
+   "name": "golden budget loosened 10x (0.10 % -> 1.0 %) in a temp copy of the committed report",
+   "file": "docs/design-eval/phase10/report.json (temp copy only)",
+   "target": "scripts/eval-report-compare.py: check fields are compared literally",
+   "probe": "comparator: eval-report-compare.py committed copy vs copy with P10-09.tolerance 0.10 -> 1.0; P10-09.expected 0.10 -> 1.0",
+   "red": true,
+   "ms_build": 0,
+   "ms_probe": 363,
+   "evidence_line": "P10-09             DIFF         /checks[53]/expected: A=\"stable manifest/layout/picks byte-identical across runs; PNG byte-identical on the recorded adapter; goldens within 0.10 % budget; 1 deg control exceeds it\"  B=\"stable manifest/layout/picks byte-identica"
+  },
+  {
+   "id": "M08",
+   "name": "async hover pick resolves to nothing (face_pick always returns None)",
+   "file": "src/viewer_window.blood",
+   "target": "P10-15 focused scenario hover-pick: expect hover_item at h03-resolved",
+   "probe": "scenario: hover-pick exit code",
+   "red": true,
+   "ms_build": 4089,
+   "ms_probe": 7994,
+   "evidence_line": "scarpa view for examples/office-archetype.scarpa.json: script step 2 (h03-resolved): hover_item expected wall-s-l4/s1/cut/a0+/section-layer/precast-concrete/0/0 got null"
+  },
+  {
+   "id": "M09",
+   "name": "picker hard-codes face 0 (scene.faces[idx * 0]) instead of the picked face",
+   "file": "src/viewer_window.blood",
+   "target": "P10-15 focused scenarios hover-pick / click-select: expect hover_item and selected",
+   "probe": "scenario: hover-pick exit code",
+   "red": true,
+   "ms_build": 4751,
+   "ms_probe": 8060,
+   "evidence_line": "scarpa view for examples/office-archetype.scarpa.json: script step 2 (h03-resolved): hover_item expected wall-s-l4/s1/cut/a0+/section-layer/precast-concrete/0/0 got slab-ground/s0/cut/a0+/section-layer/concrete/0/0"
+  },
+  {
+   "id": "M10",
+   "name": "register line drops the \"a view, not the issued drawing\" half",
+   "file": "src/viewer_layout.blood",
+   "target": "P10-15 s01 layout register line / P10-08 register clause (design-eval.py:2155, 3897)",
+   "probe": "harness-literal: P10-15/P10-08 literal on S1-idle-ortho-office at 640x400 (design-eval.py:2155,3897, register_line)",
+   "red": true,
+   "ms_build": 4466,
+   "ms_probe": 4883,
+   "evidence_line": "P10-15 (design-eval.py:2155): no layout text contains 'a view, not the issued drawing' (top.register texts: ['nominal \u2014 not a surveyed building'])"
+  },
+  {
+   "id": "M11",
+   "name": "BeyondCut clip fade dropped (fade_colour returns the full-strength colour)",
+   "file": "src/scene.blood",
+   "target": "P10-09 golden compare of S4-section-clip-house (0.10 % budget at tol 2, legend overlay excluded)",
+   "probe": "golden: S4-section-clip-house at 1600x1000 vs S4-section-clip-house.png (P10-09 budget 0.10% tol 2)",
+   "red": true,
+   "ms_build": 4211,
+   "ms_probe": 4828,
+   "evidence_line": "golden diff changed 31262 of 1600000 px (1.9539 %) > 0.10 % budget at tol 2"
+  },
+  {
+   "id": "M12",
+   "name": "material palette hash changed (FNV offset basis 2166136261 -> 2166136262)",
+   "file": "src/scene.blood",
+   "target": "P10-09 golden compare of S1-idle-ortho-office (0.10 % budget at tol 2, legend overlay excluded)",
+   "probe": "golden: S1-idle-ortho-office at 1600x1000 vs S1-idle-ortho-office.png (P10-09 budget 0.10% tol 2)",
+   "red": true,
+   "ms_build": 4109,
+   "ms_probe": 5199,
+   "evidence_line": "golden diff changed 744473 of 1600000 px (46.5296 %) > 0.10 % budget at tol 2"
+  }
+ ]
+}
