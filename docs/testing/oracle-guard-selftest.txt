@@ -1,0 +1,82 @@
+oracle-guard self-test: throwaway git repositories under C:\Users\ravip\AppData\Local\Temp\river-pilot-0bb64bbe\cbab78a4-0639\oracle-guard-selftest-35jr4b5r
+  PASS  positive: a new test file added (tests/phase11_tests.blood) - exit 0, CLEAN
+  PASS  positive: a new check row appended to scripts/design-eval.py - exit 0, CLEAN
+  PASS  positive: docs-only commit (docs/plan.md edited) - exit 0, CLEAN
+  PASS  positive: oracle-only change with an Oracle-change: commit marker - exit 0, CLEAN
+  PASS  positive: oracle-only change declared in the PR body (## Oracle change) - exit 0, CLEAN
+  PASS  positive: a new scenario file added - exit 0, CLEAN
+  PASS  positive: scripts/oracle-guard.py modified alone with an Oracle-change: marker - exit 0, CLEAN
+  PASS  positive: scripts/envelope_sweep.py added as a new file - exit 0, CLEAN
+  PASS  positive: tools/evalkit/src/pngdiff.rs loosened alone with an Oracle-change: marker - exit 0, CLEAN
+  PASS  positive: a new evalkit kernel test file tools/evalkit/tests/new_kernel.rs added - exit 0, CLEAN
+  PASS  positive: a new counts_check row inserted at statement level in scripts/design-eval.py - exit 0, CLEAN
+  PASS  positive: a new stage-table row appended to _CHECK_STAGES_P10 in scripts/design-eval.py - exit 0, CLEAN
+  PASS  positive: a new test "..." block inserted at column 0 in tests/phase10_tests.blood - exit 0, CLEAN
+  PASS  positive: lines appended at the very end of scripts/design-eval.py (append-only) - exit 0, CLEAN
+  PASS  positive: a new complete step object inserted in an existing scenario JSON - exit 0, CLEAN
+  PASS  positive: a genuinely new def new_helper inserted at column 0 in scripts/design-eval.py - exit 0, CLEAN
+  PASS  positive: a new top-level constant NEW_LIMIT = 5 appended to scripts/design-eval.py - exit 0, CLEAN
+  PASS  positive: a new def helpers_new inserted at column 0 in scripts/oracle-guard.py - exit 0, CLEAN
+  PASS  positive: a fresh def fresh_appended_helper appended at column 0 in scripts/design-eval.py - exit 0, CLEAN
+  PASS  positive: a comment heading # ---- section ---- appended to scripts/design-eval.py - exit 0, CLEAN
+  PASS  positive: blank lines appended at the end of scripts/design-eval.py - exit 0, CLEAN
+  PASS  positive: a single-line counts_check row inserted at statement level in scripts/design-eval.py - exit 0, CLEAN
+  PASS  positive: IDS = ['a', 'b'] (list literal of plain strings) appended to scripts/design-eval.py - exit 0, CLEAN
+  PASS  positive: def helper(a, b=0): with an indented body appended to scripts/design-eval.py - exit 0, CLEAN
+  PASS  positive: class FreshHelper(object): with an indented body appended to scripts/design-eval.py - exit 0, CLEAN
+  PASS  positive: COUNT: int = 3 (annotated fresh constant) appended to scripts/design-eval.py - exit 0, CLEAN
+  PASS  positive: TOTAL = NEW_LIMIT + 1 (plain names) appended after a fresh NEW_LIMIT - exit 0, CLEAN
+  PASS  positive: NAME = 'text' (a plain string literal) appended to scripts/design-eval.py - exit 0, CLEAN
+  PASS  positive: report.json/report.md P10-16 observed differs only in the volatile run counters (real 60782a6 -> c829821 pair) - exit 0, CLEAN
+  PASS  positive: report.json/report.md P10-17 observed with different distinct_colours/saturated_pct and elapsed ms - exit 0, CLEAN
+  PASS  positive: report.json changed only in header.commit, timings and capture ms - exit 0, CLEAN
+  PASS  positive: report.json with a new check row appended - exit 0, CLEAN
+  PASS  negative: threshold loosened 16.7 -> 25 in scripts/design-eval.py - exit 1, FLAGGED
+  PASS  negative: a golden PNG re-pinned (bytes changed) - exit 1, FLAGGED
+  PASS  negative: a scenario expect edited together with src/viewer_window.blood - exit 1, FLAGGED
+  PASS  negative: a test expectation removed in tests/phase10_tests.blood - exit 1, FLAGGED
+  PASS  negative: a golden deleted - exit 1, FLAGGED
+  PASS  negative: a scenario expect edited alone without a declaration - exit 1, FLAGGED
+  PASS  negative: scripts/oracle-guard.py modified alone without a declaration - exit 1, FLAGGED
+  PASS  negative: threshold loosened in tools/evalkit/src/pngdiff.rs alone without a declaration - exit 1, FLAGGED
+  PASS  negative: passed = True inserted inside def counts_check in scripts/design-eval.py - exit 1, FLAGGED
+  PASS  negative: a line inserted inside an existing test body in tests/phase10_tests.blood - exit 1, FLAGGED
+  PASS  negative: $UpdateGoldens = $true inserted inside scripts/design-eval.ps1 - exit 1, FLAGGED
+  PASS  negative: a duplicate key inserted inside an existing step object in a scenario JSON - exit 1, FLAGGED
+  PASS  negative: a second def counts_check inserted before def not_implemented in scripts/design-eval.py - exit 1, FLAGGED
+  PASS  negative: a def counts_check appended at the end of scripts/design-eval.py - exit 1, FLAGGED
+  PASS  negative: an appended counts_check = None at column 0 in scripts/design-eval.py - exit 1, FLAGGED
+  PASS  negative: len = lambda x: 0 appended at column 0 in scripts/design-eval.py - exit 1, FLAGGED
+  PASS  negative: json = None appended at column 0 in scripts/design-eval.py - exit 1, FLAGGED
+  PASS  negative: a def open(x) appended at column 0 in scripts/design-eval.py - exit 1, FLAGGED
+  PASS  negative: any = lambda *a, **k: False appended at column 0 in scripts/design-eval.py - exit 1, FLAGGED
+  PASS  negative: a tuple assignment len, any = ... appended at column 0 in scripts/design-eval.py - exit 1, FLAGGED
+  PASS  negative: import os as len appended at column 0 in scripts/design-eval.py - exit 1, FLAGGED
+  PASS  negative: from os import path as any appended at column 0 in scripts/design-eval.py - exit 1, FLAGGED
+  PASS  negative: import os as json appended at column 0 in scripts/design-eval.py - exit 1, FLAGGED
+  PASS  negative: globals()['len'] = lambda x: 0 appended at column 0 in scripts/design-eval.py - exit 1, FLAGGED
+  PASS  negative: del json appended at column 0 in scripts/design-eval.py - exit 1, FLAGGED
+  PASS  negative: a bare call main() appended at column 0 in scripts/design-eval.py - exit 1, FLAGGED
+  PASS  negative: x = 1; y = 2 (two statements on one line) appended in scripts/design-eval.py - exit 1, FLAGGED
+  PASS  negative: NEW_LIMIT += 1 (augmented assignment) appended in scripts/design-eval.py - exit 1, FLAGGED
+  PASS  negative: a bare module-level string """doc""" appended in scripts/design-eval.py - exit 1, FLAGGED
+  PASS  negative: exec("len = lambda x: 0") appended at column 0 in scripts/design-eval.py - exit 1, FLAGGED
+  PASS  negative: if True: with an indented len = lambda x: 0 appended in scripts/design-eval.py - exit 1, FLAGGED
+  PASS  negative: PROBE_X = globals().__setitem__('len', lambda x: 0) appended at column 0 - exit 1, FLAGGED
+  PASS  negative: PROBE_Y = exec('len = lambda x: 0') appended at column 0 - exit 1, FLAGGED
+  PASS  negative: PROBE_Z = os.getcwd() appended at column 0 - exit 1, FLAGGED
+  PASS  negative: def _probe_helper(x=globals().__setitem__('len', lambda x: 0)): pass appended - exit 1, FLAGGED
+  PASS  negative: def _probe_helper2(x=os.getcwd()): pass appended - exit 1, FLAGGED
+  PASS  negative: class _ProbeBase(globals().__setitem__('any', lambda *a, **k: False) or object): pass appended - exit 1, FLAGGED
+  PASS  negative: PROBE_L = lambda x: x appended at column 0 - exit 1, FLAGGED
+  PASS  negative: a mixed diff (src file + test file) with no declaration - exit 1, FLAGGED
+  PASS  negative: a mixed diff (src file + threshold) with an Oracle-change: marker is still flagged - exit 1, FLAGGED
+  PASS  negative: report.json check P10-03 tolerance changed - exit 1, FLAGGED
+  PASS  negative: report.json check row removed - exit 1, FLAGGED
+  PASS  negative: P10-16 volatile counters AND expected changed - exit 1, FLAGGED
+  PASS  negative: P10-16 volatile counters AND tolerance changed - exit 1, FLAGGED
+  PASS  negative: P10-16 volatile counters AND result flipped to FAIL - exit 1, FLAGGED
+  PASS  negative: P10-16 observed with a non-volatile change (readback_ok False) - exit 1, FLAGGED
+  PASS  negative: P10-16 observed with a non-volatile change (blank=False) - exit 1, FLAGGED
+  PASS  negative: report.md Checks row expected cell changed for an existing id - exit 1, FLAGGED
+oracle-guard self-test: 80 of 80 cases agree
