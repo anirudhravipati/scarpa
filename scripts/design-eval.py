@@ -1919,6 +1919,218 @@ def window_png_problems(path, sidecar, summary, Image):
     return probs, stats
 
 
+# ------------------------------------- initial window fit (P10-19) ----
+# RQ-037 / RQ-142, viewer survey pin 1 (`qa/viewer-survey`
+# `default-window-exceeds-screen`, brief 0b2b204b): the default viewer window used
+# to open 2000x1250 client pixels (outer 2018x1297 at (160, 160)) on a 1920x1080
+# display at 125 % scaling — 258 px past the right edge and 437 px past the bottom
+# of the 1920x1020 work area, the legend cut and the status bar below the screen.
+# docs/phase10-window-contract.md §2 "Initial window fit": in window mode the
+# opened window lies fully inside the monitor's usable work area on any DPI, never
+# below the 320x200 logical minimum, centred when there is slack. The real-window
+# smoke runs twice — with `--size 640x400` (the requested size fits) and with NO
+# `--size` (the documented 1600x1000 default, the pin 1 case) — and the pure
+# `window_fit_problems(host)` predicate reads the host JSON the host reports
+# (never a screenshot).
+
+WINDOW_FIT_CACHE = {}
+
+
+def window_fit_problems(host):
+    """Problems of one real-window smoke `host` object's initial window fit
+    (docs/phase10-window-contract.md §2, "Initial window fit"): the window the
+    viewer opened must lie fully inside the monitor's usable work area on any
+    DPI, never below the 320x200 logical minimum, keep its surface exactly
+    logical x dpr physical px, be centred in the work area (pinned to its
+    origin when it fills or overhangs it) and be flagged `fit_clamped` exactly
+    when the display forced a different inner size. Pure over the host dict
+    (the positive controls feed it the pre-fix numbers and an uncentred
+    window). Returns a list of problem strings."""
+    probs = []
+    if not isinstance(host, dict):
+        return ['host is not an object: %r' % (host,)]
+    req = host.get('requested_logical')
+    frame = host.get('frame_px')
+    work = host.get('work_area_px')
+    outer = host.get('window_outer_px')
+    size = host.get('size_px')
+    scale = host.get('dpi_scale')
+    clamped = host.get('fit_clamped')
+    for name, v, n in (('requested_logical', req, 2), ('frame_px', frame, 2), ('size_px', size, 2),
+                       ('work_area_px', work, 4), ('window_outer_px', outer, 4)):
+        if not (isinstance(v, list) and len(v) == n and all(isinstance(x, int) for x in v)):
+            probs.append('host %s missing or not %d ints: %r' % (name, n, v))
+    if not isinstance(scale, (int, float)) or scale <= 0:
+        probs.append('host dpi_scale %r' % (scale,))
+    if not isinstance(clamped, bool):
+        probs.append('host fit_clamped %r is not a boolean' % (clamped,))
+    if probs:
+        return probs
+    dpr = 2 if scale >= 1.5 else 1
+    ox, oy, ow, oh = outer
+    wx, wy, ww, wh = work
+    fw, fh = frame
+    sw, sh = size
+    # surface + frame == the outer rectangle the person sees
+    if [sw + fw, sh + fh] != [ow, oh]:
+        probs.append('size_px %r + frame_px %r != window_outer_px size %r' % (size, frame, [ow, oh]))
+    # the whole outer rectangle lies inside the work area
+    if ox < wx or oy < wy or ox + ow > wx + ww or oy + oh > wy + wh:
+        probs.append('window_outer_px %r is not inside work_area_px %r' % (outer, work))
+    # never below the 320x200 logical minimum; on the integer dpr render grid
+    if sw < 320 * dpr or sh < 200 * dpr:
+        probs.append('size_px %r is below the 320x200 logical minimum at dpr %d' % (size, dpr))
+    if sw % dpr or sh % dpr:
+        probs.append('size_px %r is not a multiple of dpr %d' % (size, dpr))
+    # the fit law: wanted physical size (logical x scale on the dpr grid), the
+    # work area less the frame as the ceiling, the floor at 320x200 logical x dpr
+    want = [int(round(req[0] * scale)), int(round(req[1] * scale))]
+    want_snapped = [want[0] - want[0] % dpr, want[1] - want[1] % dpr]
+    ceiling = [((ww - fw) // dpr) * dpr, ((wh - fh) // dpr) * dpr]
+    expect = [min(max(want_snapped[0], 320 * dpr), max(ceiling[0], 320 * dpr)),
+              min(max(want_snapped[1], 200 * dpr), max(ceiling[1], 200 * dpr))]
+    if [sw, sh] != expect:
+        probs.append('size_px %r is not the fit %r (requested %r x scale %r -> %r, work %r less frame %r)'
+                     % (size, expect, req, scale, want_snapped, work, frame))
+    if clamped != ([sw, sh] != want_snapped):
+        probs.append('fit_clamped %r disagrees with size_px %r vs wanted %r' % (clamped, size, want_snapped))
+    # a clamped fit is tight to the work area (within the dpr grid remainder),
+    # or at the floor when the floor itself raised the size
+    if clamped and not (ww - ow < dpr or wh - oh < dpr or [sw, sh] == [320 * dpr, 200 * dpr]):
+        probs.append('fit_clamped but the outer rectangle %r is not tight to the work area %r' % (outer, work))
+    # placement: centred in the work area when there is slack on an axis (within
+    # 1 px of integer division), pinned to its origin when it fills or overhangs it
+    for axis, (o, w0, wl, ol) in (('x', (ox, wx, ww, ow)), ('y', (oy, wy, wh, oh))):
+        if wl - ol > 0:
+            if abs(o - (w0 + (wl - ol) // 2)) > 1:
+                probs.append('window_outer_px %r is not centred on the %s axis of work_area_px %r' % (outer, axis, work))
+        elif o != w0:
+            probs.append('window_outer_px %r is not pinned to the work-area origin on the %s axis' % (outer, axis))
+    return probs
+
+
+def viewer_window_fit_run(exe, out):
+    """P10-19: the real-window smoke run twice — with `--size 640x400` (the requested
+    size fits its work area, clamped false) and with NO `--size` (the documented
+    1600x1000 default: the survey pin 1 default-window case). Each run's host JSON
+    goes through `window_fit_problems`; two positive controls (the pre-fix numbers
+    and an uncentred window) must be flagged by the same predicate. Cached per
+    (exe, out) so the counts_check row's observed and passed arguments share one run.
+    Returns a record with the per-run argv/exit/summary/sidecar/png_stats and
+    `problems`."""
+    key = (exe, out)
+    if key in WINDOW_FIT_CACHE:
+        return WINDOW_FIT_CACHE[key]
+    base = os.path.join(out, 'viewer', 'window-fit')
+    shutil.rmtree(base, ignore_errors=True)
+    os.makedirs(base, exist_ok=True)
+    frames = 8
+    info = {'runs': {}, 'problems': []}
+    probs = info['problems']
+    for tag, size_args, want_logical in (('sized', ['--size', '640x400'], [640, 400]),
+                                         ('default', [], [1600, 1000])):
+        png = os.path.join(base, 'ordinary-house.%s.png' % tag)
+        argv = [exe, 'view', 'examples/ordinary-house.scarpa', '--window-smoke', str(frames),
+                '--capture-png', png] + size_args
+        proc, ms = run(argv, timeout=300)
+        stdout = proc.stdout.decode('utf-8', 'replace')
+        stderr = proc.stderr.decode('utf-8', 'replace')
+        rec = {'argv': argv, 'exit': proc.returncode, 'ms': ms, 'stderr': stderr[-800:],
+               'stdout': stdout[-2000:], 'png': png}
+        info['runs'][tag] = rec
+        if proc.returncode != 0:
+            probs.append('%s: exit %d: %s' % (tag, proc.returncode, (stderr or stdout)[-300:]))
+        if stderr.strip():
+            probs.append('%s: stderr not empty: %r' % (tag, stderr[-300:]))
+        lines = [ln for ln in stdout.splitlines() if ln.strip()]
+        summary = None
+        if len(lines) != 1:
+            probs.append('%s: stdout is not one JSON summary line (%d non-empty line(s))' % (tag, len(lines)))
+        if lines:
+            try:
+                summary = json.loads(lines[-1])
+            except Exception as exc:  # noqa: BLE001
+                probs.append('%s: summary line is not JSON: %s' % (tag, exc))
+        rec['summary'] = summary
+        host = (summary or {}).get('host') or {}
+        if summary is not None:
+            if summary.get('schema') != 'scarpa.view.window-smoke/1':
+                probs.append('%s: summary schema %r' % (tag, summary.get('schema')))
+            if summary.get('exit') != 0 or summary.get('shot') is not True:
+                probs.append('%s: summary exit/shot %r/%r' % (tag, summary.get('exit'), summary.get('shot')))
+            if (summary.get('interaction') or {}).get('ok') is not True:
+                probs.append('%s: interaction not ok: %r' % (tag, (summary.get('interaction') or {}).get('ok')))
+            if host.get('mode') != 'window' or host.get('created') is not True:
+                probs.append('%s: host mode/created %r/%r %r' % (tag, host.get('mode'), host.get('created'), host.get('create_error')))
+            if host.get('requested_logical') != want_logical:
+                probs.append('%s: requested_logical %r != %r' % (tag, host.get('requested_logical'), want_logical))
+            for m in window_fit_problems(host):
+                probs.append('%s: %s' % (tag, m))
+        sidecar_path = png + '.shot.json'
+        sidecar = None
+        if not os.path.exists(sidecar_path):
+            probs.append('%s: shot sidecar missing: %s' % (tag, sidecar_path))
+        else:
+            try:
+                sidecar = json.load(open(sidecar_path, encoding='utf-8'))
+            except Exception as exc:  # noqa: BLE001
+                probs.append('%s: shot sidecar is not JSON: %s' % (tag, exc))
+        rec['sidecar'] = sidecar
+        if sidecar is not None and summary is not None:
+            if sidecar.get('kind') != 'presented' or sidecar.get('presented') is not True:
+                probs.append('%s: sidecar kind/presented %r/%r' % (tag, sidecar.get('kind'), sidecar.get('presented')))
+            Image = pillow()
+            png_probs, stats = window_png_problems(png, sidecar, summary, Image)
+            rec['png_stats'] = stats
+            for m in png_probs:
+                probs.append('%s: %s' % (tag, m))
+    # positive controls for the fit predicate through the same code: the pre-fix
+    # observation (2000x1250 client at 125 % -> outer 2018x1297 at the OS cascade
+    # position (160, 160) on a 1920x1020 work area, frame 18x47, no fit) and a
+    # window that fits but is not centred must both be flagged.
+    prefix_host = {'size_px': [2000, 1250], 'dpi_scale': 1.25, 'requested_logical': [1600, 1000],
+                   'frame_px': [18, 47], 'work_area_px': [0, 0, 1920, 1020],
+                   'window_outer_px': [160, 160, 2018, 1297], 'fit_clamped': False}
+    prefix_probs = window_fit_problems(prefix_host)
+    info['control_fit_prefix_flagged'] = len(prefix_probs) > 0
+    info['control_fit_prefix_problems'] = prefix_probs
+    if not info['control_fit_prefix_flagged']:
+        probs.append('positive control: the pre-fix window (outer 2018x1297 at (160, 160) on a 1920x1020 work area) was not flagged (%r)' % prefix_probs)
+    uncentred_host = {'size_px': [800, 500], 'dpi_scale': 1.25, 'requested_logical': [640, 400],
+                      'frame_px': [18, 47], 'work_area_px': [0, 0, 1920, 1020],
+                      'window_outer_px': [0, 0, 818, 547], 'fit_clamped': False}
+    uncentred_probs = window_fit_problems(uncentred_host)
+    info['control_fit_uncentred_flagged'] = len(uncentred_probs) > 0
+    info['control_fit_uncentred_problems'] = uncentred_probs
+    if not info['control_fit_uncentred_flagged']:
+        probs.append('positive control: an uncentred window was not flagged (%r)' % uncentred_probs)
+    WINDOW_FIT_CACHE[key] = info
+    return info
+
+
+def viewer_window_fit_observed(exe, out):
+    info = viewer_window_fit_run(exe, out)
+    sized = (info['runs'].get('sized') or {}).get('summary') or {}
+    default = (info['runs'].get('default') or {}).get('summary') or {}
+    sh = sized.get('host') or {}
+    dh = default.get('host') or {}
+    return ('sized exit %r size %r outer %r work %r frame %r requested %r clamped %r png %r; '
+            'default (no --size) exit %r size %r outer %r work %r frame %r requested %r clamped %r png %r; '
+            'controls pre-fix=%r uncentred=%r; problems %s' % (
+                (info['runs'].get('sized') or {}).get('exit'), sh.get('size_px'), sh.get('window_outer_px'),
+                sh.get('work_area_px'), sh.get('frame_px'), sh.get('requested_logical'), sh.get('fit_clamped'),
+                (info['runs'].get('sized') or {}).get('png_stats'),
+                (info['runs'].get('default') or {}).get('exit'), dh.get('size_px'), dh.get('window_outer_px'),
+                dh.get('work_area_px'), dh.get('frame_px'), dh.get('requested_logical'), dh.get('fit_clamped'),
+                (info['runs'].get('default') or {}).get('png_stats'),
+                info.get('control_fit_prefix_flagged'), info.get('control_fit_uncentred_flagged'),
+                info['problems'][:4]))
+
+
+def viewer_window_fit_passed(exe, out):
+    return not viewer_window_fit_run(exe, out)['problems']
+
+
 def viewer_window_smoke_job(exe, out):
     """P10-16: the real-window E2E smoke on this desktop. Returns a record
     with the captured stdout/stderr, the parsed summary line, the shot
@@ -3133,6 +3345,11 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
                          window_info['problems'][:4]),
                      'exit 0; host created + presented_copy + frames_presented >= N + readback_ok; sidecar kind presented / presented true / app build hash / RFC 3339; PNG == sidecar rect == host size, non-blank, model drawn; blank, chrome-only and truncated controls flagged',
                      'exact', not window_info['problems'], 'metrics/viewer.json:window_smoke')
+        counts_check(checks, 'P10-19',
+                     'P10-19 initial window fit (RQ-037, RQ-142 — viewer survey pin 1): the window `scarpa view` opens in window mode lies fully inside the display\'s usable work area (the monitor bounds less the taskbar) on any DPI. The real-window smoke runs twice — with `--size 640x400` (the requested size fits: fit_clamped false) and with NO `--size` (the documented 1600x1000 default: on a 1920x1080 display at 125 % it used to open 2000x1250 client px, outer 2018x1297 at (160, 160) with the legend cut and the status bar below the 1920x1020 work area) — and the pure `window_fit_problems(host)` predicate reads the host JSON: the outer rectangle (window_outer_px) lies inside work_area_px, size_px + frame_px == the outer size, the inner size is never below the 320x200 logical minimum (x dpr), sits on the integer dpr render grid, is the fit of requested_logical x dpi_scale on the dpr grid clamped to the work area less the frame and floored at the minimum, fit_clamped is true exactly when the display forced a different inner size, and the window is centred in the work area (pinned to its origin when it fills or overhangs it); the default run requests 1600x1000; the PNG of each run decodes, is non-blank and draws the model; positive controls: the pre-fix numbers (outer 2018x1297 at (160, 160) on a 1920x1020 work area) and an uncentred window are flagged by the same predicate',
+                     viewer_window_fit_observed(exe, out),
+                     'exit 0 on both runs; host created, interaction ok; sized: requested 640x400, outer inside the work area, clamped false; default (no --size): requested 1600x1000, outer inside the work area, clamped true when the display cannot hold 1600x1000 x scale; PNG non-blank, model drawn; fit controls (pre-fix, uncentred) flagged',
+                     'exact', viewer_window_fit_passed(exe, out), 'viewer/window-fit: host JSON + PNGs')
 
     # -------------------------------------------- zoom-in limit (P10-17) ------
     # Runs inline (one scripted scenario + one manifest capture, a few
@@ -5116,6 +5333,7 @@ _CHECK_STAGES_P10 = [
     ('P10-CLI', ['viewer', 'viewer-cli']),
     ('P10-15', ['viewer', 'viewer-scripted']),
     ('P10-16', ['viewer', 'viewer-window']),
+    ('P10-19', ['viewer', 'viewer-window']),
     ('P10-17', ['viewer', 'viewer-zoom-bound']),
     ('P10-01', ['viewer', 'viewer-captures', 'viewer-analysis']),
     ('P10-02', ['viewer', 'viewer-captures', 'viewer-analysis']),

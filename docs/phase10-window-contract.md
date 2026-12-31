@@ -97,13 +97,60 @@ scarpa view --adapter-probe                                            (unchange
   requires `--out DIR`; `--out` without `--script` is a usage error; `--script` together
   with `--window` is a usage error.
 - `--size WxH` (within 320x200 .. 4096x2560) is the logical window size: in window mode
-  the initial inner size of the window (1600x1000 default); in scripted mode the window
-  whose events the script drives. `--dpr 1|2` is the device pixel ratio in scripted mode
+  the initial inner size **requested** of the window (1600x1000 default), fitted to the
+  display as stated in "Initial window fit" below; in scripted mode the window
+  whose events the script drives (never fitted). `--dpr 1|2` is the device pixel ratio in scripted mode
   (default 1). In window mode `--dpr` is **ignored**: the OS scale factor decides
   (`>= 1.5 -> 2` else `1`, read from the window once it exists; the sidecar records the
   true `dpi_scale`).
   `--adapter` selects the DX12 adapter (`auto` prefers a hardware GPU, `cpu` is WARP —
   the scripted smoke runs on `cpu` so it is deterministic on any DX12 host).
+
+**Initial window fit (added 2026-12-30, RQ-037 / RQ-142 — the fix for survey pin 1,
+`qa/viewer-survey` `default-window-exceeds-screen`).** In window mode the window the
+viewer opens is always fully inside the display's usable work area (the monitor's bounds
+less the taskbar and other reserved strips) on any DPI. The rules, in order:
+
+1. The wanted physical inner size is the requested logical size × the OS scale factor
+   (`1600x1000` → `2000x1250` px at 125 %), snapped down to a multiple of the integer dpr
+   the renderer paints at (`>= 1.5 -> 2` else `1`), so the swapchain stays exactly
+   `logical × dpr` px on every frame.
+2. The ceiling is the work area less the window's frame (outer minus inner, measured on
+   the created window): the whole outer rectangle — title bar, top strip, viewport,
+   legend and status bar — lies inside the work area. A request that fits is opened at
+   exactly its size; one that does not is clamped to the largest size that fits.
+   `--size WxH` is therefore a **requested** initial inner size in window mode, not a
+   promise: on a 1920x1080 display at 125 % (work area 1920x1020, frame 18x47 at this
+   scale) the 1600x1000 default opens at 1902x973 inner / 1920x1020 outer at (0, 0)
+   instead of 2000x1250 at the OS default position; a `--size` larger than the display
+   is clamped the same way (at the same display `--size 640x400` fits and opens at
+   exactly 800x500 inner / 818x547 outer, centred at (551, 236)).
+3. The documented 320x200 minimum is a floor: the inner size never drops below
+   `320×dpr × 200×dpr` physical (the 320x200 logical minimum once divided by dpr). On a
+   work area too small even for that the window keeps the minimum and overhangs the
+   work area, pinned to the work-area origin — it is never opened below the minimum.
+4. The window is centred in the work area when there is slack, and pinned to the
+   work-area origin when it fills or overhangs it (title bar and top strip stay visible).
+5. Scripted mode (`--script`) never applies the fit: `--size` there is the logical window
+   the script drives, unchanged. `--window-smoke` opens the real window and so applies
+   the fit like any window (with `--size 640x400` it opens at that size; without
+   `--size` it shows the default clamp).
+
+`scarpa_viewer_window_info` (the smoke's `host` object) records the fit: `requested_logical`
+`[w, h]` (the requested logical inner size), `frame_px` `[w, h]` (outer minus inner,
+physical), `work_area_px` `[x, y, w, h]` (the monitor work area the fit used, physical
+desktop coordinates; `null` where the platform cannot report one), `window_outer_px`
+`[x, y, w, h]` (the live outer rectangle of the created window, frame included) and
+`fit_clamped` (true when the display forced a different inner size than requested).
+Harness check **P10-19** (added with this fix; P10-16 is unchanged) asserts
+`window_outer_px` lies inside `work_area_px`, that `size_px` + `frame_px` = the outer
+size, that the inner size never drops below the 320x200 minimum, sits on the dpr render
+grid, is the fit of the request and is centred, that `fit_clamped` is true exactly when
+the display forced a different inner size and that a clamped fit is tight to the work
+area; it runs the smoke both with `--size 640x400` and without `--size` (the default
+request 1600x1000), and each run's PNG still decodes, is non-blank and draws the model.
+Positive controls: the pre-fix numbers (outer 2018x1297 at (160, 160) on a 1920x1020 work
+area) and an uncentred window are flagged by the same predicate.
 - `--frames` and `--state` (and the `--capture-*` paths) remain capture-only: giving
   them in window/script mode is a usage error (exit 2), as today.
 - Exit codes: `0` success; `1` typed failure on stderr `scarpa view for <path>: <reason>`

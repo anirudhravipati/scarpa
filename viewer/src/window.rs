@@ -48,7 +48,7 @@ use std::cell::RefCell;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use winit::application::ApplicationHandler;
-use winit::dpi::LogicalSize;
+use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use winit::event::{ButtonSource, ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::pump_events::PumpStatus;
 use winit::event_loop::{ActiveEventLoop, EventLoop};
@@ -117,7 +117,159 @@ struct OpenMeta {
     building_path: String,
     title: String,
     adapter: String,
+    /// The request's dpr — the offscreen (scripted) host's sidecar scale; the
+    /// window host uses the OS scale factor and the initial fit instead.
     dpr: u32,
+}
+
+// ------------------------------------------------------- initial window fit ---
+
+/// The smallest initial inner size, in logical px (docs/phase10-window-contract.md
+/// §2: 320x200 .. 4096x2560). The fit never opens the window below it.
+const MIN_INNER_LOGICAL: [i32; 2] = [320, 200];
+
+/// The initial window placement: what the OS is asked to make the window, in
+/// physical pixels, computed by [`fit_window`] (contract §2, "Initial window
+/// fit").
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct WindowFit {
+    /// Physical inner (surface) size the window opens at: the requested logical
+    /// size × the OS scale, snapped to the integer dpr grid, clamped to the
+    /// work area less the frame and floored at the 320x200 minimum.
+    inner_px: [i32; 2],
+    /// Physical outer size (inner + frame) — the rectangle the person sees.
+    outer_px: [i32; 2],
+    /// Physical outer top-left position on the desktop, `[x, y]`.
+    outer_pos: [i32; 2],
+    /// Physical inner size the request wanted before any clamping (logical ×
+    /// scale); `inner_px != requested_px` means the display could not hold it.
+    requested_px: [i32; 2],
+    /// True when the display forced a different inner size than the request
+    /// wanted on the dpr grid: clamped down to the work area, or raised to the
+    /// 320x200 floor.
+    clamped: bool,
+}
+
+/// The initial window fit (docs/phase10-window-contract.md §2).
+///
+/// `requested_logical` is the logical inner size the caller asked for (the
+/// 1600x1000 default or `--size WxH`), `scale` the window's OS scale factor,
+/// `frame_px` the frame the window was created with (outer minus inner, in
+/// physical px) and `work_area_px` the monitor's usable work area `[x, y, w, h]`
+/// in physical px (the display less the taskbar and other reserved strips).
+///
+/// Rules, in order:
+///   * the wanted physical inner size is `requested_logical × scale`, rounded
+///     and snapped down to a multiple of the integer dpr the renderer uses
+///     (`dpr_for_scale`: 2 at scale >= 1.5, else 1), so the swapchain's physical
+///     size is exactly `logical × dpr` on every frame like the rest of the host;
+///   * the ceiling is the work area less the frame (snapped to the same grid): a
+///     window that fits is opened at its requested size; one that does not is
+///     shrunk to the largest size that fits — the whole outer rectangle,
+///     title bar included, lies inside the work area;
+///   * the 320x200 logical minimum is a floor: `inner >= 320*dpr x 200*dpr`
+///     (logical >= 320x200 once divided by dpr). On a work area too small even
+///     for the minimum the window keeps the minimum and overhangs it — it is
+///     never opened smaller than the documented minimum;
+///   * the window is centred in the work area (`work.x + (slack)/2`), and pinned
+///     to the work-area origin when it fills or overhangs it, so the title bar,
+///     top strip, viewport, legend and status bar are all on screen.
+fn fit_window(requested_logical: [i32; 2], scale: f64, frame_px: [i32; 2], work_area_px: [i32; 4]) -> WindowFit {
+    let dpr = dpr_for_scale(scale) as i32;
+    let snap = |v: i32| -> i32 { v - v.rem_euclid(dpr) };
+    let want = [((requested_logical[0] as f64) * scale).round() as i32, ((requested_logical[1] as f64) * scale).round() as i32];
+    let want_snapped = [snap(want[0]), snap(want[1])];
+    let min_inner = [MIN_INNER_LOGICAL[0] * dpr, MIN_INNER_LOGICAL[1] * dpr];
+    let max_inner = [snap((work_area_px[2] - frame_px[0]).max(0)), snap((work_area_px[3] - frame_px[1]).max(0))];
+    let mut inner = [0i32; 2];
+    for axis in 0..2 {
+        let ceiling = max_inner[axis].max(min_inner[axis]);
+        inner[axis] = want_snapped[axis].max(min_inner[axis]).min(ceiling);
+    }
+    let outer = [inner[0] + frame_px[0], inner[1] + frame_px[1]];
+    let pos = [
+        work_area_px[0] + ((work_area_px[2] - outer[0]) / 2).max(0),
+        work_area_px[1] + ((work_area_px[3] - outer[1]) / 2).max(0),
+    ];
+    WindowFit {
+        inner_px: inner,
+        outer_px: outer,
+        outer_pos: pos,
+        requested_px: want,
+        clamped: inner[0] != want_snapped[0] || inner[1] != want_snapped[1],
+    }
+}
+
+/// The usable work area of the monitor nearest to the window (the display's
+/// bounds less the taskbar and other reserved strips), `[x, y, w, h]` in
+/// physical pixels on the desktop. `None` when the platform cannot say (the
+/// window then opens at its requested size, as before the fit).
+fn monitor_work_area(window: &dyn Window) -> Option<[i32; 4]> {
+    #[cfg(windows)]
+    {
+        use wgpu::rwh::HasWindowHandle;
+        use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
+        let handle = window.window_handle().ok()?;
+        let wgpu::rwh::RawWindowHandle::Win32(h) = handle.as_raw() else {
+            return None;
+        };
+        let mut info: MONITORINFO = unsafe { std::mem::zeroed() };
+        info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        // MonitorFromWindow(MONITOR_DEFAULTTONEAREST) is the monitor the OS placed
+        // the (still hidden) window on; the fit keeps it there.
+        let ok = unsafe { GetMonitorInfoW(MonitorFromWindow(h.hwnd.get() as _, MONITOR_DEFAULTTONEAREST), &mut info) };
+        if ok == 0 {
+            return None;
+        }
+        let r = info.rcWork;
+        Some([r.left, r.top, r.right - r.left, r.bottom - r.top])
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = window;
+        None
+    }
+}
+
+/// The window's outer rectangle `[x, y, w, h]` in physical pixels on the
+/// desktop (frame included), read from the live window.
+fn window_outer_rect(window: &dyn Window) -> Option<[i32; 4]> {
+    let pos = window.outer_position().ok()?;
+    let size = window.outer_size();
+    Some([pos.x, pos.y, size.width as i32, size.height as i32])
+}
+
+/// Place the window at the fitted rectangle. On Windows the synchronous
+/// `SetWindowPos` (outer rect: position and size in physical pixels) makes the
+/// fit effective before the window is ever shown and before the swapchain is
+/// configured; winit's `request_surface_size` / `set_outer_position` post
+/// asynchronous messages and are the fallback where no Win32 handle exists.
+fn apply_window_fit(window: &dyn Window, fit: &WindowFit) {
+    #[cfg(windows)]
+    {
+        use wgpu::rwh::HasWindowHandle;
+        if let Ok(handle) = window.window_handle() {
+            if let wgpu::rwh::RawWindowHandle::Win32(h) = handle.as_raw() {
+                use windows_sys::Win32::UI::WindowsAndMessaging::{SetWindowPos, SWP_NOACTIVATE, SWP_NOZORDER};
+                let ok = unsafe {
+                    SetWindowPos(
+                        h.hwnd.get() as _,
+                        std::ptr::null_mut(),
+                        fit.outer_pos[0],
+                        fit.outer_pos[1],
+                        fit.outer_px[0],
+                        fit.outer_px[1],
+                        SWP_NOZORDER | SWP_NOACTIVATE,
+                    )
+                };
+                if ok != 0 {
+                    return;
+                }
+            }
+        }
+    }
+    let _ = window.request_surface_size(PhysicalSize::new(fit.inner_px[0] as u32, fit.inner_px[1] as u32).into());
+    window.set_outer_position(winit::dpi::Position::Physical(PhysicalPosition::new(fit.outer_pos[0], fit.outer_pos[1])));
 }
 
 /// The winit application: creates the window + surface + `GpuContext` on the
@@ -138,14 +290,48 @@ struct WindowApp {
     dirty_config: bool,
     announced: bool,
     events: Vec<Value>,
+    // Initial window fit (docs/phase10-window-contract.md §2): the logical
+    // inner size the caller asked for (the 1600x1000 default or `--size WxH`),
+    // the frame the window was created with (outer minus inner, physical px),
+    // the monitor work area the fit used, and whether the display forced the
+    // request to be clamped. Reported by `scarpa_viewer_window_info`.
+    requested_logical: [u32; 2],
+    frame_px: [i32; 2],
+    work_area_px: Option<[i32; 4]>,
+    fit_clamped: bool,
 }
 
 impl WindowApp {
     fn create(&mut self, event_loop: &dyn ActiveEventLoop, meta: &OpenMeta) -> Result<(), String> {
+        // The window is created hidden at the requested logical size: the frame
+        // and the monitor's usable work area are measured from the real window,
+        // the initial fit places it so its whole outer rectangle lies inside the
+        // work area on any DPI, and it is shown — at its final size and position
+        // — only after the GPU setup below succeeded.
         let attrs = WindowAttributes::default()
             .with_title(meta.title.clone())
-            .with_surface_size(LogicalSize::new(self.size_px[0] as f64 / meta.dpr as f64, self.size_px[1] as f64 / meta.dpr as f64));
+            .with_visible(false)
+            .with_surface_size(LogicalSize::new(self.requested_logical[0] as f64, self.requested_logical[1] as f64));
         let window = event_loop.create_window(attrs).map_err(|e| format!("cannot open window: {e}"))?;
+        let scale = window.scale_factor();
+        let created = window.surface_size();
+        let created_outer = window.outer_size();
+        let frame = [
+            (created_outer.width as i32 - created.width as i32).max(0),
+            (created_outer.height as i32 - created.height as i32).max(0),
+        ];
+        let work = monitor_work_area(window.as_ref());
+        self.scale = scale;
+        self.frame_px = frame;
+        self.work_area_px = work;
+        let mut fitted = [created.width.max(1), created.height.max(1)];
+        if let Some(work_area) = work {
+            let fit = fit_window([self.requested_logical[0] as i32, self.requested_logical[1] as i32], scale, frame, work_area);
+            apply_window_fit(window.as_ref(), &fit);
+            self.fit_clamped = fit.clamped;
+            let sized = window.surface_size();
+            fitted = [sized.width.max(1), sized.height.max(1)];
+        }
         // The window path builds its wgpu Instance with the event loop's
         // display handle: wgpu 31's `create_surface` needs a display handle on
         // the Instance (or the surface target) and returns
@@ -174,14 +360,13 @@ impl WindowApp {
         };
         let presented_copy = caps.usages.contains(wgpu::TextureUsages::COPY_SRC);
         let ctx = dev.context(format).map_err(|f| format!("cannot open window: {}", f.message()))?;
-        let scale = window.scale_factor();
-        let size = window.surface_size();
-        self.scale = scale;
-        self.size_px = [size.width.max(1), size.height.max(1)];
+        self.size_px = fitted;
         self.presented_copy = presented_copy;
         self.configure(&ctx, &surface, self.size_px)?;
         self.ctx = Some(ctx);
         self.surface = Some(surface);
+        window.set_visible(true);
+        window.focus_window();
         self.window = Some(window);
         Ok(())
     }
@@ -944,6 +1129,10 @@ fn open_host(request_bytes: &[u8], scene_bytes: &[u8]) -> i32 {
             dirty_config: false,
             announced: false,
             events: Vec::new(),
+            requested_logical: req.size,
+            frame_px: [0, 0],
+            work_area_px: None,
+            fit_clamped: false,
         };
         let host = WindowHost { event_loop, app, scn1, fonts, meta, frame: 0, ring: None, last_request: Vec::new(), last_layout_json: String::new(), last_begin: None, frames_presented: 0, present_skips: 0, readback_ok: false };
         HOST.with(|h| {
@@ -1273,6 +1462,12 @@ pub extern "C" fn scarpa_viewer_window_info(buf: *mut u8, cap: u64) -> i64 {
                         wgpu::TextureFormat::Rgba8Unorm => "rgba8unorm",
                         _ => "other",
                     }).unwrap_or("none");
+                    // The initial window fit (contract §2): the request, the frame,
+                    // the work area the fit used and the live outer rectangle — the
+                    // harness asserts the outer rectangle lies inside the work area.
+                    let quad = |a: [i32; 4]| json!([a[0], a[1], a[2], a[3]]);
+                    let work_json = w.app.work_area_px.map(quad).unwrap_or(Value::Null);
+                    let outer_json = w.app.window.as_ref().and_then(|win| window_outer_rect(win.as_ref())).map(quad).unwrap_or(Value::Null);
                     let doc = json!({
                         "mode": "window",
                         "created": w.app.created,
@@ -1285,6 +1480,11 @@ pub extern "C" fn scarpa_viewer_window_info(buf: *mut u8, cap: u64) -> i64 {
                         "frames_presented": w.frames_presented,
                         "present_skips": w.present_skips,
                         "readback_ok": w.readback_ok,
+                        "requested_logical": [w.app.requested_logical[0], w.app.requested_logical[1]],
+                        "frame_px": [w.app.frame_px[0], w.app.frame_px[1]],
+                        "work_area_px": work_json,
+                        "window_outer_px": outer_json,
+                        "fit_clamped": w.app.fit_clamped,
                     });
                     write_buf(slice, &doc.to_string()) as i64
                 }
@@ -1307,4 +1507,236 @@ pub extern "C" fn scarpa_viewer_window_close() -> i64 {
         });
     }));
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // This laptop: 1920x1080 at 125 % scaling, work area 1920x1020 (60 px
+    // taskbar), window frame 18x47 (measured on the real window).
+    const LAPTOP_WORK: [i32; 4] = [0, 0, 1920, 1020];
+    const LAPTOP_FRAME: [i32; 2] = [18, 47];
+
+    #[test]
+    fn default_window_fits_the_work_area_on_a_125_percent_laptop() {
+        let f = fit_window([1600, 1000], 1.25, LAPTOP_FRAME, LAPTOP_WORK);
+        // 1600x1000 logical at 125 % = 2000x1250 physical: 80 px wider and
+        // 183 px taller than the work area can hold.
+        assert_eq!(f.requested_px, [2000, 1250]);
+        assert!(f.clamped);
+        // Fits exactly: outer == work area, at the work-area origin.
+        assert_eq!(f.outer_px, [1920, 1020]);
+        assert_eq!(f.inner_px, [1902, 973]);
+        assert_eq!(f.outer_pos, [0, 0]);
+        // The whole outer rectangle lies inside the work area.
+        assert!(f.outer_pos[0] >= LAPTOP_WORK[0] && f.outer_pos[1] >= LAPTOP_WORK[1]);
+        assert!(f.outer_pos[0] + f.outer_px[0] <= LAPTOP_WORK[0] + LAPTOP_WORK[2]);
+        assert!(f.outer_pos[1] + f.outer_px[1] <= LAPTOP_WORK[1] + LAPTOP_WORK[3]);
+        // Never below the documented 320x200 logical minimum.
+        assert!(f.inner_px[0] / 1 >= 320 && f.inner_px[1] / 1 >= 200);
+    }
+
+    #[test]
+    fn default_window_keeps_1600x1000_and_centres_on_a_large_display() {
+        // 2560x1440 at 100 %: work area 2560x1380, frame 18x47.
+        let f = fit_window([1600, 1000], 1.0, [18, 47], [0, 0, 2560, 1380]);
+        assert!(!f.clamped);
+        assert_eq!(f.requested_px, [1600, 1000]);
+        assert_eq!(f.inner_px, [1600, 1000]);
+        assert_eq!(f.outer_px, [1618, 1047]);
+        // Centred: (2560-1618)/2 = 471, (1380-1047)/2 = 166.
+        assert_eq!(f.outer_pos, [471, 166]);
+    }
+
+    #[test]
+    fn default_window_at_100_percent_fits_a_1080p_work_area() {
+        // 1920x1080 at 100 %: the 1000 logical px plus the 47 px frame is 1047
+        // > 1020 work area, so the height is clamped by the frame.
+        let f = fit_window([1600, 1000], 1.0, [18, 47], [0, 0, 1920, 1020]);
+        assert!(f.clamped);
+        assert_eq!(f.inner_px, [1600, 973]);
+        assert_eq!(f.outer_px, [1618, 1020]);
+        assert_eq!(f.outer_pos, [(1920 - 1618) / 2, 0]);
+    }
+
+    #[test]
+    fn an_explicit_size_that_fits_is_honoured_and_centred() {
+        // `--window-smoke --size 640x400` on this laptop: 640x400 logical at
+        // 125 % = 800x500 physical, inside the 1920x1020 work area.
+        let f = fit_window([640, 400], 1.25, LAPTOP_FRAME, LAPTOP_WORK);
+        assert!(!f.clamped);
+        assert_eq!(f.requested_px, [800, 500]);
+        assert_eq!(f.inner_px, [800, 500]);
+        assert_eq!(f.outer_px, [818, 547]);
+        // Centred: (1920-818)/2 = 551, (1020-547)/2 = 236.
+        assert_eq!(f.outer_pos, [551, 236]);
+    }
+
+    #[test]
+    fn an_explicit_size_larger_than_the_display_is_clamped_to_the_work_area() {
+        let f = fit_window([4096, 2560], 1.0, LAPTOP_FRAME, LAPTOP_WORK);
+        assert!(f.clamped);
+        assert_eq!(f.requested_px, [4096, 2560]);
+        assert_eq!(f.inner_px, [1902, 973]);
+        assert_eq!(f.outer_px, [1920, 1020]);
+        assert_eq!(f.outer_pos, [0, 0]);
+    }
+
+    #[test]
+    fn dpr_two_keeps_the_inner_size_on_the_render_grid() {
+        // 150 % scaling -> dpr 2: the renderer paints at inner x 2 px, so the
+        // physical inner size must be a multiple of 2 on both axes.
+        let f = fit_window([1600, 1000], 1.5, [20, 60], LAPTOP_WORK);
+        assert!(f.clamped);
+        assert_eq!(f.requested_px, [2400, 1500]);
+        assert_eq!(f.inner_px, [1900, 960]);
+        assert_eq!(f.outer_px, [1920, 1020]);
+        assert_eq!(f.outer_pos, [0, 0]);
+        assert!(f.inner_px[0] % 2 == 0 && f.inner_px[1] % 2 == 0);
+        // Announced logical size (physical / dpr) is still >= 320x200.
+        assert!(f.inner_px[0] / 2 >= 320 && f.inner_px[1] / 2 >= 200);
+        // A fitting request at dpr 2 is honoured on the grid.
+        let g = fit_window([640, 400], 1.5, [20, 60], [0, 0, 2560, 1380]);
+        assert!(!g.clamped);
+        assert_eq!(g.inner_px, [960, 600]);
+        assert_eq!(g.outer_px, [980, 660]);
+        assert_eq!(g.outer_pos, [(2560 - 980) / 2, (1380 - 660) / 2]);
+    }
+
+    #[test]
+    fn a_work_area_too_small_for_the_minimum_keeps_the_320x200_floor() {
+        // A 300x160 work area cannot hold a 320x200 window plus its frame: the
+        // window keeps the minimum and is pinned to the work-area origin (its
+        // title bar stays visible) rather than opening smaller.
+        let f = fit_window([640, 400], 1.0, [18, 47], [0, 0, 300, 160]);
+        assert!(f.clamped);
+        assert_eq!(f.inner_px, [320, 200]);
+        assert_eq!(f.outer_px, [338, 247]);
+        assert_eq!(f.outer_pos, [0, 0]);
+    }
+
+    #[test]
+    fn the_floor_is_the_logical_minimum_at_dpr_two_as_well() {
+        // 320x200 logical is the minimum: at dpr 2 that is 640x400 physical.
+        let f = fit_window([320, 200], 2.0, [24, 63], [0, 0, 1920, 1020]);
+        assert!(!f.clamped);
+        assert_eq!(f.inner_px, [640, 400]);
+        assert!(f.inner_px[0] / 2 >= 320 && f.inner_px[1] / 2 >= 200);
+        // A below-minimum request cannot come from the CLI (it rejects < 320x200),
+        // but the fit still floors it.
+        let g = fit_window([100, 100], 1.0, [18, 47], LAPTOP_WORK);
+        assert_eq!(g.inner_px, [320, 200]);
+        assert!(g.clamped);
+    }
+
+    #[test]
+    fn a_secondary_monitor_work_area_is_respected() {
+        // A monitor to the right of the primary: work area starts at x = 1920.
+        let work = [1920, 0, 1920, 1020];
+        let f = fit_window([640, 400], 1.25, LAPTOP_FRAME, work);
+        assert!(!f.clamped);
+        assert_eq!(f.outer_px, [818, 547]);
+        assert_eq!(f.outer_pos, [1920 + 551, 236]);
+        assert!(f.outer_pos[0] >= work[0] && f.outer_pos[0] + f.outer_px[0] <= work[0] + work[2]);
+        let g = fit_window([1600, 1000], 1.25, LAPTOP_FRAME, work);
+        assert_eq!(g.outer_pos, [1920, 0]);
+        assert_eq!(g.outer_px, [1920, 1020]);
+    }
+
+    #[test]
+    fn every_fit_fits_inside_the_work_area_and_never_drops_below_the_minimum() {
+        let scales = [1.0, 1.25, 1.5, 1.75, 2.0];
+        let works: [[i32; 4]; 7] = [
+            [0, 0, 1920, 1020],
+            [0, 0, 1366, 728],
+            [0, 0, 2560, 1380],
+            [0, 0, 3840, 2100],
+            [0, 0, 800, 560],
+            [0, 0, 600, 420],
+            [-1920, 0, 1920, 1020],
+        ];
+        let frames = [[0, 0], [18, 47], [24, 63]];
+        let requests = [[1600, 1000], [640, 400], [4096, 2560], [320, 200]];
+        for &scale in &scales {
+            let dpr = dpr_for_scale(scale) as i32;
+            for &work in &works {
+                for &frame in &frames {
+                    for &req in &requests {
+                        let f = fit_window(req, scale, frame, work);
+                        let tag = format!("scale {scale} work {work:?} frame {frame:?} req {req:?} -> {f:?}");
+                        // Never below the documented 320x200 logical minimum.
+                        assert!(f.inner_px[0] >= 320 * dpr && f.inner_px[1] >= 200 * dpr, "below minimum: {tag}");
+                        assert!(f.inner_px[0] % dpr == 0 && f.inner_px[1] % dpr == 0, "off the dpr grid: {tag}");
+                        // Outer = inner + frame.
+                        assert_eq!(f.outer_px, [f.inner_px[0] + frame[0], f.inner_px[1] + frame[1]], "outer != inner + frame: {tag}");
+                        // A request is honoured exactly when it fits (on the grid).
+                        let want = [((req[0] as f64) * scale).round() as i32, ((req[1] as f64) * scale).round() as i32];
+                        assert_eq!(f.requested_px, want, "requested: {tag}");
+                        let want_snapped = [want[0] - want[0].rem_euclid(dpr), want[1] - want[1].rem_euclid(dpr)];
+                        if !f.clamped {
+                            assert_eq!(f.inner_px, want_snapped, "not clamped but not honoured: {tag}");
+                        }
+                        // The fit law on each axis: the wanted size raised to the
+                        // floor and clamped to the work area less the frame, never
+                        // below the floor.
+                        let max_inner = [((work[2] - frame[0]).max(0) / dpr) * dpr, ((work[3] - frame[1]).max(0) / dpr) * dpr];
+                        let expect = [
+                            want_snapped[0].max(320 * dpr).min(max_inner[0].max(320 * dpr)),
+                            want_snapped[1].max(200 * dpr).min(max_inner[1].max(200 * dpr)),
+                        ];
+                        assert_eq!(f.inner_px, expect, "inner: {tag}");
+                        // When the display can hold the minimum window, the whole
+                        // outer rectangle lies inside the work area.
+                        let can_hold = work[2] - frame[0] >= 320 * dpr && work[3] - frame[1] >= 200 * dpr;
+                        let inside = f.outer_pos[0] >= work[0]
+                            && f.outer_pos[1] >= work[1]
+                            && f.outer_pos[0] + f.outer_px[0] <= work[0] + work[2]
+                            && f.outer_pos[1] + f.outer_px[1] <= work[1] + work[3];
+                        if can_hold {
+                            assert!(inside, "outer rectangle not inside the work area: {tag}");
+                            // Clamped because it did not fit: tight to at least one axis
+                            // — within the dpr grid remainder (the ceiling is snapped down
+                            // to a multiple of dpr) — or at the floor, when the floor
+                            // itself raised the size.
+                            if f.clamped && (want_snapped[0] > 320 * dpr || want_snapped[1] > 200 * dpr) {
+                                let near_w = work[2] - f.outer_px[0] < dpr;
+                                let near_h = work[3] - f.outer_px[1] < dpr;
+                                assert!(near_w || near_h || f.inner_px == [320 * dpr, 200 * dpr], "clamped but not tight to the work area: {tag}");
+                            }
+                            // A window with slack on an axis is centred on it.
+                            if f.outer_px[0] < work[2] {
+                                assert_eq!(f.outer_pos[0], work[0] + (work[2] - f.outer_px[0]) / 2, "centred x: {tag}");
+                            }
+                            if f.outer_px[1] < work[3] {
+                                assert_eq!(f.outer_pos[1], work[1] + (work[3] - f.outer_px[1]) / 2, "centred y: {tag}");
+                            }
+                        } else {
+                            // Cannot hold the minimum on at least one axis: that axis keeps
+                            // the floor; on each axis the window is pinned to the work-area
+                            // origin when it overhangs it and centred when it does not.
+                            if work[2] - frame[0] < 320 * dpr {
+                                assert_eq!(f.inner_px[0], 320 * dpr, "floor on the width: {tag}");
+                            }
+                            if work[3] - frame[1] < 200 * dpr {
+                                assert_eq!(f.inner_px[1], 200 * dpr, "floor on the height: {tag}");
+                            }
+                            for axis in 0..2 {
+                                let (w0, wl, o, p) = if axis == 0 {
+                                    (work[0], work[2], f.outer_px[0], f.outer_pos[0])
+                                } else {
+                                    (work[1], work[3], f.outer_px[1], f.outer_pos[1])
+                                };
+                                if o > wl {
+                                    assert_eq!(p, w0, "overhanging axis pinned to the work origin: {tag}");
+                                } else {
+                                    assert!(p == w0 + (wl - o) / 2 && p >= w0 && p + o <= w0 + wl, "centred on the axis: {tag}");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
