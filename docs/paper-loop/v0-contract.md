@@ -130,7 +130,11 @@ randomness or locale. Same input → byte-identical SVG.
 
 Pure functions; coordinates i64 µm; `Pt { x, y }`, `PtF { x: f64, y: f64 }`.
 
-- `orient(a, b, c) -> i64` returns -1/0/1 from an exact i128 cross product.
+- `orient(a, b, c) -> i64` returns -1/0/1 from an **exact 128-bit cross product**.
+  Blood has no `i128`; implement the exact sign with 64×64→128-bit limb arithmetic
+  (`u64` halves, checked/`@overflow(wrap)` where needed) or an equivalent exact method.
+  Do not rely on `f64` cross products for the sign: coordinates reach ±1e15 µm and the
+  cross product reaches ~4e30.
 - `segments_intersect(a, b, c, d) -> Option<SegHit>` where `SegHit` is either
   `.Point { x, y, t, u }` (f64 µm, parameters in [0,1]) or `.Overlap { a: Pt, b: Pt }`.
   Classification: proper interior crossing, endpoint/touch, collinear overlap; parallel disjoint
