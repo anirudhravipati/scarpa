@@ -43,6 +43,23 @@ teammates are verified by the manager on the actual gate regardless of model.
 - Test pod agents do not edit product code; they write new test files and report failures
   honestly. The manager gates the slice on both the feature tests and the property suite.
 
+## Routine code review (every slice)
+
+- **Every slice gets an independent code review before it is called done.** The reviewer is a
+  separate agent from the authors (test/QA/manager pod), reviews the committed slice diff, runs
+  or inspects the gate, and writes a review record under `docs/paper-loop/reviews/review-NNN-
+  <slice>.md` with a verdict (PASS / CHANGES REQUESTED), findings ranked P0 (must fix before
+  done) / P1 (fix in this or next slice) / P2 (later), each with file/line evidence and a
+  concrete fix. Reviewers do not edit product code; authors fix and request re-review.
+- **Review scope:** contract conformance and drift; correctness and edge cases; honesty/register
+  (PROPOSED never issued, nothing silently dropped/faked, calibration/residual semantics);
+  security and robustness (parser bounds, atomic writes, no partial artifacts, FFI/child-process
+  boundaries, no unbounded loops/memory); performance against measured budgets; test and
+  property coverage vs the contract; docs accuracy; skills loaded for UI work; no oracle changes
+  in product diffs; dependency/licence notes.
+- Review records are part of the repo history; routine means each slice has one, not just when
+  something looks wrong. The manager gates the slice on the review verdict and records it.
+
 ## Skills (required where they fit)
 
 Teammates and the manager **load the matching skill with the `skill` tool before doing that
