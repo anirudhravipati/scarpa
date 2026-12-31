@@ -1,4 +1,4 @@
-namespace scarpa.loop.plan_tests
+﻿namespace scarpa.loop.plan_tests
 
 fn sample_sensed_json() -> str {
     r#"{
@@ -85,6 +85,11 @@ fn base_entity(id: str, kind: str) -> scarpa.loop.plan.Entity {
         height_um: 0,
         rotation_mdeg: 0,
         text: "".clone(),
+        bulges_mdeg: [],
+        major_radius_um: 0,
+        minor_radius_um: 0,
+        control_points_um: [],
+        degree: 0,
     }
 }
 
@@ -111,6 +116,44 @@ fn geo_arc(id: str, cx: i64, cy: i64, r: i64, start_mdeg: i64, sweep_mdeg: i64) 
     e
 }
 
+fn geo_ellipse(id: str, cx: i64, cy: i64, a: i64, b: i64, rot: i64, start: i64, sweep: i64) -> scarpa.loop.plan.Entity {
+    let e = base_entity(id, "ellipse")
+    e.center_um = [cx, cy]
+    e.major_radius_um = a
+    e.minor_radius_um = b
+    e.rotation_mdeg = rot
+    e.start_mdeg = start
+    e.sweep_mdeg = sweep
+    e
+}
+
+fn geo_spline(id: str, points: Vec<Vec<i64>>, degree: i64, closed: bool) -> scarpa.loop.plan.Entity {
+    let e = base_entity(id, "spline")
+    e.control_points_um = points.clone()
+    e.degree = degree
+    e.closed = closed
+    e
+}
+
+fn geo_bulge_polyline(id: str, points: Vec<Vec<i64>>, bulges: Vec<i64>, closed: bool) -> scarpa.loop.plan.Entity {
+    let e = base_entity(id, "polyline")
+    e.points_um = points.clone()
+    e.bulges_mdeg = bulges.clone()
+    e.closed = closed
+    e
+}
+
+fn raw_plan_with(entities: Vec<scarpa.loop.plan.Entity>) -> scarpa.loop.plan.Plan {
+    scarpa.loop.plan.Plan {
+        schema: "scarpa.plan/1".clone(),
+        name: "geo".clone(),
+        paper: scarpa.loop.plan.Paper { width_um: 420000, height_um: 297000 },
+        layers: [scarpa.loop.plan.default_layer()],
+        entities: entities.clone(),
+        next_id: 1000,
+    }
+}
+
 fn geo_plan(entities: Vec<scarpa.loop.plan.Entity>) -> scarpa.loop.plan.Plan fails { scarpa.loop.plan.PlanError } {
     let plan = scarpa.loop.plan.Plan {
         schema: "scarpa.plan/1".clone(),
@@ -118,7 +161,7 @@ fn geo_plan(entities: Vec<scarpa.loop.plan.Entity>) -> scarpa.loop.plan.Plan fai
         paper: scarpa.loop.plan.Paper { width_um: 420000, height_um: 297000 },
         layers: [scarpa.loop.plan.default_layer()],
         entities: entities.clone(),
-        next_id: 1,
+        next_id: 1000,
     }
     scarpa.loop.plan.validate_plan(plan)?
     plan
@@ -620,7 +663,7 @@ test "report counts, measurements, intersections and register honesty" {
     let imported = sample_imported()?
     let proposed_report = scarpa.loop.plan.report(imported)?
     assert proposed_report.starts_with("plan paper-loop\npaper 420000 297000\n")
-    assert proposed_report.contains("entities total=5 confirmed=0 proposed=5 lines=1 polylines=1 arcs=1 circles=1 texts=1\n")
+    assert proposed_report.contains("entities total=5 confirmed=0 proposed=5 lines=1 polylines=1 arcs=1 circles=1 ellipses=0 splines=0 texts=1\n")
     assert proposed_report.contains("layer 0 entities=4 visible=true locked=false\n")
     assert proposed_report.contains("layer walls entities=1 visible=true locked=false\n")
     assert !proposed_report.contains("length_um ")
@@ -633,7 +676,7 @@ test "report counts, measurements, intersections and register honesty" {
 
     let accepted = sample_accepted()?
     let accepted_report = scarpa.loop.plan.report(accepted)?
-    assert accepted_report.contains("entities total=5 confirmed=5 proposed=0 lines=1 polylines=1 arcs=1 circles=1 texts=1\n")
+    assert accepted_report.contains("entities total=5 confirmed=5 proposed=0 lines=1 polylines=1 arcs=1 circles=1 ellipses=0 splines=0 texts=1\n")
     assert accepted_report.contains("length_um e1 100000.000\n")
     assert accepted_report.contains("length_um e2 150000.000\n")
     assert accepted_report.contains("length_um e3 31415.927\n")
@@ -853,7 +896,7 @@ test "SVG render is deterministic, ordered, escaped and keeps ghosts distinct" {
 
 test "command catalog enumerates the operations deterministically" {
     let catalog = scarpa.loop.plan.command_catalog()
-    assert catalog.len() == 19
+    assert catalog.len() == 21
     assert catalog[0].name == "import-sensed"
     assert catalog[1].name == "accept"
     assert catalog[2].name == "move"
@@ -960,7 +1003,7 @@ test "binary .scarpa round-trip is canonical and deterministic" {
     assert bytes[0] == 83u8 && bytes[1] == 67u8 && bytes[2] == 77u8 && bytes[3] == 66u8
     let v = bytes.view_of()
     assert std.bytes.load_u16_le(v, 4u64) == 1u16
-    assert std.bytes.load_u16_le(v, 6u64) == 8u16
+    assert std.bytes.load_u16_le(v, 6u64) == 9u16
     assert std.bytes.load_u16_le(v, 8u64) == 0u16
     assert std.bytes.load_u16_le(v, 10u64) == 32u16
     let payload_len = std.bytes.load_u32_le(v, 12u64).to_u64()
@@ -985,7 +1028,7 @@ test "binary .scarpa round-trip is canonical and deterministic" {
     }
     assert prev_end == bytes.len()
     let s2 = section_bytes(v, 2u16)
-    assert s2.len() == 1u64 && s2[0] == 8u8
+    assert s2.len() == 1u64 && s2[0] == 9u8
     let st_section = section_bytes(v, 1u16)
     let st_strings = strings_of_table(st_section.view_of())
     assert st_strings[0] == ""
@@ -1028,14 +1071,14 @@ test "binary .scarpa decoder refuses corrupt headers and sections typed" {
     let tiny: Vec<u8> = [1u8, 2u8, 3u8]
     assert decode_kind(tiny.view_of()) == "NotPlanFile"
 
-    // schema 7 (Building) is not a plan file; schema 9 is Unsupported
+    // schema 7 (Building) is not a plan file; schema 10 is Unsupported
     let schema7 = patched_u16_sealed(vb, 6u64, 7u16)
     assert decode_kind(schema7.view_of()) == "NotPlanFile"
     assert decode_reason(schema7.view_of()).contains("not a plan file")
-    let schema9 = patched_u16_sealed(vb, 6u64, 9u16)
-    assert decode_kind(schema9.view_of()) == "Unsupported"
-    assert decode_reason(schema9.view_of()).contains("Unsupported")
-    assert decode_reason(schema9.view_of()).contains("schema_version 9")
+    let schema10 = patched_u16_sealed(vb, 6u64, 10u16)
+    assert decode_kind(schema10.view_of()) == "Unsupported"
+    assert decode_reason(schema10.view_of()).contains("Unsupported")
+    assert decode_reason(schema10.view_of()).contains("schema_version 10")
     let fmt2 = patched_u16_sealed(vb, 4u64, 2u16)
     assert decode_kind(fmt2.view_of()) == "Unsupported"
     let hdr_flags = patched_u16_sealed(vb, 8u64, 1u16)
@@ -1111,7 +1154,7 @@ test "binary .scarpa decoder refuses corrupt headers and sections typed" {
         repeated.push(s.clone())
     }
     repeated.push(base_strings[1].clone())
-    let rep_file = raw_plan_file(8u16, 0u16, sections_2_to_7(vb), raw_string_table(repeated))
+    let rep_file = raw_plan_file(9u16, 0u16, sections_2_to_7(vb), raw_string_table(repeated))
     assert decode_kind(rep_file.view_of()) == "InvalidModel"
     assert decode_reason(rep_file.view_of()).contains("repeats the text")
     let unused: Vec<str> = []
@@ -1119,7 +1162,7 @@ test "binary .scarpa decoder refuses corrupt headers and sections typed" {
         unused.push(s.clone())
     }
     unused.push("UNREFERENCED".clone())
-    let unused_file = raw_plan_file(8u16, 0u16, sections_2_to_7(vb), raw_string_table(unused))
+    let unused_file = raw_plan_file(9u16, 0u16, sections_2_to_7(vb), raw_string_table(unused))
     assert decode_kind(unused_file.view_of()) == "InvalidModel"
     assert decode_reason(unused_file.view_of()).contains("are listed but only")
 }
@@ -2039,7 +2082,7 @@ test "drawing.trim trims a line at its intersection and validates" {
 
 test "command catalog includes typed document commands and aliases" {
     let catalog = scarpa.loop.plan.command_catalog()
-    assert catalog.len() == 19
+    assert catalog.len() == 21
     assert catalog[0].name == "import-sensed"
     assert catalog[8].name == "commands"
     assert catalog[9].name == "layer.create"
@@ -2052,7 +2095,7 @@ test "command catalog includes typed document commands and aliases" {
     assert catalog[16].name == "drawing.erase"
     assert catalog[17].name == "drawing.accept"
     assert catalog[18].name == "drawing.trim"
-    for i in 9..19 {
+    for i in 9..21 {
         assert catalog[i].version == 1
         assert catalog[i].mutates == "document"
         assert !catalog[i].undoable
@@ -2113,13 +2156,16 @@ test "command catalog includes typed document commands and aliases" {
     assert catalog[10].args[2].type == "point_um"
     assert catalog[10].args[2].required
     // polyline.create
-    assert catalog[11].args.len() == 3
+    assert catalog[11].args.len() == 4
     assert catalog[11].args[1].name == "points_um"
     assert catalog[11].args[1].type == "points_um"
     assert catalog[11].args[1].required
     assert catalog[11].args[2].name == "closed"
     assert catalog[11].args[2].type == "bool"
     assert !catalog[11].args[2].required
+    assert catalog[11].args[3].name == "bulges_mdeg"
+    assert catalog[11].args[3].type == "bulge_mdeg_list"
+    assert !catalog[11].args[3].required
     // arc.create
     assert catalog[12].args.len() == 5
     assert catalog[12].args[2].name == "radius_um"
@@ -2170,6 +2216,26 @@ test "command catalog includes typed document commands and aliases" {
     assert catalog[18].args[1].type == "entity_id"
     assert catalog[18].args[2].name == "pick_um"
     assert catalog[18].args[2].type == "point_um"
+    // ellipse.create and spline.create
+    assert catalog[19].name == "drawing.ellipse.create"
+    assert catalog[19].aliases[0] == "EL"
+    assert !catalog[19].requires_confirm
+    assert catalog[19].args.len() == 7
+    assert catalog[19].args[2].name == "major_radius_um"
+    assert catalog[19].args[2].type == "positive_um"
+    assert catalog[19].args[3].name == "minor_radius_um"
+    assert catalog[19].args[3].required
+    assert !catalog[19].args[4].required
+    assert catalog[20].name == "drawing.spline.create"
+    assert catalog[20].aliases[0] == "SPL"
+    assert !catalog[20].requires_confirm
+    assert catalog[20].args.len() == 4
+    assert catalog[20].args[1].name == "control_points_um"
+    assert catalog[20].args[1].type == "points_um"
+    assert catalog[20].args[2].name == "degree"
+    assert catalog[20].args[2].type == "spline_degree"
+    assert !catalog[20].args[2].required
+    assert !catalog[20].args[3].required
 
     let json_text = scarpa.loop.plan.command_catalog_json()
     assert json_text.contains("\"name\": \"drawing.line.create\"")
@@ -2558,4 +2624,435 @@ test "CLI exec preview has no side effects, commit is atomic, actors differ" {
         assert std.sys.Stdio.Capture.stderr_text()?.contains("stale base revision")
         assert !(std.sys.Fs.exists("/stale-preview.scarpa")?)
     }
+}
+
+// ------------------------------------------- curves slice tests ----
+
+test "schema 9 round-trips every entity kind deterministically" {
+    let base = sample_accepted()?
+    let p1 = scarpa.loop.plan.drawing_polyline_create(base, cmd_args(r#"{"layer":"0","points_um":[[0,0],[10000,0],[5000,0]],"closed":true,"bulges_mdeg":[180000,0,0]}"#)?)?
+    let p2 = scarpa.loop.plan.drawing_ellipse_create(p1.plan, cmd_args(r#"{"layer":"0","center_um":[200000,150000],"major_radius_um":30000,"minor_radius_um":15000,"rotation_mdeg":30000,"start_mdeg":15000,"sweep_mdeg":270000}"#)?)?
+    let p3 = scarpa.loop.plan.drawing_ellipse_create(p2.plan, cmd_args(r#"{"layer":"0","center_um":[100000,150000],"major_radius_um":10000,"minor_radius_um":5000}"#)?)?
+    let p4 = scarpa.loop.plan.drawing_spline_create(p3.plan, cmd_args(r#"{"layer":"0","control_points_um":[[0,0],[10000,20000],[20000,0]],"degree":2}"#)?)?
+    let p5 = scarpa.loop.plan.drawing_spline_create(p4.plan, cmd_args(r#"{"layer":"0","control_points_um":[[0,0],[10000,0],[10000,10000],[0,10000]],"degree":3,"closed":true}"#)?)?
+    let plan = p5.plan
+    assert p1.result_json == "{\"entity_id\":\"e6\"}"
+    assert p2.result_json == "{\"entity_id\":\"e7\"}"
+    assert p3.result_json == "{\"entity_id\":\"e8\"}"
+    assert p4.result_json == "{\"entity_id\":\"e9\"}"
+    assert p5.result_json == "{\"entity_id\":\"e10\"}"
+    assert plan.entities.len() == 10
+    assert plan.entities[5].kind == "polyline" && plan.entities[5].bulges_mdeg == [180000, 0, 0] && plan.entities[5].closed
+    assert plan.entities[6].kind == "ellipse" && plan.entities[6].major_radius_um == 30000 && plan.entities[6].minor_radius_um == 15000 && plan.entities[6].rotation_mdeg == 30000 && plan.entities[6].start_mdeg == 15000 && plan.entities[6].sweep_mdeg == 270000
+    assert plan.entities[7].kind == "ellipse" && plan.entities[7].sweep_mdeg == 360000 && plan.entities[7].rotation_mdeg == 0
+    assert plan.entities[8].kind == "spline" && plan.entities[8].degree == 2 && !plan.entities[8].closed && plan.entities[8].control_points_um.len() == 3
+    assert plan.entities[9].kind == "spline" && plan.entities[9].degree == 3 && plan.entities[9].closed && plan.entities[9].control_points_um.len() == 4
+    assert base.entities.len() == 5
+
+    let bytes = scarpa.loop.plan.encode_scmb(plan)?
+    let v = bytes.view_of()
+    assert bytes[0] == 83u8 && bytes[1] == 67u8 && bytes[2] == 77u8 && bytes[3] == 66u8
+    assert std.bytes.load_u16_le(v, 4u64) == 1u16
+    assert std.bytes.load_u16_le(v, 6u64) == 9u16
+    let s2 = section_bytes(v, 2u16)
+    assert s2.len() == 1u64 && s2[0] == 9u8
+    let decoded = scarpa.loop.plan.decode_scmb(v)?
+    assert decoded == plan
+    let again = scarpa.loop.plan.encode_scmb(decoded)?
+    assert bytes_same(v, again.view_of())
+    let third = scarpa.loop.plan.encode_scmb(plan)?
+    assert bytes_same(v, third.view_of())
+    let checked = scarpa.loop.plan.encode_scmb_checked(plan)?
+    assert bytes_same(v, checked.view_of())
+
+    let json = scarpa.loop.plan.debug_json(plan)?
+    for key in ["bulges_mdeg", "major_radius_um", "minor_radius_um", "control_points_um", "degree"] {
+        assert json.contains("\"${key}\":")
+    }
+    let from_json = scarpa.loop.plan.plan_from_json(json)?
+    assert from_json == plan
+    assert bytes_same(scarpa.loop.plan.encode_scmb(from_json)?.view_of(), v)
+}
+
+test "schema 8 fixture decodes and re-encodes to schema 9" {
+    provide { std.sys.Host } {
+        let bytes = std.sys.Fs.read("tests/fixtures/plan-schema8.scarpa")?
+        let v = bytes.view_of()
+        assert bytes.len() > 116u64
+        assert bytes[0] == 83u8 && bytes[1] == 67u8 && bytes[2] == 77u8 && bytes[3] == 66u8
+        assert std.bytes.load_u16_le(v, 6u64) == 8u16
+        let plan = scarpa.loop.plan.decode_scmb(v)?
+        assert plan.name == "schema8-fixture"
+        assert plan.entities.len() == 5
+        assert plan.entities[0].kind == "line"
+        assert plan.entities[1].kind == "polyline" && plan.entities[1].bulges_mdeg.len() == 0 && !plan.entities[1].closed
+        assert plan.entities[2].kind == "arc"
+        assert plan.entities[3].kind == "circle"
+        assert plan.entities[4].kind == "text" && plan.entities[4].text == "KITCHEN"
+        assert plan.next_id == 6
+        let encoded = scarpa.loop.plan.encode_scmb(plan)?
+        let ev = encoded.view_of()
+        assert std.bytes.load_u16_le(ev, 6u64) == 9u16
+        let s2 = section_bytes(ev, 2u16)
+        assert s2.len() == 1u64 && s2[0] == 9u8
+        let reread = scarpa.loop.plan.decode_scmb(ev)?
+        assert reread == plan
+        let reencoded = scarpa.loop.plan.encode_scmb(reread)?
+        assert bytes_same(ev, reencoded.view_of())
+        // Migration is deterministic across the original legacy bytes too.
+        let plan_again = scarpa.loop.plan.decode_scmb(v)?
+        assert bytes_same(scarpa.loop.plan.encode_scmb(plan_again)?.view_of(), ev)
+    }
+}
+
+test "curve entity validation refuses bad bulges ellipses splines and tags" {
+    let miss = geo_bulge_polyline("e1", [[0, 0], [1000, 0]], [90000], false)
+    let miss_reason = validate_plan_reason(raw_plan_with([miss]))
+    assert miss_reason.contains("bulges_mdeg") && miss_reason.contains("match")
+
+    let angle_pos = geo_bulge_polyline("e1", [[0, 0], [1000, 0]], [360000, 0], false)
+    assert validate_plan_reason(raw_plan_with([angle_pos])).contains("360000")
+    let angle_neg = geo_bulge_polyline("e1", [[0, 0], [1000, 0]], [-360000, 0], false)
+    assert validate_plan_reason(raw_plan_with([angle_neg])).contains("360000")
+    let angle_ok = geo_bulge_polyline("e1", [[0, 0], [1000, 0]], [359999, 0], false)
+    assert validate_plan_reason(raw_plan_with([angle_ok])) == "ok"
+    let angle_ok_neg = geo_bulge_polyline("e1", [[0, 0], [1000, 0]], [-359999, 0], false)
+    assert validate_plan_reason(raw_plan_with([angle_ok_neg])) == "ok"
+
+    let major_zero = geo_ellipse("e1", 0, 0, 0, 100, 0, 0, 360000)
+    assert validate_plan_reason(raw_plan_with([major_zero])).contains("major_radius_um")
+    let minor_zero = geo_ellipse("e1", 0, 0, 100, 0, 0, 0, 360000)
+    assert validate_plan_reason(raw_plan_with([minor_zero])).contains("minor_radius_um")
+    let minor_big = geo_ellipse("e1", 0, 0, 100, 200, 0, 0, 360000)
+    let big_reason = validate_plan_reason(raw_plan_with([minor_big]))
+    assert big_reason.contains("minor_radius_um") && big_reason.contains("exceeds")
+    let sweep_zero = geo_ellipse("e1", 0, 0, 100, 50, 0, 0, 0)
+    assert validate_plan_reason(raw_plan_with([sweep_zero])).contains("sweep_mdeg")
+    let sweep_big = geo_ellipse("e1", 0, 0, 100, 50, 0, 0, 360001)
+    assert validate_plan_reason(raw_plan_with([sweep_big])).contains("360000")
+    let ellipse_ok = geo_ellipse("e1", 0, 0, 100, 50, -170000, 90000, -360000)
+    assert validate_plan_reason(raw_plan_with([ellipse_ok])) == "ok"
+    let ellipse_out = geo_ellipse("e1", 1000000000000001, 0, 100, 50, 0, 0, 360000)
+    assert validate_plan_reason(raw_plan_with([ellipse_out])).contains("bounded coordinate domain")
+
+    let spline_one = geo_spline("e1", [[0, 0]], 1, false)
+    assert validate_plan_reason(raw_plan_with([spline_one])).contains("control points")
+    let spline_deg0 = geo_spline("e1", [[0, 0], [100, 0]], 0, false)
+    assert validate_plan_reason(raw_plan_with([spline_deg0])).contains("degree")
+    let spline_deg4 = geo_spline("e1", [[0, 0], [100, 0], [200, 0], [300, 0], [400, 0]], 4, false)
+    assert validate_plan_reason(raw_plan_with([spline_deg4])).contains("degree")
+    let spline_deg_too_high = geo_spline("e1", [[0, 0], [100, 0], [200, 0]], 3, false)
+    assert validate_plan_reason(raw_plan_with([spline_deg_too_high])).contains("exceeds control points - 1")
+    let spline_ok = geo_spline("e1", [[0, 0], [100, 0]], 1, true)
+    assert validate_plan_reason(raw_plan_with([spline_ok])) == "ok"
+    let spline_out = geo_spline("e1", [[0, 0], [100, 1000000000000001]], 1, false)
+    assert validate_plan_reason(raw_plan_with([spline_out])).contains("bounded coordinate domain")
+    let many: Vec<Vec<i64>> = []
+    for i in 0..1025u64 {
+        many.push([i.to_i64(), 0])
+    }
+    let spline_many = geo_spline("e1", many, 3, false)
+    assert validate_plan_reason(raw_plan_with([spline_many])).contains("1024")
+
+    // unknown entity tag 7 is refused in schema 9
+    let prefix = probe_prefix_sections()
+    let s2_9: Vec<u8> = [9u8]
+    let st_one = raw_string_table([""])
+    let zero: Vec<u8> = [0u8]
+    let one: Vec<u8> = [1u8]
+    let kind7: Vec<u8> = [1u8, 0u8, 7u8]
+    let sections: Vec<Vec<u8>> = [s2_9, prefix[1].clone(), prefix[2].clone(), zero.clone(), kind7, one.clone()]
+    let bad_tag = raw_plan_file(9u16, 0u16, sections, st_one)
+    assert decode_kind(bad_tag.view_of()) == "InvalidModel"
+    assert decode_reason(bad_tag.view_of()).contains("unknown entity kind tag 7")
+}
+
+test "ellipse spline and bulged polyline commands validate and preview equals commit" {
+    let base = sample_accepted()?
+    let base_bytes = scarpa.loop.plan.encode_scmb(base)?
+
+    let poly = scarpa.loop.plan.drawing_polyline_create(base, cmd_args(r#"{"layer":"0","points_um":[[0,0],[10000,0],[5000,0]],"closed":true,"bulges_mdeg":[180000,0,0]}"#)?)?
+    assert poly.affected_ids == ["e6"]
+    assert poly.plan.entities[5].bulges_mdeg == [180000, 0, 0]
+    let poly_again = scarpa.loop.plan.drawing_polyline_create(base, cmd_args(r#"{"layer":"0","points_um":[[0,0],[10000,0],[5000,0]],"closed":true,"bulges_mdeg":[180000,0,0]}"#)?)?
+    assert poly_again.result_json == poly.result_json
+    let poly_bad_len = try { scarpa.loop.plan.drawing_polyline_create(base, cmd_args(r#"{"layer":"0","points_um":[[0,0],[1000,0]],"bulges_mdeg":[1000]}"#)?)? }
+    assert cmd_reason(poly_bad_len).contains("bulges_mdeg")
+    let poly_bad_angle = try { scarpa.loop.plan.drawing_polyline_create(base, cmd_args(r#"{"layer":"0","points_um":[[0,0],[1000,0]],"bulges_mdeg":[360000,0]}"#)?)? }
+    assert cmd_reason(poly_bad_angle).contains("360000")
+
+    let ellipse = scarpa.loop.plan.drawing_ellipse_create(base, cmd_args(r#"{"layer":"0","center_um":[50000,50000],"major_radius_um":20000,"minor_radius_um":10000}"#)?)?
+    assert ellipse.affected_ids == ["e6"]
+    assert ellipse.plan.entities[5].kind == "ellipse"
+    assert ellipse.plan.entities[5].sweep_mdeg == 360000 && ellipse.plan.entities[5].rotation_mdeg == 0 && ellipse.plan.entities[5].start_mdeg == 0
+    let ellipse_arc = scarpa.loop.plan.drawing_ellipse_create(base, cmd_args(r#"{"layer":"0","center_um":[50000,50000],"major_radius_um":20000,"minor_radius_um":10000,"rotation_mdeg":15000,"start_mdeg":30000,"sweep_mdeg":-90000}"#)?)?
+    assert ellipse_arc.plan.entities[5].rotation_mdeg == 15000 && ellipse_arc.plan.entities[5].start_mdeg == 30000 && ellipse_arc.plan.entities[5].sweep_mdeg == -90000
+    assert cmd_reason(try { scarpa.loop.plan.drawing_ellipse_create(base, cmd_args(r#"{"layer":"0","center_um":[0,0],"major_radius_um":0,"minor_radius_um":10}"#)?)? }).contains("major_radius_um")
+    assert cmd_reason(try { scarpa.loop.plan.drawing_ellipse_create(base, cmd_args(r#"{"layer":"0","center_um":[0,0],"major_radius_um":10,"minor_radius_um":20}"#)?)? }).contains("exceeds")
+    assert cmd_reason(try { scarpa.loop.plan.drawing_ellipse_create(base, cmd_args(r#"{"layer":"0","center_um":[0,0],"major_radius_um":10,"minor_radius_um":5,"sweep_mdeg":0}"#)?)? }).contains("sweep_mdeg")
+    assert cmd_reason(try { scarpa.loop.plan.drawing_ellipse_create(base, cmd_args(r#"{"layer":"0","center_um":[0,0],"major_radius_um":10,"minor_radius_um":5,"sweep_mdeg":360001}"#)?)? }).contains("360000")
+
+    let spline = scarpa.loop.plan.drawing_spline_create(base, cmd_args(r#"{"layer":"0","control_points_um":[[0,0],[10000,20000],[20000,0],[30000,20000]]}"#)?)?
+    assert spline.affected_ids == ["e6"]
+    assert spline.plan.entities[5].kind == "spline" && spline.plan.entities[5].degree == 3 && !spline.plan.entities[5].closed
+    let spline_closed = scarpa.loop.plan.drawing_spline_create(base, cmd_args(r#"{"layer":"0","control_points_um":[[0,0],[10000,0],[10000,10000],[0,10000]],"degree":2,"closed":true}"#)?)?
+    assert spline_closed.plan.entities[5].degree == 2 && spline_closed.plan.entities[5].closed
+    assert cmd_reason(try { scarpa.loop.plan.drawing_spline_create(base, cmd_args(r#"{"layer":"0","control_points_um":[[0,0]]}"#)?)? }).contains("control points")
+    assert cmd_reason(try { scarpa.loop.plan.drawing_spline_create(base, cmd_args(r#"{"layer":"0","control_points_um":[[0,0],[1,0],[2,0]],"degree":3}"#)?)? }).contains("exceeds control points - 1")
+    assert cmd_reason(try { scarpa.loop.plan.drawing_spline_create(base, cmd_args(r#"{"layer":"0","control_points_um":[[0,0],[1,0]],"degree":0}"#)?)? }).contains("degree")
+
+    // Envelope preview/commit for the new commands predicts the same id.
+    let ellipse_env = scarpa.loop.plan.parse_command_envelope(make_envelope("agent", "architect", "preview", "drawing.ellipse.create", r#"{"layer":"0","center_um":[0,0],"major_radius_um":1000,"minor_radius_um":500}"#))?
+    let ep = scarpa.loop.plan.execute_command(base, base_bytes.view_of(), ellipse_env, "preview")?
+    assert ep.affected_ids == ["e6"]
+    let ellipse_commit_env = scarpa.loop.plan.parse_command_envelope(make_envelope("agent", "architect", "commit", "drawing.ellipse.create", r#"{"layer":"0","center_um":[0,0],"major_radius_um":1000,"minor_radius_um":500}"#))?
+    let ec = scarpa.loop.plan.execute_command(base, base_bytes.view_of(), ellipse_commit_env, "commit")?
+    assert ec.plan == ep.plan && bytes_same(ec.bytes.view_of(), ep.bytes.view_of())
+    assert ec.result_json.contains("\"entity_id\":\"e6\"")
+    let spline_env = scarpa.loop.plan.parse_command_envelope(make_envelope("agent", "architect", "preview", "drawing.spline.create", r#"{"layer":"0","control_points_um":[[0,0],[1000,2000],[2000,0],[3000,2000]]}"#))?
+    let sp = scarpa.loop.plan.execute_command(base, base_bytes.view_of(), spline_env, "preview")?
+    assert sp.affected_ids == ["e6"]
+    let spline_commit_env = scarpa.loop.plan.parse_command_envelope(make_envelope("agent", "architect", "commit", "drawing.spline.create", r#"{"layer":"0","control_points_um":[[0,0],[1000,2000],[2000,0],[3000,2000]]}"#))?
+    let sc = scarpa.loop.plan.execute_command(base, base_bytes.view_of(), spline_commit_env, "commit")?
+    assert sc.plan == sp.plan && bytes_same(sc.bytes.view_of(), sp.bytes.view_of())
+    assert sc.result_json.contains("\"entity_id\":\"e6\"")
+
+    // Move, erase and accept work over ellipse, spline and bulged polylines.
+    let with_new = scarpa.loop.plan.drawing_erase(poly.plan, cmd_args(r#"{"id":"e6"}"#)?)?
+    assert with_new.plan.entities.len() == 5
+    let moved_e = scarpa.loop.plan.drawing_move(ellipse.plan, cmd_args(r#"{"id":"e6","dx_um":1000,"dy_um":-500}"#)?)?
+    assert moved_e.plan.entities[5].center_um == [51000, 49500]
+    let moved_s = scarpa.loop.plan.drawing_move(spline_closed.plan, cmd_args(r#"{"id":"e6","dx_um":100,"dy_um":200}"#)?)?
+    assert moved_s.plan.entities[5].control_points_um[0] == [100, 200]
+    assert moved_s.plan.entities[5].control_points_um[3] == [100, 10200]
+    let moved_p = scarpa.loop.plan.drawing_move(poly.plan, cmd_args(r#"{"id":"e6","dx_um":-100,"dy_um":50}"#)?)?
+    assert moved_p.plan.entities[5].points_um[0] == [-100, 50]
+    assert moved_p.plan.entities[5].bulges_mdeg == [180000, 0, 0]
+    let erased_e = scarpa.loop.plan.drawing_erase(ellipse.plan, cmd_args(r#"{"id":"e6"}"#)?)?
+    assert erased_e.plan.entities.len() == 5 && erased_e.affected_ids == ["e6"]
+    let proposed_ell = ellipse.plan.clone()
+    proposed_ell.entities[5].state = "proposed".clone()
+    let accepted_ell = scarpa.loop.plan.drawing_accept(proposed_ell, cmd_args(r#"{"ids":["e6"]}"#)?)?
+    assert accepted_ell.plan.entities[5].state == "confirmed"
+    assert accepted_ell.affected_ids == ["e6"]
+
+    // Trim refuses curved targets/cutters typed Unsupported.
+    let trim_ell = try { scarpa.loop.plan.trim_entity(ellipse.plan, "e6", "e1", 0, 0)? }
+    assert plan_error_detail(trim_ell).contains("Unsupported (drawing.trim)")
+    assert plan_error_detail(trim_ell).contains("line targets")
+    let trim_spl = try { scarpa.loop.plan.trim_entity(spline.plan, "e6", "e1", 0, 0)? }
+    assert plan_error_detail(trim_spl).contains("Unsupported (drawing.trim)")
+    let trim_cutter = try { scarpa.loop.plan.trim_entity(ellipse.plan, "e1", "e6", 0, 0)? }
+    assert plan_error_detail(trim_cutter).contains("Unsupported (drawing.trim)")
+    assert plan_error_detail(trim_cutter).contains("line cutters")
+}
+
+test "curve lengths areas and report derived counts are honest" {
+    // Closed bulge polyline: lower semicircle r=5000 plus the closing chord.
+    let semi = geo_bulge_polyline("e1", [[0, 0], [10000, 0], [5000, 0]], [180000, 0, 0], true)
+    let semi_plan = geo_plan([semi])?
+    let semi_len = scarpa.loop.plan.entity_length_um(semi_plan.entities[0]) ?? 0.0
+    let semi_area = scarpa.loop.plan.entity_area_um2(semi_plan.entities[0]) ?? 0.0
+    let expect_len = 5000.0 * std.f64.PI + 10000.0
+    let expect_area = 0.5 * std.f64.PI * 5000.0 * 5000.0
+    assert std.f64.abs(semi_len - expect_len) < 0.01
+    assert std.f64.abs(semi_area - expect_area) < 0.01
+    let semi_report = scarpa.loop.plan.report(semi_plan)?
+    assert semi_report.contains("length_um e1 25707.963\n")
+    assert semi_report.contains("area_um2 e1 39269908.170\n")
+
+    // Quarter bulge arc length r*|theta| with r = chord / (2 sin(theta/2)).
+    let quarter = geo_bulge_polyline("e1", [[0, 0], [10000, 0]], [90000, 0], false)
+    let quarter_plan = geo_plan([quarter])?
+    let q_len = scarpa.loop.plan.entity_length_um(quarter_plan.entities[0]) ?? 0.0
+    let q_r = 10000.0 / (2.0 * std.f64.sin(std.f64.PI / 4.0))
+    assert std.f64.abs(q_len - q_r * std.f64.PI * 0.5) < 0.01
+    assert scarpa.loop.plan.entity_area_um2(quarter_plan.entities[0]).is_none()
+
+    // Full ellipse: exact area pi*a*b, flattened length near Ramanujan perimeter.
+    let ell = geo_ellipse("e1", 50000, 50000, 20000, 10000, 0, 0, 360000)
+    let ell_plan = geo_plan([ell])?
+    let ell_area = scarpa.loop.plan.entity_area_um2(ell_plan.entities[0]) ?? 0.0
+    assert std.f64.abs(ell_area - std.f64.PI * 20000.0 * 10000.0) < 0.01
+    let ell_len = scarpa.loop.plan.entity_length_um(ell_plan.entities[0]) ?? 0.0
+    let h = std.f64.pow((20000.0 - 10000.0) / (20000.0 + 10000.0), 2.0)
+    let ramanujan = std.f64.PI * (20000.0 + 10000.0) * (1.0 + 3.0 * h / (10.0 + std.f64.sqrt(4.0 - 3.0 * h)))
+    assert std.f64.abs(ell_len - ramanujan) / ramanujan < 0.001
+    let ell_report = scarpa.loop.plan.report(ell_plan)?
+    assert ell_report.contains("length_um e1 ")
+    assert ell_report.contains("area_um2 e1 628318530.718\n")
+    // Partial ellipse arc has a length but no area.
+    let ell_arc = geo_ellipse("e1", 50000, 50000, 20000, 10000, 30000, 0, 180000)
+    let ell_arc_plan = geo_plan([ell_arc])?
+    assert scarpa.loop.plan.entity_length_um(ell_arc_plan.entities[0]).is_some()
+    assert scarpa.loop.plan.entity_area_um2(ell_arc_plan.entities[0]).is_none()
+
+    // Degree-1 spline is exact straight control-polygon segments.
+    let spl1 = geo_spline("e1", [[0, 0], [30000, 0], [30000, 40000]], 1, false)
+    let spl1_plan = geo_plan([spl1])?
+    assert scarpa.loop.plan.fmt3(scarpa.loop.plan.entity_length_um(spl1_plan.entities[0]) ?? 0.0) == "70000.000"
+    assert scarpa.loop.plan.entity_area_um2(spl1_plan.entities[0]).is_none()
+    // Closed smooth spline has a flattened length and area.
+    let splc = geo_spline("e1", [[0, 0], [30000, 0], [30000, 30000], [0, 30000]], 3, true)
+    let splc_plan = geo_plan([splc])?
+    let splc_len = scarpa.loop.plan.entity_length_um(splc_plan.entities[0]) ?? 0.0
+    let splc_area = scarpa.loop.plan.entity_area_um2(splc_plan.entities[0]) ?? 0.0
+    assert splc_len > 80000.0 && splc_len < 150000.0
+    assert splc_area > 200000000.0 && splc_area < 1200000000.0
+    let splc_report = scarpa.loop.plan.report(splc_plan)?
+    assert splc_report.contains("length_um e1 ")
+    assert splc_report.contains("area_um2 e1 ")
+    assert splc_report.contains("register FACTS 0 / DERIVED 2 / ESTIMATES 0 / PROPOSED 0")
+
+    // DERIVED counts every printed length/area/intersection and nothing else.
+    let combo = geo_plan([
+        geo_bulge_polyline("e1", [[0, 0], [10000, 0], [5000, 0]], [180000, 0, 0], true),
+        geo_ellipse("e2", 200000, 150000, 10000, 5000, 0, 0, 360000),
+        geo_spline("e3", [[300000, 0], [320000, 0], [320000, 20000], [300000, 20000]], 2, true),
+    ])?
+    assert scarpa.loop.plan.derived_count(combo) == 6
+    let combo_report = scarpa.loop.plan.report(combo)?
+    assert combo_report.contains("entities total=3 confirmed=3 proposed=0 lines=0 polylines=1 arcs=0 circles=0 ellipses=1 splines=1 texts=0\n")
+    assert combo_report.contains("register FACTS 0 / DERIVED 6 / ESTIMATES 0 / PROPOSED 0")
+    assert count_substring(combo_report, "length_um ") == 3
+    assert count_substring(combo_report, "area_um2 ") == 3
+}
+
+test "curve intersections handle ellipse bulge arc splines and coincident curves" {
+    // Line through a full ellipse: two proper hits near (30000,50000) and (70000,50000).
+    let ell_line = geo_plan([
+        geo_ellipse("e1", 50000, 50000, 20000, 10000, 0, 0, 360000),
+        geo_line("e2", 20000, 50000, 80000, 50000),
+    ])?
+    let eh = scarpa.loop.plan.intersections(ell_line)
+    assert eh.len() == 2
+    let left = false
+    let right = false
+    for hit in eh {
+        assert hit.kind == "proper"
+        assert hit.y_um == 50000
+        if hit.x_um >= 29940 && hit.x_um <= 30060 { left = true }
+        if hit.x_um >= 69940 && hit.x_um <= 70060 { right = true }
+    }
+    assert left && right
+
+    // Line through a bulge arc (lower semicircle, r=10000): two proper hits.
+    let bulge_line = geo_plan([
+        geo_bulge_polyline("e1", [[0, 0], [20000, 0]], [180000, 0], false),
+        geo_line("e2", -1000, -5000, 21000, -5000),
+    ])?
+    let bh = scarpa.loop.plan.intersections(bulge_line)
+    assert bh.len() == 2
+    let bl = false
+    let br = false
+    for hit in bh {
+        assert hit.kind == "proper"
+        assert hit.y_um == -5000
+        if hit.x_um >= 1338 && hit.x_um <= 1342 { bl = true }
+        if hit.x_um >= 18658 && hit.x_um <= 18662 { br = true }
+    }
+    assert bl && br
+
+    // Vertical line crossing a smooth quadratic spline arch at its middle.
+    let spline_line = geo_plan([
+        geo_spline("e1", [[0, 0], [10000, 20000], [20000, 0]], 2, false),
+        geo_line("e2", 10000, -1000, 10000, 21000),
+    ])?
+    let sh = scarpa.loop.plan.intersections(spline_line)
+    assert sh.len() == 1
+    assert sh[0].kind == "proper"
+    assert sh[0].x_um >= 9990 && sh[0].x_um <= 10010
+    assert sh[0].y_um >= 9900 && sh[0].y_um <= 10100
+
+    // Coincident ellipses and identical splines are not claimed, not fake hits.
+    let twin_ell = geo_plan([
+        geo_ellipse("e1", 50000, 50000, 20000, 10000, 15000, 0, 360000),
+        geo_ellipse("e2", 50000, 50000, 20000, 10000, 15000, 0, 360000),
+    ])?
+    assert scarpa.loop.plan.intersections(twin_ell).len() == 0
+    assert scarpa.loop.plan.has_coincident_curved_overlaps(twin_ell)
+    assert scarpa.loop.plan.report(twin_ell)?.contains("coincident curved overlaps")
+    let twin_spl = geo_plan([
+        geo_spline("e1", [[0, 0], [10000, 20000], [20000, 0]], 2, false),
+        geo_spline("e2", [[0, 0], [10000, 20000], [20000, 0]], 2, false),
+    ])?
+    assert scarpa.loop.plan.intersections(twin_spl).len() == 0
+    assert scarpa.loop.plan.has_coincident_curved_overlaps(twin_spl)
+    assert scarpa.loop.plan.report(twin_spl)?.contains("coincident curved overlaps")
+}
+
+test "curve SVG uses arc commands ellipse and sampled spline paths deterministically" {
+    let plan = geo_plan([
+        geo_bulge_polyline("e1", [[10000, 10000], [30000, 10000]], [180000, 0], false),
+        geo_ellipse("e2", 60000, 50000, 20000, 10000, 30000, 0, 360000),
+        geo_ellipse("e3", 120000, 50000, 20000, 10000, 30000, 0, 180000),
+        geo_spline("e4", [[200000, 20000], [220000, 40000], [240000, 20000]], 2, false),
+        geo_spline("e5", [[200000, 150000], [220000, 150000], [220000, 170000], [200000, 170000]], 3, true),
+    ])?
+    let svg1 = scarpa.loop.svg.render(plan)?
+    let svg2 = scarpa.loop.svg.render(plan)?
+    assert svg1 == svg2
+    assert svg1.contains("data-entity=\"e1\" data-kind=\"polyline\"")
+    assert svg1.contains("data-entity=\"e2\" data-kind=\"ellipse\"")
+    assert svg1.contains("<ellipse ")
+    assert svg1.contains("transform=\"rotate(-30.000 ")
+    assert svg1.contains("data-entity=\"e3\" data-kind=\"ellipse\"")
+    assert svg1.contains(" A ")
+    assert svg1.contains("data-entity=\"e4\" data-kind=\"spline\"")
+    assert svg1.contains("data-entity=\"e5\" data-kind=\"spline\"")
+    assert count_substring(svg1, "data-kind=\"spline\"") == 2
+    // Bulged polyline is a path with an arc command; splines are polyline paths.
+    let bulge_at = at(svg1, "<path data-entity=\"e1\"")
+    assert bulge_at < 999_999_999u64
+    let bulge_slice = svg1[bulge_at..bulge_at + 320].clone()
+    assert bulge_slice.contains("<path ")
+    assert bulge_slice.contains(" A ")
+
+    // Proposed new-kind ghosts keep dashed #7C3AED styling and markers.
+    let proposed = geo_plan([
+        geo_ellipse("e1", 50000, 50000, 10000, 5000, 0, 0, 360000),
+        geo_spline("e2", [[0, 0], [10000, 10000], [20000, 0]], 2, false),
+    ])?
+    for i in 0..proposed.entities.len() {
+        proposed.entities[i].state = "proposed".clone()
+    }
+    let psvg = scarpa.loop.svg.render(proposed)?
+    assert psvg.contains("stroke=\"#7C3AED\"")
+    assert psvg.contains("stroke-dasharray=\"6 4\"")
+    assert count_substring(psvg, "class=\"proposed-marker\"") == 2
+    assert psvg.contains("data-entity=\"e1\" data-kind=\"ellipse\" data-state=\"proposed\"")
+    assert psvg.contains("data-entity=\"e2\" data-kind=\"spline\" data-state=\"proposed\"")
+}
+
+test "sensed import accepts bulges ellipse and spline kinds" {
+    let raw = r#"{
+  "schema": "scarpa.sensed/1",
+  "source": { "kind": "dxf", "name": "curves", "sha256": "" },
+  "paper": { "width_um": 420000, "height_um": 297000, "calibration": "known", "note": "sheet" },
+  "entities": [
+    { "sensed_id": "s1", "kind": "polyline", "layer": "0",
+      "points_um": [[0, 0], [10000, 0], [5000, 0]], "closed": true,
+      "bulges_mdeg": [180000, 0, 0], "residual_um": 0.0, "confidence": 1.0 },
+    { "sensed_id": "s2", "kind": "ellipse", "layer": "curves",
+      "center_um": [50000, 50000], "major_radius_um": 20000, "minor_radius_um": 10000,
+      "rotation_mdeg": 15000, "start_mdeg": 0, "sweep_mdeg": 360000,
+      "residual_um": 0.0, "confidence": 1.0 },
+    { "sensed_id": "s3", "kind": "spline", "layer": "curves",
+      "control_points_um": [[0, 0], [10000, 20000], [20000, 0]], "degree": 2, "closed": false,
+      "residual_um": 0.0, "confidence": 1.0 }
+  ]
+}"#
+    let doc = scarpa.loop.plan.sensed_from_json(raw)?
+    let plan = scarpa.loop.plan.import_sensed(doc)?
+    assert plan.entities.len() == 3
+    assert plan.entities[0].kind == "polyline" && plan.entities[0].bulges_mdeg == [180000, 0, 0]
+    assert plan.entities[1].kind == "ellipse" && plan.entities[1].major_radius_um == 20000 && plan.entities[1].minor_radius_um == 10000
+    assert plan.entities[1].layer == "curves"
+    assert plan.entities[2].kind == "spline" && plan.entities[2].degree == 2 && !plan.entities[2].closed
+    let none: Vec<str> = []
+    let accepted = scarpa.loop.plan.accept(plan, none)?
+    assert plan.entities[0].state == "proposed"
+    assert accepted.entities[0].state == "confirmed"
+    let bytes = scarpa.loop.plan.encode_scmb(accepted)?
+    assert scarpa.loop.plan.decode_scmb(bytes.view_of())? == accepted
 }

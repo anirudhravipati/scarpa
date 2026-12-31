@@ -118,13 +118,48 @@ pub fn req_points(obj: &Value, key: &str, what: &str) -> Result<Vec<PointUm>, St
     Ok(pts)
 }
 
+/// Parse an optional array of integer millidegrees. Missing/empty => `[]`
+/// (schema-9 `bulges_mdeg` default for straight polylines and old sensed JSON).
+pub fn opt_i64_array(obj: &Value, key: &str, what: &str) -> Result<Vec<i64>, String> {
+    let v = match obj.get(key) {
+        None | Some(Value::Null) => return Ok(Vec::new()),
+        Some(v) => v,
+    };
+    let arr = v
+        .as_array()
+        .ok_or_else(|| format!("{}: key `{}` must be an array", what, key))?;
+    let mut out = Vec::with_capacity(arr.len());
+    for (i, item) in arr.iter().enumerate() {
+        if let Some(n) = item.as_i64() {
+            out.push(n);
+        } else if let Some(f) = item.as_f64() {
+            if f.is_finite() && f.fract() == 0.0 && f >= i64::MIN as f64 && f <= i64::MAX as f64 {
+                out.push(f as i64);
+            } else {
+                return Err(format!(
+                    "{}: key `{}`[{}] must be an integer",
+                    what, key, i
+                ));
+            }
+        } else {
+            return Err(format!(
+                "{}: key `{}`[{}] must be an integer",
+                what, key, i
+            ));
+        }
+    }
+    Ok(out)
+}
+
 // ---------------------------------------------------------------------------
 // scarpa.sensed/1
 // ---------------------------------------------------------------------------
 
 pub const SENSED_SCHEMA: &str = "scarpa.sensed/1";
 pub const PLAN_SCHEMA: &str = "scarpa.plan/1";
-pub const ALLOWED_KINDS: [&str; 5] = ["line", "polyline", "arc", "circle", "text"];
+pub const ALLOWED_KINDS: [&str; 7] = [
+    "line", "polyline", "arc", "circle", "ellipse", "spline", "text",
+];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct SensedDoc {
@@ -149,11 +184,16 @@ pub struct SensedEntity {
     pub a_um: Option<PointUm>,
     pub b_um: Option<PointUm>,
     pub points_um: Vec<PointUm>,
+    pub bulges_mdeg: Vec<i64>,
     pub closed: Option<bool>,
     pub center_um: Option<PointUm>,
     pub radius_um: Option<f64>,
+    pub major_radius_um: Option<f64>,
+    pub minor_radius_um: Option<f64>,
     pub start_mdeg: Option<f64>,
     pub sweep_mdeg: Option<f64>,
+    pub control_points_um: Vec<PointUm>,
+    pub degree: Option<f64>,
     pub position_um: Option<PointUm>,
     pub height_um: Option<f64>,
     pub rotation_mdeg: Option<f64>,
@@ -187,11 +227,16 @@ fn parse_sensed_entity(v: &Value, index: usize) -> Result<SensedEntity, String> 
         a_um: None,
         b_um: None,
         points_um: Vec::new(),
+        bulges_mdeg: Vec::new(),
         closed: None,
         center_um: None,
         radius_um: None,
+        major_radius_um: None,
+        minor_radius_um: None,
         start_mdeg: None,
         sweep_mdeg: None,
+        control_points_um: Vec::new(),
+        degree: None,
         position_um: None,
         height_um: None,
         rotation_mdeg: None,
@@ -205,6 +250,7 @@ fn parse_sensed_entity(v: &Value, index: usize) -> Result<SensedEntity, String> 
         "polyline" => {
             e.points_um = req_points(v, "points_um", &what)?;
             e.closed = Some(req_bool(v, "closed", &what)?);
+            e.bulges_mdeg = opt_i64_array(v, "bulges_mdeg", &what)?;
         }
         "arc" => {
             e.center_um = Some(req_point(v, "center_um", &what)?);
@@ -215,6 +261,19 @@ fn parse_sensed_entity(v: &Value, index: usize) -> Result<SensedEntity, String> 
         "circle" => {
             e.center_um = Some(req_point(v, "center_um", &what)?);
             e.radius_um = Some(req_f64(v, "radius_um", &what)?);
+        }
+        "ellipse" => {
+            e.center_um = Some(req_point(v, "center_um", &what)?);
+            e.major_radius_um = Some(req_f64(v, "major_radius_um", &what)?);
+            e.minor_radius_um = Some(req_f64(v, "minor_radius_um", &what)?);
+            e.rotation_mdeg = Some(req_f64(v, "rotation_mdeg", &what)?);
+            e.start_mdeg = Some(req_f64(v, "start_mdeg", &what)?);
+            e.sweep_mdeg = Some(req_f64(v, "sweep_mdeg", &what)?);
+        }
+        "spline" => {
+            e.control_points_um = req_points(v, "control_points_um", &what)?;
+            e.degree = Some(req_f64(v, "degree", &what)?);
+            e.closed = Some(req_bool(v, "closed", &what)?);
         }
         "text" => {
             e.position_um = Some(req_point(v, "position_um", &what)?);
@@ -283,6 +342,77 @@ pub fn parse_sensed_file(path: &Path) -> Result<SensedDoc, String> {
     parse_sensed_str(&text).map_err(|e| format!("{}: {}", path.display(), e))
 }
 
+fn check_bulges_mdeg(bulges: &[i64], points_len: usize, what: &str) -> Result<(), String> {
+    if !bulges.is_empty() && bulges.len() != points_len {
+        return Err(format!(
+            "{}: bulges_mdeg has {} entries but polyline has {} points",
+            what,
+            bulges.len(),
+            points_len
+        ));
+    }
+    for (i, b) in bulges.iter().enumerate() {
+        if b.unsigned_abs() >= 360_000 {
+            return Err(format!(
+                "{}: bulges_mdeg[{}] = {} must satisfy |angle| < 360000",
+                what, i, b
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn check_ellipse_geometry(
+    major: f64,
+    minor: f64,
+    sweep: f64,
+    what: &str,
+) -> Result<(), String> {
+    if !(major > 0.0) {
+        return Err(format!("{}: major_radius_um must be > 0, got {}", what, major));
+    }
+    if !(minor > 0.0) {
+        return Err(format!("{}: minor_radius_um must be > 0, got {}", what, minor));
+    }
+    if minor > major {
+        return Err(format!(
+            "{}: minor_radius_um {} exceeds major_radius_um {}",
+            what, minor, major
+        ));
+    }
+    if sweep == 0.0 || !(sweep.abs() <= 360_000.0) {
+        return Err(format!(
+            "{}: sweep_mdeg {} must be nonzero with |sweep| <= 360000",
+            what, sweep
+        ));
+    }
+    Ok(())
+}
+
+fn check_spline_geometry(points_len: usize, degree: f64, what: &str) -> Result<(), String> {
+    if !(2..=1024).contains(&points_len) {
+        return Err(format!(
+            "{}: spline needs 2..1024 control points, got {}",
+            what, points_len
+        ));
+    }
+    if !degree.is_finite() || degree.fract() != 0.0 || !(1.0..=3.0).contains(&degree) {
+        return Err(format!(
+            "{}: spline degree must be 1, 2 or 3, got {}",
+            what, degree
+        ));
+    }
+    if degree > (points_len - 1) as f64 {
+        return Err(format!(
+            "{}: spline degree {} exceeds control points - 1 ({})",
+            what,
+            degree,
+            points_len - 1
+        ));
+    }
+    Ok(())
+}
+
 /// Validate honesty/consistency rules on a parsed sensed document.
 pub fn validate_sensed_doc(doc: &SensedDoc) -> Result<(), String> {
     if !(doc.source_kind == "dxf" || doc.source_kind == "image" || doc.source_kind == "synthetic") {
@@ -339,6 +469,24 @@ pub fn validate_sensed_doc(doc: &SensedDoc) -> Result<(), String> {
                 e.points_um.len()
             ));
         }
+        if e.kind == "polyline" {
+            check_bulges_mdeg(&e.bulges_mdeg, e.points_um.len(), &what)?;
+        }
+        if e.kind == "ellipse" {
+            check_ellipse_geometry(
+                e.major_radius_um.unwrap_or(0.0),
+                e.minor_radius_um.unwrap_or(0.0),
+                e.sweep_mdeg.unwrap_or(0.0),
+                &what,
+            )?;
+        }
+        if e.kind == "spline" {
+            check_spline_geometry(
+                e.control_points_um.len(),
+                e.degree.unwrap_or(0.0),
+                &what,
+            )?;
+        }
     }
     Ok(())
 }
@@ -370,11 +518,16 @@ pub struct PlanEntity {
     pub a_um: Option<PointUm>,
     pub b_um: Option<PointUm>,
     pub points_um: Vec<PointUm>,
+    pub bulges_mdeg: Vec<i64>,
     pub closed: Option<bool>,
     pub center_um: Option<PointUm>,
     pub radius_um: Option<f64>,
+    pub major_radius_um: Option<f64>,
+    pub minor_radius_um: Option<f64>,
     pub start_mdeg: Option<f64>,
     pub sweep_mdeg: Option<f64>,
+    pub control_points_um: Vec<PointUm>,
+    pub degree: Option<f64>,
     pub position_um: Option<PointUm>,
     pub height_um: Option<f64>,
     pub rotation_mdeg: Option<f64>,
@@ -395,11 +548,16 @@ impl PlanEntity {
             && self.a_um == other.a_um
             && self.b_um == other.b_um
             && self.points_um == other.points_um
+            && self.bulges_mdeg == other.bulges_mdeg
             && self.closed == other.closed
             && self.center_um == other.center_um
             && self.radius_um == other.radius_um
+            && self.major_radius_um == other.major_radius_um
+            && self.minor_radius_um == other.minor_radius_um
             && self.start_mdeg == other.start_mdeg
             && self.sweep_mdeg == other.sweep_mdeg
+            && self.control_points_um == other.control_points_um
+            && self.degree == other.degree
             && self.position_um == other.position_um
             && self.height_um == other.height_um
             && self.rotation_mdeg == other.rotation_mdeg
@@ -432,9 +590,12 @@ impl PlanEntity {
                 }
             }
             "polyline" => {
-                if self.points_um != s.points_um || self.closed != s.closed {
+                if self.points_um != s.points_um
+                    || self.closed != s.closed
+                    || self.bulges_mdeg != s.bulges_mdeg
+                {
                     return Err(format!(
-                        "{}: polyline points/closed differ from sensed",
+                        "{}: polyline points/closed/bulges differ from sensed",
                         what
                     ));
                 }
@@ -451,6 +612,25 @@ impl PlanEntity {
             "circle" => {
                 if self.center_um != s.center_um || self.radius_um != s.radius_um {
                     return Err(format!("{}: circle geometry differs from sensed", what));
+                }
+            }
+            "ellipse" => {
+                if self.center_um != s.center_um
+                    || self.major_radius_um != s.major_radius_um
+                    || self.minor_radius_um != s.minor_radius_um
+                    || self.rotation_mdeg != s.rotation_mdeg
+                    || self.start_mdeg != s.start_mdeg
+                    || self.sweep_mdeg != s.sweep_mdeg
+                {
+                    return Err(format!("{}: ellipse geometry differs from sensed", what));
+                }
+            }
+            "spline" => {
+                if self.control_points_um != s.control_points_um
+                    || self.degree != s.degree
+                    || self.closed != s.closed
+                {
+                    return Err(format!("{}: spline geometry differs from sensed", what));
                 }
             }
             "text" => {
@@ -480,8 +660,15 @@ impl PlanEntity {
             "polyline" => {
                 c.points_um = self.points_um.iter().map(|p| p.shifted(dx, dy)).collect();
             }
-            "arc" | "circle" => {
+            "arc" | "circle" | "ellipse" => {
                 c.center_um = self.center_um.map(|p| p.shifted(dx, dy));
+            }
+            "spline" => {
+                c.control_points_um = self
+                    .control_points_um
+                    .iter()
+                    .map(|p| p.shifted(dx, dy))
+                    .collect();
             }
             "text" => {
                 c.position_um = self.position_um.map(|p| p.shifted(dx, dy));
@@ -512,6 +699,8 @@ pub struct PlanCounts {
     pub polylines: i64,
     pub arcs: i64,
     pub circles: i64,
+    pub ellipses: i64,
+    pub splines: i64,
     pub texts: i64,
 }
 
@@ -529,6 +718,8 @@ impl PlanDoc {
             polylines: 0,
             arcs: 0,
             circles: 0,
+            ellipses: 0,
+            splines: 0,
             texts: 0,
         };
         for e in &self.entities {
@@ -542,6 +733,8 @@ impl PlanDoc {
                 "polyline" => c.polylines += 1,
                 "arc" => c.arcs += 1,
                 "circle" => c.circles += 1,
+                "ellipse" => c.ellipses += 1,
+                "spline" => c.splines += 1,
                 "text" => c.texts += 1,
                 _ => {}
             }
@@ -586,11 +779,16 @@ fn parse_plan_entity(v: &Value, index: usize) -> Result<PlanEntity, String> {
         a_um: None,
         b_um: None,
         points_um: Vec::new(),
+        bulges_mdeg: Vec::new(),
         closed: None,
         center_um: None,
         radius_um: None,
+        major_radius_um: None,
+        minor_radius_um: None,
         start_mdeg: None,
         sweep_mdeg: None,
+        control_points_um: Vec::new(),
+        degree: None,
         position_um: None,
         height_um: None,
         rotation_mdeg: None,
@@ -605,6 +803,7 @@ fn parse_plan_entity(v: &Value, index: usize) -> Result<PlanEntity, String> {
         }
         "polyline" => {
             e.points_um = req_points(v, "points_um", &what)?;
+            e.bulges_mdeg = opt_i64_array(v, "bulges_mdeg", &what)?;
             e.closed = Some(req_bool(v, "closed", &what)?);
         }
         "arc" => {
@@ -616,6 +815,19 @@ fn parse_plan_entity(v: &Value, index: usize) -> Result<PlanEntity, String> {
         "circle" => {
             e.center_um = Some(req_point(v, "center_um", &what)?);
             e.radius_um = Some(req_f64(v, "radius_um", &what)?);
+        }
+        "ellipse" => {
+            e.center_um = Some(req_point(v, "center_um", &what)?);
+            e.major_radius_um = Some(req_f64(v, "major_radius_um", &what)?);
+            e.minor_radius_um = Some(req_f64(v, "minor_radius_um", &what)?);
+            e.rotation_mdeg = Some(req_f64(v, "rotation_mdeg", &what)?);
+            e.start_mdeg = Some(req_f64(v, "start_mdeg", &what)?);
+            e.sweep_mdeg = Some(req_f64(v, "sweep_mdeg", &what)?);
+        }
+        "spline" => {
+            e.control_points_um = req_points(v, "control_points_um", &what)?;
+            e.degree = Some(req_f64(v, "degree", &what)?);
+            e.closed = Some(req_bool(v, "closed", &what)?);
         }
         "text" => {
             e.position_um = Some(req_point(v, "position_um", &what)?);
@@ -732,6 +944,42 @@ pub fn validate_plan_doc(plan: &PlanDoc) -> Result<(), String> {
                 "entity {} references missing layer `{}`",
                 e.id, e.layer
             ));
+        }
+        let ewhat = format!("plan entity {} ({})", e.id, e.kind);
+        match e.kind.as_str() {
+            "polyline" => {
+                if e.points_um.len() < 2 {
+                    return Err(format!(
+                        "{}: polyline needs at least 2 points, got {}",
+                        ewhat,
+                        e.points_um.len()
+                    ));
+                }
+                if e.closed == Some(true) && e.points_um.len() < 3 {
+                    return Err(format!(
+                        "{}: closed polyline needs at least 3 points, got {}",
+                        ewhat,
+                        e.points_um.len()
+                    ));
+                }
+                check_bulges_mdeg(&e.bulges_mdeg, e.points_um.len(), &ewhat)?;
+            }
+            "ellipse" => {
+                check_ellipse_geometry(
+                    e.major_radius_um.unwrap_or(0.0),
+                    e.minor_radius_um.unwrap_or(0.0),
+                    e.sweep_mdeg.unwrap_or(0.0),
+                    &ewhat,
+                )?;
+            }
+            "spline" => {
+                check_spline_geometry(
+                    e.control_points_um.len(),
+                    e.degree.unwrap_or(0.0),
+                    &ewhat,
+                )?;
+            }
+            _ => {}
         }
         let suffix = e
             .id
@@ -1440,5 +1688,158 @@ mod tests {
         assert!(check_add_line(&base, &after, "0", PointUm::new(5000.0, 0.0), PointUm::new(5000.0, 5000.0))
             .unwrap_err()
             .contains("layer"));
+    }
+
+    const SENSED_CURVES_SAMPLE: &str = r#"{
+      "schema": "scarpa.sensed/1",
+      "source": { "kind": "dxf", "name": "curves.dxf", "sha256": "" },
+      "paper": { "width_um": 420000, "height_um": 297000, "calibration": "known", "note": "A3" },
+      "entities": [
+        { "sensed_id": "s1", "kind": "polyline", "layer": "0",
+          "points_um": [[0, 0], [10000, 0], [10000, 10000]], "closed": false,
+          "bulges_mdeg": [90000, 0, 0],
+          "residual_um": 0.0, "confidence": 1.0 },
+        { "sensed_id": "s2", "kind": "ellipse", "layer": "0",
+          "center_um": [50000, 50000], "major_radius_um": 20000,
+          "minor_radius_um": 10000, "rotation_mdeg": 15000,
+          "start_mdeg": 0, "sweep_mdeg": 360000,
+          "residual_um": 0.0, "confidence": 1.0 },
+        { "sensed_id": "s3", "kind": "spline", "layer": "0",
+          "control_points_um": [[0, 0], [10000, 20000], [20000, 0], [30000, 20000]],
+          "degree": 3, "closed": false,
+          "residual_um": 0.0, "confidence": 1.0 }
+      ]
+    }"#;
+
+    #[test]
+    fn parses_sensed_curves_sample_and_validates_new_fields() {
+        let doc = parse_sensed_str(SENSED_CURVES_SAMPLE).unwrap();
+        validate_sensed_doc(&doc).unwrap();
+        assert_eq!(doc.entities[0].bulges_mdeg, vec![90000, 0, 0]);
+        assert_eq!(doc.entities[1].major_radius_um, Some(20000.0));
+        assert_eq!(doc.entities[1].minor_radius_um, Some(10000.0));
+        assert_eq!(doc.entities[1].sweep_mdeg, Some(360000.0));
+        assert_eq!(doc.entities[2].control_points_um.len(), 4);
+        assert_eq!(doc.entities[2].degree, Some(3.0));
+        assert_eq!(doc.entities[2].closed, Some(false));
+
+        // Old polyline JSON without bulges_mdeg defaults to empty/straight.
+        let old = SENSED_CURVES_SAMPLE.replace(
+            ",\n          \"bulges_mdeg\": [90000, 0, 0]",
+            "",
+        );
+        let doc = parse_sensed_str(&old).unwrap();
+        assert!(doc.entities[0].bulges_mdeg.is_empty());
+        validate_sensed_doc(&doc).unwrap();
+
+        // Bulge length mismatch, full-turn bulge, bad ellipse radii/sweep,
+        // spline degree > points-1.
+        let mut bad = parse_sensed_str(SENSED_CURVES_SAMPLE).unwrap();
+        bad.entities[0].bulges_mdeg = vec![90000];
+        assert!(validate_sensed_doc(&bad).unwrap_err().contains("bulges_mdeg"));
+        let mut bad = parse_sensed_str(SENSED_CURVES_SAMPLE).unwrap();
+        bad.entities[0].bulges_mdeg = vec![360000, 0, 0];
+        assert!(validate_sensed_doc(&bad).unwrap_err().contains("angle"));
+        let mut bad = parse_sensed_str(SENSED_CURVES_SAMPLE).unwrap();
+        bad.entities[1].minor_radius_um = Some(25000.0);
+        assert!(validate_sensed_doc(&bad).unwrap_err().contains("minor"));
+        let mut bad = parse_sensed_str(SENSED_CURVES_SAMPLE).unwrap();
+        bad.entities[1].sweep_mdeg = Some(360001.0);
+        assert!(validate_sensed_doc(&bad).unwrap_err().contains("sweep"));
+        let mut bad = parse_sensed_str(SENSED_CURVES_SAMPLE).unwrap();
+        bad.entities[2].degree = Some(4.0);
+        assert!(validate_sensed_doc(&bad).unwrap_err().contains("degree"));
+        let mut bad = parse_sensed_str(SENSED_CURVES_SAMPLE).unwrap();
+        bad.entities[2].control_points_um.truncate(2);
+        assert!(validate_sensed_doc(&bad).unwrap_err().contains("degree"));
+    }
+
+    #[test]
+    fn parses_plan_curves_flat_fields_and_counts() {
+        let text = r##"{
+          "schema": "scarpa.plan/1", "name": "curves",
+          "paper": { "width_um": 420000, "height_um": 297000 },
+          "layers": [{"name":"0","color":"#1B222A","lineweight_mm":0.25,"linetype":"continuous","visible":true,"locked":false}],
+          "entities": [
+            {"id":"e1","kind":"polyline","layer":"0","state":"confirmed","provenance":"declared",
+             "sensed_id":"","residual_um":0.0,"confidence":1.0,
+             "points_um":[[0,0],[10000,0]],"bulges_mdeg":[90000,0],"closed":false,
+             "a_um":[],"b_um":[],"center_um":[],"radius_um":0,"major_radius_um":0,"minor_radius_um":0,
+             "start_mdeg":0,"sweep_mdeg":0,"control_points_um":[],"degree":0,"position_um":[],
+             "height_um":0,"rotation_mdeg":0,"text":""},
+            {"id":"e2","kind":"ellipse","layer":"0","state":"confirmed","provenance":"declared",
+             "sensed_id":"","residual_um":0.0,"confidence":1.0,
+             "center_um":[50000,50000],"major_radius_um":20000,"minor_radius_um":10000,
+             "rotation_mdeg":0,"start_mdeg":0,"sweep_mdeg":360000,
+             "points_um":[],"bulges_mdeg":[],"closed":false,"a_um":[],"b_um":[],"radius_um":0,
+             "control_points_um":[],"degree":0,"position_um":[],"height_um":0,"text":""},
+            {"id":"e3","kind":"spline","layer":"0","state":"confirmed","provenance":"declared",
+             "sensed_id":"","residual_um":0.0,"confidence":1.0,
+             "control_points_um":[[0,0],[10000,20000],[20000,0]],"degree":2,"closed":true,
+             "points_um":[],"bulges_mdeg":[],"a_um":[],"b_um":[],"center_um":[],"radius_um":0,
+             "major_radius_um":0,"minor_radius_um":0,"start_mdeg":0,"sweep_mdeg":0,
+             "position_um":[],"height_um":0,"rotation_mdeg":0,"text":""}
+          ],
+          "next_id": 4
+        }"##;
+        let plan = parse_plan_str(text).unwrap();
+        validate_plan_doc(&plan).unwrap();
+        let c = plan.counts();
+        assert_eq!((c.total, c.polylines, c.ellipses, c.splines), (3, 1, 1, 1));
+        assert_eq!(plan.entity("e1").unwrap().bulges_mdeg, vec![90000, 0]);
+        assert_eq!(plan.entity("e2").unwrap().major_radius_um, Some(20000.0));
+        assert_eq!(plan.entity("e3").unwrap().control_points_um.len(), 3);
+        assert_eq!(plan.entity("e3").unwrap().closed, Some(true));
+
+        // Polyline bulges_mdeg may be omitted (defaults empty); bad ones reject.
+        let no_bulges = text.replace("\"bulges_mdeg\":[90000,0],", "");
+        let plan = parse_plan_str(&no_bulges).unwrap();
+        assert!(plan.entity("e1").unwrap().bulges_mdeg.is_empty());
+        validate_plan_doc(&plan).unwrap();
+        let bad_bulges = text.replace("\"bulges_mdeg\":[90000,0],", "\"bulges_mdeg\":[90000],");
+        let plan = parse_plan_str(&bad_bulges).unwrap();
+        assert!(validate_plan_doc(&plan).unwrap_err().contains("bulges_mdeg"));
+        let bad_radius = text.replace("\"minor_radius_um\":10000,", "\"minor_radius_um\":30000,");
+        let plan = parse_plan_str(&bad_radius).unwrap();
+        assert!(validate_plan_doc(&plan).unwrap_err().contains("minor"));
+        let bad_degree = text.replace("\"degree\":2,\"closed\":true", "\"degree\":5,\"closed\":true");
+        let plan = parse_plan_str(&bad_degree).unwrap();
+        assert!(validate_plan_doc(&plan).unwrap_err().contains("degree"));
+    }
+
+    #[test]
+    fn check_shift_supports_ellipse_and_spline() {
+        let base = plan_with(
+            r#"{"id":"e1","kind":"ellipse","layer":"0","state":"confirmed","provenance":"declared",
+                "sensed_id":"","residual_um":0.0,"confidence":1.0,
+                "center_um":[100,200],"major_radius_um":500,"minor_radius_um":250,
+                "rotation_mdeg":0,"start_mdeg":0,"sweep_mdeg":360000}"#,
+            2,
+        );
+        let moved = plan_with(
+            r#"{"id":"e1","kind":"ellipse","layer":"0","state":"confirmed","provenance":"declared",
+                "sensed_id":"","residual_um":0.0,"confidence":1.0,
+                "center_um":[150,180],"major_radius_um":500,"minor_radius_um":250,
+                "rotation_mdeg":0,"start_mdeg":0,"sweep_mdeg":360000}"#,
+            2,
+        );
+        check_shift(&base, &moved, "e1", 50.0, -20.0).unwrap();
+
+        let base = plan_with(
+            r#"{"id":"e1","kind":"spline","layer":"0","state":"confirmed","provenance":"declared",
+                "sensed_id":"","residual_um":0.0,"confidence":1.0,
+                "control_points_um":[[0,0],[100,50],[200,0]],"degree":2,"closed":false}"#,
+            2,
+        );
+        let moved = plan_with(
+            r#"{"id":"e1","kind":"spline","layer":"0","state":"confirmed","provenance":"declared",
+                "sensed_id":"","residual_um":0.0,"confidence":1.0,
+                "control_points_um":[[10,-5],[110,45],[210,-5]],"degree":2,"closed":false}"#,
+            2,
+        );
+        check_shift(&base, &moved, "e1", 10.0, -5.0).unwrap();
+        assert!(check_shift(&base, &moved, "e1", 10.0, -4.0)
+            .unwrap_err()
+            .contains("shifted"));
     }
 }

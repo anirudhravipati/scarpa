@@ -1,0 +1,18 @@
+[package]
+name = "scarpa-gpui-spike"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Timeboxed GPUI spike for the Scarpa drafting shell: Tokyonight window, custom 2D plan canvas, command line, status row"
+
+[dependencies]
+gpui = "=0.3.0"
+gpui_platform = "=0.3.0"
+
+[dev-dependencies]
+gpui = { version = "=0.3.0", features = ["test-support"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

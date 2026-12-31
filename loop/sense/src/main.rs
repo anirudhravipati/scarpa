@@ -23,9 +23,11 @@ USAGE:
   scarpa-sense --help
 
 COMMANDS:
-  dxf        Parse an ASCII DXF (LINE, LWPOLYLINE, ARC, CIRCLE, TEXT, MTEXT, layer code 8)
-             into scarpa.sensed/1 JSON (full-turn ARC -> circle). Paper defaults to 420x297 mm
-             (A3 landscape). Unsupported entities in ENTITIES are skipped with a stderr warning.
+  dxf        Parse an ASCII DXF (LINE, LWPOLYLINE with bulges, ARC, CIRCLE, ELLIPSE, SPLINE,
+             TEXT, MTEXT, layer code 8) into scarpa.sensed/1 JSON (full-turn ARC -> circle;
+             non-uniform/rational SPLINE -> flattened polyline with a stderr warning). Paper
+             defaults to 420x297 mm (A3 landscape). Unsupported entities in ENTITIES are
+             skipped with a stderr warning.
   synthetic  Render the built-in A4 landscape test sheet (297x210 mm) as a PNG and write its
              exact ground truth as scarpa.sensed/1 JSON.
   image      Sense a PNG sheet: paper corner detection -> homography -> rectified paper ->
@@ -195,7 +197,7 @@ fn cmd_dxf(args: &[String]) -> i32 {
     if let Err((path, e)) = write_one(output, json.into_bytes()) {
         return fail(&path.display().to_string(), &e);
     }
-    if let Some(warning) = report.skipped_warning() {
+    for warning in report.warnings() {
         eprintln!("{warning}");
     }
     0

@@ -98,11 +98,14 @@ fn anchor_px(e: scarpa.loop.plan.Entity, page_h_um: i64) -> (f64, f64) {
         let my = (e.a_um[1].to_f64() + e.b_um[1].to_f64()) / 2.0
         return (px_xf(mx), px_yf(my, page_h_um))
     }
-    if (e.kind == "polyline" || e.kind == "arc" || e.kind == "circle") && e.center_um.len() == 2 {
+    if (e.kind == "polyline" || e.kind == "arc" || e.kind == "circle" || e.kind == "ellipse") && e.center_um.len() == 2 {
         return (px_x(e.center_um[0]), px_y(e.center_um[1], page_h_um))
     }
     if e.kind == "polyline" && e.points_um.len() >= 1 && e.points_um[0].len() == 2 {
         return (px_x(e.points_um[0][0]), px_y(e.points_um[0][1], page_h_um))
+    }
+    if e.kind == "spline" && e.control_points_um.len() >= 1 && e.control_points_um[0].len() == 2 {
+        return (px_x(e.control_points_um[0][0]), px_y(e.control_points_um[0][1], page_h_um))
     }
     if e.kind == "text" && e.position_um.len() == 2 {
         return (px_x(e.position_um[0]), px_y(e.position_um[1], page_h_um))
@@ -129,16 +132,61 @@ fn render_entity(e: scarpa.loop.plan.Entity, layer: scarpa.loop.plan.Layer, page
         let y2 = px_y(e.b_um[1], page_h_um)
         out.push("<line ${attrs} x1=\"${num(x1)}\" y1=\"${num(y1)}\" x2=\"${num(x2)}\" y2=\"${num(y2)}\" ${style}/>\n")
     } else if e.kind == "polyline" && e.points_um.len() >= 2 {
-        let pts: str = ""
-        for i in 0..e.points_um.len() {
-            if i > 0 { pts.push(" ") }
-            let p = e.points_um[i]
-            if p.len() == 2 {
-                pts.push("${num(px_x(p[0]))},${num(px_y(p[1], page_h_um))}")
+        let has_bulge = false
+        for b in e.bulges_mdeg {
+            if b != 0 {
+                has_bulge = true
             }
         }
-        let tag = if e.closed { "polygon" } else { "polyline" }
-        out.push("<${tag} ${attrs} points=\"${pts}\" ${style}/>\n")
+        if has_bulge {
+            let d: str = ""
+            let p_first = e.points_um[0]
+            if p_first.len() == 2 {
+                d.push("M ${num(px_x(p_first[0]))} ${num(px_y(p_first[1], page_h_um))}")
+            }
+            let n = e.points_um.len()
+            let seg_count = if e.closed { n } else { n - 1u64 }
+            for i in 0..seg_count {
+                let j = if i + 1u64 == n { 0u64 } else { i + 1u64 }
+                let p0 = e.points_um[i]
+                let p1 = e.points_um[j]
+                if p0.len() != 2 || p1.len() != 2 {
+                    continue
+                }
+                let bulge = if e.bulges_mdeg.len() == n { e.bulges_mdeg[i] } else { 0 }
+                let ex = num(px_x(p1[0]))
+                let ey = num(px_y(p1[1], page_h_um))
+                if bulge == 0 || (p0[0] == p1[0] && p0[1] == p1[1]) {
+                    d.push(" L ${ex} ${ey}")
+                } else {
+                    let dx = (p1[0] - p0[0]).to_f64()
+                    let dy = (p1[1] - p0[1]).to_f64()
+                    let chord = std.f64.hypot(dx, dy)
+                    let abs_b = if bulge < 0 { -bulge } else { bulge }
+                    let half = abs_b.to_f64() * std.f64.PI / 360_000.0
+                    let r_um = chord / (2.0 * std.f64.sin(half))
+                    let rpx = px_len(r_um)
+                    let large = if abs_b > 180_000 { "1" } else { "0" }
+                    let sweep_flag = if bulge > 0 { "0" } else { "1" }
+                    d.push(" A ${num(rpx)} ${num(rpx)} 0 ${large} ${sweep_flag} ${ex} ${ey}")
+                }
+            }
+            if e.closed {
+                d.push(" Z")
+            }
+            out.push("<path ${attrs} d=\"${d}\" ${style}/>\n")
+        } else {
+            let pts: str = ""
+            for i in 0..e.points_um.len() {
+                if i > 0 { pts.push(" ") }
+                let p = e.points_um[i]
+                if p.len() == 2 {
+                    pts.push("${num(px_x(p[0]))},${num(px_y(p[1], page_h_um))}")
+                }
+            }
+            let tag = if e.closed { "polygon" } else { "polyline" }
+            out.push("<${tag} ${attrs} points=\"${pts}\" ${style}/>\n")
+        }
     } else if e.kind == "circle" && e.center_um.len() == 2 {
         let cx = px_x(e.center_um[0])
         let cy = px_y(e.center_um[1], page_h_um)
@@ -162,6 +210,64 @@ fn render_entity(e: scarpa.loop.plan.Entity, layer: scarpa.loop.plan.Layer, page
         let sweep_flag = if e.sweep_mdeg > 0 { "0" } else { "1" }
         let path = "M ${num(px_xf(sx))} ${num(px_yf(sy, page_h_um))} A ${num(rpx)} ${num(rpx)} 0 ${large} ${sweep_flag} ${num(px_xf(ex))} ${num(px_yf(ey, page_h_um))}"
         out.push("<path ${attrs} d=\"${path}\" ${style}/>\n")
+    } else if e.kind == "ellipse" && e.center_um.len() == 2 {
+        let cx = e.center_um[0].to_f64()
+        let cy = e.center_um[1].to_f64()
+        let a = e.major_radius_um.to_f64()
+        let b = e.minor_radius_um.to_f64()
+        let cx_px = px_x(e.center_um[0])
+        let cy_px = px_y(e.center_um[1], page_h_um)
+        let rot_px_deg = -(e.rotation_mdeg.to_f64() / 1000.0)
+        let full = e.sweep_mdeg == 360_000 || e.sweep_mdeg == -360_000
+        if full {
+            let rx_px = px_len(a)
+            let ry_px = px_len(b)
+            let transform = if e.rotation_mdeg != 0 {
+                " transform=\"rotate(${num(rot_px_deg)} ${num(cx_px)} ${num(cy_px)})\""
+            } else {
+                ""
+            }
+            out.push("<ellipse ${attrs} cx=\"${num(cx_px)}\" cy=\"${num(cy_px)}\" rx=\"${num(rx_px)}\" ry=\"${num(ry_px)}\"${transform} ${style}/>\n")
+        } else {
+            let start_norm = ((e.start_mdeg % 360_000) + 360_000) % 360_000
+            let t0 = start_norm.to_f64() * std.f64.PI / 180_000.0
+            let t1 = (start_norm.to_f64() + e.sweep_mdeg.to_f64()) * std.f64.PI / 180_000.0
+            let rot = e.rotation_mdeg.to_f64() * std.f64.PI / 180_000.0
+            let cr = std.f64.cos(rot)
+            let sr = std.f64.sin(rot)
+            let lx0 = a * std.f64.cos(t0)
+            let ly0 = b * std.f64.sin(t0)
+            let lx1 = a * std.f64.cos(t1)
+            let ly1 = b * std.f64.sin(t1)
+            let sx = cx + cr * lx0 - sr * ly0
+            let sy = cy + sr * lx0 + cr * ly0
+            let ex = cx + cr * lx1 - sr * ly1
+            let ey = cy + sr * lx1 + cr * ly1
+            let abs_sweep = if e.sweep_mdeg < 0 { -e.sweep_mdeg } else { e.sweep_mdeg }
+            let large = if abs_sweep > 180_000 { "1" } else { "0" }
+            let sweep_flag = if e.sweep_mdeg > 0 { "0" } else { "1" }
+            let path = "M ${num(px_xf(sx))} ${num(px_yf(sy, page_h_um))} A ${num(px_len(a))} ${num(px_len(b))} ${num(rot_px_deg)} ${large} ${sweep_flag} ${num(px_xf(ex))} ${num(px_yf(ey, page_h_um))}"
+            out.push("<path ${attrs} d=\"${path}\" ${style}/>\n")
+        }
+    } else if e.kind == "spline" && e.control_points_um.len() >= 2 {
+        let pts = scarpa.loop.plan.flatten_entity_points_um(e)
+        if pts.len() >= 2u64 {
+            let d: str = ""
+            let stop = if e.closed { pts.len() - 1u64 } else { pts.len() }
+            for i in 0..stop {
+                let px = px_xf(pts[i].x)
+                let py = px_yf(pts[i].y, page_h_um)
+                if i == 0u64 {
+                    d.push("M ${num(px)} ${num(py)}")
+                } else {
+                    d.push(" L ${num(px)} ${num(py)}")
+                }
+            }
+            if e.closed {
+                d.push(" Z")
+            }
+            out.push("<path ${attrs} d=\"${d}\" ${style}/>\n")
+        }
     } else if e.kind == "text" && e.position_um.len() == 2 {
         let x = px_x(e.position_um[0])
         let y = px_y(e.position_um[1], page_h_um)

@@ -1,9 +1,11 @@
-/// SCMB v1 binary plan file (`.scarpa`, plan schema 8) per
-/// docs/paper-loop/plan-file-format.md.
+/// SCMB v1 binary plan file (`.scarpa`, plan schema 9) per
+/// docs/paper-loop/plan-file-format.md and docs/paper-loop/curves-slice.md.
+/// Schema 8 files are accepted and migrated on read (polyline bulges default
+/// empty, schema-8 text tag 4 maps to text); encoding always writes schema 9.
 ///
 /// Layout (little-endian, packed, no padding):
 ///   header   32 bytes: magic "SCMB" | format_version u16 = 1 |
-///            schema_version u16 = 8 | flags u16 = 0 | header_size u16 = 32 |
+///            schema_version u16 = 8|9 | flags u16 = 0 | header_size u16 = 32 |
 ///            payload_length u32 | CRC-32C checksum u32 over [32, file_length) |
 ///            section_count u32 = 7 | file_length u64;
 ///   table    7 x 12 bytes: { id u16, flags u16, offset u32, length u32 },
@@ -11,21 +13,29 @@
 ///   payload  section 1 string table (count u32 >= 1, n+1 u32 offsets,
 ///            UTF-8 blob; index 0 = "", first-use order, deduplicated,
 ///            every listed string referenced), then sections 2..7:
-///            2 schema_version u64 = 8, 3 name str, 4 paper (width_um i64,
-///            height_um i64), 5 layers Vec<Layer>, 6 entities Vec<Entity>,
-///            7 next_id u64.
+///            2 schema_version u64 = 9 (8 on legacy read), 3 name str,
+///            4 paper (width_um i64, height_um i64), 5 layers Vec<Layer>,
+///            6 entities Vec<Entity>, 7 next_id u64.
+///
+/// Schema 9 entity kind tags: 0=line, 1=polyline (points, closed, then
+/// bulges_mdeg vector), 2=arc, 3=circle, 4=ellipse (center x,y, major, minor,
+/// rotation, start, sweep), 5=spline (count + control points x,y, degree,
+/// closed), 6=text. Schema 8 tags: 0=line, 1=polyline (no bulges), 2=arc,
+/// 3=circle, 4=text.
 ///
 /// Values: u8/bool one byte; u64 minimal LEB128; i64 zigzag minimal LEB128;
 /// f64 IEEE-754 binary64 little-endian finite only (-0.0 written as +0.0 and
 /// refused on read); str minimal-LEB128 string-table index; Vec<T> count then
 /// items. Every section is consumed exactly. The decoder checks header,
-/// section table, string-table canonicality and re-encode equality
-/// (`encode(decode(x)) == x`); refusals are typed and name the section and
-/// byte offset where practical.
+/// section table, string-table canonicality and re-encode equality for
+/// schema-9 inputs; schema-8 inputs are checked by re-encoding the migrated
+/// plan to schema 9 and re-reading it. Refusals are typed and name the section
+/// and byte offset where practical.
 namespace scarpa.loop.scmb_plan
 
 pub const FORMAT_VERSION: u16 = 1
-pub const SCHEMA_VERSION: u16 = 8
+pub const SCHEMA_VERSION: u16 = 9
+pub const LEGACY_SCHEMA_VERSION: u16 = 8
 pub const HEADER_BYTES: u16 = 32
 pub const SECTION_ENTRY_BYTES: u32 = 12
 pub const SECTION_COUNT: u32 = 7
@@ -164,7 +174,9 @@ fn entity_kind_tag(ent: scarpa.loop.plan.Entity) -> u8 fails { scarpa.loop.plan.
     else if ent.kind == "polyline" { 1u8 }
     else if ent.kind == "arc" { 2u8 }
     else if ent.kind == "circle" { 3u8 }
-    else if ent.kind == "text" { 4u8 }
+    else if ent.kind == "ellipse" { 4u8 }
+    else if ent.kind == "spline" { 5u8 }
+    else if ent.kind == "text" { 6u8 }
     else { fail invalid("SCMB encode section 6: entity ${ent.id} has unknown kind '${ent.kind}'") }
 }
 
@@ -204,6 +216,10 @@ fn encode_entity(mut e: Enc, ent: scarpa.loop.plan.Entity) -> () fails { scarpa.
             e.put_i64(point[1])
         }
         e.put_flag(ent.closed)
+        e.put_u64(ent.bulges_mdeg.len())
+        for bulge in ent.bulges_mdeg {
+            e.put_i64(bulge)
+        }
     } else if kind_tag == 2u8 {
         e.put_i64(ent.center_um[0])
         e.put_i64(ent.center_um[1])
@@ -214,6 +230,22 @@ fn encode_entity(mut e: Enc, ent: scarpa.loop.plan.Entity) -> () fails { scarpa.
         e.put_i64(ent.center_um[0])
         e.put_i64(ent.center_um[1])
         e.put_i64(ent.radius_um)
+    } else if kind_tag == 4u8 {
+        e.put_i64(ent.center_um[0])
+        e.put_i64(ent.center_um[1])
+        e.put_i64(ent.major_radius_um)
+        e.put_i64(ent.minor_radius_um)
+        e.put_i64(ent.rotation_mdeg)
+        e.put_i64(ent.start_mdeg)
+        e.put_i64(ent.sweep_mdeg)
+    } else if kind_tag == 5u8 {
+        e.put_u64(ent.control_points_um.len())
+        for point in ent.control_points_um {
+            e.put_i64(point[0])
+            e.put_i64(point[1])
+        }
+        e.put_i64(ent.degree)
+        e.put_flag(ent.closed)
     } else {
         e.put_i64(ent.position_um[0])
         e.put_i64(ent.position_um[1])
@@ -535,16 +567,27 @@ fn decode_string_table(bytes: [u8], offset: u64, length: u64) -> Vec<str> fails 
     strings
 }
 
-fn dec_entity(mut d: Dec) -> scarpa.loop.plan.Entity fails { scarpa.loop.plan.PlanError } {
+fn dec_entity(mut d: Dec, legacy_v8: bool) -> scarpa.loop.plan.Entity fails { scarpa.loop.plan.PlanError } {
     let id = d.get_str()?
     let kind_at = d.pos
     let kind_tag = d.get_u8()?
-    let kind = if kind_tag == 0u8 { "line".clone() }
+    let kind = if legacy_v8 {
+        if kind_tag == 0u8 { "line".clone() }
         else if kind_tag == 1u8 { "polyline".clone() }
         else if kind_tag == 2u8 { "arc".clone() }
         else if kind_tag == 3u8 { "circle".clone() }
         else if kind_tag == 4u8 { "text".clone() }
-        else { fail d.err_at(kind_at, "unknown entity kind tag $kind_tag (0=line, 1=polyline, 2=arc, 3=circle, 4=text)") }
+        else { fail d.err_at(kind_at, "unknown entity kind tag $kind_tag in schema 8 (0=line, 1=polyline, 2=arc, 3=circle, 4=text)") }
+    } else {
+        if kind_tag == 0u8 { "line".clone() }
+        else if kind_tag == 1u8 { "polyline".clone() }
+        else if kind_tag == 2u8 { "arc".clone() }
+        else if kind_tag == 3u8 { "circle".clone() }
+        else if kind_tag == 4u8 { "ellipse".clone() }
+        else if kind_tag == 5u8 { "spline".clone() }
+        else if kind_tag == 6u8 { "text".clone() }
+        else { fail d.err_at(kind_at, "unknown entity kind tag $kind_tag (0=line, 1=polyline, 2=arc, 3=circle, 4=ellipse, 5=spline, 6=text)") }
+    }
     let layer = d.get_str()?
     let state_at = d.pos
     let state_tag = d.get_u8()?
@@ -571,6 +614,11 @@ fn dec_entity(mut d: Dec) -> scarpa.loop.plan.Entity fails { scarpa.loop.plan.Pl
     let height_um: i64 = 0
     let rotation_mdeg: i64 = 0
     let text: str = ""
+    let bulges_mdeg: Vec<i64> = []
+    let major_radius_um: i64 = 0
+    let minor_radius_um: i64 = 0
+    let control_points_um: Vec<Vec<i64>> = []
+    let degree: i64 = 0
     if kind_tag == 0u8 {
         let ax = d.get_i64("line.a_x")?
         let ay = d.get_i64("line.a_y")?
@@ -596,6 +644,19 @@ fn dec_entity(mut d: Dec) -> scarpa.loop.plan.Entity fails { scarpa.loop.plan.Pl
             i += 1u64
         }
         closed = d.get_flag()?
+        if !legacy_v8 {
+            let bcount_at = d.pos
+            let bn = d.get_u64("polyline bulge count")?
+            let bremaining = d.end - d.pos
+            if bn > bremaining {
+                fail d.err_at(bcount_at, "polyline bulge count $bn exceeds the $bremaining remaining byte(s) of the section")
+            }
+            let bi: u64 = 0
+            while bi < bn {
+                bulges_mdeg.push(d.get_i64("polyline bulge")?)
+                bi += 1u64
+            }
+        }
     } else if kind_tag == 2u8 {
         let cx = d.get_i64("arc.center_x")?
         let cy = d.get_i64("arc.center_y")?
@@ -614,6 +675,38 @@ fn dec_entity(mut d: Dec) -> scarpa.loop.plan.Entity fails { scarpa.loop.plan.Pl
         center_um.push(cx)
         center_um.push(cy)
         radius_um = r
+    } else if kind_tag == 4u8 && !legacy_v8 {
+        let cx = d.get_i64("ellipse.center_x")?
+        let cy = d.get_i64("ellipse.center_y")?
+        let major = d.get_i64("ellipse.major_radius_um")?
+        let minor = d.get_i64("ellipse.minor_radius_um")?
+        let rot = d.get_i64("ellipse.rotation_mdeg")?
+        let start = d.get_i64("ellipse.start_mdeg")?
+        let sweep = d.get_i64("ellipse.sweep_mdeg")?
+        center_um.push(cx)
+        center_um.push(cy)
+        major_radius_um = major
+        minor_radius_um = minor
+        rotation_mdeg = rot
+        start_mdeg = start
+        sweep_mdeg = sweep
+    } else if kind_tag == 5u8 && !legacy_v8 {
+        let count_at = d.pos
+        let n = d.get_u64("spline control point count")?
+        let remaining = d.end - d.pos
+        if n > remaining {
+            fail d.err_at(count_at, "spline control point count $n exceeds the $remaining remaining byte(s) of the section")
+        }
+        let i: u64 = 0
+        while i < n {
+            let x = d.get_i64("spline control point x")?
+            let y = d.get_i64("spline control point y")?
+            let pair: Vec<i64> = [x, y]
+            control_points_um.push(pair)
+            i += 1u64
+        }
+        degree = d.get_i64("spline.degree")?
+        closed = d.get_flag()?
     } else {
         let px = d.get_i64("text.pos_x")?
         let py = d.get_i64("text.pos_y")?
@@ -647,17 +740,24 @@ fn dec_entity(mut d: Dec) -> scarpa.loop.plan.Entity fails { scarpa.loop.plan.Pl
         height_um,
         rotation_mdeg,
         text,
+        bulges_mdeg,
+        major_radius_um,
+        minor_radius_um,
+        control_points_um,
+        degree,
     }
 }
 
-/// Decode SCMB v1 plan schema-8 bytes into a validated Plan. Refusals are
-/// typed: bad magic is `not a Scarpa model file`; schema < 8 (including a
-/// schema-7 Building model) is `not a plan file`; schema > 8, an unknown
-/// section id, a too-new format version or unknown flags are `Unsupported`;
-/// malformed headers, CRC mismatch, truncation/trailing bytes, section table
-/// errors, string table errors, overlong varints, unknown tags and non-finite
-/// or -0.0 floats are `Invalid` naming the section and byte offset where
-/// practical. Geometry/model validation runs after decode and fails typed.
+/// Decode SCMB v1 plan schema-9 bytes (or a legacy schema-8 file, migrated on
+/// read: polyline bulges default empty and schema-8 text tag 4 maps to text)
+/// into a validated Plan. Refusals are typed: bad magic is `not a Scarpa model
+/// file`; schema < 8 (including a schema-7 Building model) is `not a plan
+/// file`; schema > 9, an unknown section id, a too-new format version or
+/// unknown flags are `Unsupported`; malformed headers, CRC mismatch,
+/// truncation/trailing bytes, section table errors, string table errors,
+/// overlong varints, unknown tags and non-finite or -0.0 floats are `Invalid`
+/// naming the section and byte offset where practical. Geometry/model
+/// validation runs after decode and fails typed.
 pub fn decode_plan(bytes: [u8]) -> scarpa.loop.plan.Plan fails { scarpa.loop.plan.PlanError } {
     let length = bytes.len()
     if length < 4u64 || bytes[0] != 83u8 || bytes[1] != 67u8 || bytes[2] != 77u8 || bytes[3] != 66u8 {
@@ -690,12 +790,13 @@ pub fn decode_plan(bytes: [u8]) -> scarpa.loop.plan.Plan fails { scarpa.loop.pla
     if schema_version > SCHEMA_VERSION {
         fail scarpa.loop.plan.PlanError.Unsupported { feature: "SCMB schema_version", detail: "SCMB schema_version $schema_version is newer than this plan reader's $SCHEMA_VERSION; upgrade Scarpa to read the plan" }
     }
-    if schema_version < SCHEMA_VERSION {
+    if schema_version < LEGACY_SCHEMA_VERSION {
         if schema_version == 7u16 {
             fail scarpa.loop.plan.PlanError.NotPlanFile { detail: "not a plan file: SCMB schema_version 7 is a Building model, not a plan (plan schema is $SCHEMA_VERSION)" }
         }
         fail scarpa.loop.plan.PlanError.NotPlanFile { detail: "not a plan file: SCMB schema_version $schema_version is not plan schema $SCHEMA_VERSION" }
     }
+    let legacy_v8 = schema_version == LEGACY_SCHEMA_VERSION
     if flags != 0u16 {
         if (flags & 1u16) == 1u16 {
             fail scarpa.loop.plan.PlanError.Unsupported { feature: "SCMB flags", detail: "SCMB flags $flags set reserved bit 0 (whole-body compression), which is not used in format_version 1" }
@@ -817,7 +918,7 @@ pub fn decode_plan(bytes: [u8]) -> scarpa.loop.plan.Plan fails { scarpa.loop.pla
     let entities: Vec<scarpa.loop.plan.Entity> = []
     let ei: u64 = 0
     while ei < entity_count {
-        let ent = dec_entity(mut d)?
+        let ent = dec_entity(mut d, legacy_v8)?
         entities.push(ent)
         ei += 1u64
     }
@@ -846,10 +947,21 @@ pub fn decode_plan(bytes: [u8]) -> scarpa.loop.plan.Plan fails { scarpa.loop.pla
     }
     scarpa.loop.plan.validate_plan(plan)?
 
-    // Re-encode equality self-check: canonical inputs satisfy
-    // encode(decode(x)) == x byte for byte.
+    // Re-encode equality self-check: canonical schema-9 inputs satisfy
+    // encode(decode(x)) == x byte for byte. A schema-8 input is migrated on
+    // read and re-encodes as schema 9, so its self-check is the schema-9
+    // round trip (encode -> decode -> equal plan, then deterministic bytes).
     let reencoded = encode_plan(plan)?
-    if !bytes_equal(reencoded.view_of(), bytes) {
+    if legacy_v8 {
+        let migrated = decode_plan(reencoded.view_of())?
+        if migrated != plan {
+            fail invalid("SCMB migration self-check failed: re-encoding the schema-8 plan to schema 9 re-reads to a different plan")
+        }
+        let again = encode_plan(migrated)?
+        if !bytes_equal(again.view_of(), reencoded.view_of()) {
+            fail invalid("SCMB migration self-check failed: re-encoding the migrated plan produced different bytes")
+        }
+    } else if !bytes_equal(reencoded.view_of(), bytes) {
         fail invalid("SCMB canonical self-check failed: re-encoding the decoded plan differs from the input bytes")
     }
     plan

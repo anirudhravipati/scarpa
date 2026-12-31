@@ -1,0 +1,3 @@
+# Measured-drawing scans are binary; keep Git from normalising line endings.
+*.tif binary
+*.tiff binary

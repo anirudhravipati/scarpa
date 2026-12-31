@@ -2,6 +2,7 @@
 
 pub mod calibration;
 pub mod command_envelope;
+pub mod curves;
 pub mod dxf;
 pub mod kernel;
 pub mod perf;
@@ -324,10 +325,18 @@ pub(crate) fn flip_byte_copy(bytes: &[u8], index: usize) -> Vec<u8> {
     v
 }
 
+/// Read the SCMB header fields from plan bytes without checking schema.
+pub(crate) fn scmb_schema_version(bytes: &[u8]) -> Option<u16> {
+    if bytes.len() < 32 || !bytes.starts_with(b"SCMB") {
+        return None;
+    }
+    Some(u16::from_le_bytes([bytes[6], bytes[7]]))
+}
+
 /// Read a `.scarpa` file and check the normative SCMB v1 plan header
-/// (`docs/paper-loop/plan-file-format.md`): magic `SCMB`, format_version 1,
-/// schema_version 8, flags 0, header_size 32, 7 sections, file_length equals
-/// the actual byte length. Returns the file bytes.
+/// (`docs/paper-loop/plan-file-format.md`, curves slice): magic `SCMB`,
+/// format_version 1, schema_version 9, flags 0, header_size 32, 7 sections,
+/// file_length equals the actual byte length. Returns the file bytes.
 pub(crate) fn read_scarpa_checked(ctx: &ScenarioCtx, name: &str) -> Result<Vec<u8>, String> {
     let bytes = ctx.read_bytes(name)?;
     if bytes.len() < 32 || !bytes.starts_with(b"SCMB") {
@@ -348,7 +357,7 @@ pub(crate) fn read_scarpa_checked(ctx: &ScenarioCtx, name: &str) -> Result<Vec<u
     ]);
     ensure(
         format_version == 1
-            && schema_version == 8
+            && schema_version == 9
             && flags == 0
             && header_size == 32
             && section_count == 7
@@ -525,6 +534,11 @@ pub const SCENARIOS: &[ScenarioDef] = &[
     ScenarioDef {
         name: "command_envelope_loop",
         run: command_envelope::run,
+        tools: LOOP_ONLY,
+    },
+    ScenarioDef {
+        name: "curves_loop",
+        run: curves::run,
         tools: LOOP_ONLY,
     },
 ];

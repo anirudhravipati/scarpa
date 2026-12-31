@@ -1,0 +1,17 @@
+[package]
+name = "scarpa-architect-studies"
+version = "0.1.0"
+edition = "2021"
+description = "Deterministic generator for six original nominal architect plan studies rendered through scarpa-loop"
+publish = false
+
+[lib]
+name = "scarpa_architect_studies"
+path = "src/lib.rs"
+
+[[bin]]
+name = "scarpa-architect-studies"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = "=1.0.157"

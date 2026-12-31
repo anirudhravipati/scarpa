@@ -430,6 +430,254 @@ fn synthetic_cli_writes_png_and_truth() {
 }
 
 #[test]
+fn dxf_cli_curves_emit_extended_schema_deterministically() {
+    let dir = temp_dir("dxfcurves");
+    let input = dir.join("curves.dxf");
+    let output = dir.join("curves.sensed.json");
+    let fixture = "\
+0
+SECTION
+2
+ENTITIES
+0
+LWPOLYLINE
+8
+CURVES
+90
+2
+70
+0
+10
+0
+20
+0
+42
+1
+10
+10
+20
+0
+0
+ELLIPSE
+8
+CURVES
+10
+50
+20
+50
+11
+30
+21
+40
+40
+0.5
+0
+SPLINE
+8
+CURVES
+70
+0
+71
+3
+72
+8
+73
+4
+40
+0
+40
+0
+40
+0
+40
+0
+40
+1
+40
+1
+40
+1
+40
+1
+10
+0
+20
+0
+10
+10
+20
+10
+10
+20
+20
+0
+10
+30
+20
+10
+0
+ENDSEC
+0
+EOF
+";
+    fs::write(&input, fixture).unwrap();
+    let in_s = input.to_string_lossy().into_owned();
+    let out_s = output.to_string_lossy().into_owned();
+
+    let o = run(&["dxf", &in_s, &out_s]);
+    assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
+    assert!(stdout(&o).is_empty());
+    assert!(stderr(&o).is_empty(), "supported curves must be silent: {}", stderr(&o));
+    let bytes = fs::read(&output).unwrap();
+    let v: Value = serde_json::from_slice(&bytes).unwrap();
+    let ents = v["entities"].as_array().unwrap();
+    assert_eq!(ents.len(), 3);
+    assert_eq!(ents[0]["kind"], "polyline");
+    assert_eq!(ents[0]["points_um"], serde_json::json!([[0, 0], [10_000, 0]]));
+    assert_eq!(ents[0]["bulges_mdeg"], serde_json::json!([180_000, 0]));
+    assert_eq!(ents[1]["kind"], "ellipse");
+    assert_eq!(ents[1]["major_radius_um"], 50_000);
+    assert_eq!(ents[1]["minor_radius_um"], 25_000);
+    assert_eq!(ents[1]["rotation_mdeg"], 53_130);
+    assert_eq!(ents[1]["start_mdeg"], 0);
+    assert_eq!(ents[1]["sweep_mdeg"], 360_000);
+    assert_eq!(ents[2]["kind"], "spline");
+    assert_eq!(ents[2]["degree"], 3);
+    assert_eq!(ents[2]["closed"], false);
+    assert_eq!(
+        ents[2]["control_points_um"],
+        serde_json::json!([[0, 0], [10_000, 10_000], [20_000, 0], [30_000, 10_000]])
+    );
+
+    // Determinism through the CLI: byte-identical JSON and warning silence on re-run.
+    let o2 = run(&["dxf", &in_s, &out_s]);
+    assert_eq!(o2.status.code(), Some(0), "{}", stderr(&o2));
+    assert!(stderr(&o2).is_empty());
+    assert_eq!(fs::read(&output).unwrap(), bytes);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn dxf_cli_warns_on_approximated_and_skipped_splines() {
+    let dir = temp_dir("dxfsplinewarn");
+    let input = dir.join("splines.dxf");
+    let output = dir.join("splines.sensed.json");
+    let fixture = "\
+0
+SECTION
+2
+ENTITIES
+0
+POINT
+10
+1
+20
+1
+0
+SPLINE
+8
+CURVES
+70
+0
+71
+3
+72
+0
+73
+0
+74
+1
+11
+0
+21
+0
+0
+SPLINE
+8
+CURVES
+70
+0
+71
+3
+72
+9
+73
+5
+40
+0
+40
+0
+40
+0
+40
+0
+40
+0.3
+40
+1
+40
+1
+40
+1
+40
+1
+10
+0
+20
+0
+10
+10
+20
+10
+10
+20
+20
+0
+10
+30
+20
+10
+10
+40
+20
+0
+0
+ENDSEC
+0
+EOF
+";
+    fs::write(&input, fixture).unwrap();
+    let in_s = input.to_string_lossy().into_owned();
+    let out_s = output.to_string_lossy().into_owned();
+    let o = run(&["dxf", &in_s, &out_s]);
+    assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
+    assert!(stdout(&o).is_empty());
+    assert_eq!(
+        stderr(&o),
+        concat!(
+            "scarpa-sense: skipped 1 unsupported entities (POINT=1)\n",
+            "scarpa-sense: skipped SPLINE (no control points)\n",
+            "scarpa-sense: approximated SPLINE (non-uniform knots) as polyline\n"
+        )
+    );
+    let bytes = fs::read(&output).unwrap();
+    let v: Value = serde_json::from_slice(&bytes).unwrap();
+    let ents = v["entities"].as_array().unwrap();
+    assert_eq!(ents.len(), 1);
+    assert_eq!(ents[0]["kind"], "polyline");
+    assert_eq!(ents[0]["residual_um"], 0.0);
+    assert_eq!(ents[0]["confidence"], 1.0);
+    assert!(ents[0].get("bulges_mdeg").is_none());
+
+    // Same input and command: warning and JSON bytes are identical.
+    let o2 = run(&["dxf", &in_s, &out_s]);
+    assert_eq!(o2.status.code(), Some(0));
+    assert_eq!(stderr(&o2), stderr(&o));
+    assert_eq!(fs::read(&output).unwrap(), bytes);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn image_cli_end_to_end() {
     let dir = temp_dir("image");
     let png = dir.join("sheet.png");

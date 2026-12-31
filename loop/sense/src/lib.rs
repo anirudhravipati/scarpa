@@ -4,7 +4,8 @@
 //! paper coordinates (origin bottom-left, +X right, +Y up, angles in signed millidegrees
 //! CCW positive):
 //!
-//! * [`dxf`] — ASCII DXF reader (LINE, LWPOLYLINE, ARC, CIRCLE, TEXT, MTEXT, layers);
+//! * [`dxf`] — ASCII DXF reader (LINE, LWPOLYLINE with bulges, ARC, CIRCLE, ELLIPSE,
+//!   SPLINE, TEXT, MTEXT, layers);
 //! * [`synthetic`] — deterministic synthetic A4 test sheet renderer + ground truth;
 //! * [`image`] — deterministic raster sensor (paper quad → homography → ink → skeleton →
 //!   line/polyline fit → residual).

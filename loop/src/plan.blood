@@ -1,4 +1,4 @@
-/// Scarpa paper-loop plan model, validation, deterministic commands, exact
+﻿/// Scarpa paper-loop plan model, validation, deterministic commands, exact
 /// measurements, intersection graph and the text report.
 ///
 /// Coordinates are signed integer micrometres in paper coordinates (origin
@@ -20,6 +20,19 @@ pub const NOT_CLAIMED: str = "semantic labels, material properties, code complia
 pub const NOT_CLAIMED_COINCIDENT_CURVED: str = "coincident curved overlaps"
 pub const STATE_CONFIRMED: str = "confirmed"
 pub const STATE_PROPOSED: str = "proposed"
+/// Declared chord-sagitta tolerance for flattening non-elementary curves
+/// (ellipse and spline lengths/areas/intersections, SVG spline sampling and
+/// bulge-polyline intersection fallbacks): every chord is at most 0.05 mm
+/// (50 um) from the true curve. Values computed through flattening are
+/// DERIVED at this tolerance, never claimed exact.
+pub const CURVE_FLATTEN_SAGITTA_UM: f64 = 50.0
+/// Resource cap on adaptive flattening segments per curve (the adaptive
+/// subdivision stops subdividing after this many accepted chords; ordinary
+/// drawing geometry meets the 50 um sagitta well below the cap).
+const MAX_FLATTEN_SEGMENTS: u64 = 16_384
+/// Deterministic maximum number of intersection records reported per entity
+/// pair; geometry order is preserved and later hits for that pair are dropped.
+const INTERSECTION_HIT_CAP: u64 = 128
 
 @derive(std.Eq, std.Show)
 pub enum PlanError {
@@ -85,6 +98,11 @@ pub struct Entity {
     pub height_um: i64,
     pub rotation_mdeg: i64,
     pub text: str,
+    pub bulges_mdeg: Vec<i64>,
+    pub major_radius_um: i64,
+    pub minor_radius_um: i64,
+    pub control_points_um: Vec<Vec<i64>>,
+    pub degree: i64,
 }
 
 @derive(std.Json, std.Eq)
@@ -133,6 +151,11 @@ pub struct SensedEntity {
     pub height_um: i64 = 0,
     pub rotation_mdeg: i64 = 0,
     pub text: str = "",
+    pub bulges_mdeg: Vec<i64> = [],
+    pub major_radius_um: i64 = 0,
+    pub minor_radius_um: i64 = 0,
+    pub control_points_um: Vec<Vec<i64>> = [],
+    pub degree: i64 = 3,
 }
 
 @derive(std.Json, std.Eq)
@@ -236,6 +259,43 @@ fn require_keys(value: view std.json.Value, allowed: [str], what: str) -> () fai
     }
 }
 
+/// Strict key check where `allowed` includes optional keys and `required`
+/// names the subset that must be present. Duplicate and unknown keys fail.
+fn require_keys_some(value: view std.json.Value, allowed: [str], required: [str], what: str) -> () fails { PlanError } {
+    match value {
+        .Object { keys, .. } => {
+            let seen = Set.new<str>()
+            for ki in 0..keys.len() {
+                let key = keys[ki]
+                if !seen.insert(key.clone()) {
+                    fail invalid("${what} has duplicate key '${key}'")
+                }
+                let known = false
+                for a in allowed {
+                    if key == a {
+                        known = true
+                    }
+                }
+                if !known {
+                    fail invalid("${what} has unknown key '${key}'")
+                }
+            }
+            for req in required {
+                let found = false
+                for ki in 0..keys.len() {
+                    if keys[ki] == req {
+                        found = true
+                    }
+                }
+                if !found {
+                    fail invalid("${what} is missing key '${req}'")
+                }
+            }
+        },
+        _ => fail invalid("${what} must be a JSON object"),
+    }
+}
+
 fn value_string(value: view std.json.Value, what: str) -> str fails { PlanError } {
     match value {
         .Str { value } => value.clone(),
@@ -272,6 +332,8 @@ fn check_plan_json_keys(text: str) -> () fails { PlanError, std.json.Bad } {
                         "residual_um", "confidence", "a_um", "b_um", "points_um",
                         "closed", "center_um", "radius_um", "start_mdeg", "sweep_mdeg",
                         "position_um", "height_um", "rotation_mdeg", "text",
+                        "bulges_mdeg", "major_radius_um", "minor_radius_um",
+                        "control_points_um", "degree",
                     ], "entity")?
                 }
             },
@@ -308,11 +370,20 @@ fn check_sensed_json_keys(text: str) -> () fails { PlanError, std.json.Bad } {
                     if kind_text == "line" {
                         require_keys(item, ["sensed_id", "kind", "layer", "residual_um", "confidence", "a_um", "b_um"], "sensed line")?
                     } else if kind_text == "polyline" {
-                        require_keys(item, ["sensed_id", "kind", "layer", "residual_um", "confidence", "points_um", "closed"], "sensed polyline")?
+                        require_keys_some(
+                            item,
+                            ["sensed_id", "kind", "layer", "residual_um", "confidence", "points_um", "closed", "bulges_mdeg"],
+                            ["sensed_id", "kind", "layer", "residual_um", "confidence", "points_um", "closed"],
+                            "sensed polyline",
+                        )?
                     } else if kind_text == "arc" {
                         require_keys(item, ["sensed_id", "kind", "layer", "residual_um", "confidence", "center_um", "radius_um", "start_mdeg", "sweep_mdeg"], "sensed arc")?
                     } else if kind_text == "circle" {
                         require_keys(item, ["sensed_id", "kind", "layer", "residual_um", "confidence", "center_um", "radius_um"], "sensed circle")?
+                    } else if kind_text == "ellipse" {
+                        require_keys(item, ["sensed_id", "kind", "layer", "residual_um", "confidence", "center_um", "major_radius_um", "minor_radius_um", "rotation_mdeg", "start_mdeg", "sweep_mdeg"], "sensed ellipse")?
+                    } else if kind_text == "spline" {
+                        require_keys(item, ["sensed_id", "kind", "layer", "residual_um", "confidence", "control_points_um", "degree", "closed"], "sensed spline")?
                     } else if kind_text == "text" {
                         require_keys(item, ["sensed_id", "kind", "layer", "residual_um", "confidence", "position_um", "height_um", "rotation_mdeg", "text"], "sensed text")?
                     } else {
@@ -484,16 +555,21 @@ fn is_known_linetype(name: str) -> bool {
 /// binary encode/decode round-trips exact.
 fn validate_unused_fields(e: Entity) -> () fails { PlanError } {
     let unused_nondefault = false
+    let new_other = e.bulges_mdeg.len() != 0 || e.major_radius_um != 0 || e.minor_radius_um != 0 || e.control_points_um.len() != 0 || e.degree != 0
     if e.kind == "line" {
-        unused_nondefault = e.points_um.len() != 0 || e.closed || e.center_um.len() != 0 || e.radius_um != 0 || e.start_mdeg != 0 || e.sweep_mdeg != 0 || e.position_um.len() != 0 || e.height_um != 0 || e.rotation_mdeg != 0 || !e.text.is_empty()
+        unused_nondefault = e.points_um.len() != 0 || e.closed || e.center_um.len() != 0 || e.radius_um != 0 || e.start_mdeg != 0 || e.sweep_mdeg != 0 || e.position_um.len() != 0 || e.height_um != 0 || e.rotation_mdeg != 0 || !e.text.is_empty() || new_other
     } else if e.kind == "polyline" {
-        unused_nondefault = e.a_um.len() != 0 || e.b_um.len() != 0 || e.center_um.len() != 0 || e.radius_um != 0 || e.start_mdeg != 0 || e.sweep_mdeg != 0 || e.position_um.len() != 0 || e.height_um != 0 || e.rotation_mdeg != 0 || !e.text.is_empty()
+        unused_nondefault = e.a_um.len() != 0 || e.b_um.len() != 0 || e.center_um.len() != 0 || e.radius_um != 0 || e.start_mdeg != 0 || e.sweep_mdeg != 0 || e.position_um.len() != 0 || e.height_um != 0 || e.rotation_mdeg != 0 || !e.text.is_empty() || e.major_radius_um != 0 || e.minor_radius_um != 0 || e.control_points_um.len() != 0 || e.degree != 0
     } else if e.kind == "arc" {
-        unused_nondefault = e.a_um.len() != 0 || e.b_um.len() != 0 || e.points_um.len() != 0 || e.closed || e.position_um.len() != 0 || e.height_um != 0 || e.rotation_mdeg != 0 || !e.text.is_empty()
+        unused_nondefault = e.a_um.len() != 0 || e.b_um.len() != 0 || e.points_um.len() != 0 || e.closed || e.position_um.len() != 0 || e.height_um != 0 || e.rotation_mdeg != 0 || !e.text.is_empty() || new_other
     } else if e.kind == "circle" {
-        unused_nondefault = e.a_um.len() != 0 || e.b_um.len() != 0 || e.points_um.len() != 0 || e.closed || e.start_mdeg != 0 || e.sweep_mdeg != 0 || e.position_um.len() != 0 || e.height_um != 0 || e.rotation_mdeg != 0 || !e.text.is_empty()
+        unused_nondefault = e.a_um.len() != 0 || e.b_um.len() != 0 || e.points_um.len() != 0 || e.closed || e.start_mdeg != 0 || e.sweep_mdeg != 0 || e.position_um.len() != 0 || e.height_um != 0 || e.rotation_mdeg != 0 || !e.text.is_empty() || new_other
+    } else if e.kind == "ellipse" {
+        unused_nondefault = e.a_um.len() != 0 || e.b_um.len() != 0 || e.points_um.len() != 0 || e.closed || e.radius_um != 0 || e.position_um.len() != 0 || e.height_um != 0 || !e.text.is_empty() || e.bulges_mdeg.len() != 0 || e.control_points_um.len() != 0 || e.degree != 0
+    } else if e.kind == "spline" {
+        unused_nondefault = e.a_um.len() != 0 || e.b_um.len() != 0 || e.points_um.len() != 0 || e.center_um.len() != 0 || e.radius_um != 0 || e.start_mdeg != 0 || e.sweep_mdeg != 0 || e.position_um.len() != 0 || e.height_um != 0 || e.rotation_mdeg != 0 || !e.text.is_empty() || e.bulges_mdeg.len() != 0 || e.major_radius_um != 0 || e.minor_radius_um != 0
     } else if e.kind == "text" {
-        unused_nondefault = e.a_um.len() != 0 || e.b_um.len() != 0 || e.points_um.len() != 0 || e.closed || e.center_um.len() != 0 || e.radius_um != 0 || e.start_mdeg != 0 || e.sweep_mdeg != 0
+        unused_nondefault = e.a_um.len() != 0 || e.b_um.len() != 0 || e.points_um.len() != 0 || e.closed || e.center_um.len() != 0 || e.radius_um != 0 || e.start_mdeg != 0 || e.sweep_mdeg != 0 || new_other
     }
     if unused_nondefault {
         fail invalid("${e.kind} ${e.id} carries non-default fields of another entity kind")
@@ -512,6 +588,15 @@ fn validate_entity_geometry(e: Entity) -> () fails { PlanError } {
     } else if e.kind == "polyline" {
         if e.points_um.len() < 2 {
             fail invalid("polyline ${e.id} needs at least two points")
+        }
+        if e.bulges_mdeg.len() != 0 && e.bulges_mdeg.len() != e.points_um.len() {
+            fail invalid("polyline ${e.id} bulges_mdeg has ${e.bulges_mdeg.len()} entries but points_um has ${e.points_um.len()}; bulges_mdeg must be empty or match the points length")
+        }
+        for i in 0..e.bulges_mdeg.len() {
+            let b = e.bulges_mdeg[i]
+            if b <= -360_000 || b >= 360_000 {
+                fail invalid("polyline ${e.id} bulges_mdeg[${i}] = ${b} must satisfy |angle| < 360000")
+            }
         }
         let any_segment = false
         for i in 0..e.points_um.len() {
@@ -543,6 +628,34 @@ fn validate_entity_geometry(e: Entity) -> () fails { PlanError } {
         if e.radius_um <= 0 || e.radius_um > COORDINATE_LIMIT_UM {
             fail invalid("circle ${e.id} radius must be positive and within the coordinate domain")
         }
+    } else if e.kind == "ellipse" {
+        point_in_domain(e.center_um, "ellipse ${e.id} center_um")?
+        if e.major_radius_um <= 0 || e.major_radius_um > COORDINATE_LIMIT_UM {
+            fail invalid("ellipse ${e.id} major_radius_um must be positive and within the coordinate domain")
+        }
+        if e.minor_radius_um <= 0 || e.minor_radius_um > COORDINATE_LIMIT_UM {
+            fail invalid("ellipse ${e.id} minor_radius_um must be positive and within the coordinate domain")
+        }
+        if e.minor_radius_um > e.major_radius_um {
+            fail invalid("ellipse ${e.id} minor_radius_um ${e.minor_radius_um} exceeds major_radius_um ${e.major_radius_um}")
+        }
+        if e.sweep_mdeg == 0 || e.sweep_mdeg < -360_000 || e.sweep_mdeg > 360_000 {
+            fail invalid("ellipse ${e.id} sweep_mdeg must be nonzero with |sweep| <= 360000 (360000 is a full ellipse)")
+        }
+    } else if e.kind == "spline" {
+        let count = e.control_points_um.len()
+        if count < 2 || count > 1024 {
+            fail invalid("spline ${e.id} needs between 2 and 1024 control points, found ${count}")
+        }
+        for i in 0..count {
+            point_in_domain(e.control_points_um[i], "spline ${e.id} control point ${i}")?
+        }
+        if e.degree < 1 || e.degree > 3 {
+            fail invalid("spline ${e.id} degree ${e.degree} must be 1, 2 or 3")
+        }
+        if e.degree > count.to_i64() - 1 {
+            fail invalid("spline ${e.id} degree ${e.degree} exceeds control points - 1 (${count} points)")
+        }
     } else if e.kind == "text" {
         point_in_domain(e.position_um, "text ${e.id} position_um")?
         if e.height_um <= 0 || e.height_um > COORDINATE_LIMIT_UM {
@@ -559,6 +672,10 @@ fn validate_entity_geometry(e: Entity) -> () fails { PlanError } {
 /// Explicit page-fit check: every entity (confirmed and proposed) must lie
 /// wholly inside the given plot page. Used by `render --paper WxH` overrides;
 /// the plan model itself allows geometry anywhere in the bounded domain.
+fn point_in_page_f(page: Paper, x: f64, y: f64, tol: f64) -> bool {
+    x >= -tol && y >= -tol && x <= page.width_um.to_f64() + tol && y <= page.height_um.to_f64() + tol
+}
+
 fn validate_entity_in_page(page: Paper, e: Entity) -> () fails { PlanError } {
     if e.kind == "line" {
         if !point_in_page_values(page, e.a_um[0], e.a_um[1]) || !point_in_page_values(page, e.b_um[0], e.b_um[1]) {
@@ -571,6 +688,23 @@ fn validate_entity_in_page(page: Paper, e: Entity) -> () fails { PlanError } {
                 fail invalid("geometry outside paper: polyline ${e.id} point ${i} lies outside page bounds 0..${page.width_um} x 0..${page.height_um} um")
             }
         }
+        if polyline_is_bulged(e) {
+            for piece in bulge_pieces(e) {
+                if piece.is_arc {
+                    for ang in [0.0f64, 90_000.0f64, 180_000.0f64, 270_000.0f64] {
+                        let (on, _) = bulge_arc_relation(piece, ang)
+                        if on {
+                            let rad = ang * std.f64.PI / 180_000.0
+                            let px = piece.cx + piece.r * std.f64.cos(rad)
+                            let py = piece.cy + piece.r * std.f64.sin(rad)
+                            if !point_in_page_f(page, px, py, 0.000_001) {
+                                fail invalid("geometry outside paper: polyline ${e.id} bulge arc lies outside page bounds 0..${page.width_um} x 0..${page.height_um} um")
+                            }
+                        }
+                    }
+                }
+            }
+        }
     } else if e.kind == "arc" {
         if !arc_in_page(page, e.center_um[0], e.center_um[1], e.radius_um, e.start_mdeg, e.sweep_mdeg) {
             fail invalid("geometry outside paper: arc ${e.id} lies outside page bounds 0..${page.width_um} x 0..${page.height_um} um")
@@ -580,6 +714,18 @@ fn validate_entity_in_page(page: Paper, e: Entity) -> () fails { PlanError } {
         let cy = e.center_um[1]
         if cx - e.radius_um < 0 || cy - e.radius_um < 0 || cx + e.radius_um > page.width_um || cy + e.radius_um > page.height_um {
             fail invalid("geometry outside paper: circle ${e.id} lies outside page bounds 0..${page.width_um} x 0..${page.height_um} um")
+        }
+    } else if e.kind == "ellipse" {
+        for p in ellipse_extent_points(e) {
+            if !point_in_page_f(page, p.x, p.y, 0.000_001) {
+                fail invalid("geometry outside paper: ellipse ${e.id} lies outside page bounds 0..${page.width_um} x 0..${page.height_um} um")
+            }
+        }
+    } else if e.kind == "spline" {
+        for p in flatten_entity_points_tol(e, 0.05) {
+            if !point_in_page_f(page, p.x, p.y, 0.2) {
+                fail invalid("geometry outside paper: spline ${e.id} lies outside page bounds 0..${page.width_um} x 0..${page.height_um} um")
+            }
         }
     } else if e.kind == "text" {
         if !point_in_page_values(page, e.position_um[0], e.position_um[1]) {
@@ -692,14 +838,15 @@ pub fn plan_to_json(plan: Plan) -> str fails { PlanError } {
     "${text}\n"
 }
 
-/// Encode a validated plan as canonical SCMB v1 schema-8 `.scarpa` bytes
+/// Encode a validated plan as canonical SCMB v1 schema-9 `.scarpa` bytes
 /// (the authored binary plan file; the wrapper lives here so callers use one
 /// plan API).
 pub fn encode_scmb(plan: Plan) -> Vec<u8> fails { PlanError } {
     scarpa.loop.scmb_plan.encode_plan(plan)?
 }
 
-/// Decode SCMB v1 schema-8 `.scarpa` bytes into a validated Plan.
+/// Decode SCMB v1 schema-9 `.scarpa` bytes (or migrate a schema-8 file) into
+/// a validated Plan.
 pub fn decode_scmb(bytes: [u8]) -> Plan fails { PlanError } {
     scarpa.loop.scmb_plan.decode_plan(bytes)?
 }
@@ -759,7 +906,7 @@ pub fn validate_sensed(doc: SensedDocument) -> () fails { PlanError } {
         if !valid_name_token(se.layer) {
             fail invalid("sensed layer '${se.layer}' must be an ASCII token (letters, digits, _ - . #) of at most 64 characters with no whitespace or control")
         }
-        if !(se.kind == "line" || se.kind == "polyline" || se.kind == "arc" || se.kind == "circle" || se.kind == "text") {
+        if !(se.kind == "line" || se.kind == "polyline" || se.kind == "arc" || se.kind == "circle" || se.kind == "ellipse" || se.kind == "spline" || se.kind == "text") {
             fail invalid("sensed entity ${se.sensed_id} has unknown kind '${se.kind}'")
         }
         let e = entity_from_sensed(se, "e1".clone())
@@ -826,6 +973,11 @@ fn empty_entity(id: str, kind: str, layer: str, state: str, provenance: str) -> 
         height_um: 0,
         rotation_mdeg: 0,
         text: "",
+        bulges_mdeg: [],
+        major_radius_um: 0,
+        minor_radius_um: 0,
+        control_points_um: [],
+        degree: 0,
     }
 }
 
@@ -840,6 +992,7 @@ fn entity_from_sensed(se: SensedEntity, id: str) -> Entity {
     } else if se.kind == "polyline" {
         e.points_um = se.points_um.clone()
         e.closed = se.closed
+        e.bulges_mdeg = se.bulges_mdeg.clone()
     } else if se.kind == "arc" {
         e.center_um = se.center_um.clone()
         e.radius_um = se.radius_um
@@ -848,6 +1001,17 @@ fn entity_from_sensed(se: SensedEntity, id: str) -> Entity {
     } else if se.kind == "circle" {
         e.center_um = se.center_um.clone()
         e.radius_um = se.radius_um
+    } else if se.kind == "ellipse" {
+        e.center_um = se.center_um.clone()
+        e.major_radius_um = se.major_radius_um
+        e.minor_radius_um = se.minor_radius_um
+        e.rotation_mdeg = se.rotation_mdeg
+        e.start_mdeg = se.start_mdeg
+        e.sweep_mdeg = se.sweep_mdeg
+    } else if se.kind == "spline" {
+        e.control_points_um = se.control_points_um.clone()
+        e.degree = se.degree
+        e.closed = se.closed
     } else if se.kind == "text" {
         e.position_um = se.position_um.clone()
         e.height_um = se.height_um
@@ -982,8 +1146,14 @@ pub fn move_entity(plan: Plan, id: str, dx: i64, dy: i64) -> Plan fails { PlanEr
             moved.push(shift_point(point, dx, dy, "polyline ${id} point")?)
         }
         out.entities[index].points_um = moved
-    } else if kind == "arc" || kind == "circle" {
+    } else if kind == "arc" || kind == "circle" || kind == "ellipse" {
         out.entities[index].center_um = shift_point(out.entities[index].center_um, dx, dy, "${kind} ${id} center_um")?
+    } else if kind == "spline" {
+        let moved: Vec<Vec<i64>> = []
+        for point in out.entities[index].control_points_um {
+            moved.push(shift_point(point, dx, dy, "spline ${id} control point")?)
+        }
+        out.entities[index].control_points_um = moved
     } else if kind == "text" {
         out.entities[index].position_um = shift_point(out.entities[index].position_um, dx, dy, "text ${id} position_um")?
     } else {
@@ -1027,10 +1197,10 @@ pub fn trim_entity(plan: Plan, target_id: str, cutter_id: str, pick_x: i64, pick
     let target = plan.entities[target_index]
     let cutter = plan.entities[cutter_index]
     if target.kind != "line" {
-        fail invalid("trim supports only line targets; '${target_id}' is '${target.kind}'")
+        fail PlanError.Unsupported { feature: "drawing.trim", detail: "trim supports only line targets; curved trim is unsupported for now and '${target_id}' is '${target.kind}'" }
     }
     if cutter.kind != "line" {
-        fail invalid("trim supports only line cutters; '${cutter_id}' is '${cutter.kind}'")
+        fail PlanError.Unsupported { feature: "drawing.trim", detail: "trim supports only line cutters; curved trim is unsupported for now and '${cutter_id}' is '${cutter.kind}'" }
     }
     require_unlocked_layer(plan, target.layer)?
     if pick_x < -COORDINATE_LIMIT_UM || pick_x > COORDINATE_LIMIT_UM || pick_y < -COORDINATE_LIMIT_UM || pick_y > COORDINATE_LIMIT_UM {
@@ -1286,6 +1456,22 @@ fn arg_points(args: view std.json.Value, name: str) -> Vec<Vec<i64>> fails { Pla
     }
 }
 
+fn arg_i64_array(args: view std.json.Value, name: str) -> Vec<i64> fails { PlanError } {
+    match object_get(args, name) {
+        .Some(v) => match v {
+            .List { items } => {
+                let values: Vec<i64> = []
+                for i in 0..items.len() {
+                    values.push(value_i64(items[i], "arg '${name}'[${i}]")?)
+                }
+                values
+            },
+            _ => fail invalid("arg '${name}' must be an array of integers"),
+        },
+        .None => fail invalid("missing arg '${name}'"),
+    }
+}
+
 fn has_control_chars(text: str) -> bool {
     let i: u64 = 0
     while i < text.len() {
@@ -1386,17 +1572,29 @@ pub fn drawing_line_create(plan: Plan, args: view std.json.Value) -> CommandOutc
 }
 
 /// `drawing.polyline.create`: append a confirmed declared polyline entity.
+/// Optional `bulges_mdeg` (empty or same length as points) gives the included
+/// arc angle per segment; |angle| < 360000.
 pub fn drawing_polyline_create(plan: Plan, args: view std.json.Value) -> CommandOutcome fails { PlanError } {
     validate_plan(plan)?
-    check_args(args, ["layer", "points_um", "closed"], ["layer", "points_um"])?
+    check_args(args, ["layer", "points_um", "closed", "bulges_mdeg"], ["layer", "points_um"])?
     let layer = arg_token(args, "layer")?
     let points = arg_points(args, "points_um")?
     let closed = arg_opt_bool(args, "closed", false)?
+    let bulges: Vec<i64> = if arg_has(args, "bulges_mdeg") { arg_i64_array(args, "bulges_mdeg")? } else { [] }
     if points.len() < 2 {
         fail invalid("polyline requires at least 2 points")
     }
     if closed && points.len() < 3 {
         fail invalid("closed polyline requires at least three points")
+    }
+    if bulges.len() != 0 && bulges.len() != points.len() {
+        fail invalid("polyline bulges_mdeg has ${bulges.len()} entries but points_um has ${points.len()}; bulges_mdeg must be empty or match the points length")
+    }
+    for i in 0..bulges.len() {
+        let b = bulges[i]
+        if b <= -360_000 || b >= 360_000 {
+            fail invalid("polyline bulges_mdeg[${i}] = ${b} must satisfy |angle| < 360000")
+        }
     }
     for i in 0..points.len() {
         point_in_domain(points[i], "arg 'points_um' point ${i}")?
@@ -1405,6 +1603,7 @@ pub fn drawing_polyline_create(plan: Plan, args: view std.json.Value) -> Command
     let e = new_declared_entity(plan, "polyline", layer)?
     e.points_um = points
     e.closed = closed
+    e.bulges_mdeg = bulges
     let outcome = finish_created(plan, e)?
     outcome
 }
@@ -1460,6 +1659,82 @@ pub fn drawing_circle_create(plan: Plan, args: view std.json.Value) -> CommandOu
     let e = new_declared_entity(plan, "circle", layer)?
     e.center_um = center
     e.radius_um = radius
+    let outcome = finish_created(plan, e)?
+    outcome
+}
+
+/// `drawing.ellipse.create`: append a confirmed declared ellipse or
+/// elliptical arc entity. Defaults: rotation 0, start 0, sweep 360000 (full
+/// ellipse). Radii are positive, minor <= major, 0 < |sweep| <= 360000.
+pub fn drawing_ellipse_create(plan: Plan, args: view std.json.Value) -> CommandOutcome fails { PlanError } {
+    validate_plan(plan)?
+    check_args(
+        args,
+        ["layer", "center_um", "major_radius_um", "minor_radius_um", "rotation_mdeg", "start_mdeg", "sweep_mdeg"],
+        ["layer", "center_um", "major_radius_um", "minor_radius_um"],
+    )?
+    let layer = arg_token(args, "layer")?
+    let center = arg_point(args, "center_um")?
+    let major = arg_i64(args, "major_radius_um")?
+    let minor = arg_i64(args, "minor_radius_um")?
+    let rotation = arg_opt_i64(args, "rotation_mdeg", 0)?
+    let start = arg_opt_i64(args, "start_mdeg", 0)?
+    let sweep = arg_opt_i64(args, "sweep_mdeg", 360_000)?
+    if major <= 0 {
+        fail invalid("ellipse major_radius_um must be positive")
+    }
+    if minor <= 0 {
+        fail invalid("ellipse minor_radius_um must be positive")
+    }
+    if major > COORDINATE_LIMIT_UM || minor > COORDINATE_LIMIT_UM {
+        fail invalid("ellipse radius exceeds the coordinate domain")
+    }
+    if minor > major {
+        fail invalid("ellipse minor_radius_um ${minor} exceeds major_radius_um ${major}")
+    }
+    if sweep == 0 || sweep < -360_000 || sweep > 360_000 {
+        fail invalid("ellipse sweep_mdeg must be nonzero with |sweep| <= 360000 (360000 is a full ellipse)")
+    }
+    point_in_domain(center, "arg 'center_um'")?
+    require_unlocked_layer(plan, layer)?
+    let e = new_declared_entity(plan, "ellipse", layer)?
+    e.center_um = center
+    e.major_radius_um = major
+    e.minor_radius_um = minor
+    e.rotation_mdeg = rotation
+    e.start_mdeg = start
+    e.sweep_mdeg = sweep
+    let outcome = finish_created(plan, e)?
+    outcome
+}
+
+/// `drawing.spline.create`: append a confirmed declared clamped uniform
+/// B-spline. Control points 2..1024, degree 1..3 default 3 and <= points-1,
+/// closed default false.
+pub fn drawing_spline_create(plan: Plan, args: view std.json.Value) -> CommandOutcome fails { PlanError } {
+    validate_plan(plan)?
+    check_args(args, ["layer", "control_points_um", "degree", "closed"], ["layer", "control_points_um"])?
+    let layer = arg_token(args, "layer")?
+    let points = arg_points(args, "control_points_um")?
+    let degree = arg_opt_i64(args, "degree", 3)?
+    let closed = arg_opt_bool(args, "closed", false)?
+    if points.len() < 2 || points.len() > 1024 {
+        fail invalid("spline needs between 2 and 1024 control points, found ${points.len()}")
+    }
+    if degree < 1 || degree > 3 {
+        fail invalid("spline degree ${degree} must be 1, 2 or 3")
+    }
+    if degree > points.len().to_i64() - 1 {
+        fail invalid("spline degree ${degree} exceeds control points - 1 (${points.len()} points)")
+    }
+    for i in 0..points.len() {
+        point_in_domain(points[i], "arg 'control_points_um' point ${i}")?
+    }
+    require_unlocked_layer(plan, layer)?
+    let e = new_declared_entity(plan, "spline", layer)?
+    e.control_points_um = points
+    e.degree = degree
+    e.closed = closed
     let outcome = finish_created(plan, e)?
     outcome
 }
@@ -1639,9 +1914,482 @@ fn entity_polyline_points(e: Entity) -> Vec<scarpa.loop.exact2d.Pt> {
     out
 }
 
-/// Derived length in micrometres for confirmed-eligible entity kinds:
-/// line, polyline (closed polylines include the closing edge), arc, and
-/// circle (circumference 2*pi*r). Text has no length line.
+// ------------------------------------------------- curve geometry ----
+
+fn abs_f64(v: f64) -> f64 {
+    if v < 0.0 { -v } else { v }
+}
+
+fn pt_f(x: f64, y: f64) -> scarpa.loop.exact2d.PtF {
+    scarpa.loop.exact2d.PtF { x, y }
+}
+
+fn vec_pt(v: Vec<i64>) -> scarpa.loop.exact2d.Pt {
+    scarpa.loop.exact2d.Pt { x: v[0], y: v[1] }
+}
+
+fn dist_ptf(a: scarpa.loop.exact2d.PtF, b: scarpa.loop.exact2d.PtF) -> f64 {
+    std.f64.hypot(b.x - a.x, b.y - a.y)
+}
+
+/// Distance from point p to the closed segment a-b (f64 um).
+fn point_segment_distance_f(p: scarpa.loop.exact2d.PtF, a: scarpa.loop.exact2d.PtF, b: scarpa.loop.exact2d.PtF) -> f64 {
+    let dx = b.x - a.x
+    let dy = b.y - a.y
+    let len2 = dx * dx + dy * dy
+    if len2 <= 0.0 {
+        return std.f64.hypot(p.x - a.x, p.y - a.y)
+    }
+    let t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2
+    let tc = if t < 0.0 { 0.0 } else if t > 1.0 { 1.0 } else { t }
+    let cx = p.x - (a.x + tc * dx)
+    let cy = p.y - (a.y + tc * dy)
+    std.f64.hypot(cx, cy)
+}
+
+fn chain_length_f(points: Vec<scarpa.loop.exact2d.PtF>) -> f64 {
+    if points.len() < 2 {
+        return 0.0
+    }
+    let total = 0.0
+    for i in 1..points.len() {
+        total += dist_ptf(points[i - 1], points[i])
+    }
+    total
+}
+
+fn polygon_area_f(points: Vec<scarpa.loop.exact2d.PtF>) -> f64 {
+    let n = points.len()
+    if n < 3 {
+        return 0.0
+    }
+    let p0 = points[0]
+    let sum = 0.0
+    for i in 1..n - 1 {
+        let ax = points[i].x - p0.x
+        let ay = points[i].y - p0.y
+        let bx = points[i + 1].x - p0.x
+        let by = points[i + 1].y - p0.y
+        sum += ax * by - ay * bx
+    }
+    let half = sum * 0.5
+    abs_f64(half)
+}
+
+// ---- ellipse ----
+
+fn ellipse_point_at_mdeg(e: Entity, t_mdeg: f64) -> scarpa.loop.exact2d.PtF {
+    let cx = e.center_um[0].to_f64()
+    let cy = e.center_um[1].to_f64()
+    let a = e.major_radius_um.to_f64()
+    let b = e.minor_radius_um.to_f64()
+    let rot = min_mdeg(e.rotation_mdeg).to_f64() * std.f64.PI / 180_000.0
+    let t = t_mdeg * std.f64.PI / 180_000.0
+    let lx = a * std.f64.cos(t)
+    let ly = b * std.f64.sin(t)
+    let cr = std.f64.cos(rot)
+    let sr = std.f64.sin(rot)
+    pt_f(cx + cr * lx - sr * ly, cy + sr * lx + cr * ly)
+}
+
+fn ellipse_point_u(e: Entity, u: f64) -> scarpa.loop.exact2d.PtF {
+    let start = min_mdeg(e.start_mdeg).to_f64()
+    let t = start + e.sweep_mdeg.to_f64() * u
+    ellipse_point_at_mdeg(e, t)
+}
+
+fn ellipse_is_full(e: Entity) -> bool {
+    let s = e.sweep_mdeg
+    s == 360_000 || s == -360_000
+}
+
+fn ellipse_angle_in_sweep(start_norm: f64, sweep: f64, angle_norm: f64) -> bool {
+    let raw = if sweep > 0.0 { angle_norm - start_norm } else { start_norm - angle_norm }
+    let delta = norm_angle_mdeg(raw)
+    if delta > 360_000.0 - ARC_ANGLE_TOL_MDEG {
+        delta = 0.0
+    }
+    let abs_sweep = abs_f64(sweep)
+    delta <= abs_sweep + ARC_ANGLE_TOL_MDEG
+}
+
+/// Extremal points of a full or partial ellipse: endpoints of a partial
+/// sweep plus the parameter angles where dx/dt or dy/dt vanishes. Used for
+/// exact bounding boxes and page-fit checks (no chord approximation).
+fn ellipse_extent_points(e: Entity) -> Vec<scarpa.loop.exact2d.PtF> {
+    let pts: Vec<scarpa.loop.exact2d.PtF> = []
+    let a = e.major_radius_um.to_f64()
+    let b = e.minor_radius_um.to_f64()
+    let cx = e.center_um[0].to_f64()
+    let cy = e.center_um[1].to_f64()
+    let rot = min_mdeg(e.rotation_mdeg).to_f64() * std.f64.PI / 180_000.0
+    let cr = std.f64.cos(rot)
+    let sr = std.f64.sin(rot)
+    let ax = a * cr
+    let bx = -b * sr
+    let cyc = a * sr
+    let dyc = b * cr
+    if ellipse_is_full(e) {
+        let hx = std.f64.hypot(ax, bx)
+        let hy = std.f64.hypot(cyc, dyc)
+        pts.push(pt_f(cx - hx, cy))
+        pts.push(pt_f(cx + hx, cy))
+        pts.push(pt_f(cx, cy - hy))
+        pts.push(pt_f(cx, cy + hy))
+        return pts
+    }
+    let start = min_mdeg(e.start_mdeg).to_f64()
+    let sweep = e.sweep_mdeg.to_f64()
+    pts.push(ellipse_point_at_mdeg(e, start))
+    pts.push(ellipse_point_at_mdeg(e, start + sweep))
+    let tx = norm_angle_mdeg(std.f64.atan2(bx, ax) * 180_000.0 / std.f64.PI)
+    let ty = norm_angle_mdeg(std.f64.atan2(dyc, cyc) * 180_000.0 / std.f64.PI)
+    for cand in [tx, tx + 180_000.0, ty, ty + 180_000.0] {
+        let c = norm_angle_mdeg(cand)
+        if ellipse_angle_in_sweep(start, sweep, c) {
+            pts.push(ellipse_point_at_mdeg(e, c))
+        }
+    }
+    pts
+}
+
+// ---- cubic/quadratic/linear clamped uniform B-spline ----
+
+fn clamped_knot(index: u64, p: u64, n: u64) -> f64 {
+    if index <= p {
+        0.0
+    } else if index >= n {
+        (n - p).to_f64()
+    } else {
+        (index - p).to_f64()
+    }
+}
+
+/// Evaluate a clamped uniform B-spline over n control points, degree p
+/// (1..3, p <= n-1), at normalized u in [0,1] using de Boor's algorithm.
+/// Knot vector: p+1 zeros, interior knots 1..n-p-1, p+1 copies of n-p.
+fn spline_open_point(e: Entity, u_in: f64) -> scarpa.loop.exact2d.PtF {
+    let n = e.control_points_um.len()
+    let p = e.degree.to_u64()
+    let spans = n - p
+    let u = if u_in < 0.0 { 0.0 } else if u_in > 1.0 { 1.0 } else { u_in }
+    let t = u * spans.to_f64()
+    let span = p
+    while span < n - 1u64 && clamped_knot(span + 1u64, p, n) <= t {
+        span += 1u64
+    }
+    let d: Vec<scarpa.loop.exact2d.PtF> = []
+    for j in 0..p + 1u64 {
+        let idx = span - p + j
+        let cp = e.control_points_um[idx]
+        d.push(pt_f(cp[0].to_f64(), cp[1].to_f64()))
+    }
+    let r: u64 = 1u64
+    while r <= p {
+        let jj = p
+        while jj >= r {
+            let denom = clamped_knot(span + 1u64 + jj - r, p, n) - clamped_knot(span + jj - p, p, n)
+            let alpha = if denom == 0.0 {
+                0.0
+            } else {
+                (t - clamped_knot(span + jj - p, p, n)) / denom
+            }
+            let prev = d[jj - 1u64]
+            let cur = d[jj]
+            d[jj] = pt_f((1.0 - alpha) * prev.x + alpha * cur.x, (1.0 - alpha) * prev.y + alpha * cur.y)
+            if jj == r {
+                break
+            }
+            jj -= 1u64
+        }
+        r += 1u64
+    }
+    d[p]
+}
+
+/// Evaluate a closed periodic uniform B-spline: the control polygon wraps
+/// (indices mod n) and the curve covers n uniform spans over u in [0,1].
+/// Degree 1 is the closed straight control polygon; degree 2/3 is smooth and
+/// periodic with C1/C2 closure at the wrap.
+fn spline_closed_point(e: Entity, u_in: f64) -> scarpa.loop.exact2d.PtF {
+    let n_i = e.control_points_um.len().to_i64()
+    let p_i = e.degree
+    let n = n_i.to_f64()
+    let u = if u_in < 0.0 { 0.0 } else if u_in > 1.0 { 1.0 } else { u_in }
+    let t = u * n
+    let i = if t >= n { n_i - 1 } else { std.f64.floor(t).to_i64() }
+    let s = if t >= n { 1.0 } else { t - i.to_f64() }
+    let p = e.degree.to_u64()
+    let d: Vec<scarpa.loop.exact2d.PtF> = []
+    for j in 0..p + 1u64 {
+        let raw = i - p_i + j.to_i64()
+        let idx = ((raw % n_i) + n_i) % n_i
+        let cp = e.control_points_um[idx.to_u64()]
+        d.push(pt_f(cp[0].to_f64(), cp[1].to_f64()))
+    }
+    let r: u64 = 1u64
+    while r <= p {
+        let jj = p
+        while jj >= r {
+            let denom = (p + 1u64 - r).to_f64()
+            let alpha = (s - jj.to_f64() + p.to_f64()) / denom
+            let prev = d[jj - 1u64]
+            let cur = d[jj]
+            d[jj] = pt_f((1.0 - alpha) * prev.x + alpha * cur.x, (1.0 - alpha) * prev.y + alpha * cur.y)
+            if jj == r {
+                break
+            }
+            jj -= 1u64
+        }
+        r += 1u64
+    }
+    d[p]
+}
+
+fn spline_point_u(e: Entity, u: f64) -> scarpa.loop.exact2d.PtF {
+    if e.closed {
+        spline_closed_point(e, u)
+    } else {
+        spline_open_point(e, u)
+    }
+}
+
+fn curve_point_u(e: Entity, u: f64) -> scarpa.loop.exact2d.PtF {
+    if e.kind == "ellipse" {
+        ellipse_point_u(e, u)
+    } else {
+        spline_point_u(e, u)
+    }
+}
+
+fn curve_is_closed_shape(e: Entity) -> bool {
+    if e.kind == "ellipse" {
+        ellipse_is_full(e)
+    } else if e.kind == "spline" {
+        e.closed
+    } else {
+        false
+    }
+}
+
+/// Adaptive flattening of an ellipse or spline to a polyline whose chord
+/// sagitta is at most `tol` micrometres (default declared
+/// CURVE_FLATTEN_SAGITTA_UM = 50 um). Each interval is split until the
+/// midpoint and quarter points all lie within `tol` of the chord; a closed
+/// curve repeats its first point at the end. Degree-1 splines are exact
+/// straight control-polygon segments. Subdivision is capped deterministically
+/// at depth 30 and MAX_FLATTEN_SEGMENTS chords as a resource guard.
+fn flatten_entity_points_tol(e: Entity, tol: f64) -> Vec<scarpa.loop.exact2d.PtF> {
+    let out: Vec<scarpa.loop.exact2d.PtF> = []
+    if !(e.kind == "ellipse" || e.kind == "spline") {
+        return out
+    }
+    if e.kind == "spline" && e.degree == 1 {
+        for cp in e.control_points_um {
+            out.push(pt_f(cp[0].to_f64(), cp[1].to_f64()))
+        }
+        if e.closed && out.len() >= 1 {
+            let first = out[0]
+            out.push(pt_f(first.x, first.y))
+        }
+        return out
+    }
+    let closed = curve_is_closed_shape(e)
+    let first = curve_point_u(e, 0.0)
+    out.push(pt_f(first.x, first.y))
+    let stack: Vec<(f64, f64, u64)> = [(0.0, 1.0, 0u64)]
+    let segments: u64 = 0
+    while stack.len() > 0 {
+        let (u0, u1, depth) = stack.pop() ?? (0.0, 1.0, 0u64)
+        let p0 = curve_point_u(e, u0)
+        let p1 = curve_point_u(e, u1)
+        let q1 = curve_point_u(e, u0 + (u1 - u0) * 0.25)
+        let qm = curve_point_u(e, u0 + (u1 - u0) * 0.5)
+        let q3 = curve_point_u(e, u0 + (u1 - u0) * 0.75)
+        let dev = point_segment_distance_f(qm, p0, p1)
+        let d1 = point_segment_distance_f(q1, p0, p1)
+        let d3 = point_segment_distance_f(q3, p0, p1)
+        if d1 > dev { dev = d1 }
+        if d3 > dev { dev = d3 }
+        if dev <= tol || depth >= 30u64 || segments >= MAX_FLATTEN_SEGMENTS {
+            out.push(pt_f(p1.x, p1.y))
+            segments += 1u64
+        } else {
+            let mid = (u0 + u1) * 0.5
+            stack.push((mid, u1, depth + 1u64))
+            stack.push((u0, mid, depth + 1u64))
+        }
+    }
+    if closed && out.len() >= 1 {
+        let f = out[0]
+        out[out.len() - 1u64] = pt_f(f.x, f.y)
+    }
+    out
+}
+
+/// Public flattening helper used by SVG spline sampling and tests: returns
+/// f64-micrometre points with chord sagitta <= CURVE_FLATTEN_SAGITTA_UM.
+pub fn flatten_entity_points_um(e: Entity) -> Vec<scarpa.loop.exact2d.PtF> {
+    flatten_entity_points_tol(e, CURVE_FLATTEN_SAGITTA_UM)
+}
+
+// ---- bulge polyline ----
+
+@derive(Copy)
+struct BPiece {
+    is_arc: bool,
+    a: scarpa.loop.exact2d.Pt,
+    b: scarpa.loop.exact2d.Pt,
+    cx: f64,
+    cy: f64,
+    r: f64,
+    start_mdeg: f64,
+    sweep_mdeg: f64,
+}
+
+fn bulge_arc_piece(p0: scarpa.loop.exact2d.Pt, p1: scarpa.loop.exact2d.Pt, bulge_mdeg: i64) -> BPiece {
+    let x0 = p0.x.to_f64()
+    let y0 = p0.y.to_f64()
+    let x1 = p1.x.to_f64()
+    let y1 = p1.y.to_f64()
+    let dx = x1 - x0
+    let dy = y1 - y0
+    let chord = std.f64.hypot(dx, dy)
+    let mx = (x0 + x1) * 0.5
+    let my = (y0 + y1) * 0.5
+    let ux = dx / chord
+    let uy = dy / chord
+    let nx = -uy
+    let ny = ux
+    let theta = bulge_mdeg.to_f64() * std.f64.PI / 180_000.0
+    let half = theta * 0.5
+    let sin_half = std.f64.sin(half)
+    let cos_half = std.f64.cos(half)
+    let h = (chord * 0.5) * cos_half / sin_half
+    let cx = mx + nx * h
+    let cy = my + ny * h
+    let r = chord / (2.0 * abs_f64(sin_half))
+    let start = norm_angle_mdeg(std.f64.atan2(y0 - cy, x0 - cx) * 180_000.0 / std.f64.PI)
+    BPiece {
+        is_arc: true,
+        a: p0,
+        b: p1,
+        cx,
+        cy,
+        r,
+        start_mdeg: start,
+        sweep_mdeg: bulge_mdeg.to_f64(),
+    }
+}
+
+fn bulge_piece_seg(p0: scarpa.loop.exact2d.Pt, p1: scarpa.loop.exact2d.Pt) -> BPiece {
+    BPiece {
+        is_arc: false,
+        a: p0,
+        b: p1,
+        cx: 0.0,
+        cy: 0.0,
+        r: 0.0,
+        start_mdeg: 0.0,
+        sweep_mdeg: 0.0,
+    }
+}
+
+fn polyline_is_bulged(e: Entity) -> bool {
+    for b in e.bulges_mdeg {
+        if b != 0 {
+            return true
+        }
+    }
+    false
+}
+
+fn bulge_pieces(e: Entity) -> Vec<BPiece> {
+    let out: Vec<BPiece> = []
+    let n = e.points_um.len()
+    if n < 2 {
+        return out
+    }
+    let seg_count = if e.closed { n } else { n - 1 }
+    for i in 0..seg_count {
+        let j = if i + 1u64 == n { 0u64 } else { i + 1u64 }
+        let p0 = vec_pt(e.points_um[i])
+        let p1 = vec_pt(e.points_um[j])
+        if p0 == p1 {
+            continue
+        }
+        let bulge = if e.bulges_mdeg.len() == n { e.bulges_mdeg[i] } else { 0 }
+        if bulge == 0 {
+            out.push(bulge_piece_seg(p0, p1))
+        } else {
+            out.push(bulge_arc_piece(p0, p1, bulge))
+        }
+    }
+    out
+}
+
+/// `(on_arc, at_endpoint)` for an angle in millidegrees on a bulge arc piece.
+fn bulge_arc_relation(piece: BPiece, angle_mdeg: f64) -> (bool, bool) {
+    let raw = if piece.sweep_mdeg > 0.0 {
+        angle_mdeg - piece.start_mdeg
+    } else {
+        piece.start_mdeg - angle_mdeg
+    }
+    let delta = norm_angle_mdeg(raw)
+    if delta > 360_000.0 - ARC_ANGLE_TOL_MDEG {
+        delta = 0.0
+    }
+    let abs_sweep = abs_f64(piece.sweep_mdeg)
+    let on = delta <= abs_sweep + ARC_ANGLE_TOL_MDEG
+    let at_endpoint = delta <= ARC_ANGLE_TOL_MDEG || delta >= abs_sweep - ARC_ANGLE_TOL_MDEG
+    (on, at_endpoint)
+}
+
+fn bulge_pieces_length(pieces: Vec<BPiece>) -> f64 {
+    let total = 0.0
+    for p in pieces {
+        if p.is_arc {
+            total += p.r * abs_f64(p.sweep_mdeg) * std.f64.PI / 180_000.0
+        } else {
+            total += std.f64.hypot((p.b.x - p.a.x).to_f64(), (p.b.y - p.a.y).to_f64())
+        }
+    }
+    total
+}
+
+/// Signed closed bulge-polyline area: exact-f64 shoelace of the vertices
+/// plus signed circular-segment areas (r^2/2)*(theta - sin theta) for each
+/// bulged segment; returned as absolute area in um^2.
+fn bulge_polyline_signed_area(e: Entity) -> f64 {
+    let n = e.points_um.len()
+    if n < 3 {
+        return 0.0
+    }
+    let p0 = vec_pt(e.points_um[0])
+    let sum = 0.0
+    for i in 1..n - 1 {
+        let a = vec_pt(e.points_um[i])
+        let b = vec_pt(e.points_um[i + 1u64])
+        let ax = (a.x - p0.x).to_f64()
+        let ay = (a.y - p0.y).to_f64()
+        let bx = (b.x - p0.x).to_f64()
+        let by = (b.y - p0.y).to_f64()
+        sum += ax * by - ay * bx
+    }
+    let total = sum * 0.5
+    for piece in bulge_pieces(e) {
+        if piece.is_arc {
+            let theta = piece.sweep_mdeg * std.f64.PI / 180_000.0
+            total += 0.5 * piece.r * piece.r * (theta - std.f64.sin(theta))
+        }
+    }
+    abs_f64(total)
+}
+
+/// Derived length in micrometres: line, polyline (straight or bulged; closed
+/// polylines include the closing edge), arc, circle, ellipse (flattened at
+/// CURVE_FLATTEN_SAGITTA_UM = 50 um), and spline (flattened at 50 um).
+/// Text has no length line.
 pub fn entity_length_um(e: Entity) -> Option<f64> {
     if e.kind == "line" {
         match (exact_point(e.a_um), exact_point(e.b_um)) {
@@ -1658,6 +2406,12 @@ pub fn entity_length_um(e: Entity) -> Option<f64> {
         if points.len() < 2 || points.len() != e.points_um.len() {
             return .None
         }
+        if e.bulges_mdeg.len() != 0 && e.bulges_mdeg.len() != e.points_um.len() {
+            return .None
+        }
+        if polyline_is_bulged(e) {
+            return .Some(bulge_pieces_length(bulge_pieces(e)))
+        }
         let total = scarpa.loop.exact2d.polyline_length_um(points.view_of())
         if e.closed && points.len() >= 3 {
             total += scarpa.loop.exact2d.dist_um(points[points.len() - 1], points[0])
@@ -1673,11 +2427,24 @@ pub fn entity_length_um(e: Entity) -> Option<f64> {
             return .None
         }
         return .Some(scarpa.loop.exact2d.arc_length_um(e.radius_um, 360_000))
+    } else if e.kind == "ellipse" {
+        if e.center_um.len() != 2 || e.major_radius_um <= 0 || e.minor_radius_um <= 0 || e.sweep_mdeg == 0 {
+            return .None
+        }
+        return .Some(chain_length_f(flatten_entity_points_tol(e, CURVE_FLATTEN_SAGITTA_UM)))
+    } else if e.kind == "spline" {
+        if e.control_points_um.len() < 2 || e.degree < 1 || e.degree > 3 {
+            return .None
+        }
+        return .Some(chain_length_f(flatten_entity_points_tol(e, CURVE_FLATTEN_SAGITTA_UM)))
     }
     .None
 }
 
-/// Derived area in square micrometres: circles and closed polylines only.
+/// Derived area in square micrometres: circles (exact pi*r^2), closed
+/// polylines (exact integer shoelace, or exact-f64 shoelace plus circular
+/// segments for bulges), full ellipses (exact pi*a*b), and closed splines
+/// (flattened at CURVE_FLATTEN_SAGITTA_UM = 50 um).
 pub fn entity_area_um2(e: Entity) -> Option<f64> {
     if e.kind == "circle" {
         if e.radius_um <= 0 {
@@ -1692,7 +2459,26 @@ pub fn entity_area_um2(e: Entity) -> Option<f64> {
         if points.len() < 3 || points.len() != e.points_um.len() {
             return .None
         }
+        if e.bulges_mdeg.len() != 0 && e.bulges_mdeg.len() != e.points_um.len() {
+            return .None
+        }
+        if polyline_is_bulged(e) {
+            return .Some(bulge_polyline_signed_area(e))
+        }
         return .Some(scarpa.loop.exact2d.polygon_area_um2(points.view_of()))
+    } else if e.kind == "ellipse" {
+        if e.major_radius_um <= 0 || e.minor_radius_um <= 0 || !ellipse_is_full(e) {
+            return .None
+        }
+        let a = e.major_radius_um.to_f64()
+        let b = e.minor_radius_um.to_f64()
+        return .Some(std.f64.PI * a * b)
+    } else if e.kind == "spline" {
+        if !e.closed || e.control_points_um.len() < 2 || e.degree < 1 || e.degree > 3 {
+            return .None
+        }
+        let pts = flatten_entity_points_tol(e, CURVE_FLATTEN_SAGITTA_UM)
+        return .Some(polygon_area_f(pts))
     }
     .None
 }
@@ -1761,6 +2547,40 @@ fn entity_segments(e: Entity) -> Vec<Seg> {
     out
 }
 
+fn bulge_piece_extent_points(piece: BPiece) -> Vec<scarpa.loop.exact2d.PtF> {
+    let out: Vec<scarpa.loop.exact2d.PtF> = [
+        pt_f(piece.a.x.to_f64(), piece.a.y.to_f64()),
+        pt_f(piece.b.x.to_f64(), piece.b.y.to_f64()),
+    ]
+    if piece.is_arc {
+        for ang in [0.0f64, 90_000.0f64, 180_000.0f64, 270_000.0f64] {
+            let (on, _) = bulge_arc_relation(piece, ang)
+            if on {
+                let rad = ang * std.f64.PI / 180_000.0
+                out.push(pt_f(piece.cx + piece.r * std.f64.cos(rad), piece.cy + piece.r * std.f64.sin(rad)))
+            }
+        }
+    }
+    out
+}
+
+fn bbox_from_points(points: Vec<scarpa.loop.exact2d.PtF>) -> Option<BBox> {
+    if points.len() == 0 {
+        return .None
+    }
+    let min_x = points[0].x
+    let max_x = points[0].x
+    let min_y = points[0].y
+    let max_y = points[0].y
+    for p in points {
+        min_x = std.f64.min(min_x, p.x)
+        max_x = std.f64.max(max_x, p.x)
+        min_y = std.f64.min(min_y, p.y)
+        max_y = std.f64.max(max_y, p.y)
+    }
+    .Some(BBox { min_x, max_x, min_y, max_y })
+}
+
 fn entity_bbox(e: Entity) -> Option<BBox> {
     let min_x = 0.0
     let max_x = 0.0
@@ -1780,6 +2600,15 @@ fn entity_bbox(e: Entity) -> Option<BBox> {
     } else if e.kind == "polyline" {
         if e.points_um.len() == 0 {
             return .None
+        }
+        if polyline_is_bulged(e) {
+            let pts: Vec<scarpa.loop.exact2d.PtF> = []
+            for piece in bulge_pieces(e) {
+                for p in bulge_piece_extent_points(piece) {
+                    pts.push(p)
+                }
+            }
+            return bbox_from_points(pts)
         }
         let first = true
         for i in 0..e.points_um.len() {
@@ -1807,6 +2636,22 @@ fn entity_bbox(e: Entity) -> Option<BBox> {
             return .None
         }
         return .Some(BBox { min_x, max_x, min_y, max_y })
+    } else if e.kind == "ellipse" {
+        if e.center_um.len() != 2 || e.major_radius_um <= 0 || e.minor_radius_um <= 0 {
+            return .None
+        }
+        return bbox_from_points(ellipse_extent_points(e))
+    } else if e.kind == "spline" {
+        if e.control_points_um.len() < 2 {
+            return .None
+        }
+        let pts: Vec<scarpa.loop.exact2d.PtF> = []
+        for cp in e.control_points_um {
+            if cp.len() == 2 {
+                pts.push(pt_f(cp[0].to_f64(), cp[1].to_f64()))
+            }
+        }
+        return bbox_from_points(pts)
     } else if e.kind == "circle" || e.kind == "arc" {
         match exact_point(e.center_um) {
             .Some(c) => {
@@ -1936,37 +2781,184 @@ fn same_support_circle(ea: Entity, eb: Entity) -> bool {
     }
 }
 
-/// Two curved entities whose shared support circle gives infinitely many
-/// shared points (identical circles, a circle and an arc on it, or arcs with
-/// a positive angular overlap). These are explicitly `not claimed` rather
-/// than silently treated as having no intersection.
-fn coincident_curved_pair(ea: Entity, eb: Entity) -> bool {
-    let curved_a = ea.kind == "arc" || ea.kind == "circle"
-    let curved_b = eb.kind == "arc" || eb.kind == "circle"
-    if !curved_a || !curved_b {
+fn ellipse_same_support(a: Entity, b: Entity) -> bool {
+    if a.center_um.len() != 2 || b.center_um.len() != 2 {
         return false
     }
-    if !same_support_circle(ea, eb) {
+    if a.center_um[0] != b.center_um[0] || a.center_um[1] != b.center_um[1] {
         return false
     }
-    if ea.kind == "circle" || eb.kind == "circle" {
+    if a.major_radius_um != b.major_radius_um || a.minor_radius_um != b.minor_radius_um {
+        return false
+    }
+    if a.major_radius_um == a.minor_radius_um {
         return true
     }
-    arcs_positive_overlap(ea, eb)
+    let ra = min_mdeg(a.rotation_mdeg) % 180_000
+    let rb = min_mdeg(b.rotation_mdeg) % 180_000
+    ra == rb
+}
+
+fn ellipse_canonical_start_mdeg(e: Entity) -> f64 {
+    let rn = min_mdeg(e.rotation_mdeg)
+    if e.major_radius_um == e.minor_radius_um {
+        min_mdeg(e.start_mdeg + rn).to_f64()
+    } else if rn >= 180_000 {
+        min_mdeg(e.start_mdeg + 180_000).to_f64()
+    } else {
+        min_mdeg(e.start_mdeg).to_f64()
+    }
+}
+
+fn positive_interval_start(start_mdeg: f64, sweep_mdeg: f64) -> f64 {
+    if sweep_mdeg > 0.0 {
+        norm_angle_mdeg(start_mdeg)
+    } else {
+        norm_angle_mdeg(start_mdeg + sweep_mdeg)
+    }
+}
+
+fn angle_strictly_inside_interval(start_mdeg: f64, span_mdeg: f64, angle_mdeg: f64) -> bool {
+    let delta = norm_angle_mdeg(angle_mdeg - start_mdeg)
+    delta > ARC_ANGLE_TOL_MDEG && delta < span_mdeg - ARC_ANGLE_TOL_MDEG
+}
+
+fn circular_intervals_overlap(s1: f64, span1: f64, s2: f64, span2: f64) -> bool {
+    if span1 >= 360_000.0 - ARC_ANGLE_TOL_MDEG || span2 >= 360_000.0 - ARC_ANGLE_TOL_MDEG {
+        return true
+    }
+    let m1 = norm_angle_mdeg(s1 + span1 * 0.5)
+    let m2 = norm_angle_mdeg(s2 + span2 * 0.5)
+    if angle_strictly_inside_interval(s2, span2, m1) || angle_strictly_inside_interval(s1, span1, m2) {
+        return true
+    }
+    if angle_strictly_inside_interval(s2, span2, s1) || angle_strictly_inside_interval(s1, span1, s2) {
+        return true
+    }
+    let e1 = norm_angle_mdeg(s1 + span1)
+    let e2 = norm_angle_mdeg(s2 + span2)
+    angle_strictly_inside_interval(s2, span2, e1) || angle_strictly_inside_interval(s1, span1, e2)
+}
+
+fn ellipses_positive_overlap(a: Entity, b: Entity) -> bool {
+    if !ellipse_same_support(a, b) {
+        return false
+    }
+    if ellipse_is_full(a) || ellipse_is_full(b) {
+        return true
+    }
+    let sa = ellipse_canonical_start_mdeg(a)
+    let sb = ellipse_canonical_start_mdeg(b)
+    let sweep_a = a.sweep_mdeg.to_f64()
+    let sweep_b = b.sweep_mdeg.to_f64()
+    let s1 = positive_interval_start(sa, sweep_a)
+    let s2 = positive_interval_start(sb, sweep_b)
+    circular_intervals_overlap(s1, abs_f64(sweep_a), s2, abs_f64(sweep_b))
+}
+
+fn spline_same_shape(a: Entity, b: Entity) -> bool {
+    if a.degree != b.degree || a.closed != b.closed {
+        return false
+    }
+    if a.control_points_um.len() != b.control_points_um.len() {
+        return false
+    }
+    for i in 0..a.control_points_um.len() {
+        if a.control_points_um[i] != b.control_points_um[i] {
+            return false
+        }
+    }
+    true
+}
+
+fn effective_bulges(e: Entity) -> Vec<i64> {
+    let out: Vec<i64> = []
+    if e.bulges_mdeg.len() == e.points_um.len() {
+        for b in e.bulges_mdeg {
+            out.push(b)
+        }
+    } else {
+        for _ in 0..e.points_um.len() {
+            out.push(0)
+        }
+    }
+    out
+}
+
+fn bulge_polylines_same_shape(a: Entity, b: Entity) -> bool {
+    if !polyline_is_bulged(a) && !polyline_is_bulged(b) {
+        return false
+    }
+    if a.closed != b.closed || a.points_um.len() != b.points_um.len() {
+        return false
+    }
+    for i in 0..a.points_um.len() {
+        if a.points_um[i] != b.points_um[i] {
+            return false
+        }
+    }
+    let ba = effective_bulges(a)
+    let bb = effective_bulges(b)
+    for i in 0..ba.len() {
+        if ba[i] != bb[i] {
+            return false
+        }
+    }
+    true
+}
+
+/// Two curved entities whose shared support gives infinitely many shared
+/// points (identical circles, a circle and an arc on it, overlapping arcs on
+/// one support circle, coincident/overlapping ellipses on one support ellipse,
+/// identical splines, or identical bulged polylines). These are explicitly
+/// `not claimed` rather than silently treated as having no intersection.
+fn coincident_curved_pair(ea: Entity, eb: Entity) -> bool {
+    let old_a = ea.kind == "arc" || ea.kind == "circle"
+    let old_b = eb.kind == "arc" || eb.kind == "circle"
+    if old_a && old_b {
+        if !same_support_circle(ea, eb) {
+            return false
+        }
+        if ea.kind == "circle" || eb.kind == "circle" {
+            return true
+        }
+        return arcs_positive_overlap(ea, eb)
+    }
+    if ea.kind == "ellipse" && eb.kind == "ellipse" {
+        return ellipses_positive_overlap(ea, eb)
+    }
+    if ea.kind == "spline" && eb.kind == "spline" {
+        return spline_same_shape(ea, eb)
+    }
+    if ea.kind == "polyline" && eb.kind == "polyline" {
+        return bulge_polylines_same_shape(ea, eb)
+    }
+    // A full ellipse whose radii are equal is a circle.
+    if ea.kind == "ellipse" && eb.kind == "circle" {
+        return ellipse_is_full(ea) && ea.major_radius_um == ea.minor_radius_um && ea.center_um == eb.center_um && ea.major_radius_um == eb.radius_um
+    }
+    if ea.kind == "circle" && eb.kind == "ellipse" {
+        return ellipse_is_full(eb) && eb.major_radius_um == eb.minor_radius_um && eb.center_um == ea.center_um && eb.major_radius_um == ea.radius_um
+    }
+    false
+}
+
+fn entity_can_overlap_curved(e: Entity) -> bool {
+    e.kind == "arc" || e.kind == "circle" || e.kind == "ellipse" || e.kind == "spline" || (e.kind == "polyline" && polyline_is_bulged(e))
 }
 
 /// True when confirmed curved entities include a coincident curved overlap
-/// (identical circles/arcs or overlapping arcs on one support circle). The
-/// report and register then list `coincident curved overlaps` under
-/// `not claimed` and omit finite intersection rows for those pairs.
+/// (identical circles/arcs/ellipses/splines or identical bulged polylines,
+/// overlapping arcs/ellipses on one support). The report and register then
+/// list `coincident curved overlaps` under `not claimed` and omit finite
+/// intersection rows for those pairs.
 pub fn has_coincident_curved_overlaps(plan: Plan) -> bool {
     let n = plan.entities.len()
     for i in 0..n {
         if plan.entities[i].state != STATE_CONFIRMED {
             continue
         }
-        let curved_i = plan.entities[i].kind == "arc" || plan.entities[i].kind == "circle"
-        if !curved_i {
+        if !entity_can_overlap_curved(plan.entities[i]) {
             continue
         }
         for j in i + 1..n {
@@ -2090,40 +3082,437 @@ fn curved_curved_hits(mut hits: Vec<Intersection>, a_index: u64, b_index: u64, e
     }
 }
 
-fn pair_hits(a_index: u64, b_index: u64, ea: Entity, eb: Entity) -> Vec<Intersection> {
-    let hits: Vec<Intersection> = []
-    let linear_a = ea.kind == "line" || ea.kind == "polyline"
-    let linear_b = eb.kind == "line" || eb.kind == "polyline"
-    let curved_a = ea.kind == "arc" || ea.kind == "circle"
-    let curved_b = eb.kind == "arc" || eb.kind == "circle"
-    if linear_a && linear_b {
-        let sa = entity_segments(ea)
-        let sb = entity_segments(eb)
-        for x in sa {
-            for y in sb {
-                match scarpa.loop.exact2d.segments_intersect(x.a, x.b, y.a, y.b) {
-                    .Some(hit) => match hit {
-                        .Overlap { a, b } => {
-                            let mx = round_um((a.x.to_f64() + b.x.to_f64()) / 2.0)
-                            let my = round_um((a.y.to_f64() + b.y.to_f64()) / 2.0)
-                            push_hit(mut hits, a_index, b_index, mx, my, "overlap")
-                        },
-                        .Point { x, y, t, u } => {
-                            let endpoint = t <= 0.000_000_001 || t >= 0.999_999_999 || u <= 0.000_000_001 || u >= 0.999_999_999
-                            let kind = if endpoint { "endpoint" } else { "proper" }
-                            push_hit(mut hits, a_index, b_index, round_um(x), round_um(y), kind)
-                        },
+// ---- new curve intersection path: bulge polylines (arc primitives),
+// ellipse/spline (flattened to chords at sagitta <= 50 um). All tolerance
+// paths here are f64, like line-circle/arc-circle; hits are rounded to um
+// and near-identical hits within 1 um are deduplicated.
+
+@derive(Copy)
+struct FlatSeg {
+    a: scarpa.loop.exact2d.Pt,
+    b: scarpa.loop.exact2d.Pt,
+    a_end: bool,
+    b_end: bool,
+}
+
+fn flat_segments(e: Entity) -> Vec<FlatSeg> {
+    let out: Vec<FlatSeg> = []
+    if e.kind == "line" {
+        match (exact_point(e.a_um), exact_point(e.b_um)) {
+            (.Some(a), .Some(b)) => {
+                if a != b {
+                    out.push(FlatSeg { a, b, a_end: true, b_end: true })
+                }
+            },
+            _ => {},
+        }
+    } else if e.kind == "polyline" {
+        if polyline_is_bulged(e) {
+            return out
+        }
+        let n = e.points_um.len()
+        if n >= 2 {
+            for i in 1..n {
+                match (exact_point(e.points_um[i - 1]), exact_point(e.points_um[i])) {
+                    (.Some(a), .Some(b)) => {
+                        if a != b {
+                            out.push(FlatSeg { a, b, a_end: true, b_end: true })
+                        }
                     },
-                    .None => {},
+                    _ => {},
+                }
+            }
+            if e.closed && n >= 3 {
+                match (exact_point(e.points_um[n - 1]), exact_point(e.points_um[0])) {
+                    (.Some(a), .Some(b)) => {
+                        if a != b {
+                            out.push(FlatSeg { a, b, a_end: true, b_end: true })
+                        }
+                    },
+                    _ => {},
                 }
             }
         }
-    } else if linear_a && curved_b {
-        linear_curved_hits(mut hits, a_index, b_index, ea, eb)
-    } else if linear_b && curved_a {
-        linear_curved_hits(mut hits, a_index, b_index, eb, ea)
-    } else if curved_a && curved_b {
-        curved_curved_hits(mut hits, a_index, b_index, ea, eb)
+    } else if e.kind == "ellipse" || e.kind == "spline" {
+        let closed = curve_is_closed_shape(e)
+        let pts_f = flatten_entity_points_tol(e, CURVE_FLATTEN_SAGITTA_UM)
+        let pts: Vec<scarpa.loop.exact2d.Pt> = []
+        for p in pts_f {
+            pts.push(scarpa.loop.exact2d.Pt { x: round_um(p.x), y: round_um(p.y) })
+        }
+        let count = pts.len()
+        for i in 1..count {
+            let a = pts[i - 1]
+            let b = pts[i]
+            if a == b {
+                continue
+            }
+            let a_end = !closed && i == 1
+            let b_end = !closed && i == count - 1
+            out.push(FlatSeg { a, b, a_end, b_end })
+        }
+    }
+    out
+}
+
+fn push_hit_near(mut hits: Vec<Intersection>, a_index: u64, b_index: u64, x: i64, y: i64, kind: str) {
+    for hit in hits {
+        if hit.a_index == a_index && hit.b_index == b_index {
+            let dx = (hit.x_um - x).to_f64()
+            let dy = (hit.y_um - y).to_f64()
+            if dx * dx + dy * dy <= 1.0 {
+                return
+            }
+        }
+    }
+    hits.push(Intersection { a_index, b_index, x_um: x, y_um: y, kind: kind.clone() })
+}
+
+fn point_angle_mdeg_f(px: f64, py: f64, cx: f64, cy: f64) -> f64 {
+    norm_angle_mdeg(std.f64.atan2(py - cy, px - cx) * 180_000.0 / std.f64.PI)
+}
+
+fn line_circle_points_f(a: scarpa.loop.exact2d.Pt, b: scarpa.loop.exact2d.Pt, cx: f64, cy: f64, r: f64) -> Vec<scarpa.loop.exact2d.PtF> {
+    let points: Vec<scarpa.loop.exact2d.PtF> = []
+    if a == b || r <= 0.0 {
+        return points
+    }
+    let dx = (b.x - a.x).to_f64()
+    let dy = (b.y - a.y).to_f64()
+    let fx = a.x.to_f64() - cx
+    let fy = a.y.to_f64() - cy
+    let len2 = dx * dx + dy * dy
+    if len2 <= 0.0 || !std.f64.is_finite(len2) {
+        return points
+    }
+    let t0 = -(fx * dx + fy * dy) / len2
+    let foot_x = fx + t0 * dx
+    let foot_y = fy + t0 * dy
+    let dist2 = foot_x * foot_x + foot_y * foot_y
+    let r2 = r * r
+    let scale = std.f64.max(1.0, r)
+    let tol = 0.000_000_000_001 * scale * scale
+    if dist2 > r2 + tol {
+        return points
+    }
+    let remain = r2 - dist2
+    if remain <= tol {
+        points.push(pt_f(a.x.to_f64() + t0 * dx, a.y.to_f64() + t0 * dy))
+        return points
+    }
+    let dt = std.f64.sqrt(remain / len2)
+    let t1 = t0 - dt
+    let t2 = t0 + dt
+    points.push(pt_f(a.x.to_f64() + t1 * dx, a.y.to_f64() + t1 * dy))
+    points.push(pt_f(a.x.to_f64() + t2 * dx, a.y.to_f64() + t2 * dy))
+    points
+}
+
+fn circle_circle_points_f(c1x: f64, c1y: f64, r1: f64, c2x: f64, c2y: f64, r2: f64) -> Vec<scarpa.loop.exact2d.PtF> {
+    let points: Vec<scarpa.loop.exact2d.PtF> = []
+    if r1 <= 0.0 || r2 <= 0.0 {
+        return points
+    }
+    let dx = c2x - c1x
+    let dy = c2y - c1y
+    let d = std.f64.hypot(dx, dy)
+    if d <= 0.0 {
+        return points
+    }
+    let scale = std.f64.max(1.0, std.f64.max(r1, r2))
+    let tol = 0.000_000_000_001 * scale
+    let sum = r1 + r2
+    let diff = abs_f64(r1 - r2)
+    if d > sum + tol || d < diff - tol {
+        return points
+    }
+    let external_tangent = abs_f64(d - sum) <= tol
+    let internal_tangent = abs_f64(d - diff) <= tol
+    let ux = dx / d
+    let uy = dy / d
+    if external_tangent || internal_tangent {
+        let along = (r1 * r1 - r2 * r2 + d * d) / (2.0 * d)
+        points.push(pt_f(c1x + along * ux, c1y + along * uy))
+        return points
+    }
+    let along = (r1 * r1 - r2 * r2 + d * d) / (2.0 * d)
+    let h2 = r1 * r1 - along * along
+    let h2_tol = 0.000_000_000_001 * scale * scale * 4.0
+    if h2 < -h2_tol {
+        return points
+    }
+    let h = if h2 <= 0.0 { 0.0 } else { std.f64.sqrt(h2) }
+    let base_x = c1x + along * ux
+    let base_y = c1y + along * uy
+    if h == 0.0 {
+        points.push(pt_f(base_x, base_y))
+        return points
+    }
+    let ox = -uy * h
+    let oy = ux * h
+    points.push(pt_f(base_x + ox, base_y + oy))
+    points.push(pt_f(base_x - ox, base_y - oy))
+    points
+}
+
+fn flat_seg_pair_hits(mut hits: Vec<Intersection>, a_index: u64, b_index: u64, sa: FlatSeg, sb: FlatSeg) {
+    match scarpa.loop.exact2d.segments_intersect(sa.a, sa.b, sb.a, sb.b) {
+        .Some(hit) => match hit {
+            .Overlap { a, b } => {
+                let mx = round_um((a.x.to_f64() + b.x.to_f64()) / 2.0)
+                let my = round_um((a.y.to_f64() + b.y.to_f64()) / 2.0)
+                push_hit_near(mut hits, a_index, b_index, mx, my, "overlap")
+            },
+            .Point { x, y, t, u } => {
+                let eps = 0.000_000_001
+                let endpoint = (t <= eps && sa.a_end)
+                    || (t >= 1.0 - eps && sa.b_end)
+                    || (u <= eps && sb.a_end)
+                    || (u >= 1.0 - eps && sb.b_end)
+                let kind = if endpoint { "endpoint" } else { "proper" }
+                push_hit_near(mut hits, a_index, b_index, round_um(x), round_um(y), kind)
+            },
+        },
+        .None => {},
+    }
+}
+
+fn flat_seg_vs_old_circle(mut hits: Vec<Intersection>, a_index: u64, b_index: u64, seg: FlatSeg, curved: Entity) {
+    let c = exact_point(curved.center_um) ?? scarpa.loop.exact2d.Pt { x: 0, y: 0 }
+    if curved.radius_um <= 0 {
+        return
+    }
+    let points = scarpa.loop.exact2d.line_circle_points(seg.a, seg.b, c, curved.radius_um)
+    let tangent = points.len() == 1
+    let t_tol = 0.000_000_001
+    for p in points {
+        let t = segment_param(seg.a, seg.b, p.x, p.y)
+        if t < -t_tol || t > 1.0 + t_tol {
+            continue
+        }
+        let at_endpoint = tangent
+        if t <= t_tol && seg.a_end {
+            at_endpoint = true
+        }
+        if t >= 1.0 - t_tol && seg.b_end {
+            at_endpoint = true
+        }
+        if curved.kind == "arc" {
+            let (on_arc, at_end) = arc_contains_point(curved, p.x, p.y)
+            if !on_arc {
+                continue
+            }
+            if at_end {
+                at_endpoint = true
+            }
+        }
+        let kind = if at_endpoint { "endpoint" } else { "proper" }
+        push_hit_near(mut hits, a_index, b_index, round_um(p.x), round_um(p.y), kind)
+    }
+}
+
+fn flat_seg_vs_bulge_arc(mut hits: Vec<Intersection>, a_index: u64, b_index: u64, seg: FlatSeg, piece: BPiece) {
+    let points = line_circle_points_f(seg.a, seg.b, piece.cx, piece.cy, piece.r)
+    let tangent = points.len() == 1
+    let t_tol = 0.000_000_001
+    for p in points {
+        let t = segment_param(seg.a, seg.b, p.x, p.y)
+        if t < -t_tol || t > 1.0 + t_tol {
+            continue
+        }
+        let angle = point_angle_mdeg_f(p.x, p.y, piece.cx, piece.cy)
+        let (on_arc, at_arc_end) = bulge_arc_relation(piece, angle)
+        if !on_arc {
+            continue
+        }
+        let at_endpoint = tangent || at_arc_end
+        if t <= t_tol && seg.a_end {
+            at_endpoint = true
+        }
+        if t >= 1.0 - t_tol && seg.b_end {
+            at_endpoint = true
+        }
+        let kind = if at_endpoint { "endpoint" } else { "proper" }
+        push_hit_near(mut hits, a_index, b_index, round_um(p.x), round_um(p.y), kind)
+    }
+}
+
+fn bulge_arc_vs_old_circle(mut hits: Vec<Intersection>, a_index: u64, b_index: u64, piece: BPiece, curved: Entity) {
+    let c = exact_point(curved.center_um) ?? scarpa.loop.exact2d.Pt { x: 0, y: 0 }
+    if curved.radius_um <= 0 {
+        return
+    }
+    let cx = c.x.to_f64()
+    let cy = c.y.to_f64()
+    let rr = curved.radius_um.to_f64()
+    let dc = std.f64.hypot(piece.cx - cx, piece.cy - cy)
+    if dc <= 1.0 && abs_f64(piece.r - rr) <= 1.0 {
+        return
+    }
+    let points = circle_circle_points_f(piece.cx, piece.cy, piece.r, cx, cy, rr)
+    let tangent = points.len() == 1
+    for p in points {
+        let angle = point_angle_mdeg_f(p.x, p.y, piece.cx, piece.cy)
+        let (on_piece, at_piece_end) = bulge_arc_relation(piece, angle)
+        if !on_piece {
+            continue
+        }
+        let at_endpoint = tangent || at_piece_end
+        if curved.kind == "arc" {
+            let (on_arc, at_end) = arc_contains_point(curved, p.x, p.y)
+            if !on_arc {
+                continue
+            }
+            if at_end {
+                at_endpoint = true
+            }
+        }
+        let kind = if at_endpoint { "endpoint" } else { "proper" }
+        push_hit_near(mut hits, a_index, b_index, round_um(p.x), round_um(p.y), kind)
+    }
+}
+
+fn bulge_arc_vs_bulge_arc(mut hits: Vec<Intersection>, a_index: u64, b_index: u64, pa: BPiece, pb: BPiece) {
+    let dc = std.f64.hypot(pa.cx - pb.cx, pa.cy - pb.cy)
+    if dc <= 1.0 && abs_f64(pa.r - pb.r) <= 1.0 {
+        return
+    }
+    let points = circle_circle_points_f(pa.cx, pa.cy, pa.r, pb.cx, pb.cy, pb.r)
+    let tangent = points.len() == 1
+    for p in points {
+        let aa = point_angle_mdeg_f(p.x, p.y, pa.cx, pa.cy)
+        let (on_a, at_a) = bulge_arc_relation(pa, aa)
+        if !on_a {
+            continue
+        }
+        let ab = point_angle_mdeg_f(p.x, p.y, pb.cx, pb.cy)
+        let (on_b, at_b) = bulge_arc_relation(pb, ab)
+        if !on_b {
+            continue
+        }
+        let kind = if tangent || at_a || at_b { "endpoint" } else { "proper" }
+        push_hit_near(mut hits, a_index, b_index, round_um(p.x), round_um(p.y), kind)
+    }
+}
+
+fn flat_vs_old_circle_hits(mut hits: Vec<Intersection>, a_index: u64, b_index: u64, flat_ent: Entity, curved: Entity) {
+    for seg in flat_segments(flat_ent) {
+        flat_seg_vs_old_circle(mut hits, a_index, b_index, seg, curved)
+    }
+}
+
+fn bulge_vs_flat_hits(mut hits: Vec<Intersection>, a_index: u64, b_index: u64, bulge_ent: Entity, other: Entity) {
+    let other_pieces = if other.kind == "polyline" && polyline_is_bulged(other) {
+        bulge_pieces(other)
+    } else {
+        let none: Vec<BPiece> = []
+        none
+    }
+    let other_segs = flat_segments(other)
+    for piece in bulge_pieces(bulge_ent) {
+        if other.kind == "arc" || other.kind == "circle" {
+            if piece.is_arc {
+                bulge_arc_vs_old_circle(mut hits, a_index, b_index, piece, other)
+            } else {
+                let seg = FlatSeg { a: piece.a, b: piece.b, a_end: true, b_end: true }
+                flat_seg_vs_old_circle(mut hits, a_index, b_index, seg, other)
+            }
+        } else if other.kind == "polyline" && polyline_is_bulged(other) {
+            for q in other_pieces {
+                if piece.is_arc && q.is_arc {
+                    bulge_arc_vs_bulge_arc(mut hits, a_index, b_index, piece, q)
+                } else if piece.is_arc {
+                    let seg = FlatSeg { a: q.a, b: q.b, a_end: true, b_end: true }
+                    flat_seg_vs_bulge_arc(mut hits, a_index, b_index, seg, piece)
+                } else if q.is_arc {
+                    let seg = FlatSeg { a: piece.a, b: piece.b, a_end: true, b_end: true }
+                    flat_seg_vs_bulge_arc(mut hits, a_index, b_index, seg, q)
+                } else {
+                    let sa = FlatSeg { a: piece.a, b: piece.b, a_end: true, b_end: true }
+                    let sb = FlatSeg { a: q.a, b: q.b, a_end: true, b_end: true }
+                    flat_seg_pair_hits(mut hits, a_index, b_index, sa, sb)
+                }
+            }
+        } else {
+            for seg in other_segs {
+                if piece.is_arc {
+                    flat_seg_vs_bulge_arc(mut hits, a_index, b_index, seg, piece)
+                } else {
+                    let sa = FlatSeg { a: piece.a, b: piece.b, a_end: true, b_end: true }
+                    flat_seg_pair_hits(mut hits, a_index, b_index, sa, seg)
+                }
+            }
+        }
+    }
+}
+
+fn is_bulge_polyline(e: Entity) -> bool {
+    e.kind == "polyline" && polyline_is_bulged(e)
+}
+
+fn is_new_curve(e: Entity) -> bool {
+    e.kind == "ellipse" || e.kind == "spline" || is_bulge_polyline(e)
+}
+
+fn pair_hits(a_index: u64, b_index: u64, ea: Entity, eb: Entity) -> Vec<Intersection> {
+    let hits: Vec<Intersection> = []
+    let new_a = is_new_curve(ea)
+    let new_b = is_new_curve(eb)
+    if !new_a && !new_b {
+        let linear_a = ea.kind == "line" || ea.kind == "polyline"
+        let linear_b = eb.kind == "line" || eb.kind == "polyline"
+        let curved_a = ea.kind == "arc" || ea.kind == "circle"
+        let curved_b = eb.kind == "arc" || eb.kind == "circle"
+        if linear_a && linear_b {
+            let sa = entity_segments(ea)
+            let sb = entity_segments(eb)
+            for x in sa {
+                for y in sb {
+                    match scarpa.loop.exact2d.segments_intersect(x.a, x.b, y.a, y.b) {
+                        .Some(hit) => match hit {
+                            .Overlap { a, b } => {
+                                let mx = round_um((a.x.to_f64() + b.x.to_f64()) / 2.0)
+                                let my = round_um((a.y.to_f64() + b.y.to_f64()) / 2.0)
+                                push_hit(mut hits, a_index, b_index, mx, my, "overlap")
+                            },
+                            .Point { x, y, t, u } => {
+                                let endpoint = t <= 0.000_000_001 || t >= 0.999_999_999 || u <= 0.000_000_001 || u >= 0.999_999_999
+                                let kind = if endpoint { "endpoint" } else { "proper" }
+                                push_hit(mut hits, a_index, b_index, round_um(x), round_um(y), kind)
+                            },
+                        },
+                        .None => {},
+                    }
+                }
+            }
+        } else if linear_a && curved_b {
+            linear_curved_hits(mut hits, a_index, b_index, ea, eb)
+        } else if linear_b && curved_a {
+            linear_curved_hits(mut hits, a_index, b_index, eb, ea)
+        } else if curved_a && curved_b {
+            curved_curved_hits(mut hits, a_index, b_index, ea, eb)
+        }
+        return hits
+    }
+    if coincident_curved_pair(ea, eb) {
+        return hits
+    }
+    if is_bulge_polyline(ea) {
+        bulge_vs_flat_hits(mut hits, a_index, b_index, ea, eb)
+    } else if is_bulge_polyline(eb) {
+        bulge_vs_flat_hits(mut hits, a_index, b_index, eb, ea)
+    } else if (ea.kind == "ellipse" || ea.kind == "spline") && (eb.kind == "arc" || eb.kind == "circle") {
+        flat_vs_old_circle_hits(mut hits, a_index, b_index, ea, eb)
+    } else if (eb.kind == "ellipse" || eb.kind == "spline") && (ea.kind == "arc" || ea.kind == "circle") {
+        flat_vs_old_circle_hits(mut hits, a_index, b_index, eb, ea)
+    } else {
+        let sa = flat_segments(ea)
+        let sb = flat_segments(eb)
+        for x in sa {
+            for y in sb {
+                flat_seg_pair_hits(mut hits, a_index, b_index, x, y)
+            }
+        }
     }
     hits
 }
@@ -2132,7 +3521,11 @@ fn pair_hits(a_index: u64, b_index: u64, ea: Entity, eb: Entity) -> Vec<Intersec
 /// pairs i < j, then geometry order within the pair. Kinds are `endpoint`
 /// (endpoint/touch/tangent), `proper` or `overlap` (collinear segment overlap;
 /// point reported as the rounded overlap midpoint). Proposed entities are
-/// excluded (ghost geometry, never issued).
+/// excluded (ghost geometry, never issued). New-curve intersections are
+/// computed with bulge-arc primitives where practical and otherwise by
+/// flattening ellipse/spline curves at chord sagitta <= CURVE_FLATTEN_SAGITTA_UM
+/// (50 um), deduplicating hits within 1 um and truncating each entity pair
+/// deterministically at INTERSECTION_HIT_CAP = 128 records.
 pub fn intersections(plan: Plan) -> Vec<Intersection> {
     let all: Vec<Intersection> = []
     let n = plan.entities.len()
@@ -2162,9 +3555,14 @@ pub fn intersections(plan: Plan) -> Vec<Intersection> {
             if !bboxes_overlap(bi, bj) {
                 continue
             }
-            let hits = pair_hits(i, j, plan.entities[i], plan.entities[j])
-            for hit in move hits {
+            let pair = pair_hits(i, j, plan.entities[i], plan.entities[j])
+            let added: u64 = 0
+            for hit in move pair {
+                if added >= INTERSECTION_HIT_CAP {
+                    break
+                }
                 all.push(hit)
+                added += 1u64
             }
         }
     }
@@ -2278,7 +3676,7 @@ fn command_descriptor(
 /// `scarpa-loop commands` (text and `--json`). The plan commands themselves
 /// are pure named functions returning a new plan/result; the CLI is only an
 /// adapter. Authored plan inputs/outputs are binary `.scarpa` (SCMB v1, plan
-/// schema 8); JSON is only the deterministic debug export (`export-json`) and
+/// schema 9, with schema-8 files migrated on read); JSON is only the deterministic debug export (`export-json`) and
 /// the sensor interchange format (`scarpa.sensed/1`). No command journal
 /// exists in v0, so `undoable` is honestly false. `mutates` is `document` or
 /// `none`; `requires_confirm` marks bulk confirmation (`accept`) and the
@@ -2288,7 +3686,7 @@ pub fn command_catalog() -> Vec<CommandDescriptor> {
         command_descriptor(
             "import-sensed",
             "Import sensed geometry as proposed entities.",
-            "Import scarpa.sensed/1 JSON primitives as proposed plan entities and write binary .scarpa (SCMB v1 plan schema 8).",
+            "Import scarpa.sensed/1 JSON primitives as proposed plan entities and write binary .scarpa (SCMB v1 plan schema 9).",
             [
                 command_arg("SENSED.json", "sensed_json_path", true),
                 command_arg("OUT.scarpa", "plan_path", true),
@@ -2443,11 +3841,12 @@ pub fn command_catalog() -> Vec<CommandDescriptor> {
         command_descriptor(
             "drawing.polyline.create",
             "Create a polyline.",
-            "Append a confirmed declared polyline on an existing unlocked layer; at least two bounded points are required and a closed polyline needs at least three.",
+            "Append a confirmed declared polyline on an existing unlocked layer; at least two bounded points are required, a closed polyline needs at least three, and optional bulges_mdeg (empty or matching the point count, each |angle| < 360000) gives per-segment included arc angles.",
             [
                 command_arg("layer", "layer_name", true),
                 command_arg("points_um", "points_um", true),
                 command_arg("closed", "bool", false),
+                command_arg("bulges_mdeg", "bulge_mdeg_list", false),
             ],
             "document",
             false,
@@ -2540,7 +3939,7 @@ pub fn command_catalog() -> Vec<CommandDescriptor> {
         command_descriptor(
             "drawing.trim",
             "Trim a line at its intersection.",
-            "Trim a line target at its single exact intersection with a line cutter, keeping the pick side; locked target layers refuse the trim.",
+            "Trim a line target at its single exact intersection with a line cutter, keeping the pick side; locked target layers refuse the trim and curved targets/cutters are typed Unsupported.",
             [
                 command_arg("target_id", "entity_id", true),
                 command_arg("cutter_id", "entity_id", true),
@@ -2550,6 +3949,39 @@ pub fn command_catalog() -> Vec<CommandDescriptor> {
             false,
             true,
             ["TR".clone()],
+        ),
+        command_descriptor(
+            "drawing.ellipse.create",
+            "Create an ellipse or elliptical arc.",
+            "Append a confirmed declared ellipse on an existing unlocked layer; major/minor radii are positive with minor <= major, rotation/start default 0, sweep defaults to 360000 (full ellipse) and must satisfy 0 < |sweep| <= 360000.",
+            [
+                command_arg("layer", "layer_name", true),
+                command_arg("center_um", "point_um", true),
+                command_arg("major_radius_um", "positive_um", true),
+                command_arg("minor_radius_um", "positive_um", true),
+                command_arg("rotation_mdeg", "angle_mdeg", false),
+                command_arg("start_mdeg", "angle_mdeg", false),
+                command_arg("sweep_mdeg", "sweep_mdeg", false),
+            ],
+            "document",
+            false,
+            false,
+            ["EL".clone()],
+        ),
+        command_descriptor(
+            "drawing.spline.create",
+            "Create a B-spline.",
+            "Append a confirmed declared clamped uniform B-spline on an existing unlocked layer; 2..1024 bounded control points, degree 1..3 (default 3, <= points-1), closed default false.",
+            [
+                command_arg("layer", "layer_name", true),
+                command_arg("control_points_um", "points_um", true),
+                command_arg("degree", "spline_degree", false),
+                command_arg("closed", "bool", false),
+            ],
+            "document",
+            false,
+            false,
+            ["SPL".clone()],
         ),
     ]
 }
@@ -2796,6 +4228,10 @@ fn dispatch_command(plan: Plan, name: str, args: view std.json.Value) -> Command
         drawing_arc_create(plan, args)?
     } else if name == "drawing.circle.create" {
         drawing_circle_create(plan, args)?
+    } else if name == "drawing.ellipse.create" {
+        drawing_ellipse_create(plan, args)?
+    } else if name == "drawing.spline.create" {
+        drawing_spline_create(plan, args)?
     } else if name == "drawing.text.create" {
         drawing_text_create(plan, args)?
     } else if name == "drawing.move" {
@@ -2897,6 +4333,8 @@ pub fn report(plan: Plan) -> str fails { PlanError } {
     let polylines: u64 = 0
     let arcs: u64 = 0
     let circles: u64 = 0
+    let ellipses: u64 = 0
+    let splines: u64 = 0
     let texts: u64 = 0
     for e in plan.entities {
         total += 1
@@ -2906,9 +4344,11 @@ pub fn report(plan: Plan) -> str fails { PlanError } {
         else if e.kind == "polyline" { polylines += 1 }
         else if e.kind == "arc" { arcs += 1 }
         else if e.kind == "circle" { circles += 1 }
+        else if e.kind == "ellipse" { ellipses += 1 }
+        else if e.kind == "spline" { splines += 1 }
         else if e.kind == "text" { texts += 1 }
     }
-    push_line(mut out, "entities total=${total} confirmed=${confirmed} proposed=${proposed} lines=${lines} polylines=${polylines} arcs=${arcs} circles=${circles} texts=${texts}")
+    push_line(mut out, "entities total=${total} confirmed=${confirmed} proposed=${proposed} lines=${lines} polylines=${polylines} arcs=${arcs} circles=${circles} ellipses=${ellipses} splines=${splines} texts=${texts}")
     for layer in plan.layers {
         let count: u64 = 0
         for e in plan.entities {

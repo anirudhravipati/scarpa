@@ -2,11 +2,19 @@
 //!
 //! Supported entities in the `ENTITIES` section:
 //! * `LINE` — codes 10/20, 11/21;
-//! * `LWPOLYLINE` — 90 vertex count, 70 flags (bit 1 = closed), repeated 10/20 pairs;
+//! * `LWPOLYLINE` — 90 vertex count, 70 flags (bit 1 = closed), repeated 10/20 pairs and
+//!   per-vertex 42 bulges (`θ = 4·atan(b)` → signed millidegrees, `|θ| < 360000`);
 //! * `ARC` — 10/20 centre, 40 radius, 50 start angle, 51 end angle (degrees, CCW positive);
 //!   a full-turn arc (start and end equal after normalisation, e.g. `45`/`45` or `450`/`90`)
 //!   is emitted as a `circle`, never as an `arc` with `sweep_mdeg >= 360000`;
 //! * `CIRCLE` — 10/20 centre, 40 radius;
+//! * `ELLIPSE` — 10/20 centre, 11/21 major-axis endpoint vector (relative to centre),
+//!   40 minor/major ratio, 41/42 start/end parameter (radians, CCW; default full ellipse);
+//! * `SPLINE` — 70 flags (bit 1 closed), 71 degree, 72/73 knot/control counts, 40 knots,
+//!   10/20 control points, 41 weights; clamped uniform spans of degree 1..3 with unit
+//!   weights are emitted as `spline`, anything else is flattened via de Boor to a polyline
+//!   with a deterministic approximated warning; control-point-free (fit-point) splines are
+//!   skipped with a warning;
 //! * `TEXT` and `MTEXT` — 10/20 insertion, 40 height, 50 rotation, 1 text (MTEXT also joins
 //!   leading code-3 chunks).
 //!
@@ -18,7 +26,6 @@
 //!   given; the note says so, while `calibration` is `"known"` because the drawing units are
 //!   declared by the caller and vector input carries no measurement error;
 //! * binary DXF is refused with a typed error;
-//! * `LWPOLYLINE` bulges (code 42 ≠ 0) are refused rather than silently straightened;
 //! * unsupported entity types (e.g. `INSERT`, `HATCH`, `DIMENSION`) are skipped and counted
 //!   per type in [`DxfReport::skipped`] (only entities inside the `ENTITIES` section are
 //!   counted; the JSON schema is unchanged).
@@ -74,18 +81,29 @@ impl Default for DxfOptions {
     }
 }
 
-/// Report of what the DXF parser skipped. `skipped` maps the upper-case entity type to the
-/// number of such entities found in the `ENTITIES` section (sorted by type in stderr output
-/// and the warning line).
+/// Report of what the DXF parser skipped, approximated or dropped.
+///
+/// * `skipped` maps the upper-case entity type to the number of unsupported entities found
+///   in the `ENTITIES` section (sorted by type in stderr output and the warning line).
+/// * `approximated` maps a deterministic reason (e.g. `"non-uniform knots"`) to the number
+///   of `SPLINE` entities flattened to a polyline via de Boor.
+/// * `skipped_splines` counts `SPLINE` entities carrying no control points (fit points only).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DxfReport {
     pub skipped: BTreeMap<String, usize>,
+    pub approximated: BTreeMap<String, usize>,
+    pub skipped_splines: usize,
 }
 
 impl DxfReport {
     /// Total number of unsupported entities skipped.
     pub fn total_skipped(&self) -> usize {
         self.skipped.values().sum()
+    }
+
+    /// Total number of splines flattened to polylines.
+    pub fn total_approximated(&self) -> usize {
+        self.approximated.values().sum()
     }
 
     /// Deterministic one-line stderr warning for skipped entities, or `None` when clean:
@@ -104,6 +122,44 @@ impl DxfReport {
             self.total_skipped(),
             parts.join(", ")
         ))
+    }
+
+    /// Deterministic warnings for splines flattened to polylines, sorted by reason:
+    /// `scarpa-sense: approximated SPLINE (non-uniform knots) as polyline`.
+    pub fn approximated_warnings(&self) -> Vec<String> {
+        self.approximated
+            .iter()
+            .map(|(reason, &count)| {
+                if count == 1 {
+                    format!("scarpa-sense: approximated SPLINE ({reason}) as polyline")
+                } else {
+                    format!("scarpa-sense: approximated {count} SPLINE entities ({reason}) as polyline")
+                }
+            })
+            .collect()
+    }
+
+    /// Deterministic warning for splines skipped because they carry no control points.
+    pub fn skipped_splines_warning(&self) -> Option<String> {
+        match self.skipped_splines {
+            0 => None,
+            1 => Some("scarpa-sense: skipped SPLINE (no control points)".to_string()),
+            n => Some(format!("scarpa-sense: skipped {n} SPLINE entities (no control points)")),
+        }
+    }
+
+    /// All deterministic warning lines in fixed order (unsupported, skipped splines,
+    /// approximated splines).
+    pub fn warnings(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        if let Some(w) = self.skipped_warning() {
+            out.push(w);
+        }
+        if let Some(w) = self.skipped_splines_warning() {
+            out.push(w);
+        }
+        out.extend(self.approximated_warnings());
+        out
     }
 }
 
@@ -303,13 +359,23 @@ fn collect_entities(
     let mut out = Vec::with_capacity(raw.len());
     let mut report = DxfReport::default();
     for ent in &raw {
-        if let Some(entity) = convert_entity(pairs, ent, opts.units)? {
-            out.push(entity);
-        } else {
-            *report.skipped.entry(ent.etype.clone()).or_insert(0) += 1;
+        match convert_entity(pairs, ent, opts.units, &mut report)? {
+            ConvertOutcome::Entity(entity) => out.push(entity),
+            ConvertOutcome::Unsupported => {
+                *report.skipped.entry(ent.etype.clone()).or_insert(0) += 1;
+            }
+            ConvertOutcome::SkippedSplineNoControlPoints => {
+                report.skipped_splines += 1;
+            }
         }
     }
     Ok((out, report))
+}
+
+enum ConvertOutcome {
+    Entity(Entity),
+    Unsupported,
+    SkippedSplineNoControlPoints,
 }
 
 fn field<'a>(pairs: &'a [Pair], ent: &RawEntity, code: i32) -> Option<&'a str> {
@@ -400,6 +466,62 @@ fn normalize_mdeg(mdeg: i64) -> i64 {
     mdeg.rem_euclid(360_000)
 }
 
+/// Convert an AutoCAD LWPOLYLINE bulge `b = tan(θ/4)` to signed millidegrees:
+/// `θ = 4·atan(b)`, rounded to the nearest millidegree. A saturated/full-turn angle is
+/// clamped just inside the contract's `|θ| < 360000` bound; `b = ±1` is exactly `±180000`.
+pub fn bulge_to_mdeg(bulge: f64) -> i64 {
+    if bulge == 0.0 {
+        return 0;
+    }
+    if bulge == 1.0 {
+        return 180_000;
+    }
+    if bulge == -1.0 {
+        return -180_000;
+    }
+    let mdeg = (4.0 * bulge.atan()).to_degrees() * 1000.0;
+    let mut rounded = mdeg.round() as i64;
+    if rounded >= 360_000 {
+        rounded = 359_999;
+    }
+    if rounded <= -360_000 {
+        rounded = -359_999;
+    }
+    rounded
+}
+
+fn radians_to_mdeg_raw(rad: f64) -> i64 {
+    (rad * (180.0 / std::f64::consts::PI) * 1000.0).round() as i64
+}
+
+fn angle_mdeg_from_deg(deg: f64) -> i64 {
+    normalize_mdeg((deg * 1000.0).round() as i64)
+}
+
+/// `ELLIPSE` start/sweep from parametric angles in radians. Parameters are CCW; an end
+/// before the start wraps by +360°, and equal parameters (including the DXF full ellipse
+/// `0..2π`) give a full 360000 mdeg sweep.
+pub fn ellipse_sweep_mdeg(start_rad: f64, end_rad: f64) -> (i64, i64) {
+    let start = normalize_mdeg(radians_to_mdeg_raw(start_rad));
+    let end = normalize_mdeg(radians_to_mdeg_raw(end_rad));
+    let mut sweep = end - start;
+    if sweep <= 0 {
+        sweep += 360_000;
+    }
+    (start, sweep)
+}
+
+fn units_to_um(v_units: f64, scale: f64, ent: &RawEntity, what: &str) -> Result<i64, SenseError> {
+    let v = v_units * scale;
+    if !v.is_finite() || v.abs() > 1e15 {
+        return Err(dxf_err(format!(
+            "line {}: {}: {what} {} is out of range",
+            ent.line, ent.etype, v_units
+        )));
+    }
+    Ok(v.round() as i64)
+}
+
 /// Positive CCW sweep for an arc from `start_deg` to `end_deg`: an end before the start is
 /// normalised by +360°; equal angles after normalisation mean a full turn (360000 mdeg),
 /// which `convert_entity` emits as a `circle`.
@@ -413,7 +535,12 @@ pub fn arc_sweep_mdeg(start_deg: f64, end_deg: f64) -> (i64, i64) {
     (start, sweep)
 }
 
-fn convert_entity(pairs: &[Pair], ent: &RawEntity, units: DxfUnits) -> Result<Option<Entity>, SenseError> {
+fn convert_entity(
+    pairs: &[Pair],
+    ent: &RawEntity,
+    units: DxfUnits,
+    report: &mut DxfReport,
+) -> Result<ConvertOutcome, SenseError> {
     let scale = units.um_per_unit();
     let layer = layer_of(pairs, ent);
     match ent.etype.as_str() {
@@ -426,13 +553,14 @@ fn convert_entity(pairs: &[Pair], ent: &RawEntity, units: DxfUnits) -> Result<Op
                     ent.line, a[0], a[1]
                 )));
             }
-            Ok(Some(Entity::line(&layer, a, b)))
+            Ok(ConvertOutcome::Entity(Entity::line(&layer, a, b)))
         }
         "LWPOLYLINE" => {
             let flags = num(pairs, ent, 70)?.unwrap_or(0.0).round() as i64;
             let closed = flags & 1 != 0;
             let declared = num(pairs, ent, 90)?.map(|v| v.round() as i64);
             let mut pts: Vec<[i64; 2]> = Vec::new();
+            let mut bulges: Vec<Option<f64>> = Vec::new();
             let mut pending_x: Option<f64> = None;
             for &idx in &ent.fields {
                 let pair = &pairs[idx];
@@ -457,15 +585,17 @@ fn convert_entity(pairs: &[Pair], ent: &RawEntity, units: DxfUnits) -> Result<Op
                         let px = to_um(x, pair, ent, scale)?;
                         let py = to_um(y, pair, ent, scale)?;
                         pts.push([px, py]);
+                        bulges.push(None);
                     }
                     42 => {
                         let bulge = parse_f64_value(ent, pair)?;
-                        if bulge != 0.0 {
-                            return Err(dxf_err(format!(
-                                "line {}: LWPOLYLINE: arc bulge (group 42 = {}) is not supported; explode the polyline to LINE/ARC",
-                                pair.line, bulge
-                            )));
-                        }
+                        let slot = bulges.last_mut().ok_or_else(|| {
+                            dxf_err(format!(
+                                "line {}: LWPOLYLINE: group 42 bulge appears before any vertex",
+                                pair.line
+                            ))
+                        })?;
+                        *slot = Some(bulge);
                     }
                     _ => {}
                 }
@@ -488,6 +618,7 @@ fn convert_entity(pairs: &[Pair], ent: &RawEntity, units: DxfUnits) -> Result<Op
             }
             if closed && pts.len() >= 2 && pts.first() == pts.last() {
                 pts.pop();
+                bulges.pop();
             }
             if pts.len() < 2 {
                 return Err(dxf_err(format!(
@@ -502,7 +633,19 @@ fn convert_entity(pairs: &[Pair], ent: &RawEntity, units: DxfUnits) -> Result<Op
                     ent.line
                 )));
             }
-            Ok(Some(Entity::polyline(&layer, pts, closed)))
+            let mdeg: Vec<i64> = bulges
+                .iter()
+                .map(|b| bulge_to_mdeg(b.unwrap_or(0.0)))
+                .collect();
+            let pts_len = pts.len();
+            let bulges_mdeg = if mdeg.iter().all(|&v| v == 0) { Vec::new() } else { mdeg };
+            debug_assert!(bulges_mdeg.is_empty() || bulges_mdeg.len() == pts_len);
+            Ok(ConvertOutcome::Entity(Entity::polyline_with_bulges(
+                &layer,
+                pts,
+                closed,
+                bulges_mdeg,
+            )))
         }
         "ARC" => {
             let center = point_um(pairs, ent, 10, 20, scale, "centre")?;
@@ -525,9 +668,9 @@ fn convert_entity(pairs: &[Pair], ent: &RawEntity, units: DxfUnits) -> Result<Op
             if sweep_mdeg >= 360_000 {
                 // A full-turn ARC cannot be represented as an arc by the plan contract
                 // (0 < |sweep_mdeg| < 360000); emit the equivalent circle.
-                Ok(Some(Entity::circle(&layer, center, radius)))
+                Ok(ConvertOutcome::Entity(Entity::circle(&layer, center, radius)))
             } else {
-                Ok(Some(Entity::arc(&layer, center, radius, start_mdeg, sweep_mdeg)))
+                Ok(ConvertOutcome::Entity(Entity::arc(&layer, center, radius, start_mdeg, sweep_mdeg)))
             }
         }
         "CIRCLE" => {
@@ -545,8 +688,57 @@ fn convert_entity(pairs: &[Pair], ent: &RawEntity, units: DxfUnits) -> Result<Op
                     ent.line, radius
                 )));
             }
-            Ok(Some(Entity::circle(&layer, center, radius)))
+            Ok(ConvertOutcome::Entity(Entity::circle(&layer, center, radius)))
         }
+        "ELLIPSE" => {
+            let center = point_um(pairs, ent, 10, 20, scale, "centre")?;
+            let mx_units = req_num(pairs, ent, 11, "major-axis endpoint x")?;
+            let my_units = req_num(pairs, ent, 21, "major-axis endpoint y")?;
+            let major_len_units = mx_units.hypot(my_units);
+            if !(major_len_units > 0.0) {
+                return Err(dxf_err(format!(
+                    "line {}: ELLIPSE: major-axis vector has zero length",
+                    ent.line
+                )));
+            }
+            let major_radius_um = units_to_um(major_len_units, scale, ent, "major radius")?;
+            if major_radius_um <= 0 {
+                return Err(dxf_err(format!(
+                    "line {}: ELLIPSE: major radius must round to a positive integer of um, got {}",
+                    ent.line, major_radius_um
+                )));
+            }
+            let ratio = req_num(pairs, ent, 40, "minor/major axis ratio")?;
+            if !(ratio > 0.0 && ratio <= 1.0) {
+                return Err(dxf_err(format!(
+                    "line {}: ELLIPSE: group 40 ratio must be in (0, 1], got {}",
+                    ent.line, ratio
+                )));
+            }
+            let minor_radius_um = ((major_radius_um as f64) * ratio).round() as i64;
+            if minor_radius_um <= 0 {
+                return Err(dxf_err(format!(
+                    "line {}: ELLIPSE: minor radius must be positive (major {} um × ratio {}), got {} um",
+                    ent.line, major_radius_um, ratio, minor_radius_um
+                )));
+            }
+            let minor_radius_um = minor_radius_um.min(major_radius_um);
+            let rotation_mdeg = angle_mdeg_from_deg(my_units.atan2(mx_units).to_degrees());
+            // DXF defaults are start 0 and end 2π (full ellipse).
+            let start_rad = num(pairs, ent, 41)?.unwrap_or(0.0);
+            let end_rad = num(pairs, ent, 42)?.unwrap_or(2.0 * std::f64::consts::PI);
+            let (start_mdeg, sweep_mdeg) = ellipse_sweep_mdeg(start_rad, end_rad);
+            Ok(ConvertOutcome::Entity(Entity::ellipse(
+                &layer,
+                center,
+                major_radius_um,
+                minor_radius_um,
+                rotation_mdeg,
+                start_mdeg,
+                sweep_mdeg,
+            )))
+        }
+        "SPLINE" => convert_spline(pairs, ent, scale, &layer, report),
         "TEXT" => {
             let position = point_um(pairs, ent, 10, 20, scale, "insertion point")?;
             let h_idx = ent
@@ -566,7 +758,7 @@ fn convert_entity(pairs: &[Pair], ent: &RawEntity, units: DxfUnits) -> Result<Op
             let text = field(pairs, ent, 1).ok_or_else(|| {
                 dxf_err(format!("line {}: TEXT: missing group code 1 (text)", ent.line))
             })?;
-            Ok(Some(Entity::text(&layer, position, height_um, rotation_mdeg, text)))
+            Ok(ConvertOutcome::Entity(Entity::text(&layer, position, height_um, rotation_mdeg, text)))
         }
         "MTEXT" => {
             let position = point_um(pairs, ent, 10, 20, scale, "insertion point")?;
@@ -607,11 +799,293 @@ fn convert_entity(pairs: &[Pair], ent: &RawEntity, units: DxfUnits) -> Result<Op
                     ent.line
                 )));
             }
-            Ok(Some(Entity::text(&layer, position, height_um, rotation_mdeg, text)))
+            Ok(ConvertOutcome::Entity(Entity::text(&layer, position, height_um, rotation_mdeg, text)))
         }
         // Unknown entity types (INSERT, HATCH, DIMENSION, …) are skipped, never guessed.
-        _ => Ok(None),
+        _ => Ok(ConvertOutcome::Unsupported),
     }
+}
+
+fn convert_spline(
+    pairs: &[Pair],
+    ent: &RawEntity,
+    scale: f64,
+    layer: &str,
+    report: &mut DxfReport,
+) -> Result<ConvertOutcome, SenseError> {
+    let flags = num(pairs, ent, 70)?.unwrap_or(0.0).round() as i64;
+    let closed = flags & 1 != 0;
+    let degree = num(pairs, ent, 71)?.map(|v| v.round() as i64).unwrap_or(3);
+    let declared_knots = num(pairs, ent, 72)?.map(|v| v.round() as i64);
+    let declared_ctrl = num(pairs, ent, 73)?.map(|v| v.round() as i64);
+
+    let mut knots: Vec<f64> = Vec::new();
+    let mut ctrl_units: Vec<[f64; 2]> = Vec::new();
+    let mut weights: Vec<f64> = Vec::new();
+    let mut pending_x: Option<f64> = None;
+    for &idx in &ent.fields {
+        let pair = &pairs[idx];
+        match pair.code {
+            40 => knots.push(parse_f64_value(ent, pair)?),
+            41 => {
+                let w = parse_f64_value(ent, pair)?;
+                if !(w > 0.0) {
+                    return Err(dxf_err(format!(
+                        "line {}: SPLINE: weight (group 41) must be positive, got {}",
+                        pair.line, w
+                    )));
+                }
+                weights.push(w);
+            }
+            10 => {
+                if pending_x.is_some() {
+                    return Err(dxf_err(format!(
+                        "line {}: SPLINE: group 10 without a matching group 20",
+                        pair.line
+                    )));
+                }
+                pending_x = Some(parse_f64_value(ent, pair)?);
+            }
+            20 => {
+                let y = parse_f64_value(ent, pair)?;
+                let x = pending_x.take().ok_or_else(|| {
+                    dxf_err(format!(
+                        "line {}: SPLINE: group 20 without a preceding group 10",
+                        pair.line
+                    ))
+                })?;
+                ctrl_units.push([x, y]);
+            }
+            _ => {}
+        }
+    }
+    if pending_x.is_some() {
+        return Err(dxf_err(format!(
+            "line {}: SPLINE: trailing group 10 without group 20",
+            ent.line
+        )));
+    }
+    if let Some(n) = declared_knots {
+        if n != knots.len() as i64 {
+            return Err(dxf_err(format!(
+                "line {}: SPLINE: group 72 declares {} knots but {} were read",
+                ent.line,
+                n,
+                knots.len()
+            )));
+        }
+    }
+    if let Some(n) = declared_ctrl {
+        if n != ctrl_units.len() as i64 {
+            return Err(dxf_err(format!(
+                "line {}: SPLINE: group 73 declares {} control points but {} were read",
+                ent.line,
+                n,
+                ctrl_units.len()
+            )));
+        }
+    }
+    if ctrl_units.is_empty() {
+        // Fit-point-only spline: no control polygon to carry, never guessed.
+        return Ok(ConvertOutcome::SkippedSplineNoControlPoints);
+    }
+    if !weights.is_empty() && weights.len() != ctrl_units.len() {
+        return Err(dxf_err(format!(
+            "line {}: SPLINE: {} weights (group 41) for {} control points",
+            ent.line,
+            weights.len(),
+            ctrl_units.len()
+        )));
+    }
+    if degree < 1 {
+        return Err(dxf_err(format!(
+            "line {}: SPLINE: degree must be at least 1, got {}",
+            ent.line, degree
+        )));
+    }
+    let n = ctrl_units.len();
+    let p = degree as usize;
+    if p > n - 1 {
+        return Err(dxf_err(format!(
+            "line {}: SPLINE: degree {} needs at least {} control points, got {}",
+            ent.line, degree, degree + 1, n
+        )));
+    }
+    let non_unit_weights = weights.iter().any(|w| (w - 1.0).abs() > 1e-9);
+    if (1..=3).contains(&degree) && !non_unit_weights && uniform_clamped_knots(&knots, n, p) {
+        let mut ctrl_um = Vec::with_capacity(n);
+        for &[x, y] in &ctrl_units {
+            ctrl_um.push([
+                units_to_um(x, scale, ent, "control point x")?,
+                units_to_um(y, scale, ent, "control point y")?,
+            ]);
+        }
+        return Ok(ConvertOutcome::Entity(Entity::spline(layer, ctrl_um, degree, closed)));
+    }
+
+    let expected_knots = n + p + 1;
+    if knots.len() != expected_knots {
+        return Err(dxf_err(format!(
+            "line {}: SPLINE: expected {} knots for {} control points of degree {}, got {}",
+            ent.line,
+            expected_knots,
+            n,
+            degree,
+            knots.len()
+        )));
+    }
+    let reason = if !(1..=3).contains(&degree) {
+        "unsupported degree"
+    } else if !uniform_clamped_knots(&knots, n, p) {
+        "non-uniform knots"
+    } else {
+        "rational weights"
+    };
+    let pts = flatten_spline(&knots, &ctrl_units, &weights, p, closed, scale, ent)?;
+    *report.approximated.entry(reason.to_string()).or_insert(0) += 1;
+    Ok(ConvertOutcome::Entity(Entity::polyline(layer, pts, closed)))
+}
+
+/// Clamped uniform knot vector check up to a positive affine rescaling of the parameter:
+/// `p+1` equal end knots, `p+1` equal end knots and evenly spaced interior knots.
+fn uniform_clamped_knots(knots: &[f64], n: usize, p: usize) -> bool {
+    if n <= p || knots.len() != n + p + 1 {
+        return false;
+    }
+    let min = knots[0];
+    let max = knots[n + p];
+    if !(max > min) {
+        return false;
+    }
+    let span = max - min;
+    let tol = 1e-6 * span;
+    for i in 0..=p {
+        if (knots[i] - min).abs() > tol {
+            return false;
+        }
+    }
+    for i in n..=n + p {
+        if (knots[i] - max).abs() > tol {
+            return false;
+        }
+    }
+    let segments = (n - p) as f64;
+    for i in (p + 1)..n {
+        let expected = min + span * ((i - p) as f64) / segments;
+        if (knots[i] - expected).abs() > tol {
+            return false;
+        }
+    }
+    true
+}
+
+/// Deterministic de Boor evaluation on a (possibly non-uniform) B-spline with optional
+/// rational weights; returns the curve point in drawing units.
+fn de_boor_homogeneous(
+    knots: &[f64],
+    ctrl: &[[f64; 2]],
+    weights: &[f64],
+    p: usize,
+    t: f64,
+) -> [f64; 2] {
+    let n = ctrl.len();
+    // Span k in [p, n-1] with knots[k] <= t < knots[k+1], or k = n-1 at t = knots[n].
+    let k = if t >= knots[n] {
+        n - 1
+    } else {
+        let mut lo = p;
+        let mut hi = n;
+        while lo + 1 < hi {
+            let mid = (lo + hi) / 2;
+            if knots[mid] <= t {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        lo.min(n - 1)
+    };
+    let weight_at = |idx: usize| -> f64 {
+        if weights.is_empty() {
+            1.0
+        } else {
+            weights[idx]
+        }
+    };
+    let mut d: Vec<[f64; 3]> = (0..=p)
+        .map(|j| {
+            let idx = k + j - p;
+            let w = weight_at(idx);
+            [ctrl[idx][0] * w, ctrl[idx][1] * w, w]
+        })
+        .collect();
+    for r in 1..=p {
+        for j in (r..=p).rev() {
+            let i = k + j - p;
+            let denom = knots[i + p + 1 - r] - knots[i];
+            let alpha = if denom == 0.0 { 0.0 } else { (t - knots[i]) / denom };
+            let (a, b) = (d[j - 1], d[j]);
+            d[j] = [
+                a[0] + (b[0] - a[0]) * alpha,
+                a[1] + (b[1] - a[1]) * alpha,
+                a[2] + (b[2] - a[2]) * alpha,
+            ];
+        }
+    }
+    let w = d[p][2];
+    if w == 0.0 {
+        [d[p][0], d[p][1]]
+    } else {
+        [d[p][0] / w, d[p][1] / w]
+    }
+}
+
+/// Flatten a spline to a deterministic integer-µm polyline (samples over the knot domain).
+fn flatten_spline(
+    knots: &[f64],
+    ctrl: &[[f64; 2]],
+    weights: &[f64],
+    p: usize,
+    closed: bool,
+    scale: f64,
+    ent: &RawEntity,
+) -> Result<Vec<[i64; 2]>, SenseError> {
+    let n = ctrl.len();
+    let t0 = knots[p];
+    let t1 = knots[n];
+    if !(t1 > t0) {
+        return Err(dxf_err(format!(
+            "line {}: SPLINE: degenerate knot vector (domain {}..{})",
+            ent.line, t0, t1
+        )));
+    }
+    let steps = (32 * (n + p)).clamp(64, 4096);
+    let mut pts: Vec<[i64; 2]> = Vec::with_capacity(steps + 1);
+    for i in 0..=steps {
+        let t = if i == 0 {
+            t0
+        } else if i == steps {
+            t1
+        } else {
+            t0 + (t1 - t0) * (i as f64) / (steps as f64)
+        };
+        let q = de_boor_homogeneous(knots, ctrl, weights, p, t);
+        let x = units_to_um(q[0], scale, ent, "spline point x")?;
+        let y = units_to_um(q[1], scale, ent, "spline point y")?;
+        if pts.last() != Some(&[x, y]) {
+            pts.push([x, y]);
+        }
+    }
+    if closed && pts.len() >= 2 && pts.first() == pts.last() {
+        pts.pop();
+    }
+    if pts.len() < 2 {
+        return Err(dxf_err(format!(
+            "line {}: SPLINE: flattened curve has fewer than 2 distinct points",
+            ent.line
+        )));
+    }
+    Ok(pts)
 }
 
 #[cfg(test)]
@@ -635,6 +1109,60 @@ mod tests {
         assert_eq!(arc_sweep_mdeg(450.0, 90.0), (90_000, 360_000));
         assert_eq!(arc_sweep_mdeg(360.0, 0.0), (0, 360_000));
         assert_eq!(arc_sweep_mdeg(180.0, -180.0), (180_000, 360_000));
+    }
+
+    #[test]
+    fn bulge_and_ellipse_angle_helpers() {
+        assert_eq!(bulge_to_mdeg(0.0), 0);
+        assert_eq!(bulge_to_mdeg(1.0), 180_000);
+        assert_eq!(bulge_to_mdeg(-1.0), -180_000);
+        assert_eq!(bulge_to_mdeg(0.5), 106_260);
+        assert_eq!(bulge_to_mdeg(-0.5), -106_260);
+        assert_eq!(bulge_to_mdeg(2.0), 253_740);
+        assert_eq!(bulge_to_mdeg(1e300), 359_999);
+        assert_eq!(bulge_to_mdeg(-1e300), -359_999);
+        assert_eq!(ellipse_sweep_mdeg(0.0, std::f64::consts::TAU), (0, 360_000));
+        assert_eq!(ellipse_sweep_mdeg(0.0, 0.0), (0, 360_000));
+        assert_eq!(
+            ellipse_sweep_mdeg(
+                3.0 * std::f64::consts::FRAC_PI_2,
+                std::f64::consts::FRAC_PI_2
+            ),
+            (270_000, 180_000)
+        );
+    }
+
+    #[test]
+    fn uniform_clamped_knots_recognition() {
+        // Cubic, 4 control points: 0,0,0,0,1,1,1,1.
+        let k = [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
+        assert!(uniform_clamped_knots(&k, 4, 3));
+        // Affine rescale of the parameter domain is still clamped uniform.
+        let scaled = [0.0, 0.0, 0.0, 0.0, 5.0, 5.0, 5.0, 5.0];
+        assert!(uniform_clamped_knots(&scaled, 4, 3));
+        // Quadratic, 5 control points: 0,0,0,1,2,3,3,3.
+        let q = [0.0, 0.0, 0.0, 1.0, 2.0, 3.0, 3.0, 3.0];
+        assert!(uniform_clamped_knots(&q, 5, 2));
+        // Non-uniform interior knot.
+        let bad = [0.0, 0.0, 0.0, 1.0, 2.5, 3.0, 3.0, 3.0];
+        assert!(!uniform_clamped_knots(&bad, 5, 2));
+        // Not clamped.
+        let unclamped = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0];
+        assert!(!uniform_clamped_knots(&unclamped, 4, 3));
+        // Wrong knot count.
+        assert!(!uniform_clamped_knots(&k[..7], 4, 3));
+    }
+
+    #[test]
+    fn de_boor_matches_known_cubic_bezier() {
+        // Clamped cubic Bezier with control points (0,0), (0,10), (10,10), (10,0).
+        let knots = [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
+        let ctrl = [[0.0, 0.0], [0.0, 10.0], [10.0, 10.0], [10.0, 0.0]];
+        assert_eq!(de_boor_homogeneous(&knots, &ctrl, &[], 3, 0.0), [0.0, 0.0]);
+        assert_eq!(de_boor_homogeneous(&knots, &ctrl, &[], 3, 1.0), [10.0, 0.0]);
+        let mid = de_boor_homogeneous(&knots, &ctrl, &[], 3, 0.5);
+        assert!((mid[0] - 5.0).abs() < 1e-9, "{mid:?}");
+        assert!((mid[1] - 7.5).abs() < 1e-9, "{mid:?}");
     }
 
     #[test]

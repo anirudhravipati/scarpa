@@ -9,13 +9,14 @@ rules, binary plan headers and byte determinism, records timings, and writes
 the measurement path. Dependencies: `serde`, `serde_json` only.
 
 **Authored plan files are binary `.scarpa`** (SCMB v1 envelope, plan
-`schema_version = 8`, 7 sections, CRC-32C). Every scenario passes `.scarpa`
-paths to `import-sensed`, `accept`, `move`, `add-line`, `trim`, `report` and
-`render`. When the harness needs to inspect a plan it calls
-`scarpa-loop export-json PLAN.scarpa OUT.json` and parses that debug view with
-the strict `scarpa.plan/1` parser; exported JSON is never fed back as a plan
-input (the negative tests prove it is refused). `scarpa.sensed/1` stays JSON as
-the sensor → Blood interchange artifact.
+`schema_version = 9`, 7 sections, CRC-32C; schema-8 files remain readable and
+migrate on read). Every scenario passes `.scarpa` paths to `import-sensed`,
+`accept`, `move`, `add-line`, `trim`, `report` and `render`. When the harness
+needs to inspect a plan it calls `scarpa-loop export-json PLAN.scarpa OUT.json`
+and parses that debug view with the strict `scarpa.plan/1` parser; exported
+JSON is never fed back as a plan input (the negative tests prove it is
+refused). `scarpa.sensed/1` stays JSON as the sensor → Blood interchange
+artifact (additive optional `bulges_mdeg` and `ellipse`/`spline` kinds).
 
 ## Usage
 
@@ -64,9 +65,11 @@ missing binaries), `2` usage error.
   `moved.scarpa`, `added.scarpa`, `trimmed.scarpa`, `k*.plan.scarpa`,
   `kx*.plan.scarpa`; their `export-json` debug views `plan.json`,
   `confirmed.json`, `moved.json`, `added.json`, `trimmed.json`,
-  `k*.plan.json`, `kx*.plan.json`; SVGs `before.svg`, `after.svg`,
-  `plan.svg`; DXF fixture `fixture.dxf`, `dxf.sensed.json`; negative-test
-  inputs `malformed.json`, `garbage.scarpa`, `corrupted.scarpa`; and
+  `k*.plan.json`, `kx*.plan.json`; curves plans `p01..p13.scarpa`,
+  `final.json`, `schema8.scarpa`, `schema9.scarpa`; SVGs `before.svg`,
+  `after.svg`, `plan.svg` (curves: `curves.svg`, `curves.rerun.svg`); DXF
+  fixture `fixture.dxf`, `dxf.sensed.json`; negative-test inputs
+  `malformed.json`, `garbage.scarpa`, `corrupted.scarpa`, `err-*.json`; and
   `transcript.txt` with every command, exit, stdout/stderr.
   Kept per `--keep` / failure rules above.
 - `build/eval-report.json` — deterministic schema and ordering (fixed field
@@ -85,7 +88,7 @@ missing binaries), `2` usage error.
       "metrics": {} }
   ],
   "totals": {
-    "scenarios": 7, "passed": 7, "failed": 0, "steps": 80,
+    "scenarios": 8, "passed": 8, "failed": 0, "steps": 91,
     "duration_ms": 0, "sanity_ceiling_ms": 30000, "within_sanity_ceiling": true
   }
 }
@@ -128,14 +131,17 @@ the eval oracle; product code cannot loosen them in the same diff).
 
 - **Binary header** (`read_scarpa_checked`): every produced `.scarpa` file is
   checked for the normative SCMB v1 plan header: magic `SCMB`,
-  `format_version = 1`, `schema_version = 8`, `flags = 0`, `header_size = 32`,
-  `section_count = 7`, and `file_length == actual byte length`.
+  `format_version = 1`, `schema_version = 9`, `flags = 0`, `header_size = 32`,
+  `section_count = 7`, and `file_length == actual byte length`. The schema-8
+  migration fixture is checked for header schema version 8 before reading.
 - **Authored verb re-run**: every plan-producing verb (`import-sensed`,
   `accept`, `move`, `add-line`, `trim`) is run a second time on the same input
   to a separate output path and the two `.scarpa` files must be byte-identical.
 - **`export-json` re-run**: every `export-json PLAN.scarpa OUT.json` is run
   twice and the two JSON byte streams must be identical before `OUT.json` is
-  parsed with the strict `scarpa.plan/1` parser (`model.rs` unchanged).
+  parsed with the strict `scarpa.plan/1` parser (`model.rs`, updated for the
+  schema-9 curve fields/kinds: `bulges_mdeg`, full/partial `ellipse`,
+  `spline`).
 - **Typed failure** (`check_typed_failure`): exit code 1, output file absent,
   stderr matches `scarpa-loop for <path>: <non-empty reason>`. JSON/garbage
   plan inputs additionally must mention `not a plan file` in the reason.
@@ -462,6 +468,81 @@ Steps:
     same input to different outputs produce identical stdout JSON and
     byte-identical `.scarpa`; hashes match actual bytes and input is untouched.
 
+### 8. `curves_loop` (needs loop only, 11 steps)
+
+Drives the schema-9 curves slice on binary `.scarpa` plans: blank plan +
+`layer.create`, all entity kinds via `exec` (`drawing.polyline.create` with
+`bulges_mdeg`, `drawing.ellipse.create` full + arc, `drawing.spline.create`
+open + closed, plus line/arc/circle/text), report measurements/intersections,
+SVG curve elements, schema-8 migration, invalid curve args, and catalog
+entries.
+
+Steps:
+
+1. `setup.blank_plan` — write an empty `scarpa.sensed/1` document → 
+   `import-sensed` (byte-identical re-run, header schema 9) → `export-json`
+   (deterministic) + `report`: name `curves-blank`, 0 entities, layer `0`,
+   `next_id=1`, `intersections 0`, `DERIVED 0`.
+2. `exec.layer_create` — `layer.create` `curves` on the blank plan; layer
+   appended (visible/unlocked, defaults), next_id unchanged, header valid.
+3. `exec.preview_line_create` — preview `drawing.line.create` (standalone line
+   `(20000,250000)–(80000,250000)`): exit 0, mode preview, predicted `e1`,
+   `affected_ids=["e1"]`, before hash = input sha256, after hash differs;
+   directory snapshot and input bytes unchanged.
+4. `exec.commit_matches_preview` — commit the same envelope `--out
+   p01-line.scarpa`: created id equals predicted `e1`, output sha256 equals
+   preview `after_sha256`, before hash matches input, header valid.
+5. `exec.create_curves` — commit `e2..e13` sequentially via `exec`, checking
+   each typed result/actor/arg echo/hashes/affected id/register and schema-9
+   header: 3 crossing lines (`e2` through full ellipse, `e3` through spline,
+   `e4` through bulge arc); open bulge polyline (`e5`, points
+   `(30k,60k),(70k,60k),(70k,100k)`, bulges `[90000,0,0]`); closed bulge
+   polyline stadium (`e6`, 60k×30k rectangle, bulges `[0,180000,0,180000]`);
+   arc (`e7`, r=20k, 0°→90°); circle (`e8`, r=15k); full ellipse (`e9`, a=40k,
+   b=20k, defaults rotation 0/start 0/sweep 360000); elliptical arc (`e10`,
+   a=25k,b=12k, rotation 30°, 0°→90°); open cubic spline (`e11`, 4 control
+   points, default degree 3/closed false); closed cubic spline (`e12`, 4
+   control points, degree 3, closed true); text `CURVES` (`e13`).
+6. `verify.export_json` — `export-json` final plan (byte-identical re-run):
+   counts 13 confirmed (4 lines, 2 polylines, 1 arc, 1 circle, 2 ellipses,
+   2 splines, 1 text), `next_id=14`, every entity confirmed/declared on
+   `curves`, flat new fields/bulges/defaults exact.
+7. `verify.report_measurements` — report counts/layers, lengths `e1=60000`,
+   `e2=140000`, `e3=55000`, `e4=30000`, open/closed bulged polyline lengths
+   (arc `r·|θ|` + chords; stadium `120000+2π·15000`), arc `20000·π/2`, circle
+   `2π·15000`, positive flattened ellipse/elliptical-arc/spline lengths and
+   closed spline length; areas: closed stadium shoelace+segments
+   `1.8e9+π·15000²`, circle `πr²`, full ellipse `πab`; open polyline/arc/
+   elliptical arc/open spline have no area; closed spline area positive;
+   intersections exactly 4 `proper`: line×full ellipse at
+   `(270000,220000),(350000,220000)`, line×open spline at `(285000,75000)`,
+   line×bulge arc at `(50000,51715.729)` (tolerance 150 µm for the declared
+   50 µm flatten sagitta); DERIVED equals printed values.
+8. `verify.render_svg` — `render p13.scarpa curves.svg`: honesty/register
+   markers + plan name; raw SVG has `<path>`, an arc `A` command, an
+   ellipse element/path and spline path geometry; re-render to a second file
+   is byte-identical.
+9. `catalog.curve_commands` — `commands --json` deterministic; includes
+   `drawing.ellipse.create` (args layer/center_um/major_radius_um/
+   minor_radius_um required, rotation_mdeg/start_mdeg/sweep_mdeg optional,
+   alias `EL`), `drawing.spline.create` (layer/control_points_um required,
+   degree/closed optional, alias `SPL`), `drawing.polyline.create` with
+   optional `bulges_mdeg` and alias `PL`; typed non-empty arg types,
+   mutates=document/undoable=false.
+10. `migration.schema8_fixture` — copy the committed
+    `loop/tests/fixtures/plan-schema8.scarpa` (genuine schema-8 SCMB; falls
+    back to a harness-encoded schema-8 line/polyline/text fixture if absent,
+    noted in the transcript): header schema 8; `report` + `export-json`
+    (deterministic) exit 0, plan JSON matches report; migrated polyline
+    bulges empty; `accept --all` (byte-identical re-run) writes schema-9
+    `.scarpa` (header schema_version 9), preserves all old entities/layers/
+    paper/next_id, all confirmed, report consistent.
+11. `exec.invalid_curve_args` — 9 negative `exec` cases exit 1 typed
+    (`scarpa-loop for <path>: <reason>`), stdout empty, no output, input
+    untouched: bulge length mismatch, bulge angle `|θ|≥360000`, ellipse zero
+    major radius, minor > major, ellipse sweep 0 / 360001, spline degree 3
+    with 2 control points, spline degree 0, spline with 1 control point.
+
 ## Cross-cutting checks
 
 - **Report parser invariants** (`src/report.rs`): required lines present,
@@ -470,38 +551,48 @@ Steps:
   proposed, intersection kind ∈ `endpoint|proper|overlap`, and for all-confirmed
   plans `DERIVED == #length_um + #area_um2 + #intersections` (every printed
   numeric geometric value counts once; proposed entities contribute nothing).
-- **Plan JSON invariants** (`src/model.rs`, unchanged): strict `scarpa.plan/1`
-  decoding of `export-json` debug output (common keys + the entity's
-  kind-specific keys; unused flat zero/empty fields are ignored), unique `e<n>`
-  ids, layer references, `next_id == max suffix + 1`, states
-  `confirmed|proposed`.
-- **SCMB binary header** (`src/scenarios/mod.rs`): magic/version/schema 8/
+- **Plan JSON invariants** (`src/model.rs`): strict `scarpa.plan/1` decoding
+  of `export-json` debug output (common keys + the entity's kind-specific
+  keys; unused flat zero/empty fields are ignored; `bulges_mdeg` defaults
+  empty; `ellipse`/`spline` fields required for those kinds), curve geometry
+  validation (bulge length/angle, positive radii minor≤major, sweep range,
+  spline 2..1024 control points/degree 1..3/≤points−1), unique `e<n>` ids,
+  layer references, `next_id == max suffix + 1`, states `confirmed|proposed`.
+  `scarpa.sensed/1` parsing accepts optional `bulges_mdeg` and new
+  ellipse/spline kinds with the same validation.
+- **SCMB binary header** (`src/scenarios/mod.rs`): magic/version/schema 9/
   flags/header size/section count/file length per
-  `docs/paper-loop/plan-file-format.md`.
+  `docs/paper-loop/plan-file-format.md`; schema-8 fixture migration read is
+  checked separately.
 
 ## Self-tests
 
-`cargo test --offline` runs 61 unit tests (58 lib + 3 CLI) with fake data only
+`cargo test --offline` runs 67 unit tests (64 lib + 3 CLI) with fake data only
 (no product binaries needed): line matching/tolerances (3 mm inclusive, angle
 `< 3°` strict, reversed lines, recall/precision), truth/sensed/plan JSON
-parsing and invariants (`check_shift` for all five kinds, `check_accept_only`,
-`check_add_line`, import mapping), report and register parsers (including
-malformed/contradictory inputs and DERIVED rule), SVG text/register markers,
-DXF fixture structure (base fixture, skipped-INSERT fixture, full-turn-ARC
-fixture), tightened synthetic threshold pinning, `commands --json` catalog
-parser (array/object wrapper, malformed/missing/duplicate rejection), perf
-metrics (median of three, inclusive budget boundaries, over-budget WARNING
-flags, required metric keys and deterministic key order, generated 100/500
-plans inside A3), binary discovery precedence/fallbacks, typed-failure checks
-(incl. `not a plan file` reason wording), re-run argument rewriting and
-single-byte corruption helper, process runner, eval-report schema/ordering
-(including deterministic `metrics` map), CLI parsing. The command-slice
-helpers add 11 lib tests: SHA-256 known vectors, CRC-32C known vector,
-`scarpa.command.result/1` valid/malformed parsing, register honesty,
-human/agent actor masking, strict catalog parsing (typed args, wrappers,
-malformed/missing/duplicate/undoable rejection), envelope builder shape, and
-the SCMB v1 fixture encoder header/CRC/contiguity/determinism; the registry
-test pins the new scenario name.
+parsing and invariants (`check_shift` for all five old kinds plus
+ellipse/spline, `check_accept_only`, `check_add_line`, import mapping),
+schema-9 curve parsing and validation tests (`bulges_mdeg` default/optional,
+ellipse/spline sense/plan fields, invalid bulge/radius/sweep/degree cases,
+curve counts, analytic bulge length/area helpers for quarter arc + stadium,
+genuine schema-8 fixture header/CRC/determinism), report and register parsers
+(including curve kind counts, malformed/contradictory inputs and DERIVED
+rule), SVG text/register markers, DXF fixture structure (base fixture,
+skipped-INSERT fixture, full-turn-ARC fixture), tightened synthetic threshold
+pinning, `commands --json` catalog parser (array/object wrapper,
+malformed/missing/duplicate rejection), perf metrics (median of three,
+inclusive budget boundaries, over-budget WARNING flags, required metric keys
+and deterministic key order, generated 100/500 plans inside A3), binary
+discovery precedence/fallbacks, typed-failure checks (incl. `not a plan
+file` reason wording), re-run argument rewriting and single-byte corruption
+helper, process runner, eval-report schema/ordering (including deterministic
+`metrics` map), CLI parsing. The command-slice helpers add 11 lib tests:
+SHA-256 known vectors, CRC-32C known vector, `scarpa.command.result/1`
+valid/malformed parsing, register honesty, human/agent actor masking, strict
+catalog parsing (typed args, wrappers, malformed/missing/duplicate/undoable
+rejection), envelope builder shape, and the SCMB v1 fixture encoder
+header/CRC/contiguity/determinism; the registry test pins the scenario names
+including `curves_loop`.
 
 ## Place in the tiered test plan
 
@@ -510,12 +601,14 @@ See `docs/research/testing-harness.md` and `docs/paper-loop/team-process.md`:
 - **Unit tier** (`cargo test --offline` in `loop/eval`, Blood tests in `loop/`):
   seconds, no binaries needed for the harness self-tests.
 - **PR / fast regression gate** (`scripts/eval.ps1` or `build/scarpa-eval.exe`,
-  also invoked by `scripts/loop-test.ps1`): all seven scenarios, well under
+  also invoked by `scripts/loop-test.ps1`): all eight scenarios, well under
   the 30 s budget, exit 0 + `build/eval-report.json`. This is the fast
   end-to-end regression gate for sense → import → report → accept → move →
   render on binary `.scarpa` plans, plus skew/noise, calibration/sensor edges,
-  reported performance budgets, and the `scarpa.command/1` envelope + drawing
-  command slice.
+  reported performance budgets, the `scarpa.command/1` envelope + drawing
+  command slice, and the schema-9 curves slice (bulge/ellipse/spline
+  creation, measurement, intersections, render, schema-8 migration and
+  catalog).
 - **Full / nightly tier**: add property sweeps, sensor skew/noise grids,
   flake repeat and benchmarks outside the PR gate; this harness records
   timings so regressions are visible without gating on noisy wall clocks.

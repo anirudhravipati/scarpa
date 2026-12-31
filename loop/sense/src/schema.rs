@@ -58,7 +58,17 @@ pub enum EntityKind {
     Polyline,
     Arc,
     Circle,
+    Ellipse,
+    Spline,
     Text,
+}
+
+/// `bulges_mdeg` is omitted when absent or empty (all-straight polyline, older emitted JSON).
+fn is_none_or_empty(v: &Option<Vec<i64>>) -> bool {
+    match v {
+        None => true,
+        Some(x) => x.is_empty(),
+    }
 }
 
 /// One sensed primitive. Common keys are always serialised; kind-specific keys only for
@@ -74,12 +84,20 @@ pub struct Entity {
     pub b_um: Option<[i64; 2]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub points_um: Option<Vec<[i64; 2]>>,
+    /// Per-vertex included arc angle in signed millidegrees (polyline only); empty/absent
+    /// means every segment is a straight chord.
+    #[serde(default, skip_serializing_if = "is_none_or_empty")]
+    pub bulges_mdeg: Option<Vec<i64>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closed: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub center_um: Option<[i64; 2]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub radius_um: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub major_radius_um: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minor_radius_um: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_mdeg: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -92,6 +110,10 @@ pub struct Entity {
     pub rotation_mdeg: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub control_points_um: Option<Vec<[i64; 2]>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub degree: Option<i64>,
     /// Micrometres. 0 for vector input (`dxf`, `synthetic`). For the raster sensor it is
     /// the RMS distance of the original ink pixels to the fitted segment chain, so it
     /// includes the ink stroke half-width (a clean sheet measures a few hundred µm).
@@ -109,15 +131,20 @@ fn blank_entity(kind: EntityKind, layer: &str) -> Entity {
         a_um: None,
         b_um: None,
         points_um: None,
+        bulges_mdeg: None,
         closed: None,
         center_um: None,
         radius_um: None,
+        major_radius_um: None,
+        minor_radius_um: None,
         start_mdeg: None,
         sweep_mdeg: None,
         position_um: None,
         height_um: None,
         rotation_mdeg: None,
         text: None,
+        control_points_um: None,
+        degree: None,
         residual_um: 0.0,
         confidence: 1.0,
     }
@@ -134,6 +161,56 @@ impl Entity {
     pub fn polyline(layer: &str, points_um: Vec<[i64; 2]>, closed: bool) -> Self {
         let mut e = blank_entity(EntityKind::Polyline, layer);
         e.points_um = Some(points_um);
+        e.closed = Some(closed);
+        e
+    }
+
+    /// Polyline with per-vertex bulges (signed millidegrees; empty = all straight and the
+    /// `bulges_mdeg` key is omitted from JSON).
+    pub fn polyline_with_bulges(
+        layer: &str,
+        points_um: Vec<[i64; 2]>,
+        closed: bool,
+        bulges_mdeg: Vec<i64>,
+    ) -> Self {
+        let mut e = Self::polyline(layer, points_um, closed);
+        if !bulges_mdeg.is_empty() {
+            e.bulges_mdeg = Some(bulges_mdeg);
+        }
+        e
+    }
+
+    /// Ellipse or elliptical arc: centre, major/minor radii (µm), major-axis rotation and a
+    /// CCW parametric sweep in millidegrees (`360000` = full ellipse).
+    pub fn ellipse(
+        layer: &str,
+        center_um: [i64; 2],
+        major_radius_um: i64,
+        minor_radius_um: i64,
+        rotation_mdeg: i64,
+        start_mdeg: i64,
+        sweep_mdeg: i64,
+    ) -> Self {
+        let mut e = blank_entity(EntityKind::Ellipse, layer);
+        e.center_um = Some(center_um);
+        e.major_radius_um = Some(major_radius_um);
+        e.minor_radius_um = Some(minor_radius_um);
+        e.rotation_mdeg = Some(rotation_mdeg);
+        e.start_mdeg = Some(start_mdeg);
+        e.sweep_mdeg = Some(sweep_mdeg);
+        e
+    }
+
+    /// Clamped uniform B-spline (periodic wrap when `closed`).
+    pub fn spline(
+        layer: &str,
+        control_points_um: Vec<[i64; 2]>,
+        degree: i64,
+        closed: bool,
+    ) -> Self {
+        let mut e = blank_entity(EntityKind::Spline, layer);
+        e.control_points_um = Some(control_points_um);
+        e.degree = Some(degree);
         e.closed = Some(closed);
         e
     }
@@ -304,5 +381,70 @@ mod tests {
         }
         assert_eq!(serde_json::to_value(Calibration::Unclaimed).unwrap(), json!("unclaimed"));
         assert_eq!(serde_json::to_value(EntityKind::Polyline).unwrap(), json!("polyline"));
+        assert_eq!(serde_json::to_value(EntityKind::Ellipse).unwrap(), json!("ellipse"));
+        assert_eq!(serde_json::to_value(EntityKind::Spline).unwrap(), json!("spline"));
+    }
+
+    #[test]
+    fn curve_kinds_serialise_own_fields_and_bulges_are_optional() {
+        let d = SensedDrawing::new(
+            Source { kind: SourceKind::Dxf, name: "curves.dxf".into(), sha256: "00".into() },
+            Paper::new(420_000, 297_000, Calibration::Known, "test"),
+            vec![
+                Entity::polyline_with_bulges("0", vec![[0, 0], [10, 0]], false, vec![90_000, 0]),
+                Entity::polyline("0", vec![[0, 0], [10, 0]], false),
+                Entity::ellipse("0", [50_000, 50_000], 40_000, 20_000, 30_000, 0, 360_000),
+                Entity::spline("0", vec![[0, 0], [10, 10], [20, 0], [30, 10]], 3, false),
+            ],
+        );
+        let v = serde_json::to_value(&d).unwrap();
+
+        let bulge = &v["entities"][0];
+        assert_eq!(bulge["kind"], json!("polyline"));
+        assert_eq!(bulge["bulges_mdeg"], json!([90_000, 0]));
+        let straight = &v["entities"][1];
+        assert_eq!(straight["kind"], json!("polyline"));
+        assert!(straight.get("bulges_mdeg").is_none(), "{straight}");
+
+        let ellipse = &v["entities"][2];
+        assert_eq!(ellipse["kind"], json!("ellipse"));
+        assert_eq!(ellipse["center_um"], json!([50_000, 50_000]));
+        assert_eq!(ellipse["major_radius_um"], json!(40_000));
+        assert_eq!(ellipse["minor_radius_um"], json!(20_000));
+        assert_eq!(ellipse["rotation_mdeg"], json!(30_000));
+        assert_eq!(ellipse["start_mdeg"], json!(0));
+        assert_eq!(ellipse["sweep_mdeg"], json!(360_000));
+        assert!(ellipse.get("radius_um").is_none());
+        assert!(ellipse.get("closed").is_none());
+
+        let spline = &v["entities"][3];
+        assert_eq!(spline["kind"], json!("spline"));
+        assert_eq!(spline["control_points_um"], json!([[0, 0], [10, 10], [20, 0], [30, 10]]));
+        assert_eq!(spline["degree"], json!(3));
+        assert_eq!(spline["closed"], json!(false));
+        assert!(spline.get("points_um").is_none());
+
+        // Round-trips through JSON and the old polyline JSON without bulges_mdeg still loads.
+        let back: SensedDrawing = serde_json::from_str(&d.to_json().unwrap()).unwrap();
+        assert_eq!(back, d);
+        let old = r#"{
+            "schema": "scarpa.sensed/1",
+            "source": {"kind": "dxf", "name": "old.dxf", "sha256": "00"},
+            "paper": {"width_um": 420000, "height_um": 297000, "calibration": "known", "note": "old"},
+            "entities": [
+                {"sensed_id": "s1", "kind": "polyline", "layer": "0",
+                 "points_um": [[0, 0], [1000, 0], [1000, 1000]], "closed": false,
+                 "residual_um": 0.0, "confidence": 1.0}
+            ]
+        }"#;
+        let parsed: SensedDrawing = serde_json::from_str(old).unwrap();
+        assert_eq!(parsed.entities[0].kind, EntityKind::Polyline);
+        assert_eq!(parsed.entities[0].bulges_mdeg, None);
+        // An explicit empty bulges array is accepted and re-serialised as absent.
+        let empty = old.replace("\"closed\": false,", "\"closed\": false, \"bulges_mdeg\": [],");
+        let parsed_empty: SensedDrawing = serde_json::from_str(&empty).unwrap();
+        assert_eq!(parsed_empty.entities[0].bulges_mdeg, Some(vec![]));
+        let reserialised = parsed_empty.to_json().unwrap();
+        assert!(!reserialised.contains("bulges_mdeg"), "{reserialised}");
     }
 }

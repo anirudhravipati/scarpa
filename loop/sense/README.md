@@ -26,9 +26,9 @@ Dependencies (exact pins in `Cargo.toml`, all from the local cargo registry cach
 | `src/image.rs` | PNG → paper quad → homography → rectified ink → skeleton → line/polyline fit |
 | `src/main.rs` | CLI and argument parsing |
 | `src/atomic.rs` | all-or-nothing multi-file writes (stage temps, flush+sync, rename with backup rollback) |
-| `tests/dxf_tests.rs` | DXF entity/units/error coverage, full-turn ARC → circle, skipped-entity report |
+| `tests/dxf_tests.rs` | DXF entity/units/error coverage, full-turn ARC → circle, bulge/ellipse/spline mapping, spline fallback and skip warnings, skipped-entity report |
 | `tests/roundtrip_tests.rs` | synthetic → image round-trip, calibration, determinism, malformed PNG |
-| `tests/cli_tests.rs` | binary exit codes, typed stderr, rollback atomicity, warnings, end-to-end subcommands |
+| `tests/cli_tests.rs` | binary exit codes, typed stderr, rollback atomicity, warnings, curve JSON determinism, end-to-end subcommands |
 
 ## Build and test
 
@@ -96,10 +96,18 @@ Every entity always carries `sensed_id` (`s1..sn`, deterministic order), `kind`,
 | kind | extra keys |
 |---|---|
 | `line` | `a_um: [i64;2]`, `b_um: [i64;2]` |
-| `polyline` | `points_um: [[i64;2]]`, `closed: bool` |
+| `polyline` | `points_um: [[i64;2]]`, `closed: bool`, optional `bulges_mdeg: [i64]` (signed millidegrees, one per vertex; omitted when all straight / empty) |
 | `arc` | `center_um`, `radius_um`, `start_mdeg`, `sweep_mdeg` |
 | `circle` | `center_um`, `radius_um` |
+| `ellipse` | `center_um`, `major_radius_um`, `minor_radius_um`, `rotation_mdeg`, `start_mdeg`, `sweep_mdeg` (360000 = full ellipse) |
+| `spline` | `control_points_um: [[i64;2]]`, `degree` (1..3), `closed: bool` (clamped uniform B-spline; closed = periodic wrap) |
 | `text` | `position_um`, `height_um`, `rotation_mdeg`, `text` |
+
+The `scarpa.sensed/1` extension is additive: older emitted JSON without `bulges_mdeg`, `ellipse` or
+`spline` stays valid, and `bulges_mdeg: []` is accepted on input and omitted on output. `bulges_mdeg[i]`
+is the included arc angle of the segment from vertex `i` to the next (wrapping last→first when
+`closed`), 0 = straight chord, positive CCW, `|angle| < 360000`; it is AutoCAD's bulge expressed as an
+exact integer angle (`bulge = tan(θ/4)` is derived, never stored).
 
 * `source.sha256` is the SHA-256 of the raw input bytes (DXF/PNG); for `synthetic` it is the
   SHA-256 of the generated PNG, and `source.name` is the PNG file name.
@@ -124,27 +132,42 @@ read until `ENDSEC`/`EOF`.
 | Entity | Group codes used | Notes |
 |---|---|---|
 | `LINE` | 10/20, 11/21 | zero-length lines are refused |
-| `LWPOLYLINE` | 90 count, 70 flags (bit 1 = closed), repeated 10/20, 42 bulge | nonzero bulge (arc segment) is refused, never straightened; declared count must match; repeated closing vertex of a closed polyline is dropped |
+| `LWPOLYLINE` | 90 count, 70 flags (bit 1 = closed), repeated 10/20 and per-vertex 42 bulge | each bulge `b` becomes `θ = 4·atan(b)` rounded to signed millidegrees (`b = ±1` → `±180000`; `|θ| < 360000`, saturated values clamp to `±359999`); missing 42 → 0; `bulges_mdeg` is omitted when every bulge rounds to 0; declared count must match; repeated closing vertex (and its bulge) of a closed polyline is dropped |
 | `ARC` | 10/20 centre, 40 radius, 50 start°, 51 end° | `start_mdeg` normalised to `[0, 360000)`; `sweep_mdeg` positive CCW: `end ≤ start` adds 360°. A full-turn ARC (`start == end` after normalisation, e.g. `0/0`, `45/45`, `450/90`, `360/0`, `180/-180`) is emitted as a `circle` `{center_um, radius_um}`, never as an `arc` with `sweep_mdeg ≥ 360000` |
 | `CIRCLE` | 10/20, 40 | radius must be positive |
+| `ELLIPSE` | 10/20 centre, 11/21 major-axis endpoint vector (relative to centre), 40 minor/major ratio, 41/42 start/end parameter (radians) | major radius = vector length in µm (rounded, must be > 0); minor radius = `round(major × ratio)` (ratio in `(0, 1]`, minor > 0 and ≤ major); `rotation_mdeg = atan2(y, x)` normalised to `[0, 360000)`; parameters are CCW, `end ≤ start` adds 360°, defaults are `0..2π`, and equal parameters (including `0..2π`) yield `sweep_mdeg = 360000` (full ellipse) |
+| `SPLINE` | 70 flags (bit 1 = closed), 71 degree (default 3), 72/73 knot/control counts, 40 knots, 10/20 control points, 41 weights | emitted as `spline` when degree is 1..3, all weights are 1, and the knot vector is clamped uniform for the control count within tolerance (`1e-6 × knot span`, any affine parameter scaling); otherwise flattened with de Boor (non-uniform knots, rational weights supported in homogeneous form, unsupported degree) to a `polyline` with an approximated warning; a SPLINE with no control points (fit points only) is skipped with a warning |
 | `TEXT` | 10/20, 40 height, 50 rotation (default 0), 1 text | alignment/justification ignored |
 | `MTEXT` | 10/20, 40 height, 50 rotation (default 0), 3 chunks + 1 text | code-3 chunks are concatenated before code 1; formatting codes are kept verbatim; direction vector 11/21 is ignored |
 
-Layer = group code 8 (trimmed, default `"0"`). Coordinates are converted from the declared
-drawing units to integer micrometres (rounded). Unsupported entity types (`INSERT`, `HATCH`,
-`DIMENSION`, `POINT`, …) are skipped, never guessed. Only unsupported entities inside the
-`ENTITIES` section are counted (other sections are skipped wholesale). On success the CLI
-prints one deterministic warning line to stderr — sorted by upper-case type with counts, e.g.
-`scarpa-sense: skipped 3 unsupported entities (HATCH=2, INSERT=1)`. Clean input is silent,
-stdout stays empty and the emitted `scarpa.sensed/1` JSON is unchanged (unsupported entities
-simply do not appear).
+Layer = group code 8 (trimmed, default `"0"`). Coordinates and radii are converted from the
+declared drawing units to integer micrometres (rounded); angles/ratios are unitless. Unsupported
+entity types (`INSERT`, `HATCH`, `DIMENSION`, `POINT`, …) are skipped, never guessed. Only
+unsupported entities inside the `ENTITIES` section are counted (other sections are skipped
+wholesale). On success the CLI prints deterministic warning lines to stderr in fixed order:
+
+1. unsupported entities, sorted by upper-case type with counts, e.g.
+   `scarpa-sense: skipped 3 unsupported entities (HATCH=2, INSERT=1)`;
+2. skipped fit-point-only splines, e.g. `scarpa-sense: skipped SPLINE (no control points)`;
+3. splines flattened to polylines, sorted by reason and counted, e.g.
+   `scarpa-sense: approximated SPLINE (non-uniform knots) as polyline` (plural:
+   `scarpa-sense: approximated 2 SPLINE entities (non-uniform knots) as polyline`).
+
+Clean input is silent, stdout stays empty and the emitted `scarpa.sensed/1` JSON is unchanged
+(unsupported entities simply do not appear). The `DxfReport` returned by
+`parse_dxf_with_report` carries `skipped`, `approximated` (reason → count) and `skipped_splines`.
 
 Assumptions / limits: 2D WCS only (extrusion 210/220/230 and OCS are ignored); `INSERT`/blocks
 are not exploded; binary DXF, UTF-16 DXF and invalid UTF-8 are typed errors; the paper frame
 is assumed A3 landscape unless `--paper` is given (the note says "assumed"); `calibration` is
 `known` because the drawing units are declared and vector input has no measurement error.
 Malformed pairs, non-numeric codes/values, missing required codes, zero-length lines, negative
-or zero radii and mismatched vertex counts are typed errors with the line number.
+or zero radii, invalid ellipse vectors/ratios, spline degree > control points − 1 and mismatched
+vertex/knot/control-point counts are typed errors with the line number. Flattened non-uniform
+splines are sampled deterministically over the knot domain (`clamp(32·(n + degree), 64, 4096)`
+steps, rounded to integer µm, consecutive duplicates removed, repeated closing point dropped
+when closed) — they are approximations, not exact spline geometry, and carry `residual_um: 0`,
+`confidence: 1`. SPLINE fit points (11/21) are ignored when control points exist.
 
 ## Synthetic generator (`src/synthetic.rs`)
 
@@ -263,9 +286,12 @@ composited over white; 16..20000 px per side, ≤ 100 MP). Output: `scarpa.sense
   sketches. The synthetic plan's 2 mm wall-corner gaps are a deliberate accommodation of the
   v0 loop rule, not a property of real drawings.
 * **DXF is a strict ASCII subset** (see above): no binary DXF, no blocks/INSERT expansion, no
-  bulges, no OCS, no text alignment; unsupported `ENTITIES` types are skipped with a counted
-  stderr warning; full-turn arcs become circles; the paper frame is assumed A3 unless `--paper`
-  is given.
+  OCS, no text alignment; unsupported `ENTITIES` types are skipped with a counted stderr
+  warning; full-turn arcs become circles; the paper frame is assumed A3 unless `--paper` is
+  given. LWPOLYLINE bulges become exact integer millidegrees (`|θ| < 360000`, clamped at
+  `±359999` near a full turn); ELLIPSE arcs are CCW parametric ranges only; SPLINE knots outside
+  clamped-uniform/degree 1..3/unit-weight are flattened to a sampled polyline with a counted
+  warning, and fit-point-only splines are skipped with a warning — never silently guessed.
 * **Determinism** holds for the same binary and platform: no clock, randomness (only the
   fixed-seed synthetic speckle), hash-map iteration order (chains/components are sorted or
   indexed deterministically), locale or network. `f64` transcendental functions
@@ -280,15 +306,15 @@ Host: Windows, worktree on C:, cargo target dir on C: (`scripts/env.ps1`), cargo
 
 ### Tests (debug, `cargo test --offline`)
 
-64 tests pass, 0 failed (measured 2026-12-31):
+79 tests pass, 0 failed (measured 2026-12-31, curves extension):
 
 | target | tests | time |
 |---|---|---|
-| unit tests in `src/` (atomic, schema, geom, dxf, synthetic, image) | 34 | 0.02 s |
-| `tests/dxf_tests.rs` | 12 | < 0.01 s |
-| `tests/roundtrip_tests.rs` | 11 | 18.15 s |
-| `tests/cli_tests.rs` | 7 | 6.86 s |
-| **test execution total** | **64** | **25.0 s** (budget < 30 s debug); incremental recompile 2.2 s (cold build 16.8 s) |
+| unit tests in `src/` (atomic, schema, geom, dxf, synthetic, image) | 38 | 0.03 s |
+| `tests/dxf_tests.rs` (incl. bulges, ELLIPSE, SPLINE uniform/fallback/skip) | 21 | 0.01 s |
+| `tests/roundtrip_tests.rs` | 11 | 18.00 s |
+| `tests/cli_tests.rs` (incl. curves JSON determinism and spline warnings) | 9 | 6.72 s |
+| **test execution total** | **79** | **~24.8 s** (budget < 30 s debug); incremental recompile 2.68 s; release build 6.03 s |
 
 Round-trip thresholds asserted in `tests/roundtrip_tests.rs`: every one of the 6 truth lines
 matched one-to-one with endpoints ≤ 2.0 mm and line angle < 2.0°; precision/recall of all

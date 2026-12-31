@@ -385,7 +385,8 @@ mod tests {
                 "kernel_invariants",
                 "calibration_and_sensor_edges",
                 "perf_budgets",
-                "command_envelope_loop"
+                "command_envelope_loop",
+                "curves_loop"
             ]
         );
     }

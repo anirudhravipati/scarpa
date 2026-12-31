@@ -129,6 +129,9 @@ fn entity_distance(e: &Entity, p: P) -> f64 {
             ((p.x - c.x).hypot(p.y - c.y) - r).abs()
         }
         EntityKind::Text => f64::INFINITY,
+        // The raster sensor never emits ellipse/spline; these arms keep the test helper
+        // exhaustive without changing the synthetic round-trip assertions.
+        EntityKind::Ellipse | EntityKind::Spline => f64::INFINITY,
     }
 }
 
@@ -177,6 +180,7 @@ fn sample_entity(e: &Entity) -> Vec<P> {
             }
         }
         EntityKind::Text => {}
+        EntityKind::Ellipse | EntityKind::Spline => {}
     }
     out
 }

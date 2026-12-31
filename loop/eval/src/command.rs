@@ -22,13 +22,16 @@ pub const EXISTING_COMMANDS: [&str; 9] = [
     "commands",
 ];
 
-/// The ten document commands added by the command slice.
-pub const NEW_COMMANDS: [&str; 10] = [
+/// The document commands added by the command slice plus the curves slice
+/// (`drawing.ellipse.create`, `drawing.spline.create`).
+pub const NEW_COMMANDS: [&str; 12] = [
     "layer.create",
     "drawing.line.create",
     "drawing.polyline.create",
     "drawing.arc.create",
     "drawing.circle.create",
+    "drawing.ellipse.create",
+    "drawing.spline.create",
     "drawing.text.create",
     "drawing.move",
     "drawing.erase",
@@ -38,7 +41,7 @@ pub const NEW_COMMANDS: [&str; 10] = [
 
 /// Required/optional arg names per new command (the catalog's typed arg
 /// entries must name each of these with the matching `required` flag).
-pub const EXPECTED_NEW_ARGS: [(&str, &[(&str, bool)]); 10] = [
+pub const EXPECTED_NEW_ARGS: [(&str, &[(&str, bool)]); 12] = [
     (
         "layer.create",
         &[
@@ -58,6 +61,7 @@ pub const EXPECTED_NEW_ARGS: [(&str, &[(&str, bool)]); 10] = [
             ("layer", true),
             ("points_um", true),
             ("closed", false),
+            ("bulges_mdeg", false),
         ],
     ),
     (
@@ -73,6 +77,27 @@ pub const EXPECTED_NEW_ARGS: [(&str, &[(&str, bool)]); 10] = [
     (
         "drawing.circle.create",
         &[("layer", true), ("center_um", true), ("radius_um", true)],
+    ),
+    (
+        "drawing.ellipse.create",
+        &[
+            ("layer", true),
+            ("center_um", true),
+            ("major_radius_um", true),
+            ("minor_radius_um", true),
+            ("rotation_mdeg", false),
+            ("start_mdeg", false),
+            ("sweep_mdeg", false),
+        ],
+    ),
+    (
+        "drawing.spline.create",
+        &[
+            ("layer", true),
+            ("control_points_um", true),
+            ("degree", false),
+            ("closed", false),
+        ],
     ),
     (
         "drawing.text.create",
@@ -630,7 +655,7 @@ pub fn parse_command_catalog_full(text: &str) -> Result<Vec<CatalogEntry>, Strin
             .ok_or_else(|| format!("{} ({}): `undoable` must be a boolean", what, name))?;
         if undoable {
             return Err(format!(
-                "{} ({}): undoable must be false in schema 8 (no history section yet)",
+                "{} ({}): undoable must be false in schema 9 (no history section yet)",
                 what, name
             ));
         }
@@ -675,7 +700,7 @@ pub fn parse_command_catalog_full(text: &str) -> Result<Vec<CatalogEntry>, Strin
 }
 
 // ---------------------------------------------------------------------------
-// Minimal SCMB v1 plan fixture encoder (line entities only)
+// Minimal SCMB v1 plan fixture encoder (schema 9 lines; schema-8 migration)
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone)]
@@ -791,61 +816,7 @@ fn build_string_table(strings: &[String]) -> Vec<u8> {
     st
 }
 
-/// Encode a minimal canonical SCMB v1 schema-8 plan containing line entities.
-/// Only used to build deterministic fixtures the CLI cannot author in this
-/// slice (a layer with `locked: true`).
-pub fn encode_scmb_plan_fixture(
-    name: &str,
-    paper_width_um: i64,
-    paper_height_um: i64,
-    layers: &[FixtureLayer],
-    lines: &[FixtureLine],
-    next_id: i64,
-) -> Vec<u8> {
-    let mut e = Enc::new();
-    let mut ends: Vec<usize> = Vec::new();
-    // section 2: schema_version
-    e.put_u64(8);
-    ends.push(e.out.len());
-    // section 3: name
-    e.put_str(name);
-    ends.push(e.out.len());
-    // section 4: paper
-    e.put_i64(paper_width_um);
-    e.put_i64(paper_height_um);
-    ends.push(e.out.len());
-    // section 5: layers
-    e.put_u64(layers.len() as u64);
-    for layer in layers {
-        e.put_str(&layer.name);
-        e.put_str(&layer.color);
-        e.put_f64(layer.lineweight_mm);
-        e.put_str(&layer.linetype);
-        e.put_flag(layer.visible);
-        e.put_flag(layer.locked);
-    }
-    ends.push(e.out.len());
-    // section 6: entities (lines only)
-    e.put_u64(lines.len() as u64);
-    for line in lines {
-        e.put_str(&line.id);
-        e.put_u8(0); // line
-        e.put_str(&line.layer);
-        e.put_u8(if line.confirmed { 1 } else { 0 });
-        e.put_u8(if line.declared { 0 } else { 1 });
-        e.put_str("");
-        e.put_f64(0.0); // residual_um
-        e.put_f64(1.0); // confidence
-        e.put_i64(line.a_um.0);
-        e.put_i64(line.a_um.1);
-        e.put_i64(line.b_um.0);
-        e.put_i64(line.b_um.1);
-    }
-    ends.push(e.out.len());
-    // section 7: next_id
-    e.put_u64(next_id as u64);
-    ends.push(e.out.len());
-
+fn assemble_scmb(schema: u16, e: Enc, ends: &[usize]) -> Vec<u8> {
     let strings = e.strings;
     let body = e.out;
     let string_table = build_string_table(&strings);
@@ -878,7 +849,7 @@ pub fn encode_scmb_plan_fixture(
     let mut file = Vec::with_capacity(file_length);
     file.extend_from_slice(b"SCMB");
     file.extend_from_slice(&1u16.to_le_bytes());
-    file.extend_from_slice(&8u16.to_le_bytes());
+    file.extend_from_slice(&schema.to_le_bytes());
     file.extend_from_slice(&0u16.to_le_bytes());
     file.extend_from_slice(&(header_bytes as u16).to_le_bytes());
     file.extend_from_slice(&(sections_length as u32).to_le_bytes());
@@ -887,6 +858,145 @@ pub fn encode_scmb_plan_fixture(
     file.extend_from_slice(&(file_length as u64).to_le_bytes());
     file.extend_from_slice(&payload);
     file
+}
+
+fn put_common_entity(
+    e: &mut Enc,
+    id: &str,
+    kind_tag: u8,
+    layer: &str,
+    confirmed: bool,
+    declared: bool,
+    sensed_id: &str,
+    residual_um: f64,
+    confidence: f64,
+) {
+    e.put_str(id);
+    e.put_u8(kind_tag);
+    e.put_str(layer);
+    e.put_u8(if confirmed { 1 } else { 0 });
+    e.put_u8(if declared { 0 } else { 1 });
+    e.put_str(sensed_id);
+    e.put_f64(residual_um);
+    e.put_f64(confidence);
+}
+
+/// Encode a minimal canonical SCMB v1 schema-9 plan containing line entities.
+/// Used to build deterministic fixtures the CLI cannot author (a layer with
+/// `locked: true`).
+pub fn encode_scmb_plan_fixture(
+    name: &str,
+    paper_width_um: i64,
+    paper_height_um: i64,
+    layers: &[FixtureLayer],
+    lines: &[FixtureLine],
+    next_id: i64,
+) -> Vec<u8> {
+    let mut e = Enc::new();
+    let mut ends: Vec<usize> = Vec::new();
+    // section 2: schema_version
+    e.put_u64(9);
+    ends.push(e.out.len());
+    // section 3: name
+    e.put_str(name);
+    ends.push(e.out.len());
+    // section 4: paper
+    e.put_i64(paper_width_um);
+    e.put_i64(paper_height_um);
+    ends.push(e.out.len());
+    // section 5: layers
+    e.put_u64(layers.len() as u64);
+    for layer in layers {
+        e.put_str(&layer.name);
+        e.put_str(&layer.color);
+        e.put_f64(layer.lineweight_mm);
+        e.put_str(&layer.linetype);
+        e.put_flag(layer.visible);
+        e.put_flag(layer.locked);
+    }
+    ends.push(e.out.len());
+    // section 6: entities (lines only)
+    e.put_u64(lines.len() as u64);
+    for line in lines {
+        put_common_entity(
+            &mut e,
+            &line.id,
+            0, // line
+            &line.layer,
+            line.confirmed,
+            line.declared,
+            "",
+            0.0,
+            1.0,
+        );
+        e.put_i64(line.a_um.0);
+        e.put_i64(line.a_um.1);
+        e.put_i64(line.b_um.0);
+        e.put_i64(line.b_um.1);
+    }
+    ends.push(e.out.len());
+    // section 7: next_id
+    e.put_u64(next_id as u64);
+    ends.push(e.out.len());
+    assemble_scmb(9, e, &ends)
+}
+
+/// Genuine schema-8 SCMB plan used by the schema-8 read/migration check if
+/// the Blood teammate's committed `loop/tests/fixtures/plan-schema8.scarpa`
+/// fixture is not present: line + polyline (no bulges) + text (schema-8 tag
+/// 4), all confirmed declared on layer `0`, next_id 4.
+pub fn schema8_migration_fixture_plan() -> Vec<u8> {
+    let mut e = Enc::new();
+    let mut ends: Vec<usize> = Vec::new();
+    // section 2: schema_version (schema 8)
+    e.put_u64(8);
+    ends.push(e.out.len());
+    // section 3: name
+    e.put_str("schema8-fixture");
+    ends.push(e.out.len());
+    // section 4: paper
+    e.put_i64(420_000);
+    e.put_i64(297_000);
+    ends.push(e.out.len());
+    // section 5: one default layer `0`
+    e.put_u64(1);
+    e.put_str("0");
+    e.put_str("#1B222A");
+    e.put_f64(0.25);
+    e.put_str("continuous");
+    e.put_flag(true);
+    e.put_flag(false);
+    ends.push(e.out.len());
+    // section 6: 3 entities (line tag 0, polyline tag 1, text tag 4 in v8)
+    e.put_u64(3);
+    put_common_entity(&mut e, "e1", 0, "0", true, true, "", 0.0, 1.0);
+    e.put_i64(10_000);
+    e.put_i64(10_000);
+    e.put_i64(60_000);
+    e.put_i64(10_000);
+    put_common_entity(&mut e, "e2", 1, "0", true, true, "", 0.0, 1.0);
+    e.put_u64(4);
+    for (x, y) in [
+        (100_000, 10_000),
+        (160_000, 10_000),
+        (160_000, 40_000),
+        (100_000, 40_000),
+    ] {
+        e.put_i64(x);
+        e.put_i64(y);
+    }
+    e.put_flag(true);
+    put_common_entity(&mut e, "e3", 4, "0", true, true, "", 0.0, 1.0);
+    e.put_i64(20_000);
+    e.put_i64(60_000);
+    e.put_i64(3500);
+    e.put_i64(0);
+    e.put_str("KITCHEN");
+    ends.push(e.out.len());
+    // section 7: next_id
+    e.put_u64(4);
+    ends.push(e.out.len());
+    assemble_scmb(8, e, &ends)
 }
 
 /// Fixture: plan with unlocked layer `0` and locked layer `locked`; e1 is a
@@ -1269,7 +1379,7 @@ mod tests {
         let bytes = locked_layer_fixture_plan();
         assert_eq!(&bytes[..4], b"SCMB");
         assert_eq!(u16::from_le_bytes([bytes[4], bytes[5]]), 1);
-        assert_eq!(u16::from_le_bytes([bytes[6], bytes[7]]), 8);
+        assert_eq!(u16::from_le_bytes([bytes[6], bytes[7]]), 9);
         assert_eq!(u16::from_le_bytes([bytes[8], bytes[9]]), 0);
         assert_eq!(u16::from_le_bytes([bytes[10], bytes[11]]), 32);
         let payload_len = u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) as usize;

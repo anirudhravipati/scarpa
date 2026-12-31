@@ -1,5 +1,6 @@
 /// Scarpa paper-loop CLI: a thin adapter over the pure plan and SVG modules.
-/// Authored plan inputs/outputs are binary `.scarpa` (SCMB v1, plan schema 8);
+/// Authored plan inputs/outputs are binary `.scarpa` (SCMB v1, plan schema 9;
+/// schema-8 files are migrated on read);
 /// JSON is only accepted as `scarpa.sensed/1` sensor interchange for
 /// `import-sensed` and written by `export-json` as a debug view.
 /// Exit codes: 0 ok; 1 typed failure (`scarpa-loop for <path>: <reason>` on
@@ -24,7 +25,7 @@ Commands:
   help | --help | -h
   version | --version
 
-Authored plan files are binary .scarpa (SCMB v1, plan schema 8).
+Authored plan files are binary .scarpa (SCMB v1, plan schema 9; schema-8 files are migrated on read).
 Exit codes: 0 ok, 1 typed failure (no output file), 2 usage.
 "#
 

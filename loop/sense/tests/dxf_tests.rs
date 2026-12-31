@@ -181,6 +181,7 @@ fn parses_all_supported_entities_with_layers() {
     let line = &v["entities"][0];
     assert!(line.get("a_um").is_some() && line.get("b_um").is_some());
     assert!(line.get("points_um").is_none() && line.get("center_um").is_none());
+    assert!(v["entities"][1].get("bulges_mdeg").is_none());
     assert!(v["entities"][2].get("start_mdeg").is_some());
     assert!(v["entities"][2].get("points_um").is_none());
     assert!(v["entities"][3].get("sweep_mdeg").is_none());
@@ -470,8 +471,32 @@ fn malformed_inputs_are_typed_errors() {
             dxf_bytes("0\nLWPOLYLINE\n90\n3\n10\n0\n20\n0\n10\n1\n20\n1\n"),
         ),
         (
-            "nonzero bulge",
-            dxf_bytes("0\nLWPOLYLINE\n90\n2\n10\n0\n20\n0\n42\n0.5\n10\n1\n20\n1\n"),
+            "bulge before any vertex",
+            dxf_bytes("0\nLWPOLYLINE\n90\n2\n42\n0.5\n10\n0\n20\n0\n10\n1\n20\n1\n"),
+        ),
+        (
+            "ellipse zero major axis",
+            dxf_bytes("0\nELLIPSE\n10\n0\n20\n0\n11\n0\n21\n0\n40\n0.5\n"),
+        ),
+        (
+            "ellipse ratio out of range",
+            dxf_bytes("0\nELLIPSE\n10\n0\n20\n0\n11\n10\n21\n0\n40\n1.5\n"),
+        ),
+        (
+            "ellipse ratio zero",
+            dxf_bytes("0\nELLIPSE\n10\n0\n20\n0\n11\n10\n21\n0\n40\n0\n"),
+        ),
+        (
+            "spline degree too high for control points",
+            dxf_bytes(
+                "0\nSPLINE\n71\n3\n72\n4\n73\n2\n40\n0\n40\n0\n40\n1\n40\n1\n10\n0\n20\n0\n10\n1\n20\n1\n",
+            ),
+        ),
+        (
+            "spline knot count mismatch",
+            dxf_bytes(
+                "0\nSPLINE\n71\n1\n72\n5\n73\n2\n40\n0\n40\n0\n40\n1\n40\n1\n10\n0\n20\n0\n10\n1\n20\n1\n",
+            ),
         ),
         (
             "polyline too short",
@@ -494,6 +519,572 @@ fn malformed_inputs_are_typed_errors() {
         assert!(matches!(err, SenseError::Dxf(_)), "case {name}: {err:?}");
         assert_eq!(err.exit_code(), 1, "case {name}");
     }
+}
+
+#[test]
+fn lwpolyline_bulges_convert_to_signed_mdeg() {
+    let body = "\
+0
+LWPOLYLINE
+8
+CURVES
+90
+4
+70
+0
+10
+0
+20
+0
+42
+1
+10
+10
+20
+0
+10
+10
+20
+10
+42
+-1
+10
+20
+20
+10
+";
+    let d = parse(body);
+    assert_eq!(d.entities.len(), 1);
+    let pl = &d.entities[0];
+    assert_eq!(pl.kind, EntityKind::Polyline);
+    assert_eq!(pl.layer, "CURVES");
+    assert_eq!(pl.closed, Some(false));
+    assert_eq!(
+        pl.points_um,
+        Some(vec![[0, 0], [10_000, 0], [10_000, 10_000], [20_000, 10_000]])
+    );
+    assert_eq!(pl.bulges_mdeg, Some(vec![180_000, 0, -180_000, 0]));
+    assert_eq!(pl.residual_um, 0.0);
+    assert_eq!(pl.confidence, 1.0);
+
+    let v: Value = serde_json::from_str(&d.to_json().unwrap()).unwrap();
+    let ent = &v["entities"][0];
+    assert_eq!(ent["kind"], json!("polyline"));
+    assert_eq!(ent["bulges_mdeg"], json!([180_000, 0, -180_000, 0]));
+    assert_eq!(ent["points_um"], json!([[0, 0], [10_000, 0], [10_000, 10_000], [20_000, 10_000]]));
+    assert!(ent.get("center_um").is_none());
+}
+
+#[test]
+fn lwpolyline_bulge_rounding_closed_vertex_and_omission() {
+    // 0.5 -> 4*atan(0.5) = 106.2602° -> 106260 mdeg; missing bulges are 0; closed with a
+    // repeated closing vertex drops that vertex and its bulge; closing segment uses v3's 1.
+    let closed = parse(
+        "\
+0
+LWPOLYLINE
+90
+5
+70
+1
+10
+0
+20
+0
+42
+0.5
+10
+10
+20
+0
+10
+10
+20
+10
+10
+0
+20
+10
+42
+1
+10
+0
+20
+0
+",
+    );
+    let pl = &closed.entities[0];
+    assert_eq!(pl.closed, Some(true));
+    assert_eq!(
+        pl.points_um,
+        Some(vec![[0, 0], [10_000, 0], [10_000, 10_000], [0, 10_000]])
+    );
+    assert_eq!(pl.bulges_mdeg, Some(vec![106_260, 0, 0, 180_000]));
+
+    // All-straight polyline with explicit 42 0s omits the key.
+    let straight = parse(
+        "0\nLWPOLYLINE\n90\n2\n70\n0\n10\n0\n20\n0\n42\n0\n10\n10\n20\n0\n42\n0\n",
+    );
+    assert_eq!(straight.entities[0].bulges_mdeg, None);
+    let v: Value = serde_json::from_str(&straight.to_json().unwrap()).unwrap();
+    assert!(v["entities"][0].get("bulges_mdeg").is_none(), "{}", v["entities"][0]);
+
+    let late_bulge = parse(
+        "0\nLWPOLYLINE\n90\n2\n70\n0\n10\n0\n20\n0\n10\n10\n20\n0\n42\n2\n",
+    );
+    assert_eq!(late_bulge.entities[0].bulges_mdeg, Some(vec![0, 253_740]));
+}
+
+#[test]
+fn bulge_conversion_unit_edges() {
+    use scarpa_sense::dxf::bulge_to_mdeg;
+    assert_eq!(bulge_to_mdeg(0.0), 0);
+    assert_eq!(bulge_to_mdeg(1.0), 180_000);
+    assert_eq!(bulge_to_mdeg(-1.0), -180_000);
+    assert_eq!(bulge_to_mdeg(0.5), 106_260);
+    assert_eq!(bulge_to_mdeg(-0.5), -106_260);
+    assert_eq!(bulge_to_mdeg(2.0), 253_740);
+    assert_eq!(bulge_to_mdeg(1e300), 359_999);
+    assert_eq!(bulge_to_mdeg(-1e300), -359_999);
+    for b in [-100.0, -1.5, -0.25, 0.25, 1.5, 100.0] {
+        assert!(bulge_to_mdeg(b).abs() < 360_000, "bulge {b}");
+    }
+}
+
+#[test]
+fn ellipse_full_and_arc_with_rotation() {
+    // Major-axis endpoint vector (30, 40) mm -> radius 50 mm, rotation 53.130102°.
+    let full = parse("0\nELLIPSE\n8\nCURVES\n10\n50\n20\n50\n11\n30\n21\n40\n40\n0.5\n");
+    assert_eq!(full.entities.len(), 1);
+    let e = &full.entities[0];
+    assert_eq!(e.kind, EntityKind::Ellipse);
+    assert_eq!(e.layer, "CURVES");
+    assert_eq!(e.center_um, Some([50_000, 50_000]));
+    assert_eq!(e.major_radius_um, Some(50_000));
+    assert_eq!(e.minor_radius_um, Some(25_000));
+    assert_eq!(e.rotation_mdeg, Some(53_130));
+    assert_eq!(e.start_mdeg, Some(0));
+    assert_eq!(e.sweep_mdeg, Some(360_000));
+    assert_eq!(e.residual_um, 0.0);
+    assert_eq!(e.confidence, 1.0);
+
+    let v: Value = serde_json::from_str(&full.to_json().unwrap()).unwrap();
+    let je = &v["entities"][0];
+    assert_eq!(je["kind"], json!("ellipse"));
+    assert_eq!(je["center_um"], json!([50_000, 50_000]));
+    assert_eq!(je["major_radius_um"], json!(50_000));
+    assert_eq!(je["minor_radius_um"], json!(25_000));
+    assert_eq!(je["rotation_mdeg"], json!(53_130));
+    assert_eq!(je["start_mdeg"], json!(0));
+    assert_eq!(je["sweep_mdeg"], json!(360_000));
+    assert!(je.get("radius_um").is_none());
+    assert!(je.get("closed").is_none());
+
+    // Explicit 0..2π is a full ellipse.
+    let explicit_full = parse(
+        "0\nELLIPSE\n10\n0\n20\n0\n11\n10\n21\n0\n40\n1\n41\n0\n42\n6.283185307179586\n",
+    );
+    assert_eq!(explicit_full.entities[0].sweep_mdeg, Some(360_000));
+    assert_eq!(explicit_full.entities[0].start_mdeg, Some(0));
+    assert_eq!(explicit_full.entities[0].minor_radius_um, Some(10_000));
+
+    // Rotated elliptical arc: major axis along +Y (90°), start 0, end π/2 -> sweep 90°.
+    let arc = parse(
+        "0\nELLIPSE\n10\n0\n20\n0\n11\n0\n21\n20\n40\n0.25\n41\n0\n42\n1.5707963267948966\n",
+    );
+    let a = &arc.entities[0];
+    assert_eq!(a.kind, EntityKind::Ellipse);
+    assert_eq!(a.major_radius_um, Some(20_000));
+    assert_eq!(a.minor_radius_um, Some(5_000));
+    assert_eq!(a.rotation_mdeg, Some(90_000));
+    assert_eq!(a.start_mdeg, Some(0));
+    assert_eq!(a.sweep_mdeg, Some(90_000));
+
+    // End parameter before start wraps CCW by +2π: 3π/2 -> π/2 is a 180° sweep from 270°.
+    let wrap = parse(
+        "0\nELLIPSE\n10\n0\n20\n0\n11\n10\n21\n0\n40\n0.5\n41\n4.71238898038469\n42\n1.5707963267948966\n",
+    );
+    assert_eq!(wrap.entities[0].start_mdeg, Some(270_000));
+    assert_eq!(wrap.entities[0].sweep_mdeg, Some(180_000));
+
+    // Units scaling applies to centre, radii and major-axis vector.
+    let cm = parse_dxf(
+        &dxf_bytes("0\nELLIPSE\n10\n1\n20\n2\n11\n3\n21\n4\n40\n0.5\n"),
+        "cm.dxf",
+        &DxfOptions { units: DxfUnits::Cm, paper_um: None },
+    )
+    .unwrap();
+    assert_eq!(cm.entities[0].center_um, Some([10_000, 20_000]));
+    assert_eq!(cm.entities[0].major_radius_um, Some(50_000));
+    assert_eq!(cm.entities[0].minor_radius_um, Some(25_000));
+    assert_eq!(cm.entities[0].rotation_mdeg, Some(53_130));
+}
+
+#[test]
+fn ellipse_sweep_edges() {
+    use scarpa_sense::dxf::ellipse_sweep_mdeg;
+    use std::f64::consts::{FRAC_PI_2, PI, TAU};
+    assert_eq!(ellipse_sweep_mdeg(0.0, TAU), (0, 360_000));
+    assert_eq!(ellipse_sweep_mdeg(0.0, 0.0), (0, 360_000));
+    assert_eq!(ellipse_sweep_mdeg(FRAC_PI_2, FRAC_PI_2), (90_000, 360_000));
+    assert_eq!(ellipse_sweep_mdeg(0.0, PI), (0, 180_000));
+    assert_eq!(ellipse_sweep_mdeg(3.0 * FRAC_PI_2, FRAC_PI_2), (270_000, 180_000));
+    assert_eq!(ellipse_sweep_mdeg(-FRAC_PI_2, 0.0), (270_000, 90_000));
+}
+
+const UNIFORM_CUBIC_SPLINE: &str = "\
+0
+SPLINE
+8
+CURVES
+70
+0
+71
+3
+72
+8
+73
+4
+40
+0
+40
+0
+40
+0
+40
+0
+40
+1
+40
+1
+40
+1
+40
+1
+10
+0
+20
+0
+10
+10
+20
+10
+10
+20
+20
+0
+10
+30
+20
+10
+";
+
+const UNIFORM_CLOSED_SPLINE: &str = "\
+0
+SPLINE
+8
+CURVES
+70
+1
+71
+3
+72
+8
+73
+4
+40
+0
+40
+0
+40
+0
+40
+0
+40
+1
+40
+1
+40
+1
+40
+1
+10
+0
+20
+0
+10
+10
+20
+0
+10
+10
+20
+10
+10
+0
+20
+10
+";
+
+#[test]
+fn spline_uniform_clamped_open_and_closed() {
+    let (open, report) =
+        parse_dxf_with_report(&dxf_bytes(UNIFORM_CUBIC_SPLINE), "spline.dxf", &DxfOptions::default())
+            .unwrap();
+    assert_eq!(open.entities.len(), 1);
+    let s = &open.entities[0];
+    assert_eq!(s.kind, EntityKind::Spline);
+    assert_eq!(s.layer, "CURVES");
+    assert_eq!(
+        s.control_points_um,
+        Some(vec![[0, 0], [10_000, 10_000], [20_000, 0], [30_000, 10_000]])
+    );
+    assert_eq!(s.degree, Some(3));
+    assert_eq!(s.closed, Some(false));
+    assert_eq!(s.residual_um, 0.0);
+    assert_eq!(s.confidence, 1.0);
+    assert!(report.skipped.is_empty());
+    assert!(report.approximated.is_empty());
+    assert_eq!(report.skipped_splines, 0);
+    assert!(report.warnings().is_empty());
+
+    let v: Value = serde_json::from_str(&open.to_json().unwrap()).unwrap();
+    let js = &v["entities"][0];
+    assert_eq!(js["kind"], json!("spline"));
+    assert_eq!(
+        js["control_points_um"],
+        json!([[0, 0], [10_000, 10_000], [20_000, 0], [30_000, 10_000]])
+    );
+    assert_eq!(js["degree"], json!(3));
+    assert_eq!(js["closed"], json!(false));
+    assert!(js.get("points_um").is_none());
+
+    let (closed, creport) = parse_dxf_with_report(
+        &dxf_bytes(UNIFORM_CLOSED_SPLINE),
+        "closed.dxf",
+        &DxfOptions::default(),
+    )
+    .unwrap();
+    let c = &closed.entities[0];
+    assert_eq!(c.kind, EntityKind::Spline);
+    assert_eq!(c.closed, Some(true));
+    assert_eq!(c.degree, Some(3));
+    assert_eq!(
+        c.control_points_um,
+        Some(vec![[0, 0], [10_000, 0], [10_000, 10_000], [0, 10_000]])
+    );
+    assert!(creport.warnings().is_empty());
+}
+
+#[test]
+fn spline_non_uniform_flattens_to_polyline_with_warning() {
+    // 5 control points, cubic, interior knot 0.3 instead of 0.5 (non-uniform).
+    let body = "\
+0
+SPLINE
+8
+CURVES
+70
+0
+71
+3
+72
+9
+73
+5
+40
+0
+40
+0
+40
+0
+40
+0
+40
+0.3
+40
+1
+40
+1
+40
+1
+40
+1
+10
+0
+20
+0
+10
+10
+20
+10
+10
+20
+20
+0
+10
+30
+20
+10
+10
+40
+20
+0
+";
+    let (d, report) =
+        parse_dxf_with_report(&dxf_bytes(body), "nonuniform.dxf", &DxfOptions::default()).unwrap();
+    assert_eq!(d.entities.len(), 1);
+    let e = &d.entities[0];
+    assert_eq!(e.kind, EntityKind::Polyline);
+    assert_eq!(e.layer, "CURVES");
+    assert_eq!(e.closed, Some(false));
+    assert_eq!(e.bulges_mdeg, None);
+    assert_eq!(e.residual_um, 0.0);
+    assert_eq!(e.confidence, 1.0);
+    let pts = e.points_um.as_ref().unwrap();
+    assert!(pts.len() > 10, "flattened polyline should be densely sampled, got {}", pts.len());
+    assert_eq!(pts.first(), Some(&[0, 0]));
+    assert_eq!(pts.last(), Some(&[40_000, 0]));
+    assert!(pts.windows(2).all(|w| w[0] != w[1]), "no consecutive duplicates");
+
+    assert!(report.skipped.is_empty());
+    assert_eq!(report.approximated.get("non-uniform knots"), Some(&1));
+    assert_eq!(report.total_approximated(), 1);
+    assert_eq!(report.skipped_splines, 0);
+    assert_eq!(
+        report.approximated_warnings(),
+        vec!["scarpa-sense: approximated SPLINE (non-uniform knots) as polyline".to_string()]
+    );
+    assert_eq!(
+        report.warnings(),
+        vec!["scarpa-sense: approximated SPLINE (non-uniform knots) as polyline".to_string()]
+    );
+
+    let json1 = d.to_json().unwrap();
+    let (d2, report2) =
+        parse_dxf_with_report(&dxf_bytes(body), "nonuniform.dxf", &DxfOptions::default()).unwrap();
+    assert_eq!(d2.to_json().unwrap(), json1);
+    assert_eq!(report2, report);
+}
+
+#[test]
+fn spline_rational_weights_flatten_to_polyline() {
+    // Uniform clamped quadratic (degree 2, 4 control points) with non-unit weights.
+    let body = "\
+0
+SPLINE
+70
+4
+71
+2
+72
+7
+73
+4
+40
+0
+40
+0
+40
+0
+40
+1
+40
+2
+40
+2
+40
+2
+41
+1
+41
+4
+41
+4
+41
+1
+10
+0
+20
+0
+10
+10
+20
+10
+10
+20
+20
+0
+10
+30
+20
+10
+";
+    let (d, report) =
+        parse_dxf_with_report(&dxf_bytes(body), "rational.dxf", &DxfOptions::default()).unwrap();
+    let e = &d.entities[0];
+    assert_eq!(e.kind, EntityKind::Polyline);
+    assert_eq!(report.approximated.get("rational weights"), Some(&1));
+    assert_eq!(
+        report.warnings(),
+        vec!["scarpa-sense: approximated SPLINE (rational weights) as polyline".to_string()]
+    );
+    let pts = e.points_um.as_ref().unwrap();
+    assert_eq!(pts.first(), Some(&[0, 0]));
+    assert_eq!(pts.last(), Some(&[30_000, 10_000]));
+}
+
+#[test]
+fn spline_fit_points_only_is_skipped_with_warning() {
+    let body = "\
+0
+SPLINE
+8
+CURVES
+70
+0
+71
+3
+72
+0
+73
+0
+74
+3
+11
+0
+21
+0
+11
+10
+21
+10
+11
+20
+21
+0
+0
+LINE
+10
+0
+20
+0
+11
+10
+21
+0
+";
+    let (d, report) =
+        parse_dxf_with_report(&dxf_bytes(body), "fitonly.dxf", &DxfOptions::default()).unwrap();
+    assert_eq!(d.entities.len(), 1);
+    assert_eq!(d.entities[0].kind, EntityKind::Line);
+    assert!(report.skipped.is_empty());
+    assert!(report.approximated.is_empty());
+    assert_eq!(report.skipped_splines, 1);
+    assert_eq!(
+        report.warnings(),
+        vec!["scarpa-sense: skipped SPLINE (no control points)".to_string()]
+    );
 }
 
 #[test]

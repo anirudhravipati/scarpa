@@ -1,0 +1,3768 @@
+{
+  "entities": [
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "walls",
+      "points_um": [
+        [
+          112000,
+          122000
+        ],
+        [
+          122000,
+          122000
+        ],
+        [
+          122000,
+          161000
+        ],
+        [
+          112000,
+          161000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s1"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "walls",
+      "points_um": [
+        [
+          112000,
+          173000
+        ],
+        [
+          122000,
+          173000
+        ],
+        [
+          122000,
+          212000
+        ],
+        [
+          112000,
+          212000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s2"
+    },
+    {
+      "center_um": [
+        117000,
+        167000
+      ],
+      "confidence": 1.0,
+      "kind": "circle",
+      "layer": "walls",
+      "radius_um": 6000,
+      "residual_um": 0.0,
+      "sensed_id": "s3"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "walls",
+      "points_um": [
+        [
+          252000,
+          122000
+        ],
+        [
+          262000,
+          122000
+        ],
+        [
+          262000,
+          161000
+        ],
+        [
+          252000,
+          161000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s4"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "walls",
+      "points_um": [
+        [
+          252000,
+          173000
+        ],
+        [
+          262000,
+          173000
+        ],
+        [
+          262000,
+          212000
+        ],
+        [
+          252000,
+          212000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s5"
+    },
+    {
+      "center_um": [
+        257000,
+        167000
+      ],
+      "confidence": 1.0,
+      "kind": "circle",
+      "layer": "walls",
+      "radius_um": 6000,
+      "residual_um": 0.0,
+      "sensed_id": "s6"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "walls",
+      "points_um": [
+        [
+          142000,
+          232000
+        ],
+        [
+          181000,
+          232000
+        ],
+        [
+          181000,
+          242000
+        ],
+        [
+          142000,
+          242000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s7"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "walls",
+      "points_um": [
+        [
+          193000,
+          232000
+        ],
+        [
+          232000,
+          232000
+        ],
+        [
+          232000,
+          242000
+        ],
+        [
+          193000,
+          242000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s8"
+    },
+    {
+      "center_um": [
+        187000,
+        237000
+      ],
+      "confidence": 1.0,
+      "kind": "circle",
+      "layer": "walls",
+      "radius_um": 6000,
+      "residual_um": 0.0,
+      "sensed_id": "s9"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "walls",
+      "points_um": [
+        [
+          142000,
+          92000
+        ],
+        [
+          181000,
+          92000
+        ],
+        [
+          181000,
+          102000
+        ],
+        [
+          142000,
+          102000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s10"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "walls",
+      "points_um": [
+        [
+          193000,
+          92000
+        ],
+        [
+          232000,
+          92000
+        ],
+        [
+          232000,
+          102000
+        ],
+        [
+          193000,
+          102000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s11"
+    },
+    {
+      "center_um": [
+        187000,
+        97000
+      ],
+      "confidence": 1.0,
+      "kind": "circle",
+      "layer": "walls",
+      "radius_um": 6000,
+      "residual_um": 0.0,
+      "sensed_id": "s12"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "walls",
+      "points_um": [
+        [
+          106000,
+          212000
+        ],
+        [
+          120000,
+          212000
+        ],
+        [
+          120000,
+          217000
+        ],
+        [
+          106000,
+          217000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s13"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "walls",
+      "points_um": [
+        [
+          130000,
+          212000
+        ],
+        [
+          142000,
+          212000
+        ],
+        [
+          142000,
+          217000
+        ],
+        [
+          130000,
+          217000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s14"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "walls",
+      "points_um": [
+        [
+          106000,
+          243000
+        ],
+        [
+          120000,
+          243000
+        ],
+        [
+          120000,
+          248000
+        ],
+        [
+          106000,
+          248000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s15"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "walls",
+      "points_um": [
+        [
+          130000,
+          243000
+        ],
+        [
+          142000,
+          243000
+        ],
+        [
+          142000,
+          248000
+        ],
+        [
+          130000,
+          248000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s16"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "walls",
+      "points_um": [
+        [
+          106000,
+          217000
+        ],
+        [
+          111000,
+          217000
+        ],
+        [
+          111000,
+          243000
+        ],
+        [
+          106000,
+          243000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s17"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "walls",
+      "points_um": [
+        [
+          137000,
+          217000
+        ],
+        [
+          142000,
+          217000
+        ],
+        [
+          142000,
+          243000
+        ],
+        [
+          137000,
+          243000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s18"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "walls",
+      "points_um": [
+        [
+          232000,
+          212000
+        ],
+        [
+          268000,
+          212000
+        ],
+        [
+          268000,
+          217000
+        ],
+        [
+          232000,
+          217000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s19"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "walls",
+      "points_um": [
+        [
+          232000,
+          243000
+        ],
+        [
+          268000,
+          243000
+        ],
+        [
+          268000,
+          248000
+        ],
+        [
+          232000,
+          248000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s20"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "walls",
+      "points_um": [
+        [
+          232000,
+          217000
+        ],
+        [
+          237000,
+          217000
+        ],
+        [
+          237000,
+          224000
+        ],
+        [
+          232000,
+          224000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s21"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "walls",
+      "points_um": [
+        [
+          232000,
+          234000
+        ],
+        [
+          237000,
+          234000
+        ],
+        [
+          237000,
+          243000
+        ],
+        [
+          232000,
+          243000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s22"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "walls",
+      "points_um": [
+        [
+          263000,
+          217000
+        ],
+        [
+          268000,
+          217000
+        ],
+        [
+          268000,
+          224000
+        ],
+        [
+          263000,
+          224000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s23"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "walls",
+      "points_um": [
+        [
+          263000,
+          234000
+        ],
+        [
+          268000,
+          234000
+        ],
+        [
+          268000,
+          243000
+        ],
+        [
+          263000,
+          243000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s24"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "walls",
+      "points_um": [
+        [
+          106000,
+          86000
+        ],
+        [
+          142000,
+          86000
+        ],
+        [
+          142000,
+          91000
+        ],
+        [
+          106000,
+          91000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s25"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "walls",
+      "points_um": [
+        [
+          106000,
+          117000
+        ],
+        [
+          120000,
+          117000
+        ],
+        [
+          120000,
+          122000
+        ],
+        [
+          106000,
+          122000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s26"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "walls",
+      "points_um": [
+        [
+          130000,
+          117000
+        ],
+        [
+          142000,
+          117000
+        ],
+        [
+          142000,
+          122000
+        ],
+        [
+          130000,
+          122000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s27"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "walls",
+      "points_um": [
+        [
+          106000,
+          91000
+        ],
+        [
+          111000,
+          91000
+        ],
+        [
+          111000,
+          100000
+        ],
+        [
+          106000,
+          100000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s28"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "walls",
+      "points_um": [
+        [
+          106000,
+          110000
+        ],
+        [
+          111000,
+          110000
+        ],
+        [
+          111000,
+          117000
+        ],
+        [
+          106000,
+          117000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s29"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "walls",
+      "points_um": [
+        [
+          137000,
+          91000
+        ],
+        [
+          142000,
+          91000
+        ],
+        [
+          142000,
+          117000
+        ],
+        [
+          137000,
+          117000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s30"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "walls",
+      "points_um": [
+        [
+          232000,
+          86000
+        ],
+        [
+          244000,
+          86000
+        ],
+        [
+          244000,
+          91000
+        ],
+        [
+          232000,
+          91000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s31"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "walls",
+      "points_um": [
+        [
+          254000,
+          86000
+        ],
+        [
+          268000,
+          86000
+        ],
+        [
+          268000,
+          91000
+        ],
+        [
+          254000,
+          91000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s32"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "walls",
+      "points_um": [
+        [
+          232000,
+          117000
+        ],
+        [
+          268000,
+          117000
+        ],
+        [
+          268000,
+          122000
+        ],
+        [
+          232000,
+          122000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s33"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "walls",
+      "points_um": [
+        [
+          232000,
+          91000
+        ],
+        [
+          237000,
+          91000
+        ],
+        [
+          237000,
+          100000
+        ],
+        [
+          232000,
+          100000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s34"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "walls",
+      "points_um": [
+        [
+          232000,
+          110000
+        ],
+        [
+          237000,
+          110000
+        ],
+        [
+          237000,
+          117000
+        ],
+        [
+          232000,
+          117000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s35"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "walls",
+      "points_um": [
+        [
+          263000,
+          91000
+        ],
+        [
+          268000,
+          91000
+        ],
+        [
+          268000,
+          117000
+        ],
+        [
+          263000,
+          117000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s36"
+    },
+    {
+      "center_um": [
+        159000,
+        139000
+      ],
+      "confidence": 1.0,
+      "kind": "circle",
+      "layer": "walls",
+      "radius_um": 2600,
+      "residual_um": 0.0,
+      "sensed_id": "s37"
+    },
+    {
+      "center_um": [
+        215000,
+        139000
+      ],
+      "confidence": 1.0,
+      "kind": "circle",
+      "layer": "walls",
+      "radius_um": 2600,
+      "residual_um": 0.0,
+      "sensed_id": "s38"
+    },
+    {
+      "center_um": [
+        159000,
+        195000
+      ],
+      "confidence": 1.0,
+      "kind": "circle",
+      "layer": "walls",
+      "radius_um": 2600,
+      "residual_um": 0.0,
+      "sensed_id": "s39"
+    },
+    {
+      "center_um": [
+        215000,
+        195000
+      ],
+      "confidence": 1.0,
+      "kind": "circle",
+      "layer": "walls",
+      "radius_um": 2600,
+      "residual_um": 0.0,
+      "sensed_id": "s40"
+    },
+    {
+      "center_um": [
+        187000,
+        167000
+      ],
+      "confidence": 1.0,
+      "kind": "circle",
+      "layer": "partitions",
+      "radius_um": 26000,
+      "residual_um": 0.0,
+      "sensed_id": "s41"
+    },
+    {
+      "center_um": [
+        187000,
+        167000
+      ],
+      "confidence": 1.0,
+      "kind": "circle",
+      "layer": "partitions",
+      "radius_um": 22000,
+      "residual_um": 0.0,
+      "sensed_id": "s42"
+    },
+    {
+      "a_um": [
+        208250,
+        172694
+      ],
+      "b_um": [
+        212114,
+        173729
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "partitions",
+      "residual_um": 0.0,
+      "sensed_id": "s43"
+    },
+    {
+      "a_um": [
+        202556,
+        182556
+      ],
+      "b_um": [
+        205385,
+        185385
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "partitions",
+      "residual_um": 0.0,
+      "sensed_id": "s44"
+    },
+    {
+      "a_um": [
+        192694,
+        188250
+      ],
+      "b_um": [
+        193729,
+        192114
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "partitions",
+      "residual_um": 0.0,
+      "sensed_id": "s45"
+    },
+    {
+      "a_um": [
+        181306,
+        188250
+      ],
+      "b_um": [
+        180271,
+        192114
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "partitions",
+      "residual_um": 0.0,
+      "sensed_id": "s46"
+    },
+    {
+      "a_um": [
+        171444,
+        182556
+      ],
+      "b_um": [
+        168615,
+        185385
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "partitions",
+      "residual_um": 0.0,
+      "sensed_id": "s47"
+    },
+    {
+      "a_um": [
+        165750,
+        172694
+      ],
+      "b_um": [
+        161886,
+        173729
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "partitions",
+      "residual_um": 0.0,
+      "sensed_id": "s48"
+    },
+    {
+      "a_um": [
+        165750,
+        161306
+      ],
+      "b_um": [
+        161886,
+        160271
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "partitions",
+      "residual_um": 0.0,
+      "sensed_id": "s49"
+    },
+    {
+      "a_um": [
+        171444,
+        151444
+      ],
+      "b_um": [
+        168615,
+        148615
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "partitions",
+      "residual_um": 0.0,
+      "sensed_id": "s50"
+    },
+    {
+      "a_um": [
+        181306,
+        145750
+      ],
+      "b_um": [
+        180271,
+        141886
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "partitions",
+      "residual_um": 0.0,
+      "sensed_id": "s51"
+    },
+    {
+      "a_um": [
+        192694,
+        145750
+      ],
+      "b_um": [
+        193729,
+        141886
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "partitions",
+      "residual_um": 0.0,
+      "sensed_id": "s52"
+    },
+    {
+      "a_um": [
+        202556,
+        151444
+      ],
+      "b_um": [
+        205385,
+        148615
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "partitions",
+      "residual_um": 0.0,
+      "sensed_id": "s53"
+    },
+    {
+      "a_um": [
+        208250,
+        161306
+      ],
+      "b_um": [
+        212114,
+        160271
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "partitions",
+      "residual_um": 0.0,
+      "sensed_id": "s54"
+    },
+    {
+      "a_um": [
+        120000,
+        214500
+      ],
+      "b_um": [
+        120000,
+        224500
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "openings",
+      "residual_um": 0.0,
+      "sensed_id": "s55"
+    },
+    {
+      "center_um": [
+        120000,
+        214500
+      ],
+      "confidence": 1.0,
+      "kind": "arc",
+      "layer": "openings",
+      "radius_um": 10000,
+      "residual_um": 0.0,
+      "sensed_id": "s56",
+      "start_mdeg": 0,
+      "sweep_mdeg": 90000
+    },
+    {
+      "a_um": [
+        234500,
+        224000
+      ],
+      "b_um": [
+        244500,
+        224000
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "openings",
+      "residual_um": 0.0,
+      "sensed_id": "s57"
+    },
+    {
+      "center_um": [
+        234500,
+        224000
+      ],
+      "confidence": 1.0,
+      "kind": "arc",
+      "layer": "openings",
+      "radius_um": 10000,
+      "residual_um": 0.0,
+      "sensed_id": "s58",
+      "start_mdeg": 0,
+      "sweep_mdeg": 90000
+    },
+    {
+      "a_um": [
+        120000,
+        119500
+      ],
+      "b_um": [
+        120000,
+        109500
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "openings",
+      "residual_um": 0.0,
+      "sensed_id": "s59"
+    },
+    {
+      "center_um": [
+        120000,
+        119500
+      ],
+      "confidence": 1.0,
+      "kind": "arc",
+      "layer": "openings",
+      "radius_um": 10000,
+      "residual_um": 0.0,
+      "sensed_id": "s60",
+      "start_mdeg": -90000,
+      "sweep_mdeg": 90000
+    },
+    {
+      "a_um": [
+        234500,
+        100000
+      ],
+      "b_um": [
+        244500,
+        100000
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "openings",
+      "residual_um": 0.0,
+      "sensed_id": "s61"
+    },
+    {
+      "center_um": [
+        234500,
+        100000
+      ],
+      "confidence": 1.0,
+      "kind": "arc",
+      "layer": "openings",
+      "radius_um": 10000,
+      "residual_um": 0.0,
+      "sensed_id": "s62",
+      "start_mdeg": 0,
+      "sweep_mdeg": 90000
+    },
+    {
+      "a_um": [
+        120000,
+        244400
+      ],
+      "b_um": [
+        130000,
+        244400
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "openings",
+      "residual_um": 0.0,
+      "sensed_id": "s63"
+    },
+    {
+      "a_um": [
+        120000,
+        246600
+      ],
+      "b_um": [
+        130000,
+        246600
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "openings",
+      "residual_um": 0.0,
+      "sensed_id": "s64"
+    },
+    {
+      "a_um": [
+        264400,
+        224000
+      ],
+      "b_um": [
+        264400,
+        234000
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "openings",
+      "residual_um": 0.0,
+      "sensed_id": "s65"
+    },
+    {
+      "a_um": [
+        266600,
+        224000
+      ],
+      "b_um": [
+        266600,
+        234000
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "openings",
+      "residual_um": 0.0,
+      "sensed_id": "s66"
+    },
+    {
+      "a_um": [
+        107400,
+        100000
+      ],
+      "b_um": [
+        107400,
+        110000
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "openings",
+      "residual_um": 0.0,
+      "sensed_id": "s67"
+    },
+    {
+      "a_um": [
+        109600,
+        100000
+      ],
+      "b_um": [
+        109600,
+        110000
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "openings",
+      "residual_um": 0.0,
+      "sensed_id": "s68"
+    },
+    {
+      "a_um": [
+        244000,
+        87400
+      ],
+      "b_um": [
+        254000,
+        87400
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "openings",
+      "residual_um": 0.0,
+      "sensed_id": "s69"
+    },
+    {
+      "a_um": [
+        244000,
+        89600
+      ],
+      "b_um": [
+        254000,
+        89600
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "openings",
+      "residual_um": 0.0,
+      "sensed_id": "s70"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "water",
+      "points_um": [
+        [
+          274000,
+          138000
+        ],
+        [
+          296000,
+          138000
+        ],
+        [
+          296000,
+          196000
+        ],
+        [
+          274000,
+          196000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s71"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "water",
+      "points_um": [
+        [
+          277000,
+          141000
+        ],
+        [
+          293000,
+          141000
+        ],
+        [
+          293000,
+          193000
+        ],
+        [
+          277000,
+          193000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s72"
+    },
+    {
+      "a_um": [
+        280000,
+        145500
+      ],
+      "b_um": [
+        290000,
+        145500
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "water",
+      "residual_um": 0.0,
+      "sensed_id": "s73"
+    },
+    {
+      "a_um": [
+        280000,
+        150500
+      ],
+      "b_um": [
+        290000,
+        150500
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "water",
+      "residual_um": 0.0,
+      "sensed_id": "s74"
+    },
+    {
+      "a_um": [
+        280000,
+        178000
+      ],
+      "b_um": [
+        290000,
+        178000
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "water",
+      "residual_um": 0.0,
+      "sensed_id": "s75"
+    },
+    {
+      "a_um": [
+        280000,
+        183000
+      ],
+      "b_um": [
+        290000,
+        183000
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "water",
+      "residual_um": 0.0,
+      "sensed_id": "s76"
+    },
+    {
+      "a_um": [
+        280000,
+        188500
+      ],
+      "b_um": [
+        290000,
+        188500
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "water",
+      "residual_um": 0.0,
+      "sensed_id": "s77"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "furniture",
+      "points_um": [
+        [
+          150000,
+          226000
+        ],
+        [
+          176000,
+          226000
+        ],
+        [
+          176000,
+          232000
+        ],
+        [
+          150000,
+          232000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s78"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "furniture",
+      "points_um": [
+        [
+          150000,
+          102000
+        ],
+        [
+          176000,
+          102000
+        ],
+        [
+          176000,
+          108000
+        ],
+        [
+          150000,
+          108000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s79"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "furniture",
+      "points_um": [
+        [
+          198000,
+          226000
+        ],
+        [
+          224000,
+          226000
+        ],
+        [
+          224000,
+          232000
+        ],
+        [
+          198000,
+          232000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s80"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "furniture",
+      "points_um": [
+        [
+          198000,
+          102000
+        ],
+        [
+          224000,
+          102000
+        ],
+        [
+          224000,
+          108000
+        ],
+        [
+          198000,
+          108000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s81"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "furniture",
+      "points_um": [
+        [
+          122500,
+          130000
+        ],
+        [
+          128500,
+          130000
+        ],
+        [
+          128500,
+          152000
+        ],
+        [
+          122500,
+          152000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s82"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "furniture",
+      "points_um": [
+        [
+          245500,
+          130000
+        ],
+        [
+          251500,
+          130000
+        ],
+        [
+          251500,
+          152000
+        ],
+        [
+          245500,
+          152000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s83"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "furniture",
+      "points_um": [
+        [
+          122500,
+          182000
+        ],
+        [
+          128500,
+          182000
+        ],
+        [
+          128500,
+          204000
+        ],
+        [
+          122500,
+          204000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s84"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "furniture",
+      "points_um": [
+        [
+          245500,
+          182000
+        ],
+        [
+          251500,
+          182000
+        ],
+        [
+          251500,
+          204000
+        ],
+        [
+          245500,
+          204000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s85"
+    },
+    {
+      "a_um": [
+        111500,
+        227000
+      ],
+      "b_um": [
+        136500,
+        227000
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "furniture",
+      "residual_um": 0.0,
+      "sensed_id": "s86"
+    },
+    {
+      "a_um": [
+        111500,
+        228900
+      ],
+      "b_um": [
+        136500,
+        228900
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "furniture",
+      "residual_um": 0.0,
+      "sensed_id": "s87"
+    },
+    {
+      "a_um": [
+        111500,
+        230800
+      ],
+      "b_um": [
+        136500,
+        230800
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "furniture",
+      "residual_um": 0.0,
+      "sensed_id": "s88"
+    },
+    {
+      "a_um": [
+        111500,
+        232700
+      ],
+      "b_um": [
+        136500,
+        232700
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "furniture",
+      "residual_um": 0.0,
+      "sensed_id": "s89"
+    },
+    {
+      "a_um": [
+        111500,
+        234600
+      ],
+      "b_um": [
+        136500,
+        234600
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "furniture",
+      "residual_um": 0.0,
+      "sensed_id": "s90"
+    },
+    {
+      "a_um": [
+        111500,
+        236500
+      ],
+      "b_um": [
+        136500,
+        236500
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "furniture",
+      "residual_um": 0.0,
+      "sensed_id": "s91"
+    },
+    {
+      "a_um": [
+        111500,
+        238400
+      ],
+      "b_um": [
+        136500,
+        238400
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "furniture",
+      "residual_um": 0.0,
+      "sensed_id": "s92"
+    },
+    {
+      "a_um": [
+        111500,
+        240300
+      ],
+      "b_um": [
+        136500,
+        240300
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "furniture",
+      "residual_um": 0.0,
+      "sensed_id": "s93"
+    },
+    {
+      "center_um": [
+        254000,
+        236000
+      ],
+      "confidence": 1.0,
+      "kind": "circle",
+      "layer": "furniture",
+      "radius_um": 4500,
+      "residual_um": 0.0,
+      "sensed_id": "s94"
+    },
+    {
+      "center_um": [
+        254000,
+        236000
+      ],
+      "confidence": 1.0,
+      "kind": "circle",
+      "layer": "furniture",
+      "radius_um": 2000,
+      "residual_um": 0.0,
+      "sensed_id": "s95"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "furniture",
+      "points_um": [
+        [
+          248000,
+          219500
+        ],
+        [
+          258000,
+          219500
+        ],
+        [
+          258000,
+          224000
+        ],
+        [
+          248000,
+          224000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s96"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "furniture",
+      "points_um": [
+        [
+          112000,
+          92500
+        ],
+        [
+          136000,
+          92500
+        ],
+        [
+          136000,
+          97000
+        ],
+        [
+          112000,
+          97000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s97"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "furniture",
+      "points_um": [
+        [
+          246000,
+          106000
+        ],
+        [
+          262000,
+          106000
+        ],
+        [
+          262000,
+          113000
+        ],
+        [
+          246000,
+          113000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s98"
+    },
+    {
+      "center_um": [
+        254000,
+        109500
+      ],
+      "confidence": 1.0,
+      "kind": "circle",
+      "layer": "furniture",
+      "radius_um": 2200,
+      "residual_um": 0.0,
+      "sensed_id": "s99"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "grid",
+      "points_um": [
+        [
+          100000,
+          80000
+        ],
+        [
+          274000,
+          80000
+        ],
+        [
+          274000,
+          254000
+        ],
+        [
+          100000,
+          254000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s100"
+    },
+    {
+      "a_um": [
+        72000,
+        161000
+      ],
+      "b_um": [
+        112000,
+        161000
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "grid",
+      "residual_um": 0.0,
+      "sensed_id": "s101"
+    },
+    {
+      "a_um": [
+        72000,
+        173000
+      ],
+      "b_um": [
+        112000,
+        173000
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "grid",
+      "residual_um": 0.0,
+      "sensed_id": "s102"
+    },
+    {
+      "a_um": [
+        181000,
+        64000
+      ],
+      "b_um": [
+        181000,
+        92000
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "grid",
+      "residual_um": 0.0,
+      "sensed_id": "s103"
+    },
+    {
+      "a_um": [
+        193000,
+        64000
+      ],
+      "b_um": [
+        193000,
+        92000
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "grid",
+      "residual_um": 0.0,
+      "sensed_id": "s104"
+    },
+    {
+      "a_um": [
+        262000,
+        161000
+      ],
+      "b_um": [
+        274000,
+        161000
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "grid",
+      "residual_um": 0.0,
+      "sensed_id": "s105"
+    },
+    {
+      "a_um": [
+        262000,
+        173000
+      ],
+      "b_um": [
+        274000,
+        173000
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "grid",
+      "residual_um": 0.0,
+      "sensed_id": "s106"
+    },
+    {
+      "a_um": [
+        117000,
+        259000
+      ],
+      "b_um": [
+        117000,
+        263200
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "grid",
+      "residual_um": 0.0,
+      "sensed_id": "s107"
+    },
+    {
+      "center_um": [
+        117000,
+        267000
+      ],
+      "confidence": 1.0,
+      "kind": "circle",
+      "layer": "grid",
+      "radius_um": 3800,
+      "residual_um": 0.0,
+      "sensed_id": "s108"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2700,
+      "kind": "text",
+      "layer": "grid",
+      "position_um": [
+        116264,
+        266055
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s109",
+      "text": "A"
+    },
+    {
+      "a_um": [
+        187000,
+        259000
+      ],
+      "b_um": [
+        187000,
+        263200
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "grid",
+      "residual_um": 0.0,
+      "sensed_id": "s110"
+    },
+    {
+      "center_um": [
+        187000,
+        267000
+      ],
+      "confidence": 1.0,
+      "kind": "circle",
+      "layer": "grid",
+      "radius_um": 3800,
+      "residual_um": 0.0,
+      "sensed_id": "s111"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2700,
+      "kind": "text",
+      "layer": "grid",
+      "position_um": [
+        186264,
+        266055
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s112",
+      "text": "B"
+    },
+    {
+      "a_um": [
+        257000,
+        259000
+      ],
+      "b_um": [
+        257000,
+        263200
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "grid",
+      "residual_um": 0.0,
+      "sensed_id": "s113"
+    },
+    {
+      "center_um": [
+        257000,
+        267000
+      ],
+      "confidence": 1.0,
+      "kind": "circle",
+      "layer": "grid",
+      "radius_um": 3800,
+      "residual_um": 0.0,
+      "sensed_id": "s114"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2700,
+      "kind": "text",
+      "layer": "grid",
+      "position_um": [
+        256264,
+        266055
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s115",
+      "text": "C"
+    },
+    {
+      "a_um": [
+        300000,
+        97000
+      ],
+      "b_um": [
+        312400,
+        97000
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "grid",
+      "residual_um": 0.0,
+      "sensed_id": "s116"
+    },
+    {
+      "center_um": [
+        316200,
+        97000
+      ],
+      "confidence": 1.0,
+      "kind": "circle",
+      "layer": "grid",
+      "radius_um": 3800,
+      "residual_um": 0.0,
+      "sensed_id": "s117"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2700,
+      "kind": "text",
+      "layer": "grid",
+      "position_um": [
+        315464,
+        96055
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s118",
+      "text": "1"
+    },
+    {
+      "a_um": [
+        300000,
+        167000
+      ],
+      "b_um": [
+        312400,
+        167000
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "grid",
+      "residual_um": 0.0,
+      "sensed_id": "s119"
+    },
+    {
+      "center_um": [
+        316200,
+        167000
+      ],
+      "confidence": 1.0,
+      "kind": "circle",
+      "layer": "grid",
+      "radius_um": 3800,
+      "residual_um": 0.0,
+      "sensed_id": "s120"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2700,
+      "kind": "text",
+      "layer": "grid",
+      "position_um": [
+        315464,
+        166055
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s121",
+      "text": "2"
+    },
+    {
+      "a_um": [
+        300000,
+        237000
+      ],
+      "b_um": [
+        312400,
+        237000
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "grid",
+      "residual_um": 0.0,
+      "sensed_id": "s122"
+    },
+    {
+      "center_um": [
+        316200,
+        237000
+      ],
+      "confidence": 1.0,
+      "kind": "circle",
+      "layer": "grid",
+      "radius_um": 3800,
+      "residual_um": 0.0,
+      "sensed_id": "s123"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2700,
+      "kind": "text",
+      "layer": "grid",
+      "position_um": [
+        315464,
+        236055
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s124",
+      "text": "3"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 3200,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        173048,
+        133380
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s125",
+      "text": "CENTRAL ROOM BAY"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2300,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        179479,
+        127395
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s126",
+      "text": "SERVED SPACE"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2100,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        100000,
+        257200
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s127",
+      "text": "PLINTH EDGE"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2300,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        114599,
+        250795
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s128",
+      "text": "SERVANT · STAIR"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2300,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        242479,
+        250795
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s129",
+      "text": "SERVANT · WC"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2300,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        115226,
+        82495
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s130",
+      "text": "SERVANT · COAT"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2300,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        241852,
+        82495
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s131",
+      "text": "SERVANT · TEA"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2300,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        121493,
+        105195
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s132",
+      "text": "COAT"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2300,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        246620,
+        99795
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s133",
+      "text": "TEA"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2300,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        240747,
+        236195
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s134",
+      "text": "WC"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2400,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        70000,
+        178000
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s135",
+      "text": "ENTRY AXIS · WEST"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2200,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        196000,
+        67200
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s136",
+      "text": "SOUTH AXIS"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2200,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        287000,
+        153500
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 90000,
+      "sensed_id": "s137",
+      "text": "REFLECTING POOL"
+    },
+    {
+      "a_um": [
+        74000,
+        167000
+      ],
+      "b_um": [
+        108000,
+        167000
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "notes",
+      "residual_um": 0.0,
+      "sensed_id": "s138"
+    },
+    {
+      "a_um": [
+        108000,
+        167000
+      ],
+      "b_um": [
+        105625,
+        168058
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "notes",
+      "residual_um": 0.0,
+      "sensed_id": "s139"
+    },
+    {
+      "a_um": [
+        108000,
+        167000
+      ],
+      "b_um": [
+        105625,
+        165942
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "notes",
+      "residual_um": 0.0,
+      "sensed_id": "s140"
+    },
+    {
+      "a_um": [
+        187000,
+        65000
+      ],
+      "b_um": [
+        187000,
+        88000
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "notes",
+      "residual_um": 0.0,
+      "sensed_id": "s141"
+    },
+    {
+      "a_um": [
+        187000,
+        88000
+      ],
+      "b_um": [
+        185942,
+        85625
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "notes",
+      "residual_um": 0.0,
+      "sensed_id": "s142"
+    },
+    {
+      "a_um": [
+        187000,
+        88000
+      ],
+      "b_um": [
+        188058,
+        85625
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "notes",
+      "residual_um": 0.0,
+      "sensed_id": "s143"
+    },
+    {
+      "a_um": [
+        30000,
+        240000
+      ],
+      "b_um": [
+        30000,
+        256000
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "notes",
+      "residual_um": 0.0,
+      "sensed_id": "s144"
+    },
+    {
+      "a_um": [
+        30000,
+        256000
+      ],
+      "b_um": [
+        28942,
+        253625
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "notes",
+      "residual_um": 0.0,
+      "sensed_id": "s145"
+    },
+    {
+      "a_um": [
+        30000,
+        256000
+      ],
+      "b_um": [
+        31058,
+        253625
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "notes",
+      "residual_um": 0.0,
+      "sensed_id": "s146"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 3000,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        29183,
+        259950
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s147",
+      "text": "N"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "notes",
+      "points_um": [
+        [
+          8000,
+          24500
+        ],
+        [
+          412000,
+          24500
+        ],
+        [
+          412000,
+          290000
+        ],
+        [
+          8000,
+          290000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s148"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 4300,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        14000,
+        281200
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s149",
+      "text": "Nominal study in the manner of Louis Kahn — original authored geometry, not a survey, not the architect's drawing"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2500,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        14000,
+        276200
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s150",
+      "text": "STUDY 03 / 06 · Louis Kahn · SERVED / SERVANT SQUARE · THICK WALLS · DEEP CIRCULAR OPENINGS · CORNER TOWERS"
+    },
+    {
+      "a_um": [
+        14000,
+        273600
+      ],
+      "b_um": [
+        406000,
+        273600
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "notes",
+      "residual_um": 0.0,
+      "sensed_id": "s151"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 3000,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        350000,
+        268200
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s152",
+      "text": "STUDY NOTES"
+    },
+    {
+      "a_um": [
+        350000,
+        266400
+      ],
+      "b_um": [
+        406000,
+        266400
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "notes",
+      "residual_um": 0.0,
+      "sensed_id": "s153"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2250,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        350000,
+        261800
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s154",
+      "text": "Thick square wall, four corner towers."
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2250,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        350000,
+        257450
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s155",
+      "text": "Servant towers: stair, WC, coat, tea."
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2250,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        350000,
+        253100
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s156",
+      "text": "Circular openings sit in square reveals."
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2250,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        350000,
+        248750
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s157",
+      "text": "Central room bay with four piers."
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2250,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        350000,
+        244400
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s158",
+      "text": "Thick walls are 10 mm paper (1.0 m implied)."
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2250,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        350000,
+        240050
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s159",
+      "text": "All layers share one default style."
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 3000,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        350000,
+        231600
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s160",
+      "text": "LAYERS"
+    },
+    {
+      "a_um": [
+        350000,
+        229800
+      ],
+      "b_um": [
+        406000,
+        229800
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "notes",
+      "residual_um": 0.0,
+      "sensed_id": "s161"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2200,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        350000,
+        225200
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s162",
+      "text": "walls — walls, piers, kerbs, parapets"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2200,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        350000,
+        221200
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s163",
+      "text": "partitions — screens, pods, ramp, stage"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2200,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        350000,
+        217200
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s164",
+      "text": "openings — doors, glazing, portals, wells"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2200,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        350000,
+        213200
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s165",
+      "text": "water — pools, channels, basins"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2200,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        350000,
+        209200
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s166",
+      "text": "furniture — furniture, trees, benches"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2200,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        350000,
+        205200
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s167",
+      "text": "grid — setting-out axes, modules, pattern"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2200,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        350000,
+        201200
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s168",
+      "text": "notes — labels, title block, register"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 3000,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        350000,
+        192000
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s169",
+      "text": "REGISTER & CLAIM LIMITS"
+    },
+    {
+      "a_um": [
+        350000,
+        190200
+      ],
+      "b_um": [
+        406000,
+        190200
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "notes",
+      "residual_um": 0.0,
+      "sensed_id": "s170"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2200,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        350000,
+        185600
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s171",
+      "text": "FACTS 0: nothing measured or surveyed."
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2200,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        350000,
+        181450
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s172",
+      "text": "DERIVED 409: lengths, areas and hits."
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2200,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        350000,
+        177300
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s173",
+      "text": "ESTIMATES 0: no fitted or fuzzy data."
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2200,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        350000,
+        173150
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s174",
+      "text": "PROPOSED 0: every entity is confirmed."
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2200,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        350000,
+        169000
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s175",
+      "text": "Not claimed: semantic labels, material"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2200,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        350000,
+        164850
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s176",
+      "text": "properties, code compliance, real sizes."
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2200,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        350000,
+        160700
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s177",
+      "text": "Scale 1:100 is the sheet's nominal"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2200,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        350000,
+        156550
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s178",
+      "text": "paper-space convention only."
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 3000,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        350000,
+        146000
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s179",
+      "text": "STATUS"
+    },
+    {
+      "a_um": [
+        350000,
+        144200
+      ],
+      "b_um": [
+        406000,
+        144200
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "notes",
+      "residual_um": 0.0,
+      "sensed_id": "s180"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2200,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        350000,
+        139600
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s181",
+      "text": "Authored directly as paper geometry."
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2200,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        350000,
+        135450
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s182",
+      "text": "Nominal 1:100 paper-space study."
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2200,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        350000,
+        131300
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s183",
+      "text": "No real building is depicted and no"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2200,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        350000,
+        127150
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s184",
+      "text": "dimensions were taken from one."
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2200,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        350000,
+        123000
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s185",
+      "text": "Register and report come from the"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2200,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        350000,
+        118850
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s186",
+      "text": "built scarpa-loop CLI, not by hand."
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2200,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        350000,
+        114700
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s187",
+      "text": "Model space at true size comes later."
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2300,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        18000,
+        49600
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s188",
+      "text": "GRAPHIC SCALE 1:100 — 1 mm paper = 100 mm real (implied)"
+    },
+    {
+      "a_um": [
+        18000,
+        42000
+      ],
+      "b_um": [
+        68000,
+        42000
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "notes",
+      "residual_um": 0.0,
+      "sensed_id": "s189"
+    },
+    {
+      "a_um": [
+        18000,
+        40600
+      ],
+      "b_um": [
+        18000,
+        45600
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "notes",
+      "residual_um": 0.0,
+      "sensed_id": "s190"
+    },
+    {
+      "a_um": [
+        23000,
+        40600
+      ],
+      "b_um": [
+        23000,
+        43800
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "notes",
+      "residual_um": 0.0,
+      "sensed_id": "s191"
+    },
+    {
+      "a_um": [
+        28000,
+        40600
+      ],
+      "b_um": [
+        28000,
+        45600
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "notes",
+      "residual_um": 0.0,
+      "sensed_id": "s192"
+    },
+    {
+      "a_um": [
+        33000,
+        40600
+      ],
+      "b_um": [
+        33000,
+        43800
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "notes",
+      "residual_um": 0.0,
+      "sensed_id": "s193"
+    },
+    {
+      "a_um": [
+        38000,
+        40600
+      ],
+      "b_um": [
+        38000,
+        45600
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "notes",
+      "residual_um": 0.0,
+      "sensed_id": "s194"
+    },
+    {
+      "a_um": [
+        43000,
+        40600
+      ],
+      "b_um": [
+        43000,
+        43800
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "notes",
+      "residual_um": 0.0,
+      "sensed_id": "s195"
+    },
+    {
+      "a_um": [
+        48000,
+        40600
+      ],
+      "b_um": [
+        48000,
+        45600
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "notes",
+      "residual_um": 0.0,
+      "sensed_id": "s196"
+    },
+    {
+      "a_um": [
+        53000,
+        40600
+      ],
+      "b_um": [
+        53000,
+        43800
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "notes",
+      "residual_um": 0.0,
+      "sensed_id": "s197"
+    },
+    {
+      "a_um": [
+        58000,
+        40600
+      ],
+      "b_um": [
+        58000,
+        45600
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "notes",
+      "residual_um": 0.0,
+      "sensed_id": "s198"
+    },
+    {
+      "a_um": [
+        63000,
+        40600
+      ],
+      "b_um": [
+        63000,
+        43800
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "notes",
+      "residual_um": 0.0,
+      "sensed_id": "s199"
+    },
+    {
+      "a_um": [
+        68000,
+        40600
+      ],
+      "b_um": [
+        68000,
+        45600
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "notes",
+      "residual_um": 0.0,
+      "sensed_id": "s200"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2200,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        17401,
+        36830
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s201",
+      "text": "0"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2200,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        27401,
+        36830
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s202",
+      "text": "1"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2200,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        37401,
+        36830
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s203",
+      "text": "2"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2200,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        47401,
+        36830
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s204",
+      "text": "3"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2200,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        57401,
+        36830
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s205",
+      "text": "4"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2200,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        67401,
+        36830
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s206",
+      "text": "5"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2200,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        72000,
+        37600
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s207",
+      "text": "metres (real, implied at 1:100)"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2150,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        18000,
+        31600
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s208",
+      "text": "CONVENTIONS: closed polyline bands = walls & kerbs · arcs = door swings, vaults & curved screens · circles = columns, basins, trees & bubbles · bubbles = setting-out grid"
+    },
+    {
+      "closed": true,
+      "confidence": 1.0,
+      "kind": "polyline",
+      "layer": "notes",
+      "points_um": [
+        [
+          250000,
+          27000
+        ],
+        [
+          406000,
+          27000
+        ],
+        [
+          406000,
+          60000
+        ],
+        [
+          250000,
+          60000
+        ]
+      ],
+      "residual_um": 0.0,
+      "sensed_id": "s209"
+    },
+    {
+      "a_um": [
+        250000,
+        47400
+      ],
+      "b_um": [
+        406000,
+        47400
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "notes",
+      "residual_um": 0.0,
+      "sensed_id": "s210"
+    },
+    {
+      "a_um": [
+        250000,
+        36600
+      ],
+      "b_um": [
+        406000,
+        36600
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "notes",
+      "residual_um": 0.0,
+      "sensed_id": "s211"
+    },
+    {
+      "a_um": [
+        360000,
+        27000
+      ],
+      "b_um": [
+        360000,
+        60000
+      ],
+      "confidence": 1.0,
+      "kind": "line",
+      "layer": "notes",
+      "residual_um": 0.0,
+      "sensed_id": "s212"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 3300,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        254000,
+        54800
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s213",
+      "text": "NOMINAL STUDY — LOUIS KAHN"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2150,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        254000,
+        50200
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s214",
+      "text": "Original authored geometry · not a survey · not the architect's drawing"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2050,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        254000,
+        43700
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s215",
+      "text": "PLAN kahn-served-servant-square · A3 420x297 mm · paper-space study 1:100"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2550,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        254000,
+        39200
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s216",
+      "text": "REGISTER  FACTS 0 / DERIVED 409 / ESTIMATES 0 / PROPOSED 0"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2050,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        254000,
+        32800
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s217",
+      "text": "1:100 at A3 — 1 mm paper = 100 mm real (implied; paper space only)"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 1950,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        254000,
+        29100
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s218",
+      "text": "No model-space geometry yet · nominal study, not for construction"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2600,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        364000,
+        55200
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s219",
+      "text": "SHEET A-03"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2200,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        364000,
+        51400
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s220",
+      "text": "STUDY 03 / 06"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2100,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        364000,
+        44600
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s221",
+      "text": "SCARPA PAPER LOOP"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2100,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        364000,
+        41000
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s222",
+      "text": "examples/architects"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2300,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        364000,
+        33200
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s223",
+      "text": "NOT A SURVEY"
+    },
+    {
+      "confidence": 1.0,
+      "height_um": 2300,
+      "kind": "text",
+      "layer": "notes",
+      "position_um": [
+        364000,
+        28900
+      ],
+      "residual_um": 0.0,
+      "rotation_mdeg": 0,
+      "sensed_id": "s224",
+      "text": "NOT A TRACE"
+    }
+  ],
+  "paper": {
+    "calibration": "known",
+    "height_um": 297000,
+    "note": "Authored A3 paper sheet 420 x 297 mm; sheet size declared, geometry authored directly in paper space; the 1:100 label is a nominal study scale, not a measured survey",
+    "width_um": 420000
+  },
+  "schema": "scarpa.sensed/1",
+  "source": {
+    "kind": "synthetic",
+    "name": "kahn-served-servant-square",
+    "sha256": ""
+  }
+}

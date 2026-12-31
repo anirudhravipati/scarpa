@@ -31,6 +31,8 @@ pub struct EntitiesCounts {
     pub polylines: i64,
     pub arcs: i64,
     pub circles: i64,
+    pub ellipses: i64,
+    pub splines: i64,
     pub texts: i64,
 }
 
@@ -171,7 +173,16 @@ fn parse_entities(rest: &str) -> Result<EntitiesCounts, String> {
         let n = parse_i64_token(val, &format!("entities {}", key))?;
         if matches!(
             key,
-            "total" | "confirmed" | "proposed" | "lines" | "polylines" | "arcs" | "circles" | "texts"
+            "total"
+                | "confirmed"
+                | "proposed"
+                | "lines"
+                | "polylines"
+                | "arcs"
+                | "circles"
+                | "ellipses"
+                | "splines"
+                | "texts"
         ) {
             if values.insert(key, n).is_some() {
                 return Err(format!("report entities line: duplicate key `{}`", key));
@@ -184,6 +195,7 @@ fn parse_entities(rest: &str) -> Result<EntitiesCounts, String> {
             .copied()
             .ok_or_else(|| format!("report entities line: missing key `{}`", key))
     };
+    let get_optional = |key: &str| -> i64 { values.get(key).copied().unwrap_or(0) };
     Ok(EntitiesCounts {
         total: get("total")?,
         confirmed: get("confirmed")?,
@@ -192,6 +204,8 @@ fn parse_entities(rest: &str) -> Result<EntitiesCounts, String> {
         polylines: get("polylines")?,
         arcs: get("arcs")?,
         circles: get("circles")?,
+        ellipses: get_optional("ellipses"),
+        splines: get_optional("splines"),
         texts: get("texts")?,
     })
 }
@@ -429,6 +443,8 @@ pub fn validate_report_consistency(rep: &PlanReport) -> Result<(), String> {
         ("polylines", e.polylines),
         ("arcs", e.arcs),
         ("circles", e.circles),
+        ("ellipses", e.ellipses),
+        ("splines", e.splines),
         ("texts", e.texts),
     ] {
         if value < 0 {
@@ -441,7 +457,7 @@ pub fn validate_report_consistency(rep: &PlanReport) -> Result<(), String> {
             e.confirmed, e.proposed, e.total
         ));
     }
-    let kind_sum = e.lines + e.polylines + e.arcs + e.circles + e.texts;
+    let kind_sum = e.lines + e.polylines + e.arcs + e.circles + e.ellipses + e.splines + e.texts;
     if kind_sum != e.total {
         return Err(format!(
             "report entities kind counts sum {} != total {}",
@@ -560,6 +576,8 @@ pub fn check_report_matches_plan(rep: &PlanReport, plan: &PlanDoc) -> Result<(),
         ("polylines", c.polylines, e.polylines),
         ("arcs", c.arcs, e.arcs),
         ("circles", c.circles, e.circles),
+        ("ellipses", c.ellipses, e.ellipses),
+        ("splines", c.splines, e.splines),
         ("texts", c.texts, e.texts),
     ];
     for (name, want, got) in expected {
@@ -721,6 +739,41 @@ register FACTS 0 / DERIVED 2 / ESTIMATES 0 / PROPOSED 0 / not claimed: semantic 
         // Parser reports raw DERIVED 8, so the raw-token check passes for 8;
         // consistency with plan/register is checked elsewhere.
         check_register(&rep, 3).unwrap();
+    }
+
+    #[test]
+    fn parses_curve_kind_counts_when_present() {
+        let text = "\
+plan curves
+paper 420000 297000
+entities total=4 confirmed=4 proposed=0 lines=0 polylines=1 arcs=0 circles=1 ellipses=1 splines=1 texts=0
+length_um e1 1000.000
+area_um2 e2 5000000.000
+area_um2 e3 1000000.000
+intersections 1
+intersection e1 e3 10.000 20.000 proper
+register FACTS 0 / DERIVED 4 / ESTIMATES 0 / PROPOSED 0 / not claimed: semantic labels
+";
+        let rep = parse_report(text).unwrap();
+        validate_report_consistency(&rep).unwrap();
+        assert_eq!(rep.entities.ellipses, 1);
+        assert_eq!(rep.entities.splines, 1);
+        assert_eq!(rep.entities.polylines, 1);
+        assert_eq!(rep.entities.circles, 1);
+        // Old report lines without ellipses=/splines= still parse with those
+        // counts defaulting to 0 for plans that contain no such entities.
+        let old = "\
+plan old
+paper 420000 297000
+entities total=2 confirmed=2 proposed=0 lines=1 polylines=0 arcs=0 circles=1 texts=0
+length_um e1 1000.000
+area_um2 e2 5000000.000
+intersections 0
+register FACTS 0 / DERIVED 2 / ESTIMATES 0 / PROPOSED 0 / not claimed: semantic labels
+";
+        let rep_old = parse_report(old).unwrap();
+        validate_report_consistency(&rep_old).unwrap();
+        assert_eq!((rep_old.entities.ellipses, rep_old.entities.splines), (0, 0));
     }
 
     #[test]

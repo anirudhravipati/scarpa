@@ -1,0 +1,235 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="420.000mm" height="297.000mm" viewBox="0 0 1587.390 1122.512" data-schema="scarpa.plan/1">
+<title>aalto-fan-courtyard — Scarpa paper loop plan</title>
+<defs><clipPath id="page-clip"><rect x="0.000" y="0.000" width="1587.390" height="1122.512"/></clipPath></defs>
+<rect x="0.000" y="0.000" width="1587.390" height="1122.512" fill="#FFFFFF"/>
+<g id="layers" clip-path="url(#page-clip)">
+<g class="layer" data-layer="0" data-visible="true" data-locked="false">
+</g>
+<g class="layer" data-layer="walls" data-visible="true" data-locked="false">
+<path data-entity="e1" data-kind="arc" data-state="confirmed" d="M 431.454 687.546 A 68.031 68.031 0 0 0 470.335 651.288" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-entity="e2" data-kind="arc" data-state="confirmed" d="M 426.283 673.339 A 52.913 52.913 0 0 0 456.524 645.139" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e3" data-kind="line" data-state="confirmed" x1="426.282" y1="673.341" x2="431.453" y2="687.544" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e4" data-kind="line" data-state="confirmed" x1="456.526" y1="645.138" x2="470.336" y2="651.287" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-entity="e5" data-kind="arc" data-state="confirmed" d="M 475.844 630.729 A 68.031 68.031 0 0 0 476.051 618.872" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-entity="e6" data-kind="arc" data-state="confirmed" d="M 460.809 629.148 A 52.913 52.913 0 0 0 460.970 619.926" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e7" data-kind="line" data-state="confirmed" x1="460.808" y1="629.147" x2="475.843" y2="630.731" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e8" data-kind="line" data-state="confirmed" x1="460.970" y1="619.925" x2="476.051" y2="618.870" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-entity="e9" data-kind="arc" data-state="confirmed" d="M 450.070 570.008 A 68.031 68.031 0 1 0 384.918 687.546" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-entity="e10" data-kind="arc" data-state="confirmed" d="M 440.762 581.921 A 52.913 52.913 0 1 0 390.089 673.339" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e11" data-kind="line" data-state="confirmed" x1="440.762" y1="581.922" x2="450.070" y2="570.009" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e12" data-kind="line" data-state="confirmed" x1="390.090" y1="673.341" x2="384.919" y2="687.544" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon data-entity="e13" data-kind="polyline" data-state="confirmed" points="476.217,616.059 876.844,616.059 876.844,631.177 476.217,631.177" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon data-entity="e14" data-kind="polyline" data-state="confirmed" points="442.058,564.136 677.540,240.021 689.770,248.907 454.288,573.021" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-entity="e15" data-kind="arc" data-state="confirmed" d="M 891.962 623.618 A 483.776 483.776 0 0 0 692.542 232.234" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-entity="e16" data-kind="arc" data-state="confirmed" d="M 876.844 623.618 A 468.658 468.658 0 0 0 683.656 244.465" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e17" data-kind="line" data-state="confirmed" x1="876.844" y1="623.618" x2="891.962" y2="623.618" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e18" data-kind="line" data-state="confirmed" x1="683.655" y1="244.466" x2="692.544" y2="232.235" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-entity="e19" data-kind="arc" data-state="confirmed" d="M 926.098 854.207 A 566.925 566.925 0 0 0 973.730 663.164" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-entity="e20" data-kind="arc" data-state="confirmed" d="M 912.287 848.058 A 551.807 551.807 0 0 0 958.649 662.110" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e21" data-kind="line" data-state="confirmed" x1="912.288" y1="848.059" x2="926.098" y2="854.205" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e22" data-kind="line" data-state="confirmed" x1="958.647" y1="662.108" x2="973.731" y2="663.162" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon data-entity="e23" data-kind="polyline" data-state="confirmed" points="763.440,773.512 915.361,841.150 909.212,854.964 757.291,787.323" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon data-entity="e24" data-kind="polyline" data-state="confirmed" points="793.283,642.969 959.177,654.568 958.122,669.652 792.229,658.049" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-entity="e25" data-kind="arc" data-state="confirmed" d="M 774.177 786.567 A 400.627 400.627 0 0 0 791.308 740.749" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-entity="e26" data-kind="arc" data-state="confirmed" d="M 760.366 780.418 A 385.509 385.509 0 0 0 776.850 736.329" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e27" data-kind="line" data-state="confirmed" x1="760.367" y1="780.418" x2="774.178" y2="786.567" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e28" data-kind="line" data-state="confirmed" x1="776.850" y1="736.330" x2="791.306" y2="740.748" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-entity="e29" data-kind="arc" data-state="confirmed" d="M 801.452 700.061 A 400.627 400.627 0 0 0 807.837 651.564" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-entity="e30" data-kind="arc" data-state="confirmed" d="M 786.612 697.176 A 385.509 385.509 0 0 0 792.756 650.509" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e31" data-kind="line" data-state="confirmed" x1="786.612" y1="697.178" x2="801.451" y2="700.062" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e32" data-kind="line" data-state="confirmed" x1="792.758" y1="650.509" x2="807.838" y2="651.563" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g class="layer" data-layer="partitions" data-visible="true" data-locked="false">
+<path data-entity="e33" data-kind="arc" data-state="confirmed" d="M 529.056 619.397 A 120.944 120.944 0 0 0 485.927 530.969" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e34" data-kind="line" data-state="confirmed" x1="476.175" y1="621.244" x2="529.058" y2="619.396" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e35" data-kind="line" data-state="confirmed" x1="451.915" y1="571.502" x2="485.927" y2="530.971" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g class="layer" data-layer="openings" data-visible="true" data-locked="false">
+<path data-entity="e36" data-kind="arc" data-state="confirmed" d="M 460.668 646.984 A 57.448 57.448 0 0 0 465.320 629.622" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-entity="e37" data-kind="arc" data-state="confirmed" d="M 466.192 649.443 A 63.496 63.496 0 0 0 471.334 630.255" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e38" data-kind="line" data-state="confirmed" x1="460.668" y1="646.982" x2="466.194" y2="649.443" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e39" data-kind="line" data-state="confirmed" x1="463.677" y1="638.486" x2="469.520" y2="640.051" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e40" data-kind="line" data-state="confirmed" x1="465.321" y1="629.623" x2="471.334" y2="630.254" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-entity="e41" data-kind="arc" data-state="confirmed" d="M 781.187 737.655 A 390.044 390.044 0 0 0 791.064 698.041" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-entity="e42" data-kind="arc" data-state="confirmed" d="M 786.970 739.423 A 396.092 396.092 0 0 0 797.000 699.195" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e43" data-kind="line" data-state="confirmed" x1="781.189" y1="737.656" x2="786.971" y2="739.425" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e44" data-kind="line" data-state="confirmed" x1="786.646" y1="717.976" x2="792.512" y2="719.439" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e45" data-kind="line" data-state="confirmed" x1="791.064" y1="698.040" x2="797.002" y2="699.196" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-entity="e46" data-kind="arc" data-state="confirmed" d="M 876.774 557.762 A 473.193 473.193 0 0 0 736.894 283.231" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-entity="e47" data-kind="arc" data-state="confirmed" d="M 882.763 556.920 A 479.241 479.241 0 0 0 741.094 278.881" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e48" data-kind="line" data-state="confirmed" x1="876.776" y1="557.763" x2="882.763" y2="556.921" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e49" data-kind="line" data-state="confirmed" x1="864.171" y1="497.163" x2="869.996" y2="495.545" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e50" data-kind="line" data-state="confirmed" x1="843.762" y1="438.724" x2="849.329" y2="436.362" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e51" data-kind="line" data-state="confirmed" x1="815.903" y1="383.453" x2="821.115" y2="380.384" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e52" data-kind="line" data-state="confirmed" x1="781.068" y1="332.290" x2="785.834" y2="328.567" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e53" data-kind="line" data-state="confirmed" x1="736.893" y1="283.232" x2="741.096" y2="278.882" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle data-entity="e54" data-kind="circle" data-state="confirmed" cx="805.963" cy="768.395" r="15.874" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle data-entity="e55" data-kind="circle" data-state="confirmed" cx="805.963" cy="768.395" r="11.339" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle data-entity="e56" data-kind="circle" data-state="confirmed" cx="818.916" cy="726.023" r="15.874" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle data-entity="e57" data-kind="circle" data-state="confirmed" cx="818.916" cy="726.023" r="11.339" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle data-entity="e58" data-kind="circle" data-state="confirmed" cx="827.370" cy="682.529" r="15.874" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle data-entity="e59" data-kind="circle" data-state="confirmed" cx="827.370" cy="682.529" r="11.339" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g class="layer" data-layer="water" data-visible="true" data-locked="false">
+<path data-entity="e60" data-kind="arc" data-state="confirmed" d="M 728.258 759.480 A 347.714 347.714 0 0 0 753.308 665.993" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-entity="e61" data-kind="arc" data-state="confirmed" d="M 679.552 738.805 A 294.801 294.801 0 0 0 700.790 659.545" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e62" data-kind="line" data-state="confirmed" x1="679.550" y1="738.805" x2="728.257" y2="759.479" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e63" data-kind="line" data-state="confirmed" x1="700.791" y1="659.545" x2="753.307" y2="665.993" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-entity="e64" data-kind="arc" data-state="confirmed" d="M 694.698 733.599 A 306.895 306.895 0 0 0 711.303 671.627" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-entity="e65" data-kind="arc" data-state="confirmed" d="M 723.278 744.570 A 337.509 337.509 0 0 0 741.540 676.416" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g class="layer" data-layer="furniture" data-visible="true" data-locked="false">
+<path data-entity="e66" data-kind="arc" data-state="confirmed" d="M 596.902 613.727 A 188.975 188.975 0 0 0 588.904 568.367" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-entity="e67" data-kind="arc" data-state="confirmed" d="M 559.108 509.890 A 188.975 188.975 0 0 0 527.112 476.756" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-entity="e68" data-kind="arc" data-state="confirmed" d="M 642.194 611.354 A 234.329 234.329 0 0 0 632.276 555.106" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-entity="e69" data-kind="arc" data-state="confirmed" d="M 595.329 482.595 A 234.329 234.329 0 0 0 555.654 441.510" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-entity="e70" data-kind="arc" data-state="confirmed" d="M 687.486 608.980 A 279.683 279.683 0 0 0 675.648 541.846" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-entity="e71" data-kind="arc" data-state="confirmed" d="M 631.551 455.300 A 279.683 279.683 0 0 0 584.196 406.263" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-entity="e72" data-kind="arc" data-state="confirmed" d="M 732.778 606.606 A 325.037 325.037 0 0 0 719.020 528.586" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-entity="e73" data-kind="arc" data-state="confirmed" d="M 667.772 428.005 A 325.037 325.037 0 0 0 612.738 371.016" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-entity="e74" data-kind="arc" data-state="confirmed" d="M 778.069 604.233 A 370.391 370.391 0 0 0 762.393 515.326" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-entity="e75" data-kind="arc" data-state="confirmed" d="M 703.993 400.711 A 370.391 370.391 0 0 0 641.281 335.770" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-entity="e76" data-kind="arc" data-state="confirmed" d="M 823.361 601.859 A 415.745 415.745 0 0 0 805.765 502.065" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-entity="e77" data-kind="arc" data-state="confirmed" d="M 740.215 373.416 A 415.745 415.745 0 0 0 669.823 300.523" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e78" data-kind="line" data-state="confirmed" x1="529.689" y1="581.782" x2="840.591" y2="474.728" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e79" data-kind="line" data-state="confirmed" x1="513.449" y1="549.910" x2="782.799" y2="361.309" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-entity="e80" data-kind="arc" data-state="confirmed" d="M 821.692 790.685 A 445.981 445.981 0 0 0 851.724 670.235" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-entity="e81" data-kind="arc" data-state="confirmed" d="M 832.205 794.932 A 457.320 457.320 0 0 0 863.000 671.420" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-entity="e82" data-kind="arc" data-state="confirmed" d="M 884.770 816.170 A 514.012 514.012 0 0 0 919.382 677.346" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-entity="e83" data-kind="arc" data-state="confirmed" d="M 895.283 820.417 A 525.351 525.351 0 0 0 930.659 678.532" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle data-entity="e84" data-kind="circle" data-state="confirmed" cx="860.059" cy="801.613" r="12.094" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle data-entity="e85" data-kind="circle" data-state="confirmed" cx="873.851" cy="761.554" r="12.094" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle data-entity="e86" data-kind="circle" data-state="confirmed" cx="884.101" cy="720.445" r="12.094" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle data-entity="e87" data-kind="circle" data-state="confirmed" cx="890.730" cy="678.598" r="12.094" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g class="layer" data-layer="grid" data-visible="true" data-locked="false">
+<line data-entity="e88" data-kind="line" data-state="confirmed" x1="428.901" y1="632.839" x2="946.814" y2="863.431" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle data-entity="e89" data-kind="circle" data-state="confirmed" cx="961.316" cy="869.886" r="14.362" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text data-entity="e90" data-kind="text" data-state="confirmed" x="958.534" y="873.458" fill="#1B222A" font-size="10.205" font-family="sans-serif">1</text>
+<line data-entity="e91" data-kind="line" data-state="confirmed" x1="430.806" y1="625.201" x2="996.352" y2="664.746" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle data-entity="e92" data-kind="circle" data-state="confirmed" cx="1012.188" cy="665.853" r="14.362" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text data-entity="e93" data-kind="text" data-state="confirmed" x="1009.406" y="669.425" fill="#1B222A" font-size="10.205" font-family="sans-serif">2</text>
+<line data-entity="e94" data-kind="line" data-state="confirmed" x1="430.863" y1="623.618" x2="997.788" y2="623.618" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle data-entity="e95" data-kind="circle" data-state="confirmed" cx="1013.662" cy="623.618" r="14.362" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text data-entity="e96" data-kind="text" data-state="confirmed" x="1010.880" y="627.189" fill="#1B222A" font-size="10.205" font-family="sans-serif">3</text>
+<line data-entity="e97" data-kind="line" data-state="confirmed" x1="428.391" y1="613.322" x2="933.525" y2="355.942" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle data-entity="e98" data-kind="circle" data-state="confirmed" cx="947.668" cy="348.738" r="14.362" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text data-entity="e99" data-kind="text" data-state="confirmed" x="944.886" y="352.310" fill="#1B222A" font-size="10.205" font-family="sans-serif">4</text>
+<line data-entity="e100" data-kind="line" data-state="confirmed" x1="421.516" y1="605.272" x2="754.743" y2="146.618" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle data-entity="e101" data-kind="circle" data-state="confirmed" cx="764.075" cy="133.775" r="14.362" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text data-entity="e102" data-kind="text" data-state="confirmed" x="761.293" y="137.347" fill="#1B222A" font-size="10.205" font-family="sans-serif">5</text>
+<path data-entity="e103" data-kind="arc" data-state="confirmed" d="M 512.557 667.921 A 113.385 113.385 0 0 0 521.140 633.500" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-entity="e104" data-kind="arc" data-state="confirmed" d="M 575.180 694.502 A 181.416 181.416 0 0 0 588.912 639.429" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-entity="e105" data-kind="arc" data-state="confirmed" d="M 623.887 715.177 A 234.329 234.329 0 0 0 641.623 644.041" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e106" data-kind="line" data-state="confirmed" x1="387.399" y1="842.829" x2="387.399" y2="729.444" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e107" data-kind="line" data-state="confirmed" x1="428.973" y1="842.829" x2="428.973" y2="729.444" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e108" data-kind="line" data-state="confirmed" x1="387.399" y1="805.034" x2="428.973" y2="805.034" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e109" data-kind="line" data-state="confirmed" x1="387.399" y1="767.239" x2="428.973" y2="767.239" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g class="layer" data-layer="notes" data-visible="true" data-locked="false">
+<text data-entity="e110" data-kind="text" data-state="confirmed" x="801.844" y="771.041" fill="#1B222A" font-size="7.559" font-family="sans-serif">LW</text>
+<text data-entity="e111" data-kind="text" data-state="confirmed" x="814.796" y="728.669" fill="#1B222A" font-size="7.559" font-family="sans-serif">LW</text>
+<text data-entity="e112" data-kind="text" data-state="confirmed" x="823.251" y="685.174" fill="#1B222A" font-size="7.559" font-family="sans-serif">LW</text>
+<text data-entity="e113" data-kind="text" data-state="confirmed" x="395.827" y="626.792" fill="#1B222A" font-size="9.071" font-family="sans-serif">FOYER</text>
+<text data-entity="e114" data-kind="text" data-state="confirmed" x="476.077" y="582.500" fill="#1B222A" font-size="8.693" font-family="sans-serif" transform="rotate(-31.200 476.077 582.500)">STAGE</text>
+<text data-entity="e115" data-kind="text" data-state="confirmed" x="542.063" y="549.407" fill="#1B222A" font-size="10.583" font-family="sans-serif" transform="rotate(-29.000 542.063 549.407)">FAN HALL · AUDITORIUM</text>
+<text data-entity="e116" data-kind="text" data-state="confirmed" x="547.857" y="681.470" fill="#1B222A" font-size="9.071" font-family="sans-serif" transform="rotate(-67.500 547.857 681.470)">COURTYARD</text>
+<text data-entity="e117" data-kind="text" data-state="confirmed" x="708.849" y="742.052" fill="#1B222A" font-size="8.315" font-family="sans-serif" transform="rotate(-68.500 708.849 742.052)">REFLECTING POOL</text>
+<text data-entity="e118" data-kind="text" data-state="confirmed" x="907.549" y="825.371" fill="#1B222A" font-size="9.827" font-family="sans-serif" transform="rotate(-68.000 907.549 825.371)">READING WING</text>
+<text data-entity="e119" data-kind="text" data-state="confirmed" x="442.202" y="789.916" fill="#1B222A" font-size="9.827" font-family="sans-serif">ENTRY</text>
+<line data-entity="e120" data-kind="line" data-state="confirmed" x1="408.186" y1="812.593" x2="408.186" y2="706.767" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e121" data-kind="line" data-state="confirmed" x1="408.186" y1="706.767" x2="404.187" y2="715.743" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e122" data-kind="line" data-state="confirmed" x1="408.186" y1="706.767" x2="412.185" y2="715.743" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e123" data-kind="line" data-state="confirmed" x1="105.826" y1="200.314" x2="105.826" y2="147.401" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e124" data-kind="line" data-state="confirmed" x1="105.826" y1="147.401" x2="101.827" y2="156.377" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e125" data-kind="line" data-state="confirmed" x1="105.826" y1="147.401" x2="109.825" y2="156.377" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text data-entity="e126" data-kind="text" data-state="confirmed" x="102.738" y="132.471" fill="#1B222A" font-size="11.339" font-family="sans-serif">N</text>
+<polygon data-entity="e127" data-kind="polyline" data-state="confirmed" points="30.236,1029.914 1557.154,1029.914 1557.154,26.457 30.236,26.457" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text data-entity="e128" data-kind="text" data-state="confirmed" x="52.913" y="59.716" fill="#1B222A" font-size="16.252" font-family="sans-serif">Nominal study in the manner of Alvar Aalto — original authored geometry, not a survey, not the architect&apos;s drawing</text>
+<text data-entity="e129" data-kind="text" data-state="confirmed" x="52.913" y="78.614" fill="#1B222A" font-size="9.449" font-family="sans-serif">STUDY 05 / 06 · Alvar Aalto · FAN HALL · RADIATING SEATING · CURVED READING WING · WEDGE COURTYARD · LIGHT WELLS</text>
+<line data-entity="e130" data-kind="line" data-state="confirmed" x1="52.913" y1="88.440" x2="1534.477" y2="88.440" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text data-entity="e131" data-kind="text" data-state="confirmed" x="1322.825" y="108.850" fill="#1B222A" font-size="11.339" font-family="sans-serif">STUDY NOTES</text>
+<line data-entity="e132" data-kind="line" data-state="confirmed" x1="1322.825" y1="115.653" x2="1534.477" y2="115.653" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text data-entity="e133" data-kind="text" data-state="confirmed" x="1322.825" y="133.038" fill="#1B222A" font-size="8.504" font-family="sans-serif">Fan hall radiates from the entrance hub.</text>
+<text data-entity="e134" data-kind="text" data-state="confirmed" x="1322.825" y="149.479" fill="#1B222A" font-size="8.504" font-family="sans-serif">Seating arcs flank a central label aisle.</text>
+<text data-entity="e135" data-kind="text" data-state="confirmed" x="1322.825" y="165.920" fill="#1B222A" font-size="8.504" font-family="sans-serif">Curved reading wing wraps a wedge court.</text>
+<text data-entity="e136" data-kind="text" data-state="confirmed" x="1322.825" y="182.361" fill="#1B222A" font-size="8.504" font-family="sans-serif">Courtyard holds a curved reflecting pool.</text>
+<text data-entity="e137" data-kind="text" data-state="confirmed" x="1322.825" y="198.802" fill="#1B222A" font-size="8.504" font-family="sans-serif">LW rings mark three roof light wells.</text>
+<text data-entity="e138" data-kind="text" data-state="confirmed" x="1322.825" y="215.243" fill="#1B222A" font-size="8.504" font-family="sans-serif">All layers share one default style.</text>
+<text data-entity="e139" data-kind="text" data-state="confirmed" x="1322.825" y="247.179" fill="#1B222A" font-size="11.339" font-family="sans-serif">LAYERS</text>
+<line data-entity="e140" data-kind="line" data-state="confirmed" x1="1322.825" y1="253.982" x2="1534.477" y2="253.982" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text data-entity="e141" data-kind="text" data-state="confirmed" x="1322.825" y="271.368" fill="#1B222A" font-size="8.315" font-family="sans-serif">walls — walls, piers, kerbs, parapets</text>
+<text data-entity="e142" data-kind="text" data-state="confirmed" x="1322.825" y="286.486" fill="#1B222A" font-size="8.315" font-family="sans-serif">partitions — screens, pods, ramp, stage</text>
+<text data-entity="e143" data-kind="text" data-state="confirmed" x="1322.825" y="301.604" fill="#1B222A" font-size="8.315" font-family="sans-serif">openings — doors, glazing, portals, wells</text>
+<text data-entity="e144" data-kind="text" data-state="confirmed" x="1322.825" y="316.722" fill="#1B222A" font-size="8.315" font-family="sans-serif">water — pools, channels, basins</text>
+<text data-entity="e145" data-kind="text" data-state="confirmed" x="1322.825" y="331.840" fill="#1B222A" font-size="8.315" font-family="sans-serif">furniture — furniture, trees, benches</text>
+<text data-entity="e146" data-kind="text" data-state="confirmed" x="1322.825" y="346.958" fill="#1B222A" font-size="8.315" font-family="sans-serif">grid — setting-out axes, modules, pattern</text>
+<text data-entity="e147" data-kind="text" data-state="confirmed" x="1322.825" y="362.076" fill="#1B222A" font-size="8.315" font-family="sans-serif">notes — labels, title block, register</text>
+<text data-entity="e148" data-kind="text" data-state="confirmed" x="1322.825" y="396.848" fill="#1B222A" font-size="11.339" font-family="sans-serif">REGISTER &amp; CLAIM LIMITS</text>
+<line data-entity="e149" data-kind="line" data-state="confirmed" x1="1322.825" y1="403.651" x2="1534.477" y2="403.651" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text data-entity="e150" data-kind="text" data-state="confirmed" x="1322.825" y="421.036" fill="#1B222A" font-size="8.315" font-family="sans-serif">FACTS 0: nothing measured or surveyed.</text>
+<text data-entity="e151" data-kind="text" data-state="confirmed" x="1322.825" y="436.721" fill="#1B222A" font-size="8.315" font-family="sans-serif">DERIVED 264: lengths, areas and hits.</text>
+<text data-entity="e152" data-kind="text" data-state="confirmed" x="1322.825" y="452.406" fill="#1B222A" font-size="8.315" font-family="sans-serif">ESTIMATES 0: no fitted or fuzzy data.</text>
+<text data-entity="e153" data-kind="text" data-state="confirmed" x="1322.825" y="468.091" fill="#1B222A" font-size="8.315" font-family="sans-serif">PROPOSED 0: every entity is confirmed.</text>
+<text data-entity="e154" data-kind="text" data-state="confirmed" x="1322.825" y="483.776" fill="#1B222A" font-size="8.315" font-family="sans-serif">Not claimed: semantic labels, material</text>
+<text data-entity="e155" data-kind="text" data-state="confirmed" x="1322.825" y="499.461" fill="#1B222A" font-size="8.315" font-family="sans-serif">properties, code compliance, real sizes.</text>
+<text data-entity="e156" data-kind="text" data-state="confirmed" x="1322.825" y="515.146" fill="#1B222A" font-size="8.315" font-family="sans-serif">Scale 1:100 is the sheet&apos;s nominal</text>
+<text data-entity="e157" data-kind="text" data-state="confirmed" x="1322.825" y="530.831" fill="#1B222A" font-size="8.315" font-family="sans-serif">paper-space convention only.</text>
+<text data-entity="e158" data-kind="text" data-state="confirmed" x="1322.825" y="570.705" fill="#1B222A" font-size="11.339" font-family="sans-serif">STATUS</text>
+<line data-entity="e159" data-kind="line" data-state="confirmed" x1="1322.825" y1="577.508" x2="1534.477" y2="577.508" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text data-entity="e160" data-kind="text" data-state="confirmed" x="1322.825" y="594.893" fill="#1B222A" font-size="8.315" font-family="sans-serif">Authored directly as paper geometry.</text>
+<text data-entity="e161" data-kind="text" data-state="confirmed" x="1322.825" y="610.578" fill="#1B222A" font-size="8.315" font-family="sans-serif">Nominal 1:100 paper-space study.</text>
+<text data-entity="e162" data-kind="text" data-state="confirmed" x="1322.825" y="626.263" fill="#1B222A" font-size="8.315" font-family="sans-serif">No real building is depicted and no</text>
+<text data-entity="e163" data-kind="text" data-state="confirmed" x="1322.825" y="641.948" fill="#1B222A" font-size="8.315" font-family="sans-serif">dimensions were taken from one.</text>
+<text data-entity="e164" data-kind="text" data-state="confirmed" x="1322.825" y="657.633" fill="#1B222A" font-size="8.315" font-family="sans-serif">Register and report come from the</text>
+<text data-entity="e165" data-kind="text" data-state="confirmed" x="1322.825" y="673.318" fill="#1B222A" font-size="8.315" font-family="sans-serif">built scarpa-loop CLI, not by hand.</text>
+<text data-entity="e166" data-kind="text" data-state="confirmed" x="1322.825" y="689.003" fill="#1B222A" font-size="8.315" font-family="sans-serif">Model space at true size comes later.</text>
+<text data-entity="e167" data-kind="text" data-state="confirmed" x="68.031" y="935.048" fill="#1B222A" font-size="8.693" font-family="sans-serif">GRAPHIC SCALE 1:100 — 1 mm paper = 100 mm real (implied)</text>
+<line data-entity="e168" data-kind="line" data-state="confirmed" x1="68.031" y1="963.773" x2="257.006" y2="963.773" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e169" data-kind="line" data-state="confirmed" x1="68.031" y1="969.064" x2="68.031" y2="950.166" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e170" data-kind="line" data-state="confirmed" x1="86.929" y1="969.064" x2="86.929" y2="956.969" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e171" data-kind="line" data-state="confirmed" x1="105.826" y1="969.064" x2="105.826" y2="950.166" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e172" data-kind="line" data-state="confirmed" x1="124.724" y1="969.064" x2="124.724" y2="956.969" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e173" data-kind="line" data-state="confirmed" x1="143.621" y1="969.064" x2="143.621" y2="950.166" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e174" data-kind="line" data-state="confirmed" x1="162.519" y1="969.064" x2="162.519" y2="956.969" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e175" data-kind="line" data-state="confirmed" x1="181.416" y1="969.064" x2="181.416" y2="950.166" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e176" data-kind="line" data-state="confirmed" x1="200.314" y1="969.064" x2="200.314" y2="956.969" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e177" data-kind="line" data-state="confirmed" x1="219.211" y1="969.064" x2="219.211" y2="950.166" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e178" data-kind="line" data-state="confirmed" x1="238.109" y1="969.064" x2="238.109" y2="956.969" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e179" data-kind="line" data-state="confirmed" x1="257.006" y1="969.064" x2="257.006" y2="950.166" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text data-entity="e180" data-kind="text" data-state="confirmed" x="65.767" y="983.313" fill="#1B222A" font-size="8.315" font-family="sans-serif">0</text>
+<text data-entity="e181" data-kind="text" data-state="confirmed" x="103.562" y="983.313" fill="#1B222A" font-size="8.315" font-family="sans-serif">1</text>
+<text data-entity="e182" data-kind="text" data-state="confirmed" x="141.357" y="983.313" fill="#1B222A" font-size="8.315" font-family="sans-serif">2</text>
+<text data-entity="e183" data-kind="text" data-state="confirmed" x="179.152" y="983.313" fill="#1B222A" font-size="8.315" font-family="sans-serif">3</text>
+<text data-entity="e184" data-kind="text" data-state="confirmed" x="216.947" y="983.313" fill="#1B222A" font-size="8.315" font-family="sans-serif">4</text>
+<text data-entity="e185" data-kind="text" data-state="confirmed" x="254.742" y="983.313" fill="#1B222A" font-size="8.315" font-family="sans-serif">5</text>
+<text data-entity="e186" data-kind="text" data-state="confirmed" x="272.124" y="980.402" fill="#1B222A" font-size="8.315" font-family="sans-serif">metres (real, implied at 1:100)</text>
+<text data-entity="e187" data-kind="text" data-state="confirmed" x="68.031" y="1003.079" fill="#1B222A" font-size="8.126" font-family="sans-serif">CONVENTIONS: closed polyline bands = walls &amp; kerbs · arcs = door swings, vaults &amp; curved screens · circles = columns, basins, trees &amp; bubbles · bubbles = setting-out grid</text>
+<polygon data-entity="e188" data-kind="polyline" data-state="confirmed" points="944.875,1020.465 1534.477,1020.465 1534.477,895.742 944.875,895.742" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e189" data-kind="line" data-state="confirmed" x1="944.875" y1="943.363" x2="1534.477" y2="943.363" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e190" data-kind="line" data-state="confirmed" x1="944.875" y1="984.182" x2="1534.477" y2="984.182" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line data-entity="e191" data-kind="line" data-state="confirmed" x1="1360.620" y1="1020.465" x2="1360.620" y2="895.742" stroke="#1B222A" stroke-width="0.945" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text data-entity="e192" data-kind="text" data-state="confirmed" x="959.993" y="915.395" fill="#1B222A" font-size="12.472" font-family="sans-serif">NOMINAL STUDY — ALVAR AALTO</text>
+<text data-entity="e193" data-kind="text" data-state="confirmed" x="959.993" y="932.781" fill="#1B222A" font-size="8.126" font-family="sans-serif">Original authored geometry · not a survey · not the architect&apos;s drawing</text>
+<text data-entity="e194" data-kind="text" data-state="confirmed" x="959.993" y="957.347" fill="#1B222A" font-size="7.748" font-family="sans-serif">PLAN aalto-fan-courtyard · A3 420x297 mm · paper-space study 1:100</text>
+<text data-entity="e195" data-kind="text" data-state="confirmed" x="959.993" y="974.355" fill="#1B222A" font-size="9.638" font-family="sans-serif">REGISTER  FACTS 0 / DERIVED 264 / ESTIMATES 0 / PROPOSED 0</text>
+<text data-entity="e196" data-kind="text" data-state="confirmed" x="959.993" y="998.544" fill="#1B222A" font-size="7.748" font-family="sans-serif">1:100 at A3 — 1 mm paper = 100 mm real (implied; paper space only)</text>
+<text data-entity="e197" data-kind="text" data-state="confirmed" x="959.993" y="1012.528" fill="#1B222A" font-size="7.370" font-family="sans-serif">No model-space geometry yet · nominal study, not for construction</text>
+<text data-entity="e198" data-kind="text" data-state="confirmed" x="1375.738" y="913.883" fill="#1B222A" font-size="9.827" font-family="sans-serif">SHEET A-05</text>
+<text data-entity="e199" data-kind="text" data-state="confirmed" x="1375.738" y="928.245" fill="#1B222A" font-size="8.315" font-family="sans-serif">STUDY 05 / 06</text>
+<text data-entity="e200" data-kind="text" data-state="confirmed" x="1375.738" y="953.946" fill="#1B222A" font-size="7.937" font-family="sans-serif">SCARPA PAPER LOOP</text>
+<text data-entity="e201" data-kind="text" data-state="confirmed" x="1375.738" y="967.552" fill="#1B222A" font-size="7.937" font-family="sans-serif">examples/architects</text>
+<text data-entity="e202" data-kind="text" data-state="confirmed" x="1375.738" y="997.032" fill="#1B222A" font-size="8.693" font-family="sans-serif">NOT A SURVEY</text>
+<text data-entity="e203" data-kind="text" data-state="confirmed" x="1375.738" y="1013.284" fill="#1B222A" font-size="8.693" font-family="sans-serif">NOT A TRACE</text>
+</g>
+</g>
+<g id="titleblock" data-derived="264" data-proposed="0">
+<rect x="0.000" y="1038.512" width="1587.390" height="84.000" fill="#FFFFFF"/>
+<line x1="0.000" y1="1038.512" x2="1587.390" y2="1038.512" stroke="#1B222A" stroke-width="1.000"/>
+<text x="14.000" y="1058.512" font-size="13.000" font-weight="700" fill="#1B222A" font-family="sans-serif">Plan: aalto-fan-courtyard — paper 420.000 x 297.000 mm</text>
+<text id="register" x="14.000" y="1075.512" font-size="11.500" fill="#1B222A" font-family="sans-serif">FACTS 0 / DERIVED 264 / ESTIMATES 0 / PROPOSED 0</text>
+<text x="14.000" y="1091.512" font-size="10.500" fill="#1B222A" font-family="sans-serif">not claimed: semantic labels, material properties, code compliance</text>
+<text x="14.000" y="1107.512" font-size="10.500" fill="#7C3AED" font-family="sans-serif">PROPOSED: dashed #7C3AED ghost — not issued</text>
+</g>
+</svg>
