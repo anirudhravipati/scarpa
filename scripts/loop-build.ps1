@@ -18,7 +18,7 @@ if (-not $SkipBlood) {
 }
 
 if (-not $SkipCargo) {
-    foreach ($crate in @('sense', 'eval')) {
+    foreach ($crate in @('sense', 'eval', 'trace')) {
         $dir = Join-Path $root "loop\$crate"
         if (-not (Test-Path (Join-Path $dir 'Cargo.toml'))) { continue }
         Push-Location $dir
@@ -28,7 +28,7 @@ if (-not $SkipCargo) {
         } finally { Pop-Location }
     }
     $rel = Join-Path $env:CARGO_TARGET_DIR 'release'
-    foreach ($name in @('scarpa-sense.exe', 'scarpa-eval.exe')) {
+    foreach ($name in @('scarpa-sense.exe', 'scarpa-eval.exe', 'scarpa-trace.exe')) {
         $src = Join-Path $rel $name
         if (Test-Path $src) { Copy-Item $src (Join-Path $build $name) -Force }
     }

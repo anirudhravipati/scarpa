@@ -1,0 +1,27 @@
+[package]
+name = "scarpa-trace"
+version = "0.1.0"
+edition = "2021"
+description = "Deterministic curve trace/fit/check sensor for the Scarpa paper loop (scarpa.trace/1)"
+publish = false
+
+[lib]
+name = "scarpa_trace"
+path = "src/lib.rs"
+
+[[bin]]
+name = "scarpa-trace"
+path = "src/main.rs"
+
+[dependencies]
+# Exact pins from the local cargo registry cache (same versions as loop/sense).
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+png = "=0.18.1"
+sha2 = "=0.10.9"
+# PNG is required; JPEG/TIFF decoding is an optional convenience when the `image`
+# crate resolves from the offline cache.
+image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "tiff"] }
+
+[profile.release]
+opt-level = 3

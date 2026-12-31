@@ -16,7 +16,7 @@ try {
     if ($LASTEXITCODE -ne 0) { $fail++ }
 } finally { Pop-Location }
 
-foreach ($crate in @('sense', 'eval')) {
+foreach ($crate in @('sense', 'eval', 'trace')) {
     $dir = Join-Path $root "loop\$crate"
     if (-not (Test-Path (Join-Path $dir 'Cargo.toml'))) { continue }
     Push-Location $dir
