@@ -199,6 +199,10 @@ def static_oracle_reason(path):
         return 'a viewer state fixture (S1..S14, E1, E2, B1, B2, L1 or manifest.json)'
     if path.startswith('tests/') and (path.endswith('.blood') or '/fixtures/' in '/' + path):
         return 'a native test expectation or one of its fixtures'
+    if path.startswith('loop/') and '/tests/' in '/' + path:
+        return 'a loop test expectation or one of its fixtures'
+    if path.startswith('loop/eval/') and not path.endswith('/README.md'):
+        return 'the loop eval harness, its scenarios and its report expectations'
     return None
 
 

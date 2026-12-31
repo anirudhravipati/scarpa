@@ -27,6 +27,8 @@ git diff and says whether the diff touched the oracle.
 | `examples/design-eval/viewer/scripts/*.scenario.json` | the viewer scenarios: their steps and `expect` blocks |
 | `examples/design-eval/viewer/*.json` | the viewer state fixtures S1..S14, E1, E2, B1, B2, L1 and `manifest.json` |
 | `tests/**/*.blood`, `tests/**/fixtures/**` | the native test expectations and their fixtures |
+| `loop/**/tests/**` | the paper-loop test expectations and fixtures (`loop/tests`, `loop/sense/tests`, `loop/trace/tests`, `loop/ui/tests`) |
+| `loop/eval/**` (except README.md) | the paper-loop eval harness, its scenarios and report expectations |
 | `scripts/oracle-guard.py`, `scripts/mutation-catalogue.py`, `scripts/envelope_sweep.py`, `scripts/canary.py` | frozen testing tooling: a check runner the rule itself depends on |
 | `tools/evalkit/**` (everything under it: `src/*.rs`, `tests/**`, `Cargo.toml`, `Cargo.lock`, `README.md`) | the evalkit native pixel kernels and their Python reference that decide several pixel checks |
 
