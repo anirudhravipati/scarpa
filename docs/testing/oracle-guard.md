@@ -75,13 +75,23 @@ into `scripts/oracle-guard.py`, `scripts/eval-report-compare.py` or
 `tools/evalkit/**` other than an append at the end or a new top-level
 definition.
 
+In a Python oracle file (`scripts/design-eval.py`,
+`scripts/eval-report-compare.py`, `scripts/oracle-guard.py`) a new top-level
+definition or assignment that rebinds a name already bound at module level —
+a second `def counts_check`, an appended `counts_check = None`, `class` or
+`NAME +=` — is a change too, because the later definition replaces the earlier
+one at import even though no line was removed. A new top-level name that the
+old file does not bind (`def new_helper`, `NEW_LIMIT = 5`) is still an
+addition.
+
 **CHANGE — needs a declaration, and must be its own change.** A deleted file,
 a text diff with any removed or modified line, an inserted line inside an
-existing block, a golden whose bytes changed (a re-pin — `-UpdateGoldens`
-shows up here), or a report whose expectation fields changed (see below). A
-changed oracle file is *mixed* when the same diff also changes a product file.
-A mixed change is flagged whatever the declaration says: it must be split,
-with the oracle change in its own PR.
+existing block, a Python top-level rebinding of an existing module name, a
+golden whose bytes changed (a re-pin — `-UpdateGoldens` shows up here), or a
+report whose expectation fields changed (see below). A changed oracle file is
+*mixed* when the same diff also changes a product file. A mixed change is
+flagged whatever the declaration says: it must be split, with the oracle change
+in its own PR.
 
 ## Declaration forms
 
@@ -178,7 +188,7 @@ python scripts/oracle-guard.py --base $mb --head $sha --pr-body pr-body.md
 
 `python scripts/oracle-guard.py --self-test` builds throwaway git
 repositories under the system temp directory (never inside this checkout) and
-runs the same classifier on synthetic commits: 34 cases, positive and
+runs the same classifier on synthetic commits: 40 cases, positive and
 negative, and it exits 0 only when every case agrees. The captured output of
 the last run is in [oracle-guard-selftest.txt](oracle-guard-selftest.txt).
 

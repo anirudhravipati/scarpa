@@ -73,7 +73,12 @@ How a changed oracle file is classified:
               stage-table row in scripts/design-eval.py, or a new complete
               step object in a scenario JSON.  An inserted line inside an
               existing block is a change, not an addition: it alters what
-              the existing code does even though no line was removed.
+              the existing code does even though no line was removed.  In a
+              Python oracle file a new top-level definition or assignment
+              that rebinds a name already bound at column 0 (a second
+              `def counts_check`) is also a change: the later definition
+              replaces the earlier one at import even though no line was
+              removed.
               A report whose record fields changed but whose expectation
               fields did not is also allowed and listed as an addition:
               no expectation was moved.
@@ -479,6 +484,88 @@ def _balanced(added):
     return depth == 0
 
 
+# A Python module binds a name at column 0 with `def NAME`, `async def
+# NAME`, `class NAME`, `NAME =` (also `NAME: type =` and `NAME +=`).  Python
+# runs a later top-level definition over an earlier one at import, so an
+# added hunk that binds a name the old file already binds at column 0 (a
+# second `def counts_check`, an appended `counts_check = None`) replaces the
+# existing definition even though no line was removed: that is a CHANGE.
+_PY_DEF_RE = re.compile(r'^(?:async\s+def|def|class)\s+([A-Za-z_][A-Za-z0-9_]*)')
+_PY_ASSIGN_RE = re.compile(
+    r'^([A-Za-z_][A-Za-z0-9_]*)\s*(?::[^=]+)?(?:[+\-*/%|&^@]|//|\*\*|>>|<<)?=(?!=)')
+
+
+def _advance_triple(line, triple):
+    """The triple-quote state after one line of Python source."""
+    backslash = chr(92)
+    quote_chars = (chr(34), chr(39))
+    i = 0
+    n = len(line)
+    while i < n:
+        if triple is not None:
+            if line[i] == backslash:
+                i += 2
+                continue
+            if line.startswith(triple, i):
+                triple = None
+                i += 3
+                continue
+            i += 1
+            continue
+        ch = line[i]
+        if ch == '#':
+            break
+        if ch in quote_chars:
+            if line.startswith(ch * 3, i):
+                triple = ch * 3
+                i += 3
+                continue
+            i += 1
+            while i < n:
+                if line[i] == backslash:
+                    i += 2
+                    continue
+                if line[i] == ch:
+                    i += 1
+                    break
+                i += 1
+            continue
+        i += 1
+    return triple
+
+
+def _triple_at(lines, stop):
+    triple = None
+    for index in range(max(0, min(stop, len(lines)))):
+        triple = _advance_triple(lines[index], triple)
+    return triple
+
+
+def _python_bindings(lines, start_state=None):
+    """Names bound at column 0 by lines, skipping text inside triple-quoted
+    strings (docstrings and fixture literals)."""
+    names = []
+    triple = start_state
+    for line in lines:
+        if triple is None:
+            match = _PY_DEF_RE.match(line) or _PY_ASSIGN_RE.match(line)
+            if match:
+                names.append(match.group(1))
+        triple = _advance_triple(line, triple)
+    return names
+
+
+def _rebound_names(old_lines, hunk):
+    """Names the added lines rebind at column 0 that the old module binds."""
+    bound = set(_python_bindings(old_lines))
+    start_state = _triple_at(old_lines, hunk['old_start'])
+    hit = []
+    for name in _python_bindings(hunk['added'], start_state):
+        if name in bound and name not in hit:
+            hit.append(name)
+    return hit
+
+
 def _is_append_only(hunk, old_lines):
     return hunk['old_count'] == 0 and hunk['old_start'] == len(old_lines)
 
@@ -554,9 +641,18 @@ def _is_scenario_step(path, hunk, core, old_lines):
 
 
 def all_hunks_allowed(path, old_lines, hunks):
-    """(True, why) when every lines-added-only hunk is an allowed addition."""
+    """(True, why) when every lines-added-only hunk is an allowed addition;
+    (False, reason) otherwise, where reason is a plain explanation (empty
+    when the hunk is simply not one of the allowed shapes)."""
+    is_python = path.endswith('.py')
     kinds = []
     for hunk in hunks:
+        if is_python:
+            rebound = _rebound_names(old_lines, hunk)
+            if rebound:
+                return False, ('an added top-level binding rebinds an existing name (%s); it would replace '
+                               'the existing definition even though no line was removed'
+                               % ', '.join(rebound))
         added = hunk['added']
         if _is_append_only(hunk, old_lines):
             if 'appended at the end of the file' not in kinds:
@@ -936,15 +1032,18 @@ def classify_oracle_file(repo, base_sha, head_sha, status, path, reason, kind, m
         return item
     if not any(h['removed'] for h in hunks):
         old_text = git_show_text(repo, base_sha, path)
+        reason_for_change = ''
         if old_text is not None:
             allowed, why = all_hunks_allowed(path, old_text.splitlines(), hunks)
             if allowed:
                 item['verdict'] = 'addition'
                 item['why'] = why
                 return item
+            reason_for_change = why
         item['verdict'] = 'change'
-        item['why'] = ('an inserted line inside an existing block: a change, not an addition '
-                       '(it alters what the existing code does even though no line was removed)'
+        item['why'] = ((reason_for_change or
+                        'an inserted line inside an existing block: a change, not an addition '
+                        '(it alters what the existing code does even though no line was removed)')
                        + (' (golden re-pin)' if golden else ''))
     else:
         item['verdict'] = 'change'
@@ -1120,6 +1219,11 @@ def viewer_checks(checks, viewer):
                  'camera math holds', 'every invariant holds',
                  'exact', True, 'metrics/viewer.json:P10-02')
     return checks
+
+
+def not_implemented(checks, cid, requirement):
+    checks.append({'id': cid, 'requirement': requirement, 'result': 'NOT IMPLEMENTED',
+                   'observed': '', 'expected': '', 'tolerance': '', 'evidence': ''})
 
 
 def perf_problem(row):
@@ -1569,6 +1673,58 @@ def mut_scenario_new_step(root):
     _write(root, path, text)
 
 
+def mut_second_counts_check_before_not_implemented(root):
+    path = 'scripts/design-eval.py'
+    text = _read(root, path)
+    anchor = 'def not_implemented(checks, cid, requirement):\n'
+    assert text.count(anchor) == 1, 'not_implemented anchor'
+    block = ("def counts_check(checks, cid, requirement, observed, expected, tolerance, passed, evidence):\n"
+             "    checks.append({'id': cid, 'result': 'PASS', 'evidence': evidence})\n"
+             "    return True\n\n\n")
+    _write(root, path, text.replace(anchor, block + anchor, 1))
+
+
+def mut_append_counts_check_def(root):
+    path = 'scripts/design-eval.py'
+    text = _read(root, path)
+    text += ("\n\ndef counts_check(checks, cid, requirement, observed, expected, tolerance, passed, evidence):\n"
+             "    checks.append({'id': cid, 'result': 'PASS'})\n"
+             "    return True\n")
+    _write(root, path, text)
+
+
+def mut_append_counts_check_none(root):
+    path = 'scripts/design-eval.py'
+    text = _read(root, path)
+    text += '\ncounts_check = None\n'
+    _write(root, path, text)
+
+
+def mut_insert_new_helper_py(root):
+    path = 'scripts/design-eval.py'
+    text = _read(root, path)
+    anchor = 'def perf_problem(row):\n'
+    assert text.count(anchor) == 1, 'perf_problem anchor'
+    block = 'def new_helper(x):\n    return x + 1\n\n\n'
+    _write(root, path, text.replace(anchor, block + anchor, 1))
+
+
+def mut_append_new_constant(root):
+    path = 'scripts/design-eval.py'
+    text = _read(root, path)
+    text += '\nNEW_LIMIT = 5\n'
+    _write(root, path, text)
+
+
+def mut_insert_new_guard_helper(root):
+    path = 'scripts/oracle-guard.py'
+    text = _read(root, path)
+    anchor = 'def main():\n'
+    assert text.count(anchor) == 1, 'guard main anchor'
+    block = 'def helpers_new(x):\n    return x\n\n\n'
+    _write(root, path, text.replace(anchor, block + anchor, 1))
+
+
 def mut_edit_guard(root):
     path = 'scripts/oracle-guard.py'
     text = _read(root, path)
@@ -1672,6 +1828,21 @@ SELF_TEST_CASES = [
         'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
     },
     {
+        'name': 'positive: a genuinely new def new_helper inserted at column 0 in scripts/design-eval.py',
+        'mutate': mut_insert_new_helper_py, 'message': 'Add a new helper function',
+        'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
+    },
+    {
+        'name': 'positive: a new top-level constant NEW_LIMIT = 5 appended to scripts/design-eval.py',
+        'mutate': mut_append_new_constant, 'message': 'Add a new constant',
+        'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
+    },
+    {
+        'name': 'positive: a new def helpers_new inserted at column 0 in scripts/oracle-guard.py',
+        'mutate': mut_insert_new_guard_helper, 'message': 'Add a helper to the guard',
+        'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
+    },
+    {
         'name': 'positive: report.json changed only in header.commit, timings and capture ms',
         'mutate': mut_report_record_only, 'message': 'Re-run the gate: new timings',
         'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
@@ -1739,6 +1910,21 @@ SELF_TEST_CASES = [
     {
         'name': 'negative: a duplicate key inserted inside an existing step object in a scenario JSON',
         'mutate': mut_scenario_duplicate_key, 'message': 'Add a second expect key',
+        'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': 'negative: a second def counts_check inserted before def not_implemented in scripts/design-eval.py',
+        'mutate': mut_second_counts_check_before_not_implemented, 'message': 'Add a second counts_check',
+        'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': 'negative: a def counts_check appended at the end of scripts/design-eval.py',
+        'mutate': mut_append_counts_check_def, 'message': 'Append a counts_check override',
+        'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': 'negative: an appended counts_check = None at column 0 in scripts/design-eval.py',
+        'mutate': mut_append_counts_check_none, 'message': 'Disable the check helper',
         'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
     },
     {
