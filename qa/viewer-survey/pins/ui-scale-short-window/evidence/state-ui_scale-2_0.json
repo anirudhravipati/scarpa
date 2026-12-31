@@ -1,0 +1,15 @@
+﻿{
+  "id": "uis",
+  "view": "axonometric",
+  "projection": "ortho",
+  "camera": { "target_m": [8.682051, 3.2, 2.775], "yaw_deg": 45, "pitch_deg": 35.26439, "distance_m": 41.190847, "ortho_height_m": 19.322444 },
+  "clip": null,
+  "hover": null,
+  "selected": [],
+  "legend": "open",
+  "phase": "ready",
+  "loading_progress": 0,
+  "error_message": "",
+  "motion": null,
+  "ui_scale": 2.0
+}

@@ -1,0 +1,304 @@
+{
+  "schema": "scarpa.view.layout/1",
+  "viewport": {
+    "logical": [
+      320,
+      337
+    ],
+    "dpr": 1
+  },
+  "text_metrics": "fontdue 0.9.5 Segoe UI (segoeui.ttf 400 / seguisb.ttf 600 / segoeuib.ttf 700), per-glyph fallback: msyh.ttc Microsoft YaHei → seguisym.ttf Segoe UI Symbol → seguiemj.ttf Segoe UI Emoji (monochrome): measured advance widths and glyph ink boxes at capture DPR, converted to logical px (no kerning)",
+  "regions": [
+    {
+      "id": "top-strip",
+      "rect_px": [
+        0,
+        0,
+        320,
+        336
+      ],
+      "role": "chrome"
+    },
+    {
+      "id": "status-bar",
+      "rect_px": [
+        0,
+        241,
+        320,
+        96
+      ],
+      "role": "chrome"
+    },
+    {
+      "id": "legend",
+      "rect_px": [
+        0,
+        352,
+        320,
+        32
+      ],
+      "role": "chrome"
+    },
+    {
+      "id": "viewport",
+      "rect_px": [
+        0,
+        336,
+        320,
+        0
+      ],
+      "role": "content"
+    }
+  ],
+  "texts": [
+    {
+      "id": "top.line1[0]",
+      "text": "axonometric ·",
+      "rect_px": [
+        32.0,
+        24.0,
+        160.0,
+        21.0
+      ],
+      "font_px": 26,
+      "weight": 600,
+      "colour": "#1B222A",
+      "role": "title",
+      "glyph_missing": 0
+    },
+    {
+      "id": "top.line1[1]",
+      "text": "ortho ·",
+      "rect_px": [
+        33.0,
+        59.0,
+        76.0,
+        21.0
+      ],
+      "font_px": 26,
+      "weight": 600,
+      "colour": "#1B222A",
+      "role": "title",
+      "glyph_missing": 0
+    },
+    {
+      "id": "top.line1[2]",
+      "text": "ordinary-house ·",
+      "rect_px": [
+        33.0,
+        94.0,
+        192.0,
+        27.0
+      ],
+      "font_px": 26,
+      "weight": 600,
+      "colour": "#1B222A",
+      "role": "title",
+      "glyph_missing": 0
+    },
+    {
+      "id": "top.line1[3]",
+      "text": "design",
+      "rect_px": [
+        33.0,
+        129.0,
+        76.0,
+        27.0
+      ],
+      "font_px": 26,
+      "weight": 600,
+      "colour": "#1B222A",
+      "role": "title",
+      "glyph_missing": 0
+    },
+    {
+      "id": "top.line1[4]",
+      "text": "13be9e55ca69",
+      "rect_px": [
+        33.0,
+        164.0,
+        165.0,
+        21.0
+      ],
+      "font_px": 26,
+      "weight": 600,
+      "colour": "#1B222A",
+      "role": "title",
+      "glyph_missing": 0
+    },
+    {
+      "id": "top.register[0]",
+      "text": "nominal — not a",
+      "rect_px": [
+        33.0,
+        206.0,
+        160.0,
+        18.0
+      ],
+      "font_px": 22,
+      "weight": 400,
+      "colour": "#4B5560",
+      "role": "body",
+      "glyph_missing": 0
+    },
+    {
+      "id": "top.register[1]",
+      "text": "surveyed building · a",
+      "rect_px": [
+        33.0,
+        236.0,
+        198.0,
+        23.0
+      ],
+      "font_px": 22,
+      "weight": 400,
+      "colour": "#4B5560",
+      "role": "body",
+      "glyph_missing": 0
+    },
+    {
+      "id": "top.register[2]",
+      "text": "view, not the issued",
+      "rect_px": [
+        32.0,
+        266.0,
+        190.0,
+        20.0
+      ],
+      "font_px": 22,
+      "weight": 400,
+      "colour": "#4B5560",
+      "role": "body",
+      "glyph_missing": 0
+    },
+    {
+      "id": "top.register[3]",
+      "text": "drawing",
+      "rect_px": [
+        33.0,
+        296.0,
+        76.0,
+        23.0
+      ],
+      "font_px": 22,
+      "weight": 400,
+      "colour": "#4B5560",
+      "role": "body",
+      "glyph_missing": 0
+    },
+    {
+      "id": "status.units",
+      "text": "units: m",
+      "rect_px": [
+        33.0,
+        264.0,
+        75.0,
+        18.0
+      ],
+      "font_px": 22,
+      "weight": 400,
+      "colour": "#4B5560",
+      "role": "status",
+      "glyph_missing": 0
+    },
+    {
+      "id": "status.cursor",
+      "text": "cursor: not claimed",
+      "rect_px": [
+        154.0,
+        264.0,
+        183.0,
+        18.0
+      ],
+      "font_px": 22,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "status",
+      "glyph_missing": 0
+    },
+    {
+      "id": "status.selection",
+      "text": "selection: none",
+      "rect_px": [
+        33.0,
+        294.0,
+        145.0,
+        18.0
+      ],
+      "font_px": 22,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "status",
+      "glyph_missing": 0
+    },
+    {
+      "id": "legend.title",
+      "text": "Materials (9)",
+      "rect_px": [
+        18.0,
+        376.0,
+        144.0,
+        25.0
+      ],
+      "font_px": 26,
+      "weight": 600,
+      "colour": "#1B222A",
+      "role": "title",
+      "glyph_missing": 0
+    },
+    {
+      "id": "legend.toggle",
+      "text": "Hide (L)",
+      "rect_px": [
+        197.0,
+        384.0,
+        79.0,
+        22.0
+      ],
+      "font_px": 24,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "label",
+      "glyph_missing": 0
+    },
+    {
+      "id": "legend.more",
+      "text": "… 9 more not shown (9 materials)",
+      "rect_px": [
+        17.0,
+        439.0,
+        322.0,
+        21.0
+      ],
+      "font_px": 22,
+      "weight": 400,
+      "colour": "#4B5560",
+      "role": "label",
+      "glyph_missing": 0
+    }
+  ],
+  "swatches": [],
+  "focus": null,
+  "hit_targets": [
+    {
+      "id": "legend-toggle",
+      "rect_px": [
+        168,
+        368,
+        136,
+        48
+      ],
+      "role": "button",
+      "name": "Hide legend"
+    }
+  ],
+  "state": {
+    "hover_id": null,
+    "selected_count": 0,
+    "legend": "open",
+    "clip_active": false,
+    "phase": "ready"
+  },
+  "glyph_missing": 0,
+  "glyph_faces": "Segoe UI 400/600/700 → msyh.ttc Microsoft YaHei → seguisym.ttf Segoe UI Symbol → seguiemj.ttf Segoe UI Emoji (monochrome)"
+}
