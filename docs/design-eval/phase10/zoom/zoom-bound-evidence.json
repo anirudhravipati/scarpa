@@ -1,0 +1,611 @@
+{
+ "schema": "scarpa.view.zoom-bound-evidence/1",
+ "scenario": "examples/design-eval/viewer/scripts/zoom-in-bound.scenario.json",
+ "argv": [
+  "C:\\Users\\ravip\\River Pilot\\scarpa-zoom-defect\\build\\scarpa-phase10.exe",
+  "view",
+  "examples/ordinary-house.scarpa",
+  "axonometric",
+  "--script",
+  "examples/design-eval/viewer/scripts/zoom-in-bound.scenario.json",
+  "--out",
+  "C:\\Users\\ravip\\River Pilot\\scarpa-zoom-defect\\build\\eval-zoom-final2\\viewer\\zoom-bound\\run",
+  "--size",
+  "640x400",
+  "--dpr",
+  "1",
+  "--adapter",
+  "cpu"
+ ],
+ "exit": 0,
+ "ms": 30504,
+ "summary": {
+  "frames_used": 35,
+  "steps": 64,
+  "expects_checked": 31,
+  "closed": false,
+  "sync_waits": 0,
+  "fence_waits": 34
+ },
+ "bounds_m": {
+  "has_geometry": true,
+  "min": [
+   -0.3,
+   -0.9,
+   -0.15
+  ],
+  "max": [
+   17.664102,
+   7.3,
+   5.7
+  ]
+ },
+ "diagonal_m": 20.595423294178833,
+ "margin_m": 0.20595423294178833,
+ "bound_recomputed_m": 8.69077701783002,
+ "bound_pinned_m": 8.690777,
+ "camera_pre_stop": {
+  "target_m": [
+   8.682051,
+   3.2,
+   2.775
+  ],
+  "yaw_deg": 45,
+  "pitch_deg": 35.26439,
+  "distance_m": 23.324253,
+  "fov_deg": 45
+ },
+ "viewport": [
+  640.0,
+  296.0
+ ],
+ "cursor_local": [
+  400.0,
+  244.0
+ ],
+ "anchor": [
+  14.933147419552103,
+  4.334325783247167,
+  -2.341770576204888
+ ],
+ "eye_from_pre_stop": [
+  22.148314695473374,
+  -10.266263695473373,
+  16.24126385364406
+ ],
+ "kmax": 0.3726068748195289,
+ "target_at_bound_recomputed": [
+  12.603945918467247,
+  3.9116681981242256,
+  -0.4352266826366651
+ ],
+ "observed_distances_m": {
+  "z01-persp": 23.324253,
+  "r02-out": 23.324253,
+  "g1": 17.00338,
+  "g2": 12.395464,
+  "g3": 9.036293,
+  "g4": 8.690777,
+  "g5": 8.690777,
+  "g6": 8.690777
+ },
+ "target_at_g4": [
+  12.603946,
+  3.911668,
+  -0.435227
+ ],
+ "eye_at_g4": [
+  17.621568420771847,
+  -1.1059544207718477,
+  4.582395479707332
+ ],
+ "eye_inside_bare_bounds": false,
+ "eye_face_distance_m": 1.8783005928391105e-07,
+ "clamped_steps": [
+  "g4-wheel",
+  "o5-wheel"
+ ],
+ "absorbed_steps": [
+  {
+   "index": 16,
+   "id": "g5-wheel",
+   "action": "zoom_at_bound",
+   "detail": "notches=3 at 400, 244 absorbed at the zoom limit"
+  },
+  {
+   "index": 19,
+   "id": "g6-wheel",
+   "action": "zoom_at_bound",
+   "detail": "notches=1 at 400, 244 absorbed at the zoom limit"
+  },
+  {
+   "index": 23,
+   "id": "o2-wheel",
+   "action": "zoom_at_bound",
+   "detail": "notches=3 at 400, 244 absorbed at the zoom limit"
+  }
+ ],
+ "ortho": {
+  "o1_ortho_height_m": 7.199675,
+  "expected_ortho_height_m": 7.199675416691193,
+  "o2_camera_equals_o1": true,
+  "o3_ortho_height_m": 7.999639,
+  "o4_distance_m": 9.656419,
+  "expected_o4_distance_m": 9.656418908700022,
+  "o5_distance_m": 8.690777,
+  "o5_camera_equals_g4": true
+ },
+ "fit_distance_m": 23.32425284409428,
+ "fit_height_m": 19.32244372048617,
+ "outer_limit_m": 233.24252844094278,
+ "outer_limit_pinned_m": 233.242528,
+ "u_distances_m": {
+  "u1": 11.921505,
+  "u2": 16.35323,
+  "u3": 22.432414,
+  "u4": 30.771488,
+  "u5": 42.210545,
+  "u6": 57.901983,
+  "u7": 79.426588,
+  "u8": 108.952796,
+  "u9": 149.455138,
+  "u10": 205.013907,
+  "u11": 233.242527,
+  "u12": 233.242527
+ },
+ "u11": {
+  "distance_m": 233.242527,
+  "target_m": [
+   -47.577816,
+   -7.008932,
+   48.825935
+  ]
+ },
+ "u12_unchanged": true,
+ "u13_ortho_height": 193.224436,
+ "u14_unchanged": true,
+ "u15_ortho_height": 173.901993,
+ "u16_distance": 209.918275,
+ "outer_absorbed_steps": [
+  {
+   "index": 54,
+   "id": "u12-wheel",
+   "action": "zoom_at_outer_limit",
+   "detail": "notches=-3 at 400, 244 absorbed at the zoom-out limit"
+  },
+  {
+   "index": 58,
+   "id": "u14-wheel",
+   "action": "zoom_at_outer_limit",
+   "detail": "notches=-3 at 400, 244 absorbed at the zoom-out limit"
+  }
+ ],
+ "outer_png": {
+  "stats": {
+   "size": [
+    640,
+    400
+   ],
+   "distinct_colours": 502,
+   "majority_pct": 50.05,
+   "saturated_pct": 0.43
+  },
+  "note": "pose record only; no saturated-pixel floor asserted at 10 x fit"
+ },
+ "png": {
+  "stats": {
+   "size": [
+    640,
+    400
+   ],
+   "distinct_colours": 1910,
+   "majority_pct": 44.82,
+   "saturated_pct": 25.57
+  },
+  "problems": []
+ },
+ "controls": {
+  "control_blank_flagged": true,
+  "control_blank_problems": [
+   "PNG is blank or flat: 1 distinct colour(s) (need >= 8)",
+   "PNG is 100.00 % one colour (blank)",
+   "PNG has 0.00 % saturated (model material) pixels (need >= 1 %): the building is not drawn"
+  ],
+  "control_chrome_flagged": true,
+  "control_chrome_problems": [
+   "PNG is blank or flat: 2 distinct colour(s) (need >= 8)",
+   "PNG has 0.00 % saturated (model material) pixels (need >= 1 %): the building is not drawn"
+  ],
+  "control_truncated_flagged": true,
+  "control_truncated_problems": [
+   "shot PNG does not decode: image file is truncated"
+  ]
+ },
+ "actions": [
+  {
+   "index": 0,
+   "id": "z00-open",
+   "action": "tick",
+   "detail": "frames=2"
+  },
+  {
+   "index": 1,
+   "id": "z01-p",
+   "action": "toggle_projection",
+   "detail": "projection perspective"
+  },
+  {
+   "index": 2,
+   "id": "z01-persp",
+   "action": "tick",
+   "detail": "frames=1"
+  },
+  {
+   "index": 3,
+   "id": "r01-wheel",
+   "action": "zoom",
+   "detail": "notches=1 at 400, 244"
+  },
+  {
+   "index": 4,
+   "id": "r01-in",
+   "action": "tick",
+   "detail": "frames=1"
+  },
+  {
+   "index": 5,
+   "id": "r02-wheel",
+   "action": "zoom",
+   "detail": "notches=-1 at 400, 244"
+  },
+  {
+   "index": 6,
+   "id": "r02-out",
+   "action": "tick",
+   "detail": "frames=1"
+  },
+  {
+   "index": 7,
+   "id": "g1-wheel",
+   "action": "zoom",
+   "detail": "notches=3 at 400, 244"
+  },
+  {
+   "index": 8,
+   "id": "g1",
+   "action": "tick",
+   "detail": "frames=1"
+  },
+  {
+   "index": 9,
+   "id": "g2-wheel",
+   "action": "zoom",
+   "detail": "notches=3 at 400, 244"
+  },
+  {
+   "index": 10,
+   "id": "g2",
+   "action": "tick",
+   "detail": "frames=1"
+  },
+  {
+   "index": 11,
+   "id": "g3-wheel",
+   "action": "zoom",
+   "detail": "notches=3 at 400, 244"
+  },
+  {
+   "index": 12,
+   "id": "g3",
+   "action": "tick",
+   "detail": "frames=1"
+  },
+  {
+   "index": 13,
+   "id": "g4-wheel",
+   "action": "zoom",
+   "detail": "notches=3 at 400, 244 (stopped at the zoom limit)"
+  },
+  {
+   "index": 14,
+   "id": "g4",
+   "action": "tick",
+   "detail": "frames=1"
+  },
+  {
+   "index": 15,
+   "id": "s-bound",
+   "action": "shot",
+   "detail": "offscreen shot s-bound.png"
+  },
+  {
+   "index": 16,
+   "id": "g5-wheel",
+   "action": "zoom_at_bound",
+   "detail": "notches=3 at 400, 244 absorbed at the zoom limit"
+  },
+  {
+   "index": 17,
+   "id": "g5",
+   "action": "tick",
+   "detail": "frames=1"
+  },
+  {
+   "index": 18,
+   "id": "s-bound-after",
+   "action": "shot",
+   "detail": "offscreen shot s-bound-after.png"
+  },
+  {
+   "index": 19,
+   "id": "g6-wheel",
+   "action": "zoom_at_bound",
+   "detail": "notches=1 at 400, 244 absorbed at the zoom limit"
+  },
+  {
+   "index": 20,
+   "id": "g6",
+   "action": "tick",
+   "detail": "frames=1"
+  },
+  {
+   "index": 21,
+   "id": "o1-p",
+   "action": "toggle_projection",
+   "detail": "projection ortho"
+  },
+  {
+   "index": 22,
+   "id": "o1-ortho",
+   "action": "tick",
+   "detail": "frames=1"
+  },
+  {
+   "index": 23,
+   "id": "o2-wheel",
+   "action": "zoom_at_bound",
+   "detail": "notches=3 at 400, 244 absorbed at the zoom limit"
+  },
+  {
+   "index": 24,
+   "id": "o2-ortho-in",
+   "action": "tick",
+   "detail": "frames=1"
+  },
+  {
+   "index": 25,
+   "id": "o3-wheel",
+   "action": "zoom",
+   "detail": "notches=-1 at 400, 244"
+  },
+  {
+   "index": 26,
+   "id": "o3-ortho-out",
+   "action": "tick",
+   "detail": "frames=1"
+  },
+  {
+   "index": 27,
+   "id": "o4-p",
+   "action": "toggle_projection",
+   "detail": "projection perspective"
+  },
+  {
+   "index": 28,
+   "id": "o4-persp",
+   "action": "tick",
+   "detail": "frames=1"
+  },
+  {
+   "index": 29,
+   "id": "o5-wheel",
+   "action": "zoom",
+   "detail": "notches=1 at 400, 244 (stopped at the zoom limit)"
+  },
+  {
+   "index": 30,
+   "id": "o5-persp-in",
+   "action": "tick",
+   "detail": "frames=1"
+  },
+  {
+   "index": 31,
+   "id": "u1-wheel",
+   "action": "zoom",
+   "detail": "notches=-3 at 400, 244"
+  },
+  {
+   "index": 32,
+   "id": "u1",
+   "action": "tick",
+   "detail": "frames=1"
+  },
+  {
+   "index": 33,
+   "id": "u2-wheel",
+   "action": "zoom",
+   "detail": "notches=-3 at 400, 244"
+  },
+  {
+   "index": 34,
+   "id": "u2",
+   "action": "tick",
+   "detail": "frames=1"
+  },
+  {
+   "index": 35,
+   "id": "u3-wheel",
+   "action": "zoom",
+   "detail": "notches=-3 at 400, 244"
+  },
+  {
+   "index": 36,
+   "id": "u3",
+   "action": "tick",
+   "detail": "frames=1"
+  },
+  {
+   "index": 37,
+   "id": "u4-wheel",
+   "action": "zoom",
+   "detail": "notches=-3 at 400, 244"
+  },
+  {
+   "index": 38,
+   "id": "u4",
+   "action": "tick",
+   "detail": "frames=1"
+  },
+  {
+   "index": 39,
+   "id": "u5-wheel",
+   "action": "zoom",
+   "detail": "notches=-3 at 400, 244"
+  },
+  {
+   "index": 40,
+   "id": "u5",
+   "action": "tick",
+   "detail": "frames=1"
+  },
+  {
+   "index": 41,
+   "id": "u6-wheel",
+   "action": "zoom",
+   "detail": "notches=-3 at 400, 244"
+  },
+  {
+   "index": 42,
+   "id": "u6",
+   "action": "tick",
+   "detail": "frames=1"
+  },
+  {
+   "index": 43,
+   "id": "u7-wheel",
+   "action": "zoom",
+   "detail": "notches=-3 at 400, 244"
+  },
+  {
+   "index": 44,
+   "id": "u7",
+   "action": "tick",
+   "detail": "frames=1"
+  },
+  {
+   "index": 45,
+   "id": "u8-wheel",
+   "action": "zoom",
+   "detail": "notches=-3 at 400, 244"
+  },
+  {
+   "index": 46,
+   "id": "u8",
+   "action": "tick",
+   "detail": "frames=1"
+  },
+  {
+   "index": 47,
+   "id": "u9-wheel",
+   "action": "zoom",
+   "detail": "notches=-3 at 400, 244"
+  },
+  {
+   "index": 48,
+   "id": "u9",
+   "action": "tick",
+   "detail": "frames=1"
+  },
+  {
+   "index": 49,
+   "id": "u10-wheel",
+   "action": "zoom",
+   "detail": "notches=-3 at 400, 244"
+  },
+  {
+   "index": 50,
+   "id": "u10",
+   "action": "tick",
+   "detail": "frames=1"
+  },
+  {
+   "index": 51,
+   "id": "u11-wheel",
+   "action": "zoom",
+   "detail": "notches=-3 at 400, 244 (stopped at the zoom-out limit)"
+  },
+  {
+   "index": 52,
+   "id": "u11",
+   "action": "tick",
+   "detail": "frames=1"
+  },
+  {
+   "index": 53,
+   "id": "s-outer",
+   "action": "shot",
+   "detail": "offscreen shot s-outer.png"
+  },
+  {
+   "index": 54,
+   "id": "u12-wheel",
+   "action": "zoom_at_outer_limit",
+   "detail": "notches=-3 at 400, 244 absorbed at the zoom-out limit"
+  },
+  {
+   "index": 55,
+   "id": "u12",
+   "action": "tick",
+   "detail": "frames=1"
+  },
+  {
+   "index": 56,
+   "id": "u13-p",
+   "action": "toggle_projection",
+   "detail": "projection ortho"
+  },
+  {
+   "index": 57,
+   "id": "u13-ortho",
+   "action": "tick",
+   "detail": "frames=1"
+  },
+  {
+   "index": 58,
+   "id": "u14-wheel",
+   "action": "zoom_at_outer_limit",
+   "detail": "notches=-3 at 400, 244 absorbed at the zoom-out limit"
+  },
+  {
+   "index": 59,
+   "id": "u14-ortho-out",
+   "action": "tick",
+   "detail": "frames=1"
+  },
+  {
+   "index": 60,
+   "id": "u15-wheel",
+   "action": "zoom",
+   "detail": "notches=1 at 400, 244"
+  },
+  {
+   "index": 61,
+   "id": "u15-ortho-in",
+   "action": "tick",
+   "detail": "frames=1"
+  },
+  {
+   "index": 62,
+   "id": "u16-p",
+   "action": "toggle_projection",
+   "detail": "projection perspective"
+  },
+  {
+   "index": 63,
+   "id": "u16-persp",
+   "action": "tick",
+   "detail": "frames=1"
+  }
+ ],
+ "problems": []
+}
