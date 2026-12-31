@@ -23,6 +23,30 @@ teammates are verified by the manager on the actual gate regardless of model.
 | **Rust eval harness** | `loop/eval/` (scenario runner, assertions, timings, JSON report) | fake results or gate on flaky timings |
 | **Graphics experiments** | `loop/experiments/render-proto/` + `docs/research/experiments-render.md` | set product rendering architecture by assumption; measure first |
 
+## Skills (required where they fit)
+
+Teammates and the manager **load the matching skill with the `skill` tool before doing that
+class of work** — not as a checkbox after the fact. The relevant mappings for this product:
+
+| Work | Skill(s) to load first |
+|---|---|
+| UI/UX design, critique, redesign, design system, interface polish, layout/typography/colour/accessibility, responsive behaviour | `impeccable` (primary UI design skill) |
+| Component interaction polish, hover/press/focus states, popover/tooltip timing, transitions | `emil-design-eng` |
+| Animation/motion (feedback, proposals appearing, view transitions, command line popovers) | `animate`; `animation-performance` when tuning frame cost; `remove-animations` when trimming; `review-animations` when critiquing |
+| React/Next.js web chrome (if the UI shell uses it) | `vercel-react-best-practices` |
+| Gestures/drag/swipe/sheets, or mobile/phone companion/PWA | `gestures`, `mobile-native`; `animate-expo` for React Native/Expo |
+| Long-form docs, proposals, READMEs for people | `doc-coauthoring`, `docs` |
+| PDF output/reading | `pdf` |
+| Spreadsheets (schedules, take-off exports) | `xlsx` |
+| Slides/presentations | `pptx` |
+| Swift/macOS/iOS native work | `write-swift` |
+| OpenCode tooling/plugins/questions about the harness | `opencode` |
+
+A worker that designs a screen, panel, control, form, empty state, error state, or the Error Inbox
+without loading `impeccable` first is not done. A worker that adds motion loads `animate`. A worker
+who only changes geometry/tests/CLI may say `skills: not applicable` in its report. The manager
+checks this in the gap audit, alongside performance and AutoCAD-convention fidelity.
+
 ## Agentic workflow (proven, fast)
 
 1. **Contract first.** `docs/paper-loop/v0-contract.md` fixes the cross-language JSON/CLI/API
