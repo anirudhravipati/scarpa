@@ -38,7 +38,7 @@ Derived surface tokens (same families; Tokyonight steps from OpenCode TUI theme
 | panel raised | `#292e42` | `#dce0e8` |
 | border/keyline | `#3b4261` | `#bcc0cc` |
 | ink | `#c0caf5` | `#4c4f69` |
-| ink muted | `#828bb8` | `#6c6f85` |
+| ink muted (contrast-corrected ≥4.5:1) | `#9099b2` | `#5c5f77` |
 | primary (actions/current selection) | `#7aa2f7` | `#7287fd` |
 | accent (attention/agent) | `#ff9e64` | `#d20f39` |
 | success | `#9ece6a` | `#40a02b` |
@@ -46,7 +46,10 @@ Derived surface tokens (same families; Tokyonight steps from OpenCode TUI theme
 | error | `#f7768e` | `#d20f39` |
 | info | `#7dcfff` | `#04a5e5` |
 | paper sheet (layout/plot) | `#fb:faf7`-like white — use `#f7f7f2` sheet on dark | `#fbfaf7` |
-| proposed ghost (fixed semantic) | `#7C3AED` dashed | `#7C3AED` dashed |
+| proposed ghost (screen ≥3:1; print/SVG stays `#7C3AED`) | `#A78BFA` dashed | `#7C3AED` dashed |
+| focus ring / active underline (≥3:1) | `#7AA2F7` | `#4E5FD6` |
+| paper-sheet ink (both themes, fixed) | `#1B222A` | `#1B222A` |
+| on-paper selection / hover | `#2F5FD0` / `#0B6E8A` | `#2F5FD0` / `#0B6E8A` |
 | window marquee (select) | `#2F7FD1` solid | `#2e7de9` solid |
 | crossing marquee | `#3f9d4a` dashed | `#40a02b` dashed |
 

@@ -144,11 +144,18 @@ fn main() {
             demo_tool,
             app_start: Some(startup),
             tab,
+            smoke: smoke_ms.is_some(),
         };
         let opening = cx.open_window(options, move |window, cx| {
             let shell = cx.new(|cx| Shell::new(cx, shell_opts));
             let focus = shell.read(cx).command.read(cx).focus_handle().clone();
             window.focus(&focus, cx);
+            // Unsaved-changes guard: dirty plans show the inline confirm strip and keep the
+            // window open until the user confirms QUIT (or cancels). Smoke mode bypasses it.
+            let weak = shell.downgrade();
+            window.on_window_should_close(cx, move |_window, cx| {
+                weak.update(cx, |shell, cx| shell.allow_close(cx)).unwrap_or(true)
+            });
             shell
         });
         cx.activate(true);

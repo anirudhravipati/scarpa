@@ -1,21 +1,48 @@
 # UI-0 build report — `scarpa-ui` (native gpui shell + drawing tools)
 
-Date: 2026-12-31. Scope: a walking skeleton of UI-0 in `loop/ui/` wired to the Blood core through
-`build/scarpa-loop.exe`, following `docs/paper-loop/ui-plan.md`, `DESIGN.md`, `PRODUCT.md` and
-`docs/research/gpui.md`. Nothing outside `loop/ui/` and this report was changed. No oracle or
-product-code check was touched.
+Date: 2026-12-31 (Review 003 follow-up applied). Scope: UI-0 in `loop/ui/` wired to the Blood core
+through `build/scarpa-loop.exe`, following `docs/paper-loop/ui-plan.md`, `DESIGN.md`, `PRODUCT.md`,
+`docs/research/gpui.md` and the findings in `docs/paper-loop/reviews/review-003-ui0-and-flatten.md`.
+Only `loop/ui/` and this report were changed. No oracle or product-code check was touched.
+
+**Skills:** `impeccable` and `emil-design-eng` were loaded and followed for this work.
+`impeccable context` was run at the start of UI-0 and `reference/craft-floor.md` and
+`reference/operate.md` were read. Guidance that changed the build:
+
+- **impeccable (Operate mode):** familiarity is the feature and the drawing is the hero — AutoCAD
+  anatomy is copied (title/QAT, tabs, ribbon panels, docked palettes, bottom-left command line,
+  status bar order) with restrained chrome, no cards/hero/gradients/neon. No dead buttons: Insert
+  and Annotate show honest "UI-2" notes, "Accept proposed" exists only when PROPOSED entities exist.
+  Honesty surfaces stay visible and plain-worded (full register wording, Error Inbox as rows not
+  toasts, `DERIVED`/`PROPOSED`/`not claimed` labels, current layer/lock words). Empty states teach.
+  Craft-floor checks drove the contrast-corrected tokens, visible focus ring, reviewable inline
+  confirmation instead of a modal-first flow, and error copy that names the problem and recovery.
+- **emil-design-eng:** keyboard/pointer shell controls are used hundreds of times a day, so no
+  animation was added to them — hover/press/active/hover feedback is immediate and colour/border
+  based, with no transition over 200 ms (the 150–200 ms budget is respected by omission rather than
+  decorative motion). Press feedback uses a darker press fill (`active`), not scale tricks. The
+  inline unsaved-changes strip is the one authored interruption moment and is static (no entrance
+  choreography). Disabled controls lose their tab stop and say "unavailable" in their accessible
+  name. `animate` / `animation-performance` were not loaded because this slice introduces no motion.
 
 ![dark plan](../../loop/ui/screenshots/ui0-dark-plan.png)
 
 *Tokyonight dark, `examples/architects/scarpa-jointed-threshold.scarpa` (271 confirmed entities):
-custom-painted viewport, circle `e129` selected (primary halo, outline, grips), status bar in
-AutoCAD order, Properties/Layers/Proposals/Error Inbox, real register chip from `scarpa-loop report`.*
+custom-painted viewport, circle `e129` selected (primary halo, outline, grips), full register wording
+in title and status chips, Properties/Layers/Proposals/Error Inbox, status bar in AutoCAD order.*
 
 ![light drawing and dynamic input](../../loop/ui/screenshots/ui0-light-drawing-dyn.png)
 
 *Catppuccin light, View ribbon, `CIRCLE` tool in progress on `aalto-fan-courtyard.scarpa`: ghost
-circle, live dynamic-input boxes, `Nearest · e82` snap marker + name chip, and an Error Inbox row
-from a rejected dynamic-input token (status `failed`, Ack, filter counts).*
+circle, live dynamic-input boxes, `Nearest · e82` snap marker + name chip, and a complete Error Inbox
+row from a rejected dynamic-input token (`status: failed`, Ack, filter counts).*
+
+![dark curves fixture](../../loop/ui/screenshots/ui0-dark-curves.png)
+
+*`loop/ui/examples/ui0-curves.scarpa`: committed UI fixture with closed/open bulged polylines, a
+full ellipse, a 270° elliptical arc, open and closed cubic B-splines, and labels. Selected closed
+bulged polyline shows halo, outline and grips; layers `curves`/`profiles` keep their own colours and
+lineweights.*
 
 ## Run
 
@@ -25,319 +52,435 @@ from a rejected dynamic-input token (status `failed`, Ack, filter counts).*
 # dev
 cargo run --offline --manifest-path loop\ui\Cargo.toml -- examples\architects\scarpa-jointed-threshold.scarpa
 
-# release binary (built here: 14,151,168 bytes)
+# release binary (built here: 14,275,072 bytes)
 & "$env:CARGO_TARGET_DIR\release\scarpa-ui.exe" examples\architects\scarpa-jointed-threshold.scarpa
+
+# curves fixture
+& "$env:CARGO_TARGET_DIR\release\scarpa-ui.exe" loop\ui\examples\ui0-curves.scarpa
 ```
 
 Flags: `[path.scarpa]` (otherwise a blank A3 plan is created via `import-sensed`), `--theme dark|light`,
 `--tab home|insert|annotate|view|output`, `--demo`, `--demo-tool LINE|PLINE|ARC|CIRCLE|ELLIPSE|SPLINE|RECTANG`,
-`--smoke <ms>` (open, wait, close, exit 0 — used for every capture here; no window is left behind).
-`SCARPA_LOOP_EXE` overrides the core binary; otherwise `build/scarpa-loop.exe` is found in the
-repo/worktree ancestors. Fonts are the six unmodified IBM Plex Sans/Mono OFL TTFs + licence copied
-from `loop/experiments/gpui-spike/assets/fonts/`. `Cargo.lock` is the spike's lockfile (gpui `=0.3.0`,
-gpui_platform `=0.3.0`) with the `scarpa-ui` root package added; builds run `--offline`.
-
-Capture helpers used for evidence live in `loop/ui/capture/` (`screenshot.ps1` posted nothing;
-`type-commands.ps1` posted real `WM_CHAR`/`WM_KEYDOWN`; `click-test.ps1` moved the real cursor and
-clicked). They are test helpers, not part of the app.
+`--smoke <ms>` (open, wait, close, exit 0 — used for captures; smoke mode is non-interactive and its
+timed close skips the unsaved-changes guard). `SCARPA_LOOP_EXE` overrides the core binary; otherwise
+`build/scarpa-loop.exe` is found in the repo/worktree ancestors. Fonts are the six unmodified IBM
+Plex Sans/Mono OFL TTFs + licence copied from `loop/experiments/gpui-spike/assets/fonts/`.
+`Cargo.lock` is the spike's lockfile (gpui `=0.3.0`, gpui_platform `=0.3.0`) with the `scarpa-ui`
+root package added; builds run `--offline`. Capture helpers used for evidence live in
+`loop/ui/capture/` (`screenshot.ps1`, `type-commands.ps1` posting real `WM_CHAR`/`WM_KEYDOWN`,
+`click-test.ps1` moving the real cursor) — test helpers, not part of the app.
 
 ## Module map (`loop/ui/src/`)
 
 | Module | Role |
 | --- | --- |
-| `main.rs` | args, font registration, key bindings, window (1480×800 logical, min 1080×620), smoke timer, temp cleanup |
-| `theme.rs` | Tokyonight dark + Catppuccin light token tables from `DESIGN.md`; fixed `#7C3AED` proposed, marquee hues; ACI-7-like layer-colour adaptation for the dark field (true ink on paper) |
-| `model.rs` | `scarpa.plan/1` export parsing (µm → mm), entity shapes, AABB/bounds, hit test, closest point, grips, bulge/arc/ellipse/spline sampling, window/crossing marquee, pairwise intersections, 3-point arc |
-| `camera.rs` | f64 world-mm ↔ screen-px camera, cursor-anchored zoom, pan, fit, adaptive grid step (spike camera + tests) |
+| `main.rs` | args, font registration, key bindings, window (1480×800 logical, min 1080×620), `on_window_should_close` guard, smoke timer, temp cleanup |
+| `theme.rs` | Tokyonight dark + Catppuccin light token tables, contrast-corrected text/focus/proposed tokens, fixed `PAPER_INK`, `contrast_ratio` + WCAG tests |
+| `model.rs` | `scarpa.plan/1` export parsing (µm → mm), entity shapes, AABB/bounds, hit test, closest point, raw + capped display grips, bulge/arc sampling, adaptive ellipse/spline flattening, window/crossing marquee, pairwise intersections, 3-point arc |
+| `camera.rs` | f64 world-mm ↔ screen-px camera, cursor-anchored zoom, pan, fit, adaptive grid step |
 | `drafting.rs` | running object snaps (endpoint, midpoint, centre, intersection, perpendicular, nearest), Ortho, Polar presets, grid snap, simplified O-snap tracking, dynamic-input point parser/readout |
-| `commands.rs` | command table, AutoCAD aliases, autocomplete ranking, help text |
-| `core_link.rs` | process-per-action Blood transport: catalog, staged atomic `scarpa.command/1` exec chain, export-json, report parser, render, blank import, plain error/status/affected-id parsing |
-| `command_line.rs` | fixed command-line entity: `EntityInputHandler` with UTF-16/IME ranges, prompt, suggestions + Tab, history Up/Down, F2, Enter/Space repeat, Esc, custom focus-step events |
-| `viewport.rs` | custom-painted plan viewport (`canvas` + `Window::paint_path`/`paint_quad` + shaped text): layers, proposed ghosts, text, selection/hover, grips, guides, ghosts, marquee, snap markers, crosshair/pickbox, paper sheet |
-| `shell.rs` | root `Shell`: state, command interpreter + tool state machines, undo/redo snapshots, Error Inbox, keyboard focus ring, rendering of QAT/ribbon/palettes/status/overlays |
+| `commands.rs` | command table, AutoCAD aliases, autocomplete ranking, help text (SPLINE/TEXT wording corrected) |
+| `core_link.rs` | process-per-action Blood transport: catalog, staged atomic `scarpa.command/1` exec chain, export-json, report parser, blank import, plain error/status/affected-id parsing, full register chip wording |
+| `command_line.rs` | fixed command-line entity: AccessKit TextInput wrapper, `EntityInputHandler` with UTF-16/IME ranges, prompt, suggestions + Tab, history Up/Down, F2, Enter/Space repeat, Esc, custom focus-step events |
+| `viewport.rs` | custom-painted viewport (`canvas` + `paint_path`/`paint_quad` + shaped text): layers, proposed ghosts, text, selection/hover, capped grips, guides, ghosts, marquee, snap markers, crosshair/pickbox, paper sheet, zoom-aware adaptive flattening |
+| `shell.rs` | root `Shell`: state, command interpreter + tool state machines, atomic file helpers, candidate-validated OPEN, undo/redo snapshots (bytes/model/report/selection/current_layer), clean-bytes dirty baseline, unsaved-changes confirm strip + quit guard, Error Inbox, keyboard focus ring, rendering |
+
+## Review 003 fixes
+
+### P1 data safety (blocking, fixed)
+
+- **P1-1 Failed OPEN no longer poisons the working copy.** `open_plan_path` stages the source into
+  `open-candidate-<n>.scarpa` in the UI temp folder, validates it fully (`export-json` → JSON parse
+  into `PlanModel` → `report`) while the live working copy is untouched, then atomically replaces
+  the working copy and only afterwards adopts the plan/report/doc path/clean baseline. Any failure
+  (missing file, non-plan text, corrupt SCMB bytes, parse/report error) deletes the candidate and
+  reports an `OPEN` row in the Error Inbox; plan, working bytes, doc path, dirty state, undo/redo
+  stacks, selection and current layer remain exactly as before. Regression test:
+  `shell::tests::failed_open_keeps_current_plan_and_later_save_never_writes_bad_bytes` (missing,
+  malformed text and truncated-SCMB candidates while dirty; then `SAVE` is verified valid via a
+  fresh core `export-json`, 272 entities, and never the bad bytes).
+- **P1-2 Atomic SAVE / working copy / SVG plot.** `atomic_write_bytes` writes a unique hidden temp
+  sibling in the destination directory, `write_all` + `sync_all`, then replaces the destination
+  atomically with Windows `MoveFileExW(..., MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)`
+  (POSIX `rename` elsewhere). The old destination is never deleted first; a failure cleans the temp
+  sibling, leaves the old file intact and returns a typed error. It is used by `save_to`, every
+  working-copy swap (`swap_working`; undo/redo now keep `working_bytes` in memory instead of a lossy
+  `fs::read(...).unwrap_or_default()`), candidate adoption on OPEN/NEW, and PLOT (render goes to a
+  unique sibling `.svg`, then atomic replace; render stderr warnings become inbox rows). Tests:
+  `atomic_write_replaces_whole_file_and_preserves_destination_on_failure` (replace twice, directory
+  target, missing parent, Windows read-only target keeps old bytes, no lingering temp siblings) and
+  `save_failure_leaves_old_file_intact_and_reports_typed_error` (shell-level directory and read-only
+  failures keep dirty/doc_path/clean baseline/working copy intact; retry succeeds atomically).
+- **P1-3 Unsaved NEW / OPEN / QUIT require confirmation.** `request_new`, `request_open` (typed
+  `OPEN`, QAT Open dialog result, shortcut) and the window-close hook (`allow_close` wired in
+  `main.rs` via `Window::on_window_should_close`) check `dirty`. Clean plans act immediately. Dirty
+  plans show a static inline confirmation strip (UNSAVED chip, plain message naming the action,
+  `Save, then continue` when a doc path exists, `Discard edits & <action>`, `Cancel (Esc)` and a
+  prompt reading `Unsaved changes ▸ <action> will discard them [Y discard · N/Esc cancel · or SAVE
+  first]:`). Only an explicit `Y`/button applies the pending action; `N`/Esc/`Cancel` keeps the plan,
+  undo/redo, selection, doc path and dirty flag; other commands and viewport clicks are blocked while
+  the prompt is open (`SAVE`/`HELP` remain available). Undo/redo clear only in the confirmed
+  NEW/OPEN routines. QUIT confirmation sets `force_close` and calls `cx.quit()` so the close hook
+  allows the second close. Tests: `dirty_new_open_quit_require_confirmation_and_clean_plans_do_not_prompt`
+  (clean NEW/OPEN no prompt; dirty NEW/OPEN cancel via Esc/N, blocking while pending, confirm via Y,
+  undo cleared only after confirmation, Save & continue, quit guard clean=true/dirty=false + pending
+  Quit + cancel). Real-window check: posted `WM_CLOSE` on a dirty plan kept the process alive with
+  the `Discard edits & QUIT` strip; posting `Y` + Enter exited 0.
+
+### P2 fixes closed
+
+- **Dark-paper contrast.** `layer_display_color` on a paper sheet now uses the fixed dark
+  `PAPER_INK = #1B222A` whenever the layer colour has less than 3:1 contrast with the sheet (instead
+  of the dark theme's pale ink). On-paper selection/hover use dedicated dark inks
+  (`paper_select = #2F5FD0`, `paper_hover = #0B6E8A`) instead of the sky-blue primary.
+- **Contrast-corrected tokens (documented delta from `DESIGN.md` placeholders).** All ratios are
+  asserted in `theme::tests::contrast_tokens_clear_wcag_aa_floors`:
+
+  | Slot | DESIGN.md value | Implemented value | Why |
+  | --- | --- | --- | --- |
+  | light `ink_muted` | `#6C6F85` | `#5C5F77` (Latte subtext1) | 4.06:1 → ≥4.5:1 on all light chrome/panel surfaces |
+  | dark `ink_muted` | `#828BB8` | `#9099B2` (listed Tokyonight step) | 4.05:1 on raised panel → ≥4.5:1 everywhere |
+  | focus ring / active underline (`focus`) | primary `#7287FD` light / `#7AA2F7` dark | light `#4E5FD6`, dark `#7AA2F7` | light primary was 2.6:1 on panel; new focus ≥3:1 on canvas/chrome/panel/raised |
+  | `proposed_ink` (screen stroke/swatch) | `#7C3AED` | dark `#A78BFA`, light `#7C3AED` | dark `#7C3AED` was 3.00:1 on canvas and 2.68:1 on panel; new ghost ≥3:1 on canvas/panel/raised |
+  | print/SVG PROPOSED | `#7C3AED` | unchanged (`Theme::proposed` / `PROPOSED_PRINT`) | print identity stays fixed; only screen stroke uses the lighter dark token |
+  | paper sheet ink | theme ink fallback | fixed `#1B222A` when layer contrast <3:1 on sheet | removes dark-theme 1.5:1 pale-ink-on-white bug; ≥4.5:1 on sheet |
+
+  `DESIGN.md` itself is outside this change's allowed files; updating its placeholder token tables
+  to these contrast-corrected values is a follow-up. PROPOSED is never colour alone: it is also
+  dashed, labelled in Properties (`PROPOSED — dashed ghost, never issued`), in the Proposals legend
+  (shows screen and print colours) and in the register popover. Selected text gets an underline
+  outline rule in addition to its colour change and grips.
+- **Grip cap is real.** `viewport.rs` paints `display_grips(e)` (≤24 handles; raw `grips()` still
+  exposes every control point) and skips entities on hidden layers. Tests:
+  `model::tests::dense_entity_grips_are_capped_for_display` plus viewport code.
+- **Palette-header focus ring and keyboard focus order.** `palette_section` consumes `KB_FOCUS_ID`
+  and draws a full-strength focus colour/tint/bottom rule + shadow ring on the focused header (and
+  exposes `aria_expanded`). Focus order is dynamic: confirm-strip buttons when asking, selection-
+  cycling rows when the picker is open, QAT/theme/register, ribbon tabs, status toggles, all four
+  palette headers, Error Inbox filters/Clear/row/Ack items while the Inbox is expanded, and the
+  command line as the final item (Enter returns to typing). Typing any command takes over
+  immediately. `focus_order_reaches_palettes_inbox_rows_and_command_line` checks the order, Shift+Tab
+  landing on Command line, Layers header activation/collapse/expand and rendered `KB_FOCUS_ID`,
+  Enter on an Inbox row selecting `e1`, and Enter on Ack removing the row. With text typed, Tab
+  still completes (or stays autocomplete) instead of moving the ring.
+- **Focus ring geometry.** Button focus rings are now a 2 px full-strength `theme.focus` ring with a
+  2 px visual offset, drawn with two stacked zero-blur `BoxShadow` spreads (outer ring spread 4,
+  inner parent-surface spread 2) so focus never changes layout; Tabs keep their 2 px focus-coloured
+  underline plus tint. This replaces the earlier 2/3 px border swap.
+- **Accessibility roles/names (best effort).** Viewport wrapper: `Role::Canvas` with an
+  `aria_label` summarising space, entity/confirmed/proposed/selected counts and pointer help, plus
+  `aria_description`. Command line: outer wrapper is `Role::TextInput` with an `aria_label`
+  containing the current prompt, `aria_value` (typed text) and `aria_placeholder`. Error Inbox rows:
+  outer `Role::Group` + row focus ring, inner clickable row `Role::Button` + full
+  `aria_label` + `tab_stop(true)`; Ack buttons are normal buttons. Selection-cycling rows:
+  `Role::Button`, descriptive `aria_label`, `tab_stop(true)` and focus ring. `ui_btn`: `Role::Button`,
+  `aria_label`, `aria_toggled` for toggles, `tab_stop(enabled)` (disabled Undo/Redo are not tab stops
+  and append "unavailable" to their accessible name). Palette headers expose `aria_expanded`. OS
+  focus still sits on the command line while the custom ring moves; Narrator/UIA was not exercised
+  (see deferred).
+- **Undo/redo restores `current_layer` and dirty baseline.** `Snapshot` now carries
+  `current_layer`; undo/redo restore it and validate it exists (falling back to layer `0`/first
+  layer). `clean_bytes` stores the last opened/new/saved working bytes; `dirty = working_bytes !=
+  clean_bytes`, so undoing back to the saved state is clean again instead of dirty forever, and a
+  failed save never moves the baseline. Test:
+  `undo_restores_current_layer_and_dirty_baseline` (save baseline → LAYER NEW drafting → circle on
+  drafting → undo circle keeps drafting → undo layer restores `0`, removes layer, dirty=false →
+  redo restores drafting/current layer → redo restores circle on drafting).
+- **Curve fixture + adaptive sampling.** Committed `loop/ui/examples/ui0-curves.scarpa` (12
+  entities: closed and open bulged polylines, full ellipse, 270° elliptical arc, open and closed
+  cubic B-splines, six labels) with `curves_fixture_exercises_ellipse_spline_and_bulge_paths`
+  (parses, flattens, hit-tests and selects every curve kind, zooms 4×, paints without errors) and a
+  release screenshot. Sampling is no longer fixed 72/96: viewport painting uses a zoom-aware
+  tolerance (`display_tol`: 0.2 screen px sagitta, clamped 0.002–0.05 mm) and picking/snapping/
+  marquee/intersections use a 0.02 mm sagitta tolerance. Ellipse/arc steps come from
+  `dθ = 2·acos(1 − tol/r)`; B-splines use recursive flatness subdivision (midpoint and quarter
+  points within tolerance of the chord, mirroring Blood), degree-1 curves are exact control
+  polygons, closed curves pin closure, with caps `MAX_SPLINE_DEPTH = 12` and
+  `MAX_CURVE_SEGMENTS = 4096`. Tests `adaptive_ellipse_flattening_meets_its_sagitta_tolerance` and
+  `adaptive_spline_flattening_meets_tolerance_and_handles_many_controls` check independent dense
+  sampling within 1.05× tolerance and confirm a 1024-control spline adapts past 72 segments. Blood
+  remains the exact measurement/commit authority; UI flattening is for painting/picking/preview.
+- **Smaller honesty/command cleanups.** Register chips spell out `FACTS / DERIVED / ESTIMATES /
+  PROPOSED / not claimed` (full wording; "not claimed" shows the clause count on chips, full text in
+  the popover); status scale readout is labelled `View 1:n` (it is camera zoom, not annotation/plot
+  scale); Properties adds `Not claimed` and compact layer style; `LAYER NEW` rejects unrecognised
+  trailing tokens; `SPLINE` help states that clamped uniform B-splines interpolate endpoints only;
+  `TEXT` help explains that the scripted numeric token after the point is the height while
+  interactive TEXT asks separately; PLOT surfaces non-empty render stderr as a `warning` Inbox row.
 
 ## What works in this slice
 
 **Shell.** Tokyonight dark default; Catppuccin light via the title/status Theme control or `THEME`.
 IBM Plex Sans/Mono registered and used. Title/QAT strip: New, Open, Save, Plot, Undo, Redo, document
-name + saved/modified/unsaved word, entity counts, Theme, register chip. Ribbon tabs
+name + saved/modified/unsaved word, entity counts, Theme, full register chip. Ribbon tabs
 `Home · Insert · Annotate · View · Output`: Home (Draw/Modify/Layers & Properties), View
 (Zoom/Pan, drafting toggles, 15/30/45/90 polar presets, Model/Paper, Theme, Clean Screen) and Output
 (Plot SVG, Save, Save As, Copy register line) are wired; Insert and Annotate carry an explicit
-"planned for UI-2 / no dead controls" note. No disabled placeholder buttons: Undo/Redo are disabled
-only when their stack is empty, and the Home "Accept proposed" control is present only when the plan
-actually has PROPOSED entities.
+"planned for UI-2 / no dead controls" note. Undo/Redo are disabled only when their stack is empty;
+the Home "Accept proposed" control appears only when the plan has PROPOSED entities.
 
 **Viewport.** Exact exported geometry drawn for lines, polylines (including `bulges_mdeg` included-
 angle arcs), arcs, circles, ellipses, sampled clamped B-splines, and single-line text. Layer colour,
-lineweight (toggleable), linetype dashes, visibility; PROPOSED entities are always the fixed
-`#7C3AED` dashed ghost and count only in PROPOSED. Selection = primary halo + primary outline +
-grips (square handles, capped for very dense splines); hover = info tint; isolate PROPOSED ghosts
+lineweight (toggleable), linetype dashes, visibility; PROPOSED entities are dashed purple ghosts
+(screen `proposed_ink`, print `#7C3AED`) and count only in PROPOSED. Selection = halo + outline +
+grips (capped for dense curves, hidden-layer grips skipped); hover tint; isolate PROPOSED ghosts
 everything else. Wheel zoom is cursor-anchored; middle-drag pans; `PAN`/`P` is a drag tool; fit on
-open/tab switch/ZOOM E. Crosshair + pickbox follow the pointer with a millimetre readout in the
-status bar (3 dp). Selection supports click (Shift add/remove), window marquee left→right (blue
-solid, encloses), crossing marquee right→left (green dashed, touches), typed `SELECT id`,
-`SELECT kind:line`, `SELECT layer:walls`, `SELECT all`, and a selection-cycling picker on overlapping
-clicks. Model space is the dark/light field with adaptive grid; Paper mode draws the white sheet
-(`paper` dimensions from export) with true layer ink and a shadow. `[Model][Paper]` tabs sit at the
-bottom-left of the drawing area and are mirrored in the status bar.
+open/tab switch/ZOOM E. Crosshair + pickbox follow the pointer; coordinates read in mm 3 dp. Selection
+supports click (Shift add/remove), window marquee left→right (blue solid, encloses), crossing
+marquee right→left (green dashed, touches), typed `SELECT id`, `SELECT kind:line`,
+`SELECT layer:walls`, `SELECT all`, and selection cycling on overlapping clicks. Model space is the
+dark/light field with adaptive grid; Paper mode draws the white sheet (`paper` from export) with
+true dark ink or contrast-safe `PAPER_INK`. `[Model][Paper]` tabs sit at the bottom-left of the
+drawing area and are mirrored in the status bar.
 
-**Command line.** Fixed bottom-left above the status bar, command line owns typing focus (primary 2 px
-top rule + caret). Prompt with bracketed defaults/options (`CIRCLE ▸ Centre point [0.000,0.000]:`,
-`OFFSET ▸ Distance [10.000] mm:`, `TEXT ▸ Height [2.800] mm:`). Autocomplete list with alias and
-summary; `Tab` completes the top match; ↑/↓ recall history; `F2` toggles a latest-first history
-panel; Enter/Space on an empty line confirms/finishes the active tool or repeats the last command;
-Esc clears typed text, then cancels the active tool, then clears selection (and closes pickers/popups)
-with nothing left. Echo strip shows the last two lines; the full recent history is in F2. Every
-committed edit is a `scarpa.command/1` envelope with actor `{kind:"human", id:"scarpa-ui"}`, executed
-against a working copy in a per-process temp folder and swapped in only after all commands succeed.
-Supported typed commands and aliases:
+**Command line.** Fixed bottom-left above the status bar, command line owns typing focus (2 px
+`theme.focus` top rule + caret). Prompt with bracketed defaults/options (`CIRCLE ▸ Centre point
+[0.000,0.000]:`, `OFFSET ▸ Distance [10.000] mm:`, `TEXT ▸ Height [2.800] mm:`). Autocomplete list
+with alias and summary; Tab completes; ↑/↓ recall history; F2 toggles latest-first history panel;
+Enter/Space on an empty line confirms/finishes the active tool or repeats the last command; Esc
+unwinds typed text → pending confirmation → focus ring → picker → active tool → selection → popups
+with nothing left. Echo strip shows the last two lines; full recent history in F2. Every committed
+edit is a `scarpa.command/1` envelope with actor `{kind:"human", id:"scarpa-ui"}`, executed against
+a working copy in a per-process temp folder and swapped in only after all commands succeed.
 
-`LINE/L`, `PLINE/PL`, `ARC/A` (3-point + `ARC C` centre-start-end), `CIRCLE/C`, `ELLIPSE/EL`,
-`SPLINE/SPL`, `RECTANG/REC`, `TEXT/TXT`, `MOVE/M`, `COPY/CO`, `ROTATE/RO`, `ERASE/E`, `TRIM/TR`,
-`EXTEND/EX`, `OFFSET/O/F`, `UNDO/U`, `REDO`, `ZOOM/Z`, `PAN/P`, `LAYER/LA` (`list`, `new`, `set`,
-`on`, `off`, `lock`, `unlock`), `SELECT/SEL`, `SAVE`, `OPEN`, `NEW`, `PLOT`, `HELP/?`,
-`ACCEPT/ACC`, `PROPERTIES/PR`, `THEME`, `GRID`, `SNAP`, `ORTHO`, `POLAR`, `OSNAP`, `OTRACK`, `DYN`,
-`LWT`, `CYCLE`, `ISOLATE`, `CLEAN`. (`F` maps to OFFSET here because no FILLET exists in this slice.)
-Scripted forms (`LINE 10,10 100,10`, `CIRCLE 60,60 20`, `RECTANG ...`, `OFFSET 5 e7 left`, …) and
-interactive tool prompts share the same parsers. A command missing from the core catalog is refused
-with a typed "not available in this scarpa-loop build … Nothing was changed" message, never a fake
-success.
+Supported typed commands and aliases: `LINE/L`, `PLINE/PL`, `ARC/A` (3-point + `ARC C`
+centre-start-end), `CIRCLE/C`, `ELLIPSE/EL`, `SPLINE/SPL`, `RECTANG/REC`, `TEXT/TXT`, `MOVE/M`,
+`COPY/CO`, `ROTATE/RO`, `ERASE/E`, `TRIM/TR`, `EXTEND/EX`, `OFFSET/O/F`, `UNDO/U`, `REDO`, `ZOOM/Z`,
+`PAN/P`, `LAYER/LA` (`list`, `new`, `set`, `on`, `off`, `lock`, `unlock`), `SELECT/SEL`, `SAVE`,
+`OPEN`, `NEW`, `PLOT`, `HELP/?`, `ACCEPT/ACC`, `PROPERTIES/PR`, `THEME`, `GRID`, `SNAP`, `ORTHO`,
+`POLAR`, `OSNAP`, `OTRACK`, `DYN`, `LWT`, `CYCLE`, `ISOLATE`, `CLEAN`. (`F` maps to OFFSET here
+because no FILLET exists in this slice.) Scripted forms and interactive prompts share parsers. A
+command missing from the core catalog is refused with a typed "not available in this scarpa-loop
+build … Nothing was changed" message, never a fake success.
 
-**Drawing tools.** Pointer-driven Line (chains segments; Enter finishes), Polyline (Enter finishes,
-`C` closes), Arc (3-point by default, `C` switches to centre-start-end), Circle (centre-radius),
-Ellipse (centre → major-axis endpoint → minor radius), Spline (click control points, Enter/RMB-less
-Enter finishes), Rectangle (two corners → closed polyline), Text (position → height `[2.800]` →
-string). All show a ghost preview while in progress. Dynamic input near the cursor shows `L` mm
-(3 dp) and angle boxes, highlights the length or angle box according to typed input, and accepts
-`x,y`, `@dx,dy`, `length<angle`, and a bare `length` along the current base→cursor direction; the
-command line remains the typing surface. Ortho (F8, Shift inverts/overrides while held) and Polar
-tracking (F10, presets 15/30/45/90, 6° capture, dashed guide) constrain the rubber band. Running
-object snaps (F3) find endpoint, midpoint, centre, intersection, perpendicular and nearest, paint
-distinct markers and a name chip, and choose by priority then distance. Object-snap tracking (F11)
-records acquired snap points and offers dotted vertical/horizontal alignment guides with a snap to
-the tracked coordinate. Snap-to-grid (F9) uses the adaptive grid step. Selection-first modify
-commands: Move/Copy/Rotate prompt for base and second point/angle (or select objects first and press
-Enter), with live ghosts for selected geometry; Erase picks an entity or acts on the selection; Trim
-picks cutter then target; Extend picks boundary then target; Offset prompts distance, object and side.
-All modify tools commit through the core (`drawing.copy/rotate/extend/offset/trim/erase`).
+**Drawing tools.** Pointer-driven Line (chains; Enter finishes), Polyline (Enter finishes, `C`
+closes), Arc (3-point by default, `C` switches to centre-start-end), Circle (centre-radius), Ellipse
+(centre → major-axis endpoint → minor radius), Spline (click control points, Enter finishes),
+Rectangle (two corners → closed polyline), Text (position → height `[2.800]` → string). Ghost
+preview while in progress. Dynamic input near the cursor shows `L` mm (3 dp) and angle boxes,
+highlights the length/angle box according to typed input, and accepts `x,y`, `@dx,dy`,
+`length<angle`, and bare `length` along the base→cursor direction. Ortho (F8, Shift
+inverts/overrides while held) and Polar tracking (F10, presets 15/30/45/90, 6° capture, dashed
+guide). Running object snaps (F3) find endpoint, midpoint, centre, intersection, perpendicular and
+nearest, paint distinct markers and a name chip, choose by priority then distance. Object-snap
+tracking (F11) records acquired snap points and offers dotted alignment guides with a snap to the
+tracked coordinate. Grid snap (F9) uses the adaptive grid step. Selection-first modify commands:
+Move/Copy/Rotate prompt for base and second point/angle (or select objects first and Enter) with
+live ghosts; Erase picks an entity or acts on the selection; Trim picks cutter then target; Extend
+picks boundary then target; Offset prompts distance, object and side. All modify tools commit
+through the core (`drawing.copy/rotate/extend/offset/trim/erase`). Erase on a locked layer is refused
+by Blood and logged in the Error Inbox.
 
-**Undo/redo.** In-memory snapshots of the working `.scarpa` bytes + model + report + selection; each
-edit pushes a named snapshot (`CIRCLE e272`, `MOVE e273, …`, `LAYER walls 29`, `ACCEPT …`) and undo
-echoes `UNDO: <name> undone.`; redo echoes `REDO: <name>.`; a new edit clears redo. `Ctrl+Z`/`Ctrl+Y`
-plus the QAT buttons (which show disabled state when empty).
+**Undo/redo.** In-memory snapshots of working `.scarpa` bytes + model + report + selection +
+`current_layer`; each edit pushes a named snapshot (`CIRCLE e272`, `MOVE e273, …`, `LAYER … 29`,
+`ACCEPT …`); undo echoes `UNDO: <name> undone.`, redo echoes `REDO: <name>.`; new edits clear redo;
+restoring to the saved baseline clears dirty; failed working-copy writes keep the old plan intact.
 
-**Palettes.** Docked right (288 px), each header collapses, each body scrolls inside a bounded height
-so all four headers stay visible:
+**Palettes.** Docked right (288 px), each header collapses (with visible focus ring) and each body
+scrolls inside a bounded height so all four headers stay visible:
 
-- **Properties** — no-selection teaching state, multi-selection summary, single-entity fields
-  (ID, kind, layer+colour+lineweight+linetype, state word, provenance, kind-specific geometry,
-  lengths/diameters tagged `DERIVED` as display-only calculations). PROPOSED shows a purple swatch +
-  `PROPOSED — dashed ghost, never issued`. No semantic-label claims.
+- **Properties** — no-selection teaching state, multi-selection summary, single-entity fields (ID,
+  kind, compact layer colour/lineweight/linetype, state word, provenance, kind-specific geometry,
+  lengths/diameters tagged `DERIVED`, `Not claimed` count pointing to Register). PROPOSED shows a
+  purple swatch + `PROPOSED — dashed ghost, never issued`.
 - **Layers** — all layers from export-json with real swatch, entity count, current marker. Click a
   name to make it current; when the core catalog has `layer.set` (current `build/scarpa-loop.exe`
   has 27 catalog entries including `layer.set`, `drawing.copy/rotate/extend/offset`, `exec-batch`)
-  each row has working on/off and lock/unlock buttons; otherwise the palette shows an honest
-  read-only note and plain state words instead of dead toggles. Toggling walls off in the real app
-  hid the walls layer, updated the report counts and echoed `LAYER: walls turned off (hidden)`.
-- **Proposals** — proposed count from the report, ghost legend, read-only list of PROPOSED entities
-  (click selects), per-row **Accept** and **Accept all proposed (N)** (one undoable `drawing.accept`
-  edit). Empty state points to UI-1 for agent proposal cards. `Reject`/`Edit` are not shown yet.
-- **Error Inbox** — every failed command/CLI error and every non-empty core stderr warning becomes a
-  row: severity word chip, source, sequence + UTC time, plain message, `status:` word
-  (`failed`/`unsupported`/`skipped`/`not claimed`), affected entity ids, and **Ack**. Filter chips
-  `All / Errors / Warnings`, **Clear all** after review, empty teaching state, and clicking a row
-  with an existing affected id selects and centres it. Errors are never toasts.
+  each row has compact working on/off and lock/unlock buttons; otherwise the palette shows an honest
+  read-only note and plain state words instead of dead toggles.
+- **Proposals** — proposed count from report, ghost legend (screen/print colours), read-only list of
+  PROPOSED entities (click selects), per-row **Accept** and **Accept all proposed (N)** (one
+  undoable `drawing.accept` edit; Accept all clears the resulting selection so grips do not bury the
+  confirmed drawing). Empty state points to UI-1. `Reject`/`Edit` are not shown yet.
+- **Error Inbox** — every failed command/CLI error and non-empty core stderr warning becomes a row:
+  severity word chip, source, sequence + UTC time, plain message, `status:` word
+  (`failed`/`unsupported`/`skipped`/`not claimed`/`warning`), affected ids, **Ack**. Filters
+  `All / Errors / Warnings`, **Clear all**, empty teaching state, and clicking/Enter on a row with
+  an existing affected id selects and centres it. Errors are never toasts.
 
-**Register chip.** Title and status chips show the real `scarpa-loop report` counts
-(`FACTS 0 / DERIVED 399 / ESTIMATES 0 / PROPOSED 0 / not claimed: …`); clicking opens a breakdown
-popover with the full register line, not-claimed list, Error Inbox error/warning counts, PROPOSED
-count and confirmed/total counts. It refreshes after every edit (e.g. accepting 271 proposed entities
-changed the chip to `FACTS 0 · DERIVED 399 · EST 0 · PROP 0`, PROPOSED → confirmed 271).
+**Register chip.** Title and status chips show real `scarpa-loop report` counts with the binding
+wording spelled out (`FACTS 0 · DERIVED 399 · ESTIMATES 0 · PROPOSED 0 · not claimed: 3`; popover
+has the full line + not-claimed clauses + Error Inbox counts + entity totals). It refreshes after
+every edit; accepting 271 proposed entities changed PROPOSED → confirmed 271 and updated the counts.
 
-**Status bar (AutoCAD order).** Coordinates `x, y mm` (3 dp, blank `—, — mm`), Model/Paper,
+**Status bar (AutoCAD order).** Coordinates `x, y mm` (3 dp, `—, — mm` when none), Model/Paper,
 Grid (F7), Snap (F9), Ortho (F8), Polar (F10 + degree preset), OSNAP (F3), OTracking (F11),
-Dynamic Input (F12), Lineweight, Selection Cycling, view scale, Isolate Proposed, register chip,
-Theme (workspace control), Clean Screen (Ctrl+0). Toggles show `on`/`off` words plus tint and a 2 px
-focus ring when keyboard-focused; the row wraps to a second row at narrower widths. Clean Screen
-hides ribbon and palettes leaving the 30 px QAT strip, viewport, Model/Paper tabs, command line and
-status bar; the status Clean Screen control stays reachable to turn it back off. Verified by real
-click on the status button.
+Dynamic Input (F12), Lineweight, Selection Cycling, `View 1:n` scale readout, Isolate Proposed,
+register chip, Theme, Clean Screen (Ctrl+0). Toggles show `on`/`off` words plus tint and aria-toggled
+state; the row wraps to a second row at narrower widths (two rows at the default 1480 px width now
+that the register chip spells out every term). Clean Screen hides ribbon and palettes leaving the
+QAT strip, viewport, Model/Paper tabs, command line and status bar; the status Clean Screen control
+stays reachable.
 
-**Files and plot.** `NEW` calls `import-sensed` with an empty `scarpa.sensed/1` document (unclaimed
-calibration) and opens a blank A3 plan. `OPEN path`, `SAVE path`, `NEW`, `PLOT [out.svg] [--paper WxH]`
-work by typed path (spaces in paths accepted unquoted for SAVE/OPEN/PLOT without `--paper`; `PLOT`
-defaults to `<plan-stem>-plot.svg` beside an opened plan, or `<name>-plot.svg` in the working
-directory for an unsaved plan). Open QAT uses `cx.prompt_for_paths`, Save (before a path exists) /
-Save As uses `cx.prompt_for_new_path`; the native dialogs are wired but were not exercised in the
-headless captures — path entry was exercised end-to-end. `PLOT` runs `scarpa-loop render` and echoes
-the exact output path.
+**Files and plot.** `NEW` builds and validates a blank candidate then adopts it atomically. `OPEN`
+validates candidates as above. `SAVE path` is atomic; `SAVE` with no path opens Save As. `PLOT
+[out.svg] [--paper WxH]` renders to a sibling temp `.svg`, then atomically replaces the output;
+default path is `<plan-stem>-plot.svg` beside an opened plan or `<name>-plot.svg` in the working
+directory for an unsaved plan. Paths with spaces are accepted unquoted for SAVE/OPEN/PLOT without
+`--paper`; quotes are stripped. Native Open / Save As dialogs are wired through
+`cx.prompt_for_paths` / `cx.prompt_for_new_path` (not exercised in headless captures; path entry is
+tested end-to-end). Unsaved changes gate NEW/OPEN/QUIT through the inline strip described above.
 
-**Accessibility / keyboard.** The command line is always visibly focused by default (2 px primary
-top rule, caret, `Tab: complete / focus ring · F2 history`). Tab on an **empty** line enters a
-keyboard focus ring across chrome controls (QAT buttons, Theme, Register, ribbon tabs, status
-toggles, Clean Screen, palette headers); the prompt reads
-`Keyboard focus ▸ <control> [Enter activates · Tab next · Esc returns]:`, the focused control gets a
-2 px primary border/tint, Tab/Shift+Tab step, Enter activates, Esc returns, and typing a command
-takes focus back immediately. With text typed, Tab completes the top suggestion instead. F-keys:
-F1 Help, F3 OSNAP, F7 Grid, F8 Ortho, F9 Snap, F10 Polar, F11 OTracking, F12 Dynamic Input; Ctrl+Z
-Undo, Ctrl+Y/Ctrl+Shift+Z Redo, Ctrl+S Save, Ctrl+O Open, Ctrl+N New, Ctrl+P Plot, Ctrl+E Zoom
-Extents, Ctrl+0 Clean Screen. Controls carry AccessKit `Role::Button`, `aria_label`, `tab_stop`;
-state is never colour-only (words `on/off`, `saved/modified/unsaved`, `failed/unsupported`, severity
-words, `PROPOSED`/`issued`, `CURRENT`, marquee words, snap names). Focus is visible; attention
-colour is reserved for primary actions/selection and violet for PROPOSED. Motion: no decorative
-animation was added in this slice (hover/press are immediate; the 150–200 ms budget is respected by
-omission; there is no load choreography).
+**Accessibility / keyboard.** Command line visibly focused by default. Tab on an **empty** line
+enters the keyboard focus ring (offset 2 px focus ring; prompt `Keyboard focus ▸ <control> [Enter
+activates · Tab next · Esc returns]:`); typing takes over immediately. F-keys: F1 Help, F3 OSNAP,
+F7 Grid, F8 Ortho, F9 Snap, F10 Polar, F11 OTracking, F12 Dynamic Input; Ctrl+Z Undo,
+Ctrl+Y/Ctrl+Shift+Z Redo, Ctrl+S Save, Ctrl+O Open, Ctrl+N New, Ctrl+P Plot, Ctrl+E Zoom Extents,
+Ctrl+0 Clean Screen. Controls carry AccessKit roles, `aria_label`, toggle/expanded state and
+conditional `tab_stop`; state is never colour-only (words `on/off`, `saved/modified/unsaved`,
+`failed/unsupported/warning`, severity words, `PROPOSED`/`issued`, `CURRENT`, marquee words, snap
+names, unsaved `UNSAVED` chip + message). No decorative motion.
 
 ## Measured (this machine, same rig as `docs/research/gpui.md`; release
 
-binary in `$env:CARGO_TARGET_DIR\release\scarpa-ui.exe`, 14,151,168 bytes)
+binary in `$env:CARGO_TARGET_DIR\release\scarpa-ui.exe`, 14,275,072 bytes)
 
 | Measure | Result |
 | --- | --- |
-| `cargo test --offline` (debug, first full run) | **41 tests, all pass** in ~23–25 s (two simulated-window suites dominate; pure tests run in ~0.01 s) |
-| `cargo build --offline` (debug, incremental single-file) | ~12–15 s |
-| `cargo build --offline --release` | **67.3 s** cold (release profile/deps, shared target dir); **50.5–51.1 s** per one-file edit (`lto = "thin"`, `codegen-units = 1`) |
-| Release `--smoke 700`, 3 runs, 271-entity example | boot + catalog + open + export + report **141–159 ms**; **first frame 328–340 ms** from process start; window-open callback **386–405 ms**; exit 0, no window left |
+| `cargo test --offline --manifest-path loop\ui\Cargo.toml` | **52 tests, all pass** in ~23–25 s (44 pure + 8 simulated-window `#[gpui::test]` suites; pure tests run in ~0.01 s) |
+| `cargo build --offline --release` | **50.7–51.3 s** per one-file edit (`lto = "thin"`, `codegen-units = 1`); cold release profile earlier in this work 67.3 s (shared target dir) |
+| Release `--smoke 600`, 3 runs, 271-entity example | boot + catalog + validation/open + report **146–150 ms**; **first frame 323–330 ms** from process start; window-open callback **370–405 ms**; exit 0, no window left |
 | Font registration | `IBM Plex Mono`, `IBM Plex Sans` reported by `all_font_names()` |
-| Plan loading | 271 entities (1.3 MB export-json for larger examples not used here; typical architect example export ~77 KB) |
+| Curves fixture | 12 entities rendered, 4× zoom-in rendering frame cycle without errors |
 
 The viewport paints 271 entities at fit comfortably; no 10⁵–10⁶-entity frame-budget benchmark was
-run (deferred to UI-3), and no GPU timing hooks are claimed. `transcript`: 9-entity blank plan via
-real posted typing created line/circle/rectangle/polyline/spline/ellipse/arc/text + copy/rotate/move
-through Blood; a 271-entity `import-sensed` plan was opened, proposed ghosts shown, and **Accept
-proposed (271)** clicked with real mouse events to confirm all.
+run (deferred to UI-3), and no GPU timing hooks are claimed.
 
 ## Tests
 
-`cargo test --offline --manifest-path loop\ui\Cargo.toml` → **41 passed, 0 failed**.
+`cargo test --offline --manifest-path loop\ui\Cargo.toml` → **52 passed, 0 failed** (latest run
+~24 s).
 
-Pure logic (39 tests):
+Pure logic (44 tests):
 
-- `camera`: 6 (round-trip at large coordinates, y-up, cursor-anchored zoom, clamp, fit, pan).
-- `commands`: 4 (all decided aliases including `PL`=PLINE, `P`=PAN, `F`=OFFSET, `PR`=PROPERTIES;
-  alias uniqueness; completion ranking; help).
-- `model`: 9 (export JSON parse/bounds/bad schema/unknown kind refusal, bulge arc flattening,
-  spline endpoint/closed/degree-1 sampling, hit test incl. hidden layer + arc sweep + text,
-  window-vs-crossing marquee, select by kind/layer/id, 3-point arc winding, line-line/line-circle
-  intersections).
-- `drafting`: 8 (snap candidates for all six kinds + hidden-layer exclusion; intersections and
-  circle snap; ortho; all four polar presets/tolerance/projection; full cursor pipeline precedence;
-  tracking alignment; dynamic-input point forms `x,y`, `@dx,dy`, `length<angle`, bare length;
-  dynamic readout/highlight).
-- `core_link`: 5 (report parse with counts/layers/register, proposed/empty not-claimed report,
-  error-prefix stripping + status words, affected-id extraction, core binary lookup).
-- `theme`: 3 (committed tokens, hex/theme parsing, dark ACI-7 adaptation vs true paper ink).
-- `viewport`: 2 (linetype dash patterns, pen weights).
-- `command_line`: 2 (single-line flattening of CRLF/tabs, key binding registration).
+- `theme` (4): committed tokens + contrast floors (light/dark muted ≥4.5:1, focus ≥3:1 on
+  canvas/chrome/panel/raised, screen PROPOSED ghost ≥3:1 on canvas/panel/raised, paper selection/
+  hover ≥3:1 on sheet, high-luminance paper fallback uses fixed dark `PAPER_INK` ≥4.5:1 in both
+  themes), hex/theme parsing, ACI-7 adaptation vs true paper ink.
+- `model` (12): export JSON parse/bounds/bad schema/unknown kind, bulge flattening, spline
+  sampling/closure, hit tests incl. hidden layer + arc sweep + text, window-vs-crossing marquee,
+  select by kind/layer/id, 3-point arc winding, line-line/line-circle intersections, adaptive
+  ellipse tolerance (full + partial), adaptive spline tolerance + 1024-control adaptation, capped
+  `display_grips` vs raw `grips`.
+- `drafting` (8): six snap kinds + hidden-layer exclusion, intersections, ortho, four polar presets,
+  cursor pipeline precedence, tracking alignment, dynamic-input point forms, readout/highlight.
+- `core_link` (5): report parse, proposed/empty not-claimed report + full/compact register chips,
+  error-prefix stripping + status words (incl. warning), affected-id extraction, core binary lookup.
+- `camera` (6), `commands` (4), `viewport` (2), `command_line` (2), plus shell unit
+  `atomic_write_replaces_whole_file_and_preserves_destination_on_failure` (1).
+- Total pure 44 (theme 4 + model 12 + drafting 8 + core_link 5 + camera 6 + commands 4 + viewport 2 +
+  command_line 2 + shell atomic 1).
 
-Simulated-window `#[gpui::test]` suites (2, real `TestAppContext` + `VisualTestContext`, no desktop
-window):
+Simulated-window `#[gpui::test]` suites (8 total, all in `shell::tests`, real `TestAppContext` +
+`VisualTestContext`, no desktop window):
 
-1. **`typed_commands_edit_through_blood_and_undo`** (24 s) drives the command line with
-   `simulate_input`/`simulate_keystrokes`: opens the 271-entity Scarpa example through the real
-   `build/scarpa-loop.exe`; `CIRCLE 200,150 10` adds `e272`; `U`/`REDO` with named echo; unknown
-   command lands in the Error Inbox as `failed` without changing the plan; `SELECT kind:circle`
-   (26), `COPY 20,0` (26 copies), `ROTATE 90`, `MOVE 0,5`; `OFFSET 5 e272 left` (r=15) and
-   `OFFSET 2 e272 right` (r=8); `ERASE` + undo; `LAYER NEW drafting #7AA2F7 0.35 dashed`,
-   current-layer drawing, `LAYER SET drafting color=#FF9E64 visible=false locked=true`, locked-layer
-   edit refused and logged in the Inbox, `LAYER ON`/`UNLOCK`; interactive `LINE` chain + Enter,
-   interactive `CIRCLE`, interactive `TEXT` height/string; `SAVE`/`PLOT`/`NEW`/`OPEN` with paths
-   containing spaces; F8/F7 shortcut dispatch; `TRIM` and `EXTEND` through the envelope; Esc
-   cancels the active tool and clears selection; Tab enters the keyboard focus ring and moves;
-   prompt text updates; Esc returns; typing `pl` + Tab completes `PLINE `.
-2. **`pointer_drawing_snaps_polar_and_marquee`** (11.5 s) drives real viewport pointer events:
-   blank plan; `LINE` by click-move-click commits a line through Blood with ghost preview; second
-   `LINE` near an endpoint acquires `Endpoint` snap (10 px radius) and clicking near the far endpoint
-   commits an overlapping duplicate `e2`; F8 Ortho constrains the rubber band; F10 Polar at 45°
-   pulls the cursor onto the 45° ray and sets `polar_guide`; clicking the overlapped line opens the
-   selection-cycling picker with `e1` + `e2` (Esc closes); `CYCLE OFF` picks topmost `e2` directly;
-   window marquee cutting the lines selects nothing (`window — encloses`), crossing marquee
-   right→left selects both (`crossing — touches`), enclosing window selects both; Esc clears;
-   middle-drag pan moves the camera by the exact screen delta; UI action hub checks tab switch,
-   theme toggle, grid toggle, zoom-in, Clean Screen on/off, SelectEntity, Error Inbox row click
-   highlights `e1`, and Ack removes the row.
+1. `typed_commands_edit_through_blood_and_undo` — full typed-command regression (open 271-entity
+   example, circle, undo/redo, Error Inbox, `SELECT kind:circle` + COPY/ROTATE/MOVE/OFFSET, ERASE +
+   undo, LAYER NEW/SET/locked-refusal/unlock, interactive LINE chain, CIRCLE, TEXT, SAVE/OPEN/PLOT,
+   F-keys, TRIM/EXTEND, Esc, focus ring + Tab completion).
+2. `pointer_drawing_snaps_polar_and_marquee` — pointer drawing, ghost, endpoint snap, Ortho, Polar
+   guide, selection cycling picker, window/crossing marquee, middle-drag pan, UI action hub
+   (tab/theme/toggles/zoom/Clean Screen/select/Inbox ack).
+3. `failed_open_keeps_current_plan_and_later_save_never_writes_bad_bytes` — **P1-1**.
+4. `save_failure_leaves_old_file_intact_and_reports_typed_error` — **P1-2** shell failure paths.
+5. `dirty_new_open_quit_require_confirmation_and_clean_plans_do_not_prompt` — **P1-3** incl. Save &
+   continue and quit guard (allow_close).
+6. `undo_restores_current_layer_and_dirty_baseline` — layer/current_layer and saved-baseline fix.
+7. `focus_order_reaches_palettes_inbox_rows_and_command_line` — palette header ring target, Inbox
+   row/Ack keyboard activation, command-line focus item.
+8. `curves_fixture_exercises_ellipse_spline_and_bulge_paths` — committed curve fixture.
 
-Real-message evidence (scripts in `loop/ui/capture/`, run against the app window, screenshots
-inspected and then removed except the two final ones): posted `WM_CHAR` sequence created 9 entities
-(line, circle, rectangle, polyline, spline, ellipse, arc, text, copied/rotated/moved circle), selected
-`kind:circle`, produced an Error Inbox row and opened history; real clicks switched the View tab,
-toggled OSNAP, switched Tokyonight ↔ Catppuccin, collapsed Properties, turned layer `walls` off via
-`layer.set`, opened the register popover, toggled Isolate Proposed, switched Model → Paper, entered
-Clean Screen, and accepted 271 proposed entities. Keyboard Tab focus ring was exercised through
-posted `WM_KEYDOWN` tab events (Plot focused with 2 px ring + prompt text).
+Real-message evidence (scripts in `loop/ui/capture/`, plus a temporary quit script): posted
+`WM_CHAR`/`WM_KEYDOWN` sequences created 9 entities through Blood, selected by kind, produced Error
+Inbox/history rows, entered keyboard focus ring (Plot ring, palette-header ring), and built the
+confirmation strips; real mouse clicks switched tabs/theme, collapsed Properties, toggled OSNAP,
+turned layer `walls` off via `layer.set`, opened the register popover, isolated proposed, switched
+Paper, entered Clean Screen, and accepted 271 proposed entities. Posted `WM_CLOSE` on a dirty plan
+kept the process alive with the `Discard edits & QUIT` strip; confirming with `Y`+Enter exited 0.
 
 ## Honest gaps / deferred to the follow-up slice
 
-- **Ribbon depth.** Insert and Annotate tabs are honest notes, not tools (blocks/xrefs/underlays,
-  dimensions/leaders/hatches are UI-2 per plan). Output has SVG plot via `render`; PDF/DXF export,
-  plot-style tables, a plot dialog, sheet layouts and `+` layout tabs are UI-2. PLOT default path is
-  a convenience for this slice, not a final plot workflow.
-- **Proposals.** Agent proposal cards (actor chip, before/after, register delta, ghost toggle,
-  Reject, Edit) are UI-1. This slice lists PROPOSED entities from the plan and offers Accept one /
-  Accept all (undoable). Accepting all clears selection so confirmed geometry is not buried under
-  grips. Read-only list is capped at 14 rows + `… N more`; the palette body scrolls.
-- **Grips.** Grips are display handles only (no grip stretch/move/rotate/scale/mirror editing).
-  Editing goes through the typed modify commands and the tools.
-- **Text rendering.** Drawing text is painted with GPUI shaping at a world-scaled font size (a
-  display approximation; 0°/180° horizontal, 90°/270° stacked glyphs, arbitrary rotations drawn
-  horizontally). Blood remains the metric authority; rotated/scaled plot-parity text is future work
-  (see `docs/research/gpui.md`). Ellipses and splines are display-sampled polylines; snap
-  intersections involving ellipse/spline use flattened segments. Commit geometry is always exact in
-  Blood. Bulge polylines are flattened for display.
-- **Pan modifiers.** Middle-drag and the `PAN`/`P` drag tool work; Space-drag pan is not implemented
-  because Space on an empty command line is AutoCAD's Enter/repeat and Space inside arguments must
-  stay typeable. Pan while a draw tool is active works via middle-drag.
-- **Drafting aids.** Running object snaps are all-or-nothing behind OSNAP (no per-snap settings
-  dialog / right-click settings sheet). Object-snap tracking is the simplified acquired-point
-  alignment described above (not full AutoCAD multi-point tracking with intersection acquisition).
-  F9 grid snap uses the adaptive grid spacing. Dynamic-input boxes are live readouts and highlight
-  length/angle while typing, but typing stays in the command line (no in-canvas field focus or
-  Tab-jump between length and angle boxes). Ortho Shift override was verified in unit/code path, not
-  by a real held-Shift capture. Perpendicular snap needs a base point (active draw/modify base); it
-  is not offered for a cold first click.
-- **Layers.** Current-layer + visibility/lock toggles use `layer.set` when present in the core
-  catalog. Creating a layer is typed (`LAYER NEW name [color] [lineweight] [linetype]`); there is no
-  new-layer form in the palette and no layer rename/delete. Linetype editing is via `LAYER SET`.
-- **Selection.** Window/crossing marquee is idle-only; `SelectForModify` (selecting objects after
-  starting MOVE/COPY/ROTATE with nothing selected) uses click pick + typed selectors, not marquee.
-  The selection-cycling picker is covered by simulated pointer data and rendered from the same
-  action closures as other buttons, but a row click was not driven by a real mouse capture. Locked
-  layers allow hover/pick and the backend refusal lands in the Error Inbox.
-- **Command line.** IME composition is implemented in the input handler (`replace_and_mark_text_in_range`
-  underlines marked text) but no real IME session was available. Mouse text selection/drag-select and
-  click-to-position caret are not implemented (keyboard editing, Ctrl+A, Ctrl+V paste path, Home/End
-  are). Command history is session-only. Scripted typed arguments for every modify tool are
-  supported (`TRIM target cutter pick`, `EXTEND id boundary pick`, `OFFSET dist id side`), but
-  scripted bulged polylines (`PLINE` with `bulges_mdeg`) are not exposed by a typed syntax yet —
-  interactive PLINE draws straight segments and closes with `C`; bulge data from imports/exports
-  renders and hits correctly.
-- **Error Inbox.** In-memory for the session (cleared on OPEN/NEW); no copy/export report, no
-  persistence across restart, no linking of CLI warnings with no entity. Unknown-command failures
-  use status `failed`; `unsupported` is reserved for missing/unsupported backend capability,
-  `skipped`/`not claimed` come from message text. `app.errors.list` (agent query) is not exposed by
-  the core yet.
-- **Native dialogs / OS integration.** Open/Save As file dialogs are wired through gpui
-  `prompt_for_paths`/`prompt_for_new_path` but were not exercised in captures (path entry was). The
-  Copy register line button writes via gpui clipboard; not verified against an external clipboard
-  reader. There is no unsaved-changes quit confirmation yet; the window owns a native OS title bar
-  (no custom chrome/drag region). No custom app icon.
-- **Accessibility.** AccessKit roles/labels/tab stops and the custom focus ring/keyboard shortcuts
-  are in place, and focus is visible; Narrator/UIA focus tracking was not tested (the OS focus handle
-  stays on the command line while the custom ring moves — screen-reader focus would not follow the
-  ring until real per-control focus handles are added). Contrast follows the committed
-  Tokyonight/Catppuccin tokens; light-theme primary is used for tint/border and text switches to ink
-  for contrast. No reduced-motion switch is needed yet because no transitions/animations are used.
-- **Fonts/symbols.** IBM Plex Sans/Mono only (OFL licence copied). Noto Sans Math/CJK fallback fonts
-  are not bundled yet. Icons are words plus simple drawn primitives/Unicode marks (`–`/`+`, `∠`,
-  `·`); a Phosphor/custom CAD glyph set is not integrated.
+- **High-luminance Paper colour mapping** now uses fixed dark `PAPER_INK`; mid-tone layer colours
+  that clear 3:1 on the sheet keep their layer colour, so Paper mode is a display proof, not a
+  final plot-style mapping.
+- **Token delta in DESIGN.md.** The implementation uses contrast-corrected values (`#5C5F77` /
+  `#9099B2` muted, light focus `#4E5FD6`, dark screen `proposed_ink #A78BFA`, paper inks); `DESIGN.md`
+  still lists the lower-contrast placeholders and must be updated in a design-doc change (out of
+  scope here). Print/SVG PROPOSED remains `#7C3AED`.
+- **Accessibility OS focus.** AccessKit roles/labels/state/tab-stop flags and the visual focus ring
+  are in place, but real OS focus stays on the command line; Narrator/UIA focus does not follow the
+  custom ring. Real Narrator/UIA and IME sessions were not run. The viewport/command-line semantics
+  are on wrapper elements (Canvas/TextInput), not separate virtual children per entity/caret.
+- **Ribbon depth.** Insert and Annotate remain honest notes (blocks/xrefs/underlays, dimensions/
+  leaders/hatches are UI-2). Output has SVG plot; PDF/DXF export, plot styles, plot dialog and sheet
+  layouts are UI-2. The `Paper` tab is a single exported paper sheet, not AutoCAD `Layout1`/viewport
+  sheets (UI-1/2 per plan). PLOT default path is a convenience for this slice.
+- **Proposals.** Agent proposal cards (actor, command summary, affected ids, diff, register delta,
+  ghost toggle, Reject, Edit) are UI-1. This slice lists PROPOSED entities (first 14 + count, body
+  scrolls) and offers Accept one / Accept all.
+- **Grips.** Display only (capped, hidden-layer skipped); no grip stretch/move/rotate/scale/mirror.
+- **Text rendering.** GPUI shaping at a world-scaled font size is a display approximation: 0°/180°
+  horizontal, 90°/270° stacked glyphs, arbitrary rotations drawn horizontally. Blood remains the
+  metric authority; rotated/paper-parity text is future work. Ellipse/spline preview/paint/pick uses
+  adaptive flattening with documented caps (depth 12 / 4096 segments; extreme curves beyond the cap
+  are approximated for display only — exact length/page checks remain Blood's 50 µm flatten). Text
+  bbox/picking is approximate (unrotated box).
+- **Pan modifiers.** Middle-drag and `PAN`/`P` work; Space-drag pan is not implemented because Space
+  on an empty command line is Enter/repeat and Space inside arguments must stay typeable.
+- **Drafting aids.** Running snaps are all-or-nothing behind OSNAP (no right-click settings dialog
+  or per-snap sheet). Object-snap tracking is the simplified acquired-point alignment (up to four
+  acquired points), not full multi-point AutoCAD tracking. F9 uses adaptive grid spacing. Dynamic
+  input boxes are live readouts/highlighting while typing stays in the command line (no in-canvas
+  field focus or Tab between boxes). Ortho Shift override is implemented/tested by unit logic, not
+  a real held-Shift capture. Perpendicular snap requires a base point.
+- **Layers.** Current layer + visibility/lock toggles use `layer.set` when present; creating a layer
+  is typed `LAYER NEW name [color] [lineweight] [linetype]` (first optional colour, then optional
+  lineweight, then optional linetype; trailing junk rejected). No palette new-layer form, rename or
+  delete.
+- **Selection.** Window/crossing marquee is idle-only; `SelectForModify` uses click pick + typed
+  selectors. Selection-cycling rows are keyboard-reachable once the picker is open (Tab ring/Enter)
+  and rendered from the same action closures; opening the picker itself is pointer-driven. Locked
+  layers allow hover/pick and the backend refusal lands in the Inbox.
+- **Command line.** IME composition is implemented (`replace_and_mark_text_in_range` underlines
+  marked text) but no real IME session was available. Mouse drag-select/click-to-position caret are
+  not implemented (keyboard editing, Ctrl+A, Ctrl+V paste path, Home/End are). History is
+  session-only. Scripted `bulges_mdeg` syntax is not exposed for `PLINE` (interactive PLINE is
+  straight segments; imported/exported bulge data renders/hits/picks correctly and the curves
+  fixture covers it). Scripted `TEXT x,y [height_mm] text` treats a numeric token right after the
+  point as height by design (help now says so); interactive TEXT asks separately. `F` aliases OFFSET
+  because FILLET is not in this slice.
+- **Error Inbox.** In-memory for the session (cleared on OPEN/NEW confirmation); no copy/export
+  report, persistence, or `app.errors.list` agent query. PLOT render stderr is surfaced; stderr
+  warnings from import/export/report/exec are surfaced only through `exec_chain` where present.
+  `Info` severity is unused. Clicking a row without an affected plan entity only echoes a note.
+- **Confirm strip / dialogs.** The unsaved-changes strip is inline and keyboard-operable (Esc/N
+  cancel, Y discard, Tab ring + Enter, buttons; Save & continue when a doc path exists). When no doc
+  path exists, Save & continue opens Save As; the async dialog path was not exercised in captures.
+  Window-close guard was exercised via posted `WM_CLOSE` on a debug build (not in automated tests);
+  `allow_close` state transitions are tested. There is no extra unsaved-changes prompt on app quit
+  after `force_close`, and smoke mode intentionally bypasses it.
+- **Status/Properties scope.** Status scale is explicitly `View 1:n`; annotation/plot scale and
+  layout controls are UI-1/2. Right-click toggle settings sheets and palette dock/auto-hide/close
+  (beyond collapse) are not implemented. Properties shows provenance, `DERIVED` display tags and a
+  `Not claimed` count; per-field `DECLARED`/rule-id badges are deferred. Register chips show
+  `not claimed: <clause count>` rather than the full clause text (full text is in the popover).
+- **Density/typography.** Chrome still runs compact at 9–10.5 px labels and 17–24 px rows vs
+  DESIGN's 11–13 px / 24–32 px guidance; headings are uppercase/semibold rather than using a numeric
+  letter-spacing token (gpui 0.3.0 exposes no tracking helper used here). Raising the scale and
+  tracking is UI-3 polish once layout budgets are measured.
+- **Native dialogs / OS integration.** Open/Save As dialogs wired via `prompt_for_paths` /
+  `prompt_for_new_path` but untested; Copy register line uses gpui clipboard but was not verified
+  against an external reader. Native OS title bar retained (no custom chrome/drag region, no app
+  icon). No Windows toast/taskbar integration.
+- **Test-gate binary dependency.** `locate_core` requires `build/scarpa-loop.exe` (or
+  `SCARPA_LOOP_EXE`); `scripts/loop-test.ps1` is outside this change's allowed files, so the UI
+  tests still need the Blood binary built first (clear error message if missing). No skip was added
+  to tests.
+- **Fonts/symbols.** IBM Plex Sans/Mono only (OFL licence copied). Noto Sans Math/CJK fallback not
+  bundled. Icons are words plus simple marks (`–`/`+`, `∠`, `·`), not a Phosphor/custom CAD glyph
+  set.
 - **Scale/perf.** No display-list tile cache; each frame rebuilds GPUI paths and text shaping for
-  visible entities (fine for the 271-entity example; 10⁵+ budgets and frame-time bench are UI-3).
-  Process-per-action round trips are ~tens of ms per edit; the `CoreClient` surface is isolated in
-  `core_link.rs` so a long-lived child or C ABI can replace it.
-- **Backend drift.** The catalog is read at startup; missing commands produce a typed refusal + Error
-  Inbox row even if an older `build/scarpa-loop.exe` lacks `layer.set` or the new modify commands.
-  This fallback path is unit-tested at message/status level, not end-to-end against an old binary.
-  (The current core catalog has 27 entries and all commands this UI dispatches are present.)
-- **Other platforms.** Windows-only captures; gpui code is mostly platform-neutral but only Windows
-  11 was built/run.
+  visible entities (adaptive flattening limits chord counts). Process-per-action round trips are
+  tens of ms per edit. 10⁵+ budgets and frame-time bench are UI-3. Backend drift is handled at
+  startup catalog level; the missing-command fallback is unit-tested at message/status level, not
+  against an old binary. Windows 11 only was built/run.

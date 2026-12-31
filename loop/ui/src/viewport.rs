@@ -13,7 +13,10 @@ use gpui::{
 
 use crate::camera::{Camera, ScreenRect};
 use crate::drafting::{Guide, PolarGuide, SnapKind, SnapResult};
-use crate::model::{Entity, EntityState, Layer, PlanModel, Pt, Shape, entity_aabb, flatten_polyline, grips};
+use crate::model::{
+    CURVE_TOL_MAX_MM, CURVE_TOL_MIN_MM, Entity, EntityState, Layer, PlanModel, Pt, Shape, display_grips,
+    entity_aabb, flatten_ellipse_tol, flatten_polyline_tol, flatten_spline_tol, text_bbox,
+};
 use crate::theme::{Theme, hex, hex_a, layer_display_color};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -108,6 +111,11 @@ fn pen_px(layer: Option<&Layer>, lineweights: bool) -> f32 {
     (lw * 5.6).clamp(1.0, 7.0)
 }
 
+/// Zoom-aware flattening tolerance: chord sagitta ≤ 0.2 screen px, clamped to 0.002–0.05 mm.
+pub fn display_tol(cam: &Camera) -> f64 {
+    (0.2 / cam.px_per_mm).clamp(CURVE_TOL_MIN_MM, CURVE_TOL_MAX_MM)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn build_stroke(
     shape: &Shape,
@@ -116,6 +124,7 @@ fn build_stroke(
     width_px: f32,
     dash: Option<&[f32]>,
 ) -> Option<Path> {
+    let tol = display_tol(cam);
     let options = StrokeOptions {
         line_width: width_px,
         line_cap: LineCap::Butt,
@@ -141,7 +150,7 @@ fn build_stroke(
             }
             let has_bulge = bulges_mdeg.iter().any(|x| *x != 0);
             if has_bulge {
-                let flat = flatten_polyline(pts, bulges_mdeg, *closed);
+                let flat = flatten_polyline_tol(pts, bulges_mdeg, *closed, tol);
                 for (i, w) in flat.iter().enumerate() {
                     let s = sp(cam.world_to_screen(*w, v));
                     if i == 0 { b.move_to(s); } else { b.line_to(s); }
@@ -178,13 +187,13 @@ fn build_stroke(
             b.arc_to(point(px(r), px(r)), px(0.), large_arc, sweep_flag, sp(cam.world_to_screen(end, v)));
         }
         Shape::Ellipse { .. } | Shape::Spline { .. } => {
-            // Build a synthetic entity-free flatten from shape parameters.
+            // Zoom-aware adaptive flattening: sagitta ≤ 0.2 screen px (clamped 0.002–0.05 mm).
             let pts: Vec<Pt> = match shape {
                 Shape::Ellipse { center, major, minor, rotation_deg, start_deg, sweep_deg } => {
-                    crate::model::sample_ellipse(*center, *major, *minor, *rotation_deg, *start_deg, *sweep_deg, 96)
+                    flatten_ellipse_tol(*center, *major, *minor, *rotation_deg, *start_deg, *sweep_deg, tol)
                 }
                 Shape::Spline { control_points, degree, closed } => {
-                    crate::model::sample_spline(control_points, *degree, *closed, 72)
+                    flatten_spline_tol(control_points, *degree, *closed, tol)
                 }
                 _ => Vec::new(),
             };
@@ -448,7 +457,15 @@ fn paint_text(
     paint_one(window, cx, text, sx, sy - font_px * 0.82);
 }
 
-fn paint_crosshair(window: &mut Window, v: &ScreenRect, theme: &Theme, pointer: (f32, f32), hot: bool) {
+fn paint_crosshair(
+    window: &mut Window,
+    v: &ScreenRect,
+    theme: &Theme,
+    pointer: (f32, f32),
+    hot: bool,
+    idle_rim: u32,
+    hot_rim: u32,
+) {
     let (px_, py_) = pointer;
     if !v.contains(px_, py_) {
         return;
@@ -459,7 +476,7 @@ fn paint_crosshair(window: &mut Window, v: &ScreenRect, theme: &Theme, pointer: 
     bar(window, px_ + gap, py_ - 0.5, v.x + v.w - (px_ + gap), 1.0, ink);
     bar(window, px_ - 0.5, v.y, 1.0, py_ - gap - v.y, ink);
     bar(window, px_ - 0.5, py_ + gap, 1.0, v.y + v.h - (py_ + gap), ink);
-    let rim = if hot { hex(theme.info) } else { hex(theme.primary) };
+    let rim = hex(if hot { hot_rim } else { idle_rim });
     window.paint_quad(quad(
         Bounds::new(point(px(px_ - 5.0), px(py_ - 5.0)), size(px(10.0), px(10.0))),
         px(0.),
@@ -493,6 +510,12 @@ pub fn paint_plan(window: &mut Window, bounds: Bounds<Pixels>, input: &PaintInpu
     };
     let selected = |id: &str| input.selection.iter().any(|s| s == id);
     let iso = input.isolate_proposed;
+    // On a white paper sheet the dark theme's sky-blue primary is only 2.3:1; use the
+    // dedicated dark paper selection/hover inks (both ≥3:1 on paper) in both themes.
+    let sel_rgb = if input.on_paper { theme.paper_select } else { theme.primary };
+    let hover_rgb = if input.on_paper { theme.paper_hover } else { theme.info };
+    let sel_color = hex(sel_rgb);
+    let hover_color = hex(hover_rgb);
 
     let draw_entity = |window: &mut Window,
                        cx: &mut gpui::App,
@@ -512,11 +535,11 @@ pub fn paint_plan(window: &mut Window, bounds: Bounds<Pixels>, input: &PaintInpu
         let dash: Option<&[f32]> = dash_vec.as_deref();
 
         let mut color: Hsla = match mode {
-            DrawMode::Selected => hex(theme.primary),
-            DrawMode::Hover => hex(theme.info),
+            DrawMode::Selected => sel_color,
+            DrawMode::Hover => hover_color,
             DrawMode::Normal => {
                 if proposed {
-                    hex(theme.proposed)
+                    hex(theme.proposed_ink)
                 } else {
                     layer_display_color(layer.map(|l| l.color).unwrap_or(theme.drawing_ink), theme, input.on_paper)
                 }
@@ -536,11 +559,20 @@ pub fn paint_plan(window: &mut Window, bounds: Bounds<Pixels>, input: &PaintInpu
                 color.a = 0.22;
             }
             paint_text(window, cx, &v, cam, *position, *height, *rotation_deg, text, color);
+            if mode == DrawMode::Selected {
+                // Selected text keeps its colour change plus an underline outline rule.
+                let (a, b) = text_bbox(*position, *height, text);
+                let (x0, y0) = cam.world_to_screen(Pt::new(a.x, b.y), &v);
+                let (x1, _) = cam.world_to_screen(Pt::new(b.x, b.y), &v);
+                if x1 > x0 {
+                    bar(window, x0, y0 + 1.5, x1 - x0, 1.5, sel_color);
+                }
+            }
             return;
         }
         if mode == DrawMode::Selected {
             if let Some(halo) = build_stroke(&e.shape, cam, &v, base_w + 6.0, dash) {
-                window.paint_path(halo, hex_a(theme.primary, 0.28));
+                window.paint_path(halo, hex_a(sel_rgb, 0.28));
             }
         }
         if let Some(path) = build_stroke(&e.shape, cam, &v, width, dash) {
@@ -563,16 +595,17 @@ pub fn paint_plan(window: &mut Window, bounds: Bounds<Pixels>, input: &PaintInpu
         }
         draw_entity(window, cx, e, DrawMode::Selected, iso);
     }
-    // Grips.
+    // Grips: hidden-layer entities are not paintable, and dense splines/polylines cap
+    // their handles (display_grips) so a 1024-control spline cannot paint 1024 quads.
     for e in &model.entities {
-        if selected(&e.id) {
-            for w in grips(e) {
+        if selected(&e.id) && layer_of(model, e).map(|l| l.visible).unwrap_or(true) {
+            for w in display_grips(e) {
                 let (sx, sy) = cam.world_to_screen(w, &v);
                 if v.contains(sx, sy) {
                     window.paint_quad(quad(
                         Bounds::new(point(px(sx - 3.5), px(sy - 3.5)), size(px(7.0), px(7.0))),
                         px(0.),
-                        hex(theme.primary),
+                        sel_color,
                         px(1.0),
                         hex(if input.on_paper { theme.paper_sheet } else { theme.canvas }),
                         Default::default(),
@@ -619,7 +652,7 @@ pub fn paint_plan(window: &mut Window, bounds: Bounds<Pixels>, input: &PaintInpu
     if let Some(p) = input.pointer {
         if !input.panning {
             let hot = input.hover.is_some() || input.snap.is_some();
-            paint_crosshair(window, &v, theme, p, hot);
+            paint_crosshair(window, &v, theme, p, hot, sel_rgb, hover_rgb);
         }
     }
 }

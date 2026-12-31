@@ -661,11 +661,17 @@ impl Render for CommandLine {
         .flex_1()
         .h(px(24.0));
 
-        let prompt_color = if self.active_prompt { theme.primary } else { theme.ink_muted };
-        let border_color = if focused { theme.primary } else { theme.border };
+        let prompt_color = if self.active_prompt { theme.focus } else { theme.ink_muted };
+        let border_color = if focused { theme.focus } else { theme.border };
+        let aria = format!("Command line. {}", self.prompt);
 
         div()
+            .id("scarpa-command-line")
             .key_context(KEY_CONTEXT)
+            .role(gpui::accesskit::Role::TextInput)
+            .aria_label(aria)
+            .aria_value(self.text.clone())
+            .aria_placeholder("Type a command or alias")
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(Self::submit))
             .on_action(cx.listener(Self::backspace))

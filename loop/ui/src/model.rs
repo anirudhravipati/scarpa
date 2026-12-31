@@ -518,15 +518,37 @@ pub fn bulge_arc(p0: Pt, p1: Pt, bulge_mdeg: i64) -> Option<(Pt, f64, f64, f64)>
     Some((center, radius, start, theta))
 }
 
+/// World-mm flattening accuracy for display/pick geometry (sagitta bound).
+/// Exact measurements and commits stay in Blood; UI sampling is for painting, hit
+/// testing, snapping, marquee and previews. Viewport painting uses a tighter zoom-aware
+/// world tolerance (≤0.2 screen px sagitta, clamped 0.002–0.05 mm).
+pub const MODEL_CURVE_TOL_MM: f64 = 0.02;
+pub const CURVE_TOL_MIN_MM: f64 = 0.002;
+pub const CURVE_TOL_MAX_MM: f64 = 0.05;
+pub const MAX_CURVE_SEGMENTS: usize = 4096;
+const MAX_SPLINE_DEPTH: u32 = 12;
+
+/// Chords needed so a circular arc of `radius` has sagitta ≤ `tol`: dθ = 2·acos(1 − tol/r).
+pub fn arc_steps_for(radius: f64, sweep_deg: f64, tol: f64) -> usize {
+    let sweep = sweep_deg.abs();
+    if sweep <= 1e-9 {
+        return 2;
+    }
+    let tol = tol.max(1e-9);
+    let dtheta = if radius > tol {
+        2.0 * (1.0 - tol / radius).clamp(-1.0, 1.0).acos()
+    } else {
+        std::f64::consts::FRAC_PI_2
+    };
+    let steps = (sweep.to_radians() / dtheta.max(1e-6)).ceil();
+    (steps as usize).clamp(8, MAX_CURVE_SEGMENTS)
+}
+
 pub fn sample_arc(center: Pt, radius: f64, start_deg: f64, sweep_deg: f64, steps: usize) -> Vec<Pt> {
     let n = steps.max(2);
     (0..=n)
         .map(|i| arc_point(center, radius, start_deg + sweep_deg * (i as f64) / (n as f64)))
         .collect()
-}
-
-fn arc_steps(sweep_deg: f64) -> usize {
-    ((sweep_deg.abs() / 360.0) * 72.0).ceil().clamp(8.0, 96.0) as usize
 }
 
 pub fn sample_ellipse(center: Pt, major: f64, minor: f64, rotation_deg: f64, start_deg: f64, sweep_deg: f64, steps: usize) -> Vec<Pt> {
@@ -541,6 +563,14 @@ pub fn sample_ellipse(center: Pt, major: f64, minor: f64, rotation_deg: f64, sta
             Pt::new(center.x + cr * lx - sr * ly, center.y + sr * lx + cr * ly)
         })
         .collect()
+}
+
+/// Adaptive ellipse/elliptical-arc flattening: steps from the maximum radius so every
+/// chord sagitta is ≤ `tol` (bounded by ``MAX_CURVE_SEGMENTS``).
+pub fn flatten_ellipse_tol(center: Pt, major: f64, minor: f64, rotation_deg: f64, start_deg: f64, sweep_deg: f64, tol: f64) -> Vec<Pt> {
+    let rmax = major.abs().max(minor.abs());
+    let steps = arc_steps_for(rmax, sweep_deg, tol);
+    sample_ellipse(center, major, minor, rotation_deg, start_deg, sweep_deg, steps)
 }
 
 fn clamped_knot(index: usize, p: usize, n: usize) -> f64 {
@@ -562,10 +592,8 @@ fn spline_open_point(cps: &[Pt], p: usize, u_in: f64) -> Pt {
     let spans = (n - p) as f64;
     let u = u_in.clamp(0.0, 1.0);
     let t = u * spans;
-    let mut span = p;
-    while span < n - 1 && clamped_knot(span + 1, p, n) <= t {
-        span += 1;
-    }
+    // Uniform clamped knots: the span is floor(t) + p, clamped to the last span.
+    let span = ((t.floor() as usize) + p).min(n - 1);
     let mut d: Vec<Pt> = (0..=p).map(|j| cps[span - p + j]).collect();
     for r in 1..=p {
         for j in (r..=p).rev() {
@@ -605,6 +633,10 @@ fn spline_closed_point(cps: &[Pt], p: usize, u_in: f64) -> Pt {
     d[p]
 }
 
+fn spline_eval(cps: &[Pt], p: usize, closed: bool, u: f64) -> Pt {
+    if closed { spline_closed_point(cps, p, u) } else { spline_open_point(cps, p, u) }
+}
+
 pub fn sample_spline(cps: &[Pt], degree: usize, closed: bool, steps: usize) -> Vec<Pt> {
     if cps.is_empty() {
         return Vec::new();
@@ -618,11 +650,81 @@ pub fn sample_spline(cps: &[Pt], degree: usize, closed: bool, steps: usize) -> V
     }
     let n = steps.max(8);
     (0..=n)
-        .map(|i| {
-            let u = i as f64 / n as f64;
-            if closed { spline_closed_point(cps, p, u) } else { spline_open_point(cps, p, u) }
-        })
+        .map(|i| spline_eval(cps, p, closed, i as f64 / n as f64))
         .collect()
+}
+
+fn flatness_deviation(p0: Pt, p1: Pt, pm: Pt, q1: Pt, q3: Pt) -> f64 {
+    dist_point_segment(pm, p0, p1)
+        .max(dist_point_segment(q1, p0, p1))
+        .max(dist_point_segment(q3, p0, p1))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn flatten_spline_rec(
+    cps: &[Pt],
+    p: usize,
+    closed: bool,
+    u0: f64,
+    p0: Pt,
+    u1: f64,
+    p1: Pt,
+    depth: u32,
+    tol: f64,
+    out: &mut Vec<Pt>,
+    segments: &mut usize,
+) {
+    if *segments >= MAX_CURVE_SEGMENTS.saturating_sub(1) {
+        out.push(p1);
+        return;
+    }
+    let um = 0.5 * (u0 + u1);
+    let pm = spline_eval(cps, p, closed, um);
+    let q1 = spline_eval(cps, p, closed, u0 + 0.25 * (u1 - u0));
+    let q3 = spline_eval(cps, p, closed, u0 + 0.75 * (u1 - u0));
+    let dev = flatness_deviation(p0, p1, pm, q1, q3);
+    if dev <= tol || depth >= MAX_SPLINE_DEPTH {
+        out.push(p1);
+        *segments += 1;
+        return;
+    }
+    flatten_spline_rec(cps, p, closed, u0, p0, um, pm, depth + 1, tol, out, segments);
+    flatten_spline_rec(cps, p, closed, um, pm, u1, p1, depth + 1, tol, out, segments);
+}
+
+/// Adaptive B-spline flattening by recursive flatness subdivision (midpoint and quarter
+/// points within `tol` of the chord, mirroring Blood's flattening test). Handles 2–1024
+/// control points, open clamped and closed periodic, degree 1–3; bounded by
+/// `MAX_SPLINE_DEPTH` and `MAX_CURVE_SEGMENTS`. Degree-1 curves are exact control polygons.
+pub fn flatten_spline_tol(cps: &[Pt], degree: usize, closed: bool, tol: f64) -> Vec<Pt> {
+    if cps.is_empty() {
+        return Vec::new();
+    }
+    if cps.len() == 1 {
+        return vec![cps[0]];
+    }
+    let p = degree.clamp(1, 3).min(cps.len() - 1);
+    if p == 1 {
+        let mut v = cps.to_vec();
+        if closed && cps.len() >= 3 {
+            v.push(cps[0]);
+        }
+        return v;
+    }
+    let tol = tol.max(1e-9);
+    let p0 = spline_eval(cps, p, closed, 0.0);
+    let p1 = spline_eval(cps, p, closed, 1.0);
+    let mut out = vec![p0];
+    let mut segments = 0usize;
+    flatten_spline_rec(cps, p, closed, 0.0, p0, 1.0, p1, 0, tol, &mut out, &mut segments);
+    if closed && out.len() >= 2 {
+        // Closed periodic curves return to the start; pin closure exactly.
+        let first = out[0];
+        if let Some(last) = out.last_mut() {
+            *last = first;
+        }
+    }
+    out
 }
 
 pub fn text_width(text: &str, height: f64) -> f64 {
@@ -637,17 +739,26 @@ pub fn text_bbox(position: Pt, height: f64, text: &str) -> (Pt, Pt) {
     (min, max)
 }
 
-/// Flattened world-mm polyline for display, bounds, marquee and fallback hit tests.
+/// Flattened world-mm polyline at the model curve tolerance (0.02 mm sagitta bound).
+/// Used for bounds, marquee, hit tests, snapping and intersections.
 pub fn flatten_entity(e: &Entity) -> Vec<Pt> {
+    flatten_entity_tol(e, MODEL_CURVE_TOL_MM)
+}
+
+/// Flattened world-mm polyline with an explicit sagitta tolerance (viewport painting
+/// passes a zoom-aware tolerance; picking uses `MODEL_CURVE_TOL_MM`).
+pub fn flatten_entity_tol(e: &Entity, tol: f64) -> Vec<Pt> {
     match &e.shape {
         Shape::Line { a, b } => vec![*a, *b],
-        Shape::Polyline { pts, bulges_mdeg, closed } => flatten_polyline(pts, bulges_mdeg, *closed),
-        Shape::Arc { center, radius, start_deg, sweep_deg } => sample_arc(*center, *radius, *start_deg, *sweep_deg, arc_steps(*sweep_deg)),
-        Shape::Circle { center, radius } => sample_arc(*center, *radius, 0.0, 360.0, 72),
-        Shape::Ellipse { center, major, minor, rotation_deg, start_deg, sweep_deg } => {
-            sample_ellipse(*center, *major, *minor, *rotation_deg, *start_deg, *sweep_deg, 72)
+        Shape::Polyline { pts, bulges_mdeg, closed } => flatten_polyline_tol(pts, bulges_mdeg, *closed, tol),
+        Shape::Arc { center, radius, start_deg, sweep_deg } => {
+            sample_arc(*center, *radius, *start_deg, *sweep_deg, arc_steps_for(*radius, *sweep_deg, tol))
         }
-        Shape::Spline { control_points, degree, closed } => sample_spline(control_points, *degree, *closed, 72),
+        Shape::Circle { center, radius } => sample_arc(*center, *radius, 0.0, 360.0, arc_steps_for(*radius, 360.0, tol)),
+        Shape::Ellipse { center, major, minor, rotation_deg, start_deg, sweep_deg } => {
+            flatten_ellipse_tol(*center, *major, *minor, *rotation_deg, *start_deg, *sweep_deg, tol)
+        }
+        Shape::Spline { control_points, degree, closed } => flatten_spline_tol(control_points, *degree, *closed, tol),
         Shape::Text { position, height, text, .. } => {
             let (a, b) = text_bbox(*position, *height, text);
             vec![a, Pt::new(b.x, a.y), b, Pt::new(a.x, b.y), a]
@@ -656,6 +767,10 @@ pub fn flatten_entity(e: &Entity) -> Vec<Pt> {
 }
 
 pub fn flatten_polyline(pts: &[Pt], bulges_mdeg: &[i64], closed: bool) -> Vec<Pt> {
+    flatten_polyline_tol(pts, bulges_mdeg, closed, MODEL_CURVE_TOL_MM)
+}
+
+pub fn flatten_polyline_tol(pts: &[Pt], bulges_mdeg: &[i64], closed: bool, tol: f64) -> Vec<Pt> {
     if pts.is_empty() {
         return Vec::new();
     }
@@ -669,18 +784,14 @@ pub fn flatten_polyline(pts: &[Pt], bulges_mdeg: &[i64], closed: bool) -> Vec<Pt
         let bulge = if bulges_mdeg.len() == n { bulges_mdeg[i] } else { 0 };
         if bulge != 0 {
             if let Some((c, r, start, sweep)) = bulge_arc(p0, p1, bulge) {
-                let arc = sample_arc(c, r, start, sweep, arc_steps(sweep));
+                let arc = sample_arc(c, r, start, sweep, arc_steps_for(r, sweep, tol));
                 for p in arc.into_iter().skip(1) {
                     out.push(p);
                 }
                 continue;
             }
         }
-        if i == 0 {
-            out.push(p1);
-        } else {
-            out.push(p1);
-        }
+        out.push(p1);
     }
     out
 }
@@ -1232,5 +1343,104 @@ mod tests {
         let e2 = m.entity("e2").unwrap();
         let hits = entity_intersections(e1, e2);
         assert!(hits.iter().any(|p| p.distance(Pt::new(10.0, 10.0)) < 1e-6), "{hits:?}");
+    }
+
+    fn dist_to_polyline(p: Pt, poly: &[Pt]) -> f64 {
+        let mut best = f64::INFINITY;
+        for w in poly.windows(2) {
+            best = best.min(dist_point_segment(p, w[0], w[1]));
+        }
+        best
+    }
+
+    #[test]
+    fn adaptive_ellipse_flattening_meets_its_sagitta_tolerance() {
+        let tol = 0.02;
+        let center = Pt::new(100.0, 100.0);
+        let flat = flatten_ellipse_tol(center, 80.0, 30.0, 30.0, 0.0, 360.0, tol);
+        assert!(flat.len() > 72, "large ellipse must adapt beyond a fixed 72-gon, got {}", flat.len());
+        assert!(flat.len() <= MAX_CURVE_SEGMENTS);
+        assert!(flat.first().unwrap().distance(*flat.last().unwrap()) < 1e-9, "full ellipse closes");
+        // Independent dense check: every analytic point lies within tol of the flattened chords.
+        let mut worst: f64 = 0.0;
+        for i in 0..=2000 {
+            let t = i as f64 / 2000.0 * 360.0;
+            let r = t.to_radians();
+            let (cr, sr) = (30.0_f64.to_radians().cos(), 30.0_f64.to_radians().sin());
+            let lx = 80.0 * r.cos();
+            let ly = 30.0 * r.sin();
+            let p = Pt::new(center.x + cr * lx - sr * ly, center.y + sr * lx + cr * ly);
+            worst = worst.max(dist_to_polyline(p, &flat));
+        }
+        assert!(worst <= tol * 1.05, "ellipse worst deviation {worst} for tol {tol}");
+        // Partial ellipse (270°) keeps its endpoints and respects the same bound.
+        let partial = flatten_ellipse_tol(center, 80.0, 30.0, 30.0, 15.0, 270.0, tol);
+        assert!(partial.len() > 40);
+        let end = sample_ellipse(center, 80.0, 30.0, 30.0, 15.0, 270.0, 2);
+        assert!(partial.first().unwrap().distance(end[0]) < 1e-9);
+        assert!(partial.last().unwrap().distance(*end.last().unwrap()) < 1e-9);
+    }
+
+    #[test]
+    fn adaptive_spline_flattening_meets_tolerance_and_handles_many_controls() {
+        let tol = 0.03;
+        // High-curvature open cubic with a tight loop.
+        let cps = vec![Pt::new(0.0, 0.0), Pt::new(60.0, 90.0), Pt::new(-20.0, 90.0), Pt::new(40.0, 10.0), Pt::new(80.0, 70.0), Pt::new(10.0, 75.0)];
+        let flat = flatten_spline_tol(&cps, 3, false, tol);
+        let reference = sample_spline(&cps, 3, false, 2000);
+        let mut worst: f64 = 0.0;
+        for p in &reference {
+            worst = worst.max(dist_to_polyline(*p, &flat));
+        }
+        assert!(worst <= tol * 1.05, "open spline worst deviation {worst} for tol {tol}");
+        assert!(flat[0].distance(reference[0]) < 1e-9);
+        assert!(flat.last().unwrap().distance(*reference.last().unwrap()) < 1e-9);
+        // Closed periodic cubic.
+        let cps_c = vec![Pt::new(0.0, 0.0), Pt::new(40.0, -30.0), Pt::new(80.0, 0.0), Pt::new(90.0, 40.0), Pt::new(50.0, 60.0), Pt::new(5.0, 35.0)];
+        let flat_c = flatten_spline_tol(&cps_c, 3, true, tol);
+        assert!(flat_c[0].distance(*flat_c.last().unwrap()) < 1e-9, "closed spline pins closure");
+        let reference_c = sample_spline(&cps_c, 3, true, 2000);
+        let mut worst_c: f64 = 0.0;
+        for p in &reference_c {
+            worst_c = worst_c.max(dist_to_polyline(*p, &flat_c));
+        }
+        assert!(worst_c <= tol * 1.05, "closed spline worst deviation {worst_c} for tol {tol}");
+        // Degree 1 is the exact control polygon; a 1024-control cubic is no longer stuck at 72 chords.
+        let line_cps = vec![Pt::new(0.0, 0.0), Pt::new(10.0, 5.0), Pt::new(30.0, 5.0)];
+        assert_eq!(flatten_spline_tol(&line_cps, 1, false, tol), line_cps);
+        let many: Vec<Pt> = (0..1024).map(|i| Pt::new(i as f64 * 0.4, ((i as f64) * 0.11).sin() * 18.0)).collect();
+        let flat_many = flatten_spline_tol(&many, 3, false, 0.05);
+        assert!(flat_many.len() > 72, "1024-control spline must adapt past 72 segments, got {}", flat_many.len());
+        assert!(flat_many.len() <= MAX_CURVE_SEGMENTS + 1);
+        assert!(flat_many.first().unwrap().distance(many[0]) < 1e-9);
+        let end = sample_spline(&many, 3, false, 8);
+        assert!(flat_many.last().unwrap().distance(*end.last().unwrap()) < 1e-9);
+    }
+
+    #[test]
+    fn dense_entity_grips_are_capped_for_display() {
+        let many: Vec<Pt> = (0..1024).map(|i| Pt::new(i as f64, (i % 7) as f64)).collect();
+        let e = Entity {
+            id: "s".into(),
+            layer: "walls".into(),
+            kind: "spline".into(),
+            state: EntityState::Confirmed,
+            provenance: "declared".into(),
+            shape: Shape::Spline { control_points: many, degree: 3, closed: false },
+            raw: RawEntity::default(),
+        };
+        assert_eq!(grips(&e).len(), 1024, "raw grips include every control point");
+        let shown = display_grips(&e);
+        assert!(shown.len() <= 24, "display cap keeps at most 24 handles, got {}", shown.len());
+        let line = Entity {
+            id: "l".into(),
+            layer: "walls".into(),
+            kind: "line".into(),
+            state: EntityState::Confirmed,
+            provenance: "declared".into(),
+            shape: Shape::Line { a: Pt::new(0.0, 0.0), b: Pt::new(10.0, 0.0) },
+            raw: RawEntity::default(),
+        };
+        assert_eq!(display_grips(&line).len(), 3, "small entities keep all grips");
     }
 }

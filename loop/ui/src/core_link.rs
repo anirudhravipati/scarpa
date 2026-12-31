@@ -33,6 +33,16 @@ impl RegisterCounts {
         format!("FACTS {} · DERIVED {} · EST {} · PROP {}", self.facts, self.derived, self.estimates, self.proposed)
     }
 
+    /// Binding register wording with every term spelled out; `not claimed` shows the
+    /// number of clauses (full text in `full_line()` and the register popover).
+    pub fn chip_full(&self) -> String {
+        let clauses = self.not_claimed.split(',').filter(|s| !s.trim().is_empty()).count();
+        format!(
+            "FACTS {} · DERIVED {} · ESTIMATES {} · PROPOSED {} · not claimed: {}",
+            self.facts, self.derived, self.estimates, self.proposed, clauses
+        )
+    }
+
     pub fn full_line(&self) -> String {
         format!(
             "FACTS {} / DERIVED {} / ESTIMATES {} / PROPOSED {} / not claimed: {}",
@@ -150,6 +160,8 @@ pub fn status_word(message: &str) -> &'static str {
     let m = message.to_ascii_lowercase();
     if m.contains("not available in this") || m.contains("unsupported") {
         "unsupported"
+    } else if m.contains("warning") || m.contains("render stderr") {
+        "warning"
     } else if m.contains("skipped") {
         "skipped"
     } else if m.contains("not claimed") {
@@ -520,6 +532,7 @@ register FACTS 0 / DERIVED 399 / ESTIMATES 0 / PROPOSED 0 / not claimed: semanti
         assert_eq!(r.register.proposed, 0);
         assert_eq!(r.register.not_claimed, "semantic labels, material properties, code compliance");
         assert_eq!(r.register.chip(), "FACTS 0 · DERIVED 399 · EST 0 · PROP 0");
+        assert_eq!(r.register.chip_full(), "FACTS 0 · DERIVED 399 · ESTIMATES 0 · PROPOSED 0 · not claimed: 3");
     }
 
     #[test]
@@ -529,6 +542,7 @@ register FACTS 0 / DERIVED 399 / ESTIMATES 0 / PROPOSED 0 / not claimed: semanti
         assert_eq!(r.confirmed, 0);
         assert_eq!(r.register.proposed, 4);
         assert_eq!(r.register.full_line(), "FACTS 1 / DERIVED 2 / ESTIMATES 3 / PROPOSED 4 / not claimed: ");
+        assert_eq!(r.register.chip_full(), "FACTS 1 · DERIVED 2 · ESTIMATES 3 · PROPOSED 4 · not claimed: 0");
     }
 
     #[test]

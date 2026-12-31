@@ -15,10 +15,10 @@ use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use gpui::{
-    AnyElement, App, AsyncApp, ClickEvent, ClipboardItem, Context, CursorStyle, Entity, FontWeight,
-    Hsla, KeyBinding, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent,
-    PathPromptOptions, Pixels, Point, Render, ScrollDelta, ScrollEvent, SharedString, Subscription,
-    Window, actions, canvas, div, point, prelude::*, px,
+    AnyElement, App, AsyncApp, BoxShadow, ClickEvent, ClipboardItem, Context, CursorStyle, Entity,
+    FontWeight, Hsla, KeyBinding, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent,
+    MouseUpEvent, PathPromptOptions, Pixels, Point, Render, ScrollDelta, ScrollEvent, SharedString,
+    Subscription, Window, actions, canvas, div, point, prelude::*, px,
 };
 use serde_json::{Value, json};
 
@@ -32,8 +32,8 @@ use crate::drafting::{
     self, CursorOpts, CursorState, Guide, PolarGuide, SnapResult, parse_point_input,
 };
 use crate::model::{
-    Layer, PlanModel, Pt, Shape, ViewMode, arc_from_three_points, flatten_entity, fmt_mm, mm_to_um,
-    norm_deg, sample_arc, sample_ellipse, sample_spline, text_bbox,
+    Layer, PlanModel, Pt, Shape, ViewMode, arc_from_three_points, flatten_ellipse_tol, flatten_entity,
+    flatten_spline_tol, fmt_mm, mm_to_um, norm_deg, sample_arc, text_bbox,
 };
 use crate::theme::{Theme, ThemeMode, hex, hex_a, hex_string, parse_hex};
 use crate::viewport::{MarqueePaint, PaintInput, PreviewStroke, paint_plan};
@@ -157,6 +157,39 @@ struct Snapshot {
     plan: Arc<PlanModel>,
     report: Report,
     selection: Vec<String>,
+    current_layer: String,
+}
+
+/// Action waiting on the unsaved-changes confirmation strip.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PendingAction {
+    New,
+    Open(PathBuf),
+    Quit,
+}
+
+impl PendingAction {
+    fn verb(&self) -> &'static str {
+        match self {
+            PendingAction::New => "NEW",
+            PendingAction::Open(_) => "OPEN",
+            PendingAction::Quit => "QUIT",
+        }
+    }
+
+    fn detail(&self) -> String {
+        match self {
+            PendingAction::New => "create a new blank plan".into(),
+            PendingAction::Open(p) => format!("open {}", p.display()),
+            PendingAction::Quit => "close Scarpa".into(),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct PendingConfirm {
+    pub action: PendingAction,
+    pub message: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -244,6 +277,9 @@ pub enum UiAction {
     CyclePick(String),
     CopyRegister,
     CleanToggle,
+    ConfirmDiscard,
+    CancelPending,
+    SaveThenPending,
 }
 
 #[derive(Default)]
@@ -255,6 +291,8 @@ pub struct ShellOptions {
     pub app_start: Option<Instant>,
     /// Initial ribbon tab (screenshot/demo helper; defaults to Home).
     pub tab: Option<String>,
+    /// Non-interactive smoke/capture mode: the timed auto-close skips the unsaved-changes guard.
+    pub smoke: bool,
 }
 
 /// Fallback plan if the core cannot be reached at startup; replaced immediately on boot.
@@ -323,14 +361,99 @@ fn center_on_bounds(camera: &mut Camera, min: Pt, max: Pt) {
     camera.center = Pt::new((min.x + max.x) * 0.5, (min.y + max.y) * 0.5);
 }
 
+// ---------------------------------------------------------- atomic file I/O ----
+
+static TEMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+fn temp_counter() -> u64 {
+    TEMP_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// A unique temporary sibling in the same directory as `dest` (same volume, so replace is atomic).
+fn sibling_temp_path(dest: &Path, tag: &str) -> Result<PathBuf, String> {
+    let parent = dest.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
+    let name = dest
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| format!("destination '{}' has no file name", dest.display()))?;
+    if name.is_empty() {
+        return Err(format!("destination '{}' has no file name", dest.display()));
+    }
+    Ok(parent.join(format!(".{name}.{tag}-{}-{}", std::process::id(), temp_counter())))
+}
+
+#[cfg(windows)]
+fn replace_path(tmp: &Path, dest: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    const MOVEFILE_REPLACE_EXISTING: u32 = 0x1;
+    const MOVEFILE_WRITE_THROUGH: u32 = 0x8;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn MoveFileExW(existing: *const u16, new_name: *const u16, flags: u32) -> i32;
+    }
+    let src: Vec<u16> = tmp.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let dst: Vec<u16> = dest.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    // MoveFileExW with REPLACE_EXISTING atomically swaps the directory entry; the old
+    // destination is never deleted before the replacement is in place, and a failure
+    // (read-only target, directory target, sharing violation) leaves it untouched.
+    let ok = unsafe { MoveFileExW(src.as_ptr(), dst.as_ptr(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) };
+    if ok == 0 {
+        Err(std::io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(not(windows))]
+fn replace_path(tmp: &Path, dest: &Path) -> std::io::Result<()> {
+    fs::rename(tmp, dest)
+}
+
+/// Write `bytes` to a temp sibling, fsync it, then atomically replace `dest`.
+/// On any failure the old `dest` is left intact and the temp sibling is removed.
+pub fn atomic_write_bytes(dest: &Path, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    if dest.as_os_str().is_empty() {
+        return Err("destination path is empty".into());
+    }
+    if dest.is_dir() {
+        return Err(format!("cannot write {}: destination is a directory", dest.display()));
+    }
+    let tmp = sibling_temp_path(dest, "tmp")?;
+    let write_result = (|| -> std::io::Result<()> {
+        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        Ok(())
+    })();
+    if let Err(e) = write_result {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("cannot write temporary file beside {}: {e}", dest.display()));
+    }
+    if let Err(e) = replace_path(&tmp, dest) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("cannot atomically replace {}: {e}", dest.display()));
+    }
+    Ok(())
+}
+
 pub struct Shell {
     theme: Theme,
     core: CoreClient,
     work_plan: PathBuf,
+    /// Exact bytes of the working `.scarpa` copy; never re-read with a lossy fallback.
+    working_bytes: Vec<u8>,
+    /// Bytes of the last opened/new/saved state; `dirty = working_bytes != clean_bytes`.
+    clean_bytes: Vec<u8>,
     doc_path: Option<PathBuf>,
     plan: Arc<PlanModel>,
     report: Report,
     dirty: bool,
+    /// Inline unsaved-changes confirmation awaiting an explicit discard/cancel.
+    pending_confirm: Option<PendingConfirm>,
+    /// Set only after the user confirms QUIT (or in non-interactive smoke mode).
+    force_close: bool,
+    smoke_mode: bool,
     selection: Vec<String>,
     hover: Option<String>,
     inbox: Vec<InboxEntry>,
@@ -396,7 +519,14 @@ thread_local! {
     static KB_FOCUS_ID: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
+struct FocusItem {
+    id: String,
+    label: String,
+    key: FocusKey,
+}
+
+#[derive(Clone, Debug)]
 enum FocusKey {
     New,
     Open,
@@ -410,52 +540,96 @@ enum FocusKey {
     Toggle(ToggleKind),
     Clean,
     Palette(PaletteKind),
+    InboxFilter(InboxFilter),
+    InboxClear,
+    InboxRow(u64),
+    InboxAck(u64),
+    CyclePick(String),
+    ConfirmDiscard,
+    CancelPending,
+    SaveThenPending,
+    CommandLine,
 }
 
-/// Keyboard focus order over the shell chrome. Tab / Shift+Tab on an empty command line
-/// steps through these; Enter activates the focused control; Esc returns to the line.
+fn fitem(id: impl Into<String>, label: impl Into<String>, key: FocusKey) -> FocusItem {
+    FocusItem { id: id.into(), label: label.into(), key }
+}
+
+/// Keyboard focus order. Tab / Shift+Tab on an empty command line steps through:
+/// confirm-strip buttons (when asking), selection-cycling rows (when open), QAT/theme/
+/// register, ribbon tabs, status toggles, palette headers, Error Inbox filters/rows/Ack
+/// (when expanded), and finally the command line itself (Enter returns focus to typing).
 /// Drawing/modify tools stay keyboard-reachable through the command line and F-keys.
-fn focus_items(clean_screen: bool) -> Vec<(&'static str, &'static str, FocusKey)> {
-    let mut v = vec![
-        ("qat-new", "New", FocusKey::New),
-        ("qat-open", "Open", FocusKey::Open),
-        ("qat-save", "Save", FocusKey::Save),
-        ("qat-plot", "Plot", FocusKey::Plot),
-        ("qat-undo", "Undo", FocusKey::Undo),
-        ("qat-redo", "Redo", FocusKey::Redo),
-        ("title-theme", "Theme switch", FocusKey::Theme),
-        ("title-register", "Register chip", FocusKey::Register),
-    ];
-    if !clean_screen {
-        v.push(("ribbon-tab-Home", "Home ribbon tab", FocusKey::Tab(RibbonTab::Home)));
-        v.push(("ribbon-tab-View", "View ribbon tab", FocusKey::Tab(RibbonTab::View)));
-        v.push(("ribbon-tab-Output", "Output ribbon tab", FocusKey::Tab(RibbonTab::Output)));
-        v.push(("ribbon-tab-Insert", "Insert ribbon tab", FocusKey::Tab(RibbonTab::Insert)));
-        v.push(("ribbon-tab-Annotate", "Annotate ribbon tab", FocusKey::Tab(RibbonTab::Annotate)));
+fn focus_items(shell: &Shell) -> Vec<FocusItem> {
+    let mut v: Vec<FocusItem> = Vec::new();
+    if let Some(p) = &shell.pending_confirm {
+        v.push(fitem("confirm-discard", format!("Discard edits and {}", p.action.verb()), FocusKey::ConfirmDiscard));
+        if shell.doc_path.is_some() {
+            v.push(fitem("confirm-save", "Save, then continue", FocusKey::SaveThenPending));
+        }
+        v.push(fitem("confirm-cancel", "Cancel unsaved-changes prompt", FocusKey::CancelPending));
+        v.push(fitem("command-line", "Command line", FocusKey::CommandLine));
+        return v;
+    }
+    if let Some(p) = &shell.cycle_picker {
+        for (i, id) in p.ids.iter().take(10).enumerate() {
+            let label = shell
+                .plan
+                .entity(id)
+                .map(|e| format!("Pick {} ({}, layer {})", e.id, e.kind(), e.layer))
+                .unwrap_or_else(|| format!("Pick {id}"));
+            v.push(fitem(format!("cycle-row-{i}"), label, FocusKey::CyclePick(id.clone())));
+        }
     }
     v.extend([
-        ("st-grid", "Grid toggle", FocusKey::Toggle(ToggleKind::Grid)),
-        ("st-snap", "Snap toggle", FocusKey::Toggle(ToggleKind::Snap)),
-        ("st-ortho", "Ortho toggle", FocusKey::Toggle(ToggleKind::Ortho)),
-        ("st-polar", "Polar tracking toggle", FocusKey::Toggle(ToggleKind::Polar)),
-        ("st-osnap", "OSNAP toggle", FocusKey::Toggle(ToggleKind::Osnap)),
-        ("st-otrack", "OTracking toggle", FocusKey::Toggle(ToggleKind::Otrack)),
-        ("st-dyn", "Dynamic Input toggle", FocusKey::Toggle(ToggleKind::Dyn)),
-        ("st-lwt", "Lineweight toggle", FocusKey::Toggle(ToggleKind::Lineweight)),
-        ("st-cycle", "Selection Cycling toggle", FocusKey::Toggle(ToggleKind::Cycle)),
-        ("st-isolate", "Isolate Proposed toggle", FocusKey::Toggle(ToggleKind::Isolate)),
-        ("st-clean", "Clean Screen toggle", FocusKey::Clean),
+        fitem("qat-new", "New", FocusKey::New),
+        fitem("qat-open", "Open", FocusKey::Open),
+        fitem("qat-save", "Save", FocusKey::Save),
+        fitem("qat-plot", "Plot", FocusKey::Plot),
+        fitem("qat-undo", "Undo", FocusKey::Undo),
+        fitem("qat-redo", "Redo", FocusKey::Redo),
+        fitem("title-theme", "Theme switch", FocusKey::Theme),
+        fitem("title-register", "Register chip", FocusKey::Register),
     ]);
-    if !clean_screen {
-        v.push(("palette-header-PROPERTIES", "Properties palette", FocusKey::Palette(PaletteKind::Properties)));
-        v.push(("palette-header-LAYERS", "Layers palette", FocusKey::Palette(PaletteKind::Layers)));
-        v.push(("palette-header-PROPOSALS", "Proposals palette", FocusKey::Palette(PaletteKind::Proposals)));
-        v.push(("palette-header-ERROR INBOX", "Error Inbox palette", FocusKey::Palette(PaletteKind::Inbox)));
+    if !shell.clean_screen {
+        for tab in [RibbonTab::Home, RibbonTab::View, RibbonTab::Output, RibbonTab::Insert, RibbonTab::Annotate] {
+            v.push(fitem(format!("ribbon-tab-{}", tab.label()), format!("{} ribbon tab", tab.label()), FocusKey::Tab(tab)));
+        }
     }
+    v.extend([
+        fitem("st-grid", "Grid toggle", FocusKey::Toggle(ToggleKind::Grid)),
+        fitem("st-snap", "Snap toggle", FocusKey::Toggle(ToggleKind::Snap)),
+        fitem("st-ortho", "Ortho toggle", FocusKey::Toggle(ToggleKind::Ortho)),
+        fitem("st-polar", "Polar tracking toggle", FocusKey::Toggle(ToggleKind::Polar)),
+        fitem("st-osnap", "OSNAP toggle", FocusKey::Toggle(ToggleKind::Osnap)),
+        fitem("st-otrack", "OTracking toggle", FocusKey::Toggle(ToggleKind::Otrack)),
+        fitem("st-dyn", "Dynamic Input toggle", FocusKey::Toggle(ToggleKind::Dyn)),
+        fitem("st-lwt", "Lineweight toggle", FocusKey::Toggle(ToggleKind::Lineweight)),
+        fitem("st-cycle", "Selection Cycling toggle", FocusKey::Toggle(ToggleKind::Cycle)),
+        fitem("st-isolate", "Isolate Proposed toggle", FocusKey::Toggle(ToggleKind::Isolate)),
+        fitem("st-clean", "Clean Screen toggle", FocusKey::Clean),
+    ]);
+    if !shell.clean_screen {
+        v.push(fitem("palette-header-PROPERTIES", "Properties palette", FocusKey::Palette(PaletteKind::Properties)));
+        v.push(fitem("palette-header-LAYERS", "Layers palette", FocusKey::Palette(PaletteKind::Layers)));
+        v.push(fitem("palette-header-PROPOSALS", "Proposals palette", FocusKey::Palette(PaletteKind::Proposals)));
+        v.push(fitem("palette-header-ERROR INBOX", "Error Inbox palette", FocusKey::Palette(PaletteKind::Inbox)));
+        if shell.open_inbox {
+            v.push(fitem("inbox-f-all", "Error Inbox filter: All", FocusKey::InboxFilter(InboxFilter::All)));
+            v.push(fitem("inbox-f-err", "Error Inbox filter: Errors", FocusKey::InboxFilter(InboxFilter::Errors)));
+            v.push(fitem("inbox-f-warn", "Error Inbox filter: Warnings", FocusKey::InboxFilter(InboxFilter::Warnings)));
+            v.push(fitem("inbox-clear", "Error Inbox: Clear all", FocusKey::InboxClear));
+            for e in &shell.inbox {
+                v.push(fitem(format!("inbox-row-{}", e.seq), format!("Error Inbox item #{}: {}", e.seq, e.message), FocusKey::InboxRow(e.seq)));
+                v.push(fitem(format!("inbox-ack-{}", e.seq), format!("Acknowledge Error Inbox item #{}", e.seq), FocusKey::InboxAck(e.seq)));
+            }
+        }
+    }
+    v.push(fitem("command-line", "Command line", FocusKey::CommandLine));
     v
 }
 
-fn focus_action(key: FocusKey) -> UiAction {
+fn focus_action(key: &FocusKey) -> UiAction {
     match key {
         FocusKey::New => UiAction::New,
         FocusKey::Open => UiAction::OpenDialog,
@@ -465,10 +639,19 @@ fn focus_action(key: FocusKey) -> UiAction {
         FocusKey::Redo => UiAction::Redo,
         FocusKey::Theme => UiAction::ThemeToggle,
         FocusKey::Register => UiAction::RegisterToggle,
-        FocusKey::Tab(tab) => UiAction::SetTab(tab),
-        FocusKey::Toggle(kind) => UiAction::Toggle(kind),
+        FocusKey::Tab(tab) => UiAction::SetTab(*tab),
+        FocusKey::Toggle(kind) => UiAction::Toggle(*kind),
         FocusKey::Clean => UiAction::CleanToggle,
-        FocusKey::Palette(kind) => UiAction::Palette(kind),
+        FocusKey::Palette(kind) => UiAction::Palette(*kind),
+        FocusKey::InboxFilter(f) => UiAction::InboxFilter(*f),
+        FocusKey::InboxClear => UiAction::InboxClear,
+        FocusKey::InboxRow(seq) => UiAction::InboxRow(*seq),
+        FocusKey::InboxAck(seq) => UiAction::InboxAck(*seq),
+        FocusKey::CyclePick(id) => UiAction::CyclePick(id.clone()),
+        FocusKey::ConfirmDiscard => UiAction::ConfirmDiscard,
+        FocusKey::CancelPending => UiAction::CancelPending,
+        FocusKey::SaveThenPending => UiAction::SaveThenPending,
+        FocusKey::CommandLine => UiAction::CleanToggle, // handled before dispatch in kb_focus_activate
     }
 }
 
@@ -494,14 +677,20 @@ impl Shell {
         };
         let core = CoreClient::new(exe);
         let work_plan = core.work_plan();
+        let smoke_mode = opts.smoke;
         let mut shell = Self {
             theme,
             core,
             work_plan,
+            working_bytes: Vec::new(),
+            clean_bytes: Vec::new(),
             doc_path: None,
             plan: Arc::new(fallback_plan()),
             report: Report::default(),
             dirty: false,
+            pending_confirm: None,
+            force_close: false,
+            smoke_mode,
             selection: Vec::new(),
             hover: None,
             inbox: Vec::new(),
@@ -588,9 +777,6 @@ impl Shell {
         }
         if let Some(path) = opts.open_path {
             self.open_plan_path(&path, cx);
-        } else if !self.core.supports("drawing.line.create") && !self.core.supports("import-sensed") {
-            // Catalog might be unavailable; still attempt blank creation for the honest error.
-            self.new_blank(cx);
         } else {
             self.new_blank(cx);
         }
@@ -600,87 +786,242 @@ impl Shell {
     }
 
     fn load_working(&mut self) -> Result<(PlanModel, Report), String> {
-        let text = self.core.export_plan_text(&self.work_plan)?;
+        let work = self.work_plan.clone();
+        self.validate_plan_at(&work)
+    }
+
+    /// Validate a `.scarpa` file without touching the working copy: export-json must
+    /// succeed, the exported JSON must parse into our display model, and report must run.
+    fn validate_plan_at(&mut self, path: &Path) -> Result<(PlanModel, Report), String> {
+        let text = self.core.export_plan_text(path)?;
         let model = PlanModel::from_json(&text)?;
-        let report = self.core.report(&self.work_plan)?;
+        let report = self.core.report(path)?;
         Ok((model, report))
     }
 
+    /// The user-facing document name for prompts/echo.
+    fn doc_label(&self) -> String {
+        self.doc_path
+            .as_ref()
+            .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
+            .unwrap_or_else(|| format!("{}.scarpa", self.plan.name))
+    }
+
+    fn swap_working(&mut self, bytes: Vec<u8>) -> Result<(), String> {
+        atomic_write_bytes(&self.work_plan, &bytes)?;
+        self.working_bytes = bytes;
+        self.dirty = self.working_bytes != self.clean_bytes;
+        Ok(())
+    }
+
+    /// Immediate NEW (no unsaved-changes check). Used at boot, after confirmation, and by tests.
+    /// Builds and validates a blank candidate before atomically replacing the working copy.
     pub fn new_blank(&mut self, cx: &mut Context<Self>) {
+        if let Err(e) = self.core.ensure_work_dir() {
+            self.report_error("NEW", e, vec![]);
+            self.refresh(cx);
+            return;
+        }
+        let candidate = self.core.work_dir.join(format!("new-candidate-{}.scarpa", temp_counter()));
+        let staged: Result<(Vec<u8>, PlanModel, Report), String> = (|| {
+            self.core.import_blank(&candidate)?;
+            let bytes = fs::read(&candidate).map_err(|e| format!("cannot read staged blank plan: {e}"))?;
+            let (plan, report) = self.validate_plan_at(&candidate)?;
+            Ok((bytes, plan, report))
+        })();
+        let _ = fs::remove_file(&candidate);
+        let (bytes, plan, report) = match staged {
+            Ok(x) => x,
+            Err(e) => {
+                self.report_error("NEW", e, vec![]);
+                self.refresh(cx);
+                return;
+            }
+        };
+        if let Err(e) = self.swap_working(bytes.clone()) {
+            self.report_error("NEW", e, vec![]);
+            self.refresh(cx);
+            return;
+        }
         self.active_tool = None;
         self.marquee = None;
         self.cycle_picker = None;
-        if let Err(e) = self.core.import_blank(&self.work_plan) {
-            self.report_error("new", e, vec![]);
-            return;
-        }
-        match self.load_working() {
-            Ok((plan, report)) => {
-                self.plan = Arc::new(plan);
-                self.report = report;
-                self.doc_path = None;
-                self.dirty = false;
-                self.selection.clear();
-                self.hover = None;
-                self.undo_stack.clear();
-                self.redo_stack.clear();
-                self.inbox.clear();
-                self.current_layer = "0".into();
-                self.view_mode = ViewMode::Model;
-                self.camera_fitted = false;
-                self.fit_camera();
-                self.echo("NEW: blank A3 plan created — SAVE path\\plan.scarpa to keep it".to_string(), Tone::Success);
-            }
-            Err(e) => self.report_error("new", e, vec![]),
-        }
+        self.pending_confirm = None;
+        self.force_close = false;
+        self.clean_bytes = bytes;
+        self.dirty = false;
+        self.plan = Arc::new(plan);
+        self.report = report;
+        self.doc_path = None;
+        self.selection.clear();
+        self.hover = None;
+        self.undo_stack.clear();
+        self.redo_stack.clear();
+        self.inbox.clear();
+        self.current_layer = "0".into();
+        self.view_mode = ViewMode::Model;
+        self.camera_fitted = false;
+        self.fit_camera();
+        self.echo("NEW: blank A3 plan created — SAVE path\\plan.scarpa to keep it".to_string(), Tone::Success);
         self.refresh(cx);
     }
 
+    /// Immediate OPEN (no unsaved-changes check). Fully validates a candidate copy
+    /// (`export-json` → JSON parse → `report`) BEFORE touching the working copy or any
+    /// state; on failure the current plan, undo/redo, path, dirty flag and selection
+    /// remain exactly as they were and the candidate is deleted.
     pub fn open_plan_path(&mut self, path: &Path, cx: &mut Context<Self>) {
-        self.active_tool = None;
-        self.marquee = None;
-        self.cycle_picker = None;
         if let Err(e) = self.core.ensure_work_dir() {
             self.report_error("OPEN", e, vec![]);
             self.refresh(cx);
             return;
         }
-        if let Err(e) = fs::copy(path, &self.work_plan) {
-            self.report_error("OPEN", format!("cannot read {}: {e}", path.display()), vec![]);
+        if !path.is_file() {
+            self.report_error("OPEN", format!("cannot read {}: file not found or not a file", path.display()), vec![]);
             self.refresh(cx);
             return;
         }
-        match self.load_working() {
-            Ok((plan, report)) => {
-                self.plan = Arc::new(plan);
-                self.report = report;
-                self.doc_path = Some(path.to_path_buf());
-                self.dirty = false;
-                self.selection.clear();
-                self.hover = None;
-                self.undo_stack.clear();
-                self.redo_stack.clear();
-                self.inbox.clear();
-                self.current_layer = if self.plan.layer("0").is_some() {
-                    "0".into()
-                } else {
-                    self.plan.layers.first().map(|l| l.name.clone()).unwrap_or_else(|| "0".into())
-                };
-                self.view_mode = ViewMode::Model;
-                self.camera_fitted = false;
-                self.fit_camera();
-                let summary = format!(
-                    "OPEN: {} — {} confirmed, {} proposed · register {}",
-                    path.display(),
-                    self.report.confirmed,
-                    self.report.proposed,
-                    self.report.register.chip()
-                );
-                self.echo(summary, Tone::Success);
+        let candidate = self.core.work_dir.join(format!("open-candidate-{}.scarpa", temp_counter()));
+        let staged: Result<(Vec<u8>, PlanModel, Report), String> = (|| {
+            let bytes = fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+            fs::write(&candidate, &bytes).map_err(|e| format!("cannot stage open candidate: {e}"))?;
+            let (plan, report) = self.validate_plan_at(&candidate).map_err(|e| format!("{}: {e}", path.display()))?;
+            Ok((bytes, plan, report))
+        })();
+        let _ = fs::remove_file(&candidate);
+        let (bytes, plan, report) = match staged {
+            Ok(x) => x,
+            Err(e) => {
+                // Nothing in the live document was modified before this point.
+                self.report_error("OPEN", e, vec![]);
+                self.refresh(cx);
+                return;
             }
-            Err(e) => self.report_error("OPEN", e, vec![]),
+        };
+        // Candidate is valid: atomically swap the working copy, then adopt its state.
+        if let Err(e) = self.swap_working(bytes.clone()) {
+            self.report_error("OPEN", e, vec![]);
+            self.refresh(cx);
+            return;
         }
+        self.active_tool = None;
+        self.marquee = None;
+        self.cycle_picker = None;
+        self.pending_confirm = None;
+        self.force_close = false;
+        self.clean_bytes = bytes;
+        self.dirty = false;
+        self.plan = Arc::new(plan);
+        self.report = report;
+        self.doc_path = Some(path.to_path_buf());
+        self.selection.clear();
+        self.hover = None;
+        self.undo_stack.clear();
+        self.redo_stack.clear();
+        self.inbox.clear();
+        self.current_layer = if self.plan.layer("0").is_some() {
+            "0".into()
+        } else {
+            self.plan.layers.first().map(|l| l.name.clone()).unwrap_or_else(|| "0".into())
+        };
+        self.view_mode = ViewMode::Model;
+        self.camera_fitted = false;
+        self.fit_camera();
+        let summary = format!(
+            "OPEN: {} — {} confirmed, {} proposed · register {}",
+            path.display(),
+            self.report.confirmed,
+            self.report.proposed,
+            self.report.register.chip_full()
+        );
+        self.echo(summary, Tone::Success);
         self.refresh(cx);
+    }
+
+    // ---------------------------------------------- unsaved-changes confirmation ----
+
+    fn request_pending(&mut self, action: PendingAction, cx: &mut Context<Self>) {
+        let doc = self.doc_label();
+        let message = format!("Unsaved changes in '{}' — {} will discard them.", doc, action.verb());
+        self.pending_confirm = Some(PendingConfirm { action, message: message.clone() });
+        self.kb_focus = None;
+        self.cycle_picker = None;
+        self.marquee = None;
+        self.active_tool = None;
+        self.register_popup = false;
+        self.echo(
+            format!("{message} Type Y or press Discard to confirm; N / Esc cancels; SAVE first to keep the edits."),
+            Tone::Error,
+        );
+        self.refresh(cx);
+    }
+
+    /// Gate for NEW: clean plans switch immediately, dirty plans wait on the confirm strip.
+    fn request_new(&mut self, cx: &mut Context<Self>) {
+        if self.dirty {
+            self.request_pending(PendingAction::New, cx);
+        } else {
+            self.new_blank(cx);
+        }
+    }
+
+    /// Gate for OPEN: clean plans open immediately, dirty plans wait on the confirm strip.
+    fn request_open(&mut self, path: &Path, cx: &mut Context<Self>) {
+        if self.dirty {
+            self.request_pending(PendingAction::Open(path.to_path_buf()), cx);
+        } else {
+            self.open_plan_path(path, cx);
+        }
+    }
+
+    fn cancel_pending(&mut self, cx: &mut Context<Self>) {
+        if let Some(p) = self.pending_confirm.take() {
+            self.echo(format!("{} cancelled — current plan and edits kept.", p.action.verb()), Tone::Normal);
+            self.refresh(cx);
+        }
+    }
+
+    /// Apply the pending action only after explicit confirmation. Undo/redo are cleared
+    /// inside the NEW/OPEN routines; QUIT marks the close as forced so the window closes.
+    fn confirm_pending(&mut self, cx: &mut Context<Self>) {
+        let Some(p) = self.pending_confirm.take() else { return };
+        match p.action {
+            PendingAction::New => self.new_blank(cx),
+            PendingAction::Open(path) => self.open_plan_path(&path, cx),
+            PendingAction::Quit => {
+                self.dirty = false;
+                self.force_close = true;
+                self.pending_confirm = None;
+                self.echo("QUIT: confirmed — closing without saving.", Tone::Normal);
+                self.refresh(cx);
+                cx.quit();
+            }
+        }
+    }
+
+    fn save_then_pending(&mut self, cx: &mut Context<Self>) {
+        let Some(doc) = self.doc_path.clone() else {
+            // No saved path yet: ask for one; the pending prompt stays until a path exists.
+            self.echo("SAVE: choose a path first (Save As…), then confirm or press Discard.", Tone::Info);
+            self.ui_save_as_dialog(cx);
+            return;
+        };
+        self.save_to(&doc, cx);
+        if !self.dirty && self.pending_confirm.is_some() {
+            self.confirm_pending(cx);
+        }
+    }
+
+    /// Window-close guard (`on_window_should_close`). Returns false when dirty and not yet
+    /// confirmed, showing the same inline confirmation strip; dialog stays open.
+    pub fn allow_close(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.force_close || self.smoke_mode || !self.dirty {
+            return true;
+        }
+        if !matches!(self.pending_confirm.as_ref().map(|p| &p.action), Some(PendingAction::Quit)) {
+            self.request_pending(PendingAction::Quit, cx);
+        }
+        false
     }
 
     fn fit_camera(&mut self) -> bool {
@@ -848,16 +1189,25 @@ impl Shell {
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
-        let prompt = if let Some(i) = self.kb_focus {
-            let items = focus_items(self.clean_screen);
+        if let Some(i) = self.kb_focus {
+            let len = focus_items(self).len();
+            self.kb_focus = if len == 0 { None } else { Some(i.min(len - 1)) };
+        }
+        let prompt = if let Some(p) = &self.pending_confirm {
+            format!(
+                "Unsaved changes ▸ {} will discard them [Y discard · N/Esc cancel · or SAVE first]:",
+                p.action.verb()
+            )
+        } else if let Some(i) = self.kb_focus {
+            let items = focus_items(self);
             items
                 .get(i)
-                .map(|(_, label, _)| format!("Keyboard focus ▸ {label} [Enter activates · Tab next · Esc returns]:"))
+                .map(|it| format!("Keyboard focus ▸ {} [Enter activates · Tab next · Esc returns]:", it.label))
                 .unwrap_or_else(|| self.tool_prompt())
         } else {
             self.tool_prompt()
         };
-        let active = self.active_tool.is_some() || self.kb_focus.is_some();
+        let active = self.pending_confirm.is_some() || self.active_tool.is_some() || self.kb_focus.is_some();
         let theme = self.theme;
         self.command.update(cx, |c, cx| {
             if c.prompt != prompt || c.active_prompt != active || c.theme != theme {
@@ -871,50 +1221,89 @@ impl Shell {
     // --------------------------------------------------------- command events ----
 
     fn kb_focus_step(&mut self, back: bool, cx: &mut Context<Self>) {
-        if self.active_tool.is_some() {
+        if self.active_tool.is_some() && self.pending_confirm.is_none() {
             return;
         }
-        let items = focus_items(self.clean_screen);
+        let items = focus_items(self);
         let n = items.len();
         if n == 0 {
             return;
         }
-        self.kb_focus = Some(match self.kb_focus {
+        let idx = match self.kb_focus {
             None => if back { n - 1 } else { 0 },
+            Some(i) if i >= n => 0,
             Some(i) => if back { (i + n - 1) % n } else { (i + 1) % n },
-        });
-        let label = items[self.kb_focus.unwrap()].1;
+        };
+        self.kb_focus = Some(idx);
+        let label = items[idx].label.clone();
         self.echo(format!("Keyboard focus: {label} — Enter activates, Tab moves, Esc returns to the command line."), Tone::Info);
         self.refresh(cx);
     }
 
     fn kb_focus_activate(&mut self, cx: &mut Context<Self>) {
         let Some(i) = self.kb_focus else { return };
-        let items = focus_items(self.clean_screen);
-        let Some((id, label, key)) = items.get(i).copied() else {
+        let Some(item) = focus_items(self).get(i).cloned() else {
             self.kb_focus = None;
             self.refresh(cx);
             return;
         };
-        self.echo(format!("> {label} ({id})"), Tone::Command);
-        let action = focus_action(key);
-        self.on_ui(action, cx);
-        if let Some(i) = self.kb_focus {
-            let len = focus_items(self.clean_screen).len();
-            self.kb_focus = if len == 0 { None } else { Some(i.min(len - 1)) };
+        if matches!(item.key, FocusKey::CommandLine) {
+            self.kb_focus = None;
+            self.echo("Keyboard focus: command line ready — type a command.", Tone::Info);
+            self.refresh(cx);
+            return;
         }
+        self.echo(format!("> {} ({})", item.label, item.id), Tone::Command);
+        let action = focus_action(&item.key);
+        self.on_ui(action, cx);
         self.refresh(cx);
     }
 
     fn on_submit(&mut self, raw: String, cx: &mut Context<Self>) {
         let trimmed = raw.trim().to_string();
+        if self.kb_focus.is_some() && trimmed.is_empty() {
+            self.kb_focus_activate(cx);
+            return;
+        }
         if self.kb_focus.is_some() {
+            // Typing takes over from the focus ring immediately.
+            self.kb_focus = None;
+        }
+        // Unsaved-changes confirmation is answered only by an explicit Y/N (buttons also work);
+        // SAVE and HELP remain available so the user can keep edits before deciding.
+        if let Some(p) = self.pending_confirm.clone() {
             if trimmed.is_empty() {
-                self.kb_focus_activate(cx);
+                self.echo(
+                    format!("Unsaved changes: {} will discard them — type Y to discard, N or Esc to cancel, or SAVE first.", p.action.verb()),
+                    Tone::Normal,
+                );
+                self.refresh(cx);
                 return;
             }
-            // Typing a command takes over from the focus ring immediately.
-            self.kb_focus = None;
+            let upper = trimmed.to_ascii_uppercase();
+            match upper.as_str() {
+                "Y" | "YES" | "DISCARD" => {
+                    self.echo(format!("> {trimmed}"), Tone::Command);
+                    self.confirm_pending(cx);
+                    return;
+                }
+                "N" | "NO" | "CANCEL" => {
+                    self.echo(format!("> {trimmed}"), Tone::Command);
+                    self.cancel_pending(cx);
+                    return;
+                }
+                _ => {}
+            }
+            let first = upper.split_whitespace().next().unwrap_or("");
+            let allowed = matches!(commands::resolve(first).map(|c| c.name), Some("SAVE") | Some("HELP"));
+            if !allowed {
+                self.echo(
+                    format!("Unsaved changes: {} will discard them — type Y to discard, N or Esc to cancel, or SAVE first.", p.action.verb()),
+                    Tone::Error,
+                );
+                self.refresh(cx);
+                return;
+            }
         }
         if trimmed.is_empty() {
             // Enter or Space on an empty line: confirm/finish an active tool, else repeat the last command.
@@ -944,6 +1333,10 @@ impl Shell {
     }
 
     fn on_cancel(&mut self, cx: &mut Context<Self>) {
+        if self.pending_confirm.is_some() {
+            self.cancel_pending(cx);
+            return;
+        }
         if self.kb_focus.take().is_some() {
             self.echo("Keyboard focus: returned to the command line.", Tone::Normal);
             self.refresh(cx);
@@ -983,15 +1376,6 @@ impl Shell {
 
     // -------------------------------------------------------------- commits ----
 
-    fn write_working(&self, bytes: &[u8]) -> Result<(), String> {
-        let tmp = self.core.work_dir.join("working.next.scarpa");
-        fs::write(&tmp, bytes).map_err(|e| format!("cannot stage working plan: {e}"))?;
-        if self.work_plan.exists() {
-            let _ = fs::remove_file(&self.work_plan);
-        }
-        fs::rename(&tmp, &self.work_plan).map_err(|e| format!("cannot replace working plan: {e}"))
-    }
-
     /// Run a chain of commands atomically, snapshot for undo, reload the display model.
     /// Returns the affected ids on success; reports failures into the Error Inbox.
     fn apply_edit(
@@ -1007,23 +1391,20 @@ impl Shell {
         let outcome = match self.core.exec_chain(&self.work_plan, &cmds) {
             Ok(o) => o,
             Err(msg) => {
-                let affected = match self.selection.clone() {
-                    s if !s.is_empty() => s,
-                    _ => Vec::new(),
-                };
+                let affected = self.selection.clone();
                 self.report_error(base_name, msg, affected);
                 return None;
             }
         };
-        let old_bytes = fs::read(&self.work_plan).unwrap_or_default();
         let snapshot = Snapshot {
             name: base_name.to_string(),
-            bytes: old_bytes,
+            bytes: self.working_bytes.clone(),
             plan: self.plan.clone(),
             report: self.report.clone(),
             selection: self.selection.clone(),
+            current_layer: self.current_layer.clone(),
         };
-        if let Err(e) = self.write_working(&outcome.bytes) {
+        if let Err(e) = self.swap_working(outcome.bytes.clone()) {
             self.report_error(base_name, e, vec![]);
             return None;
         }
@@ -1031,7 +1412,12 @@ impl Shell {
             Ok(x) => x,
             Err(e) => {
                 // Roll back to the snapshot bytes so the working plan never drifts from the model.
-                let _ = self.write_working(&snapshot.bytes);
+                if let Ok(()) = self.swap_working(snapshot.bytes.clone()) {
+                    // restored working_bytes + dirty baseline
+                } else {
+                    self.working_bytes = snapshot.bytes.clone();
+                    self.dirty = self.working_bytes != self.clean_bytes;
+                }
                 self.report_error(base_name, format!("reload after edit failed: {e}"), vec![]);
                 return None;
             }
@@ -1045,7 +1431,7 @@ impl Shell {
         self.redo_stack.clear();
         self.plan = Arc::new(reloaded.0);
         self.report = reloaded.1;
-        self.dirty = true;
+        self.dirty = self.working_bytes != self.clean_bytes;
         self.hover = None;
         let selected = selection_after.unwrap_or_else(|| affected.clone());
         // Only keep ids that still exist.
@@ -1059,6 +1445,17 @@ impl Shell {
         Some(affected)
     }
 
+    fn restore_current_layer(&mut self) {
+        if self.plan.layer(&self.current_layer).is_some() {
+            return;
+        }
+        self.current_layer = if self.plan.layer("0").is_some() {
+            "0".into()
+        } else {
+            self.plan.layers.first().map(|l| l.name.clone()).unwrap_or_else(|| "0".into())
+        };
+    }
+
     fn do_undo(&mut self, cx: &mut Context<Self>) {
         let Some(prev) = self.undo_stack.pop() else {
             self.echo("UNDO: nothing to undo.", Tone::Normal);
@@ -1067,18 +1464,20 @@ impl Shell {
         };
         let cur = Snapshot {
             name: prev.name.clone(),
-            bytes: fs::read(&self.work_plan).unwrap_or_default(),
+            bytes: self.working_bytes.clone(),
             plan: self.plan.clone(),
             report: self.report.clone(),
             selection: self.selection.clone(),
+            current_layer: self.current_layer.clone(),
         };
-        match self.write_working(&prev.bytes) {
+        match self.swap_working(prev.bytes.clone()) {
             Ok(()) => {
                 self.redo_stack.push(cur);
                 self.plan = prev.plan;
                 self.report = prev.report;
                 self.selection = prev.selection;
-                self.dirty = true;
+                self.current_layer = prev.current_layer;
+                self.restore_current_layer();
                 self.active_tool = None;
                 self.echo(format!("UNDO: {} undone.", prev.name), Tone::Info);
             }
@@ -1098,18 +1497,20 @@ impl Shell {
         };
         let cur = Snapshot {
             name: next.name.clone(),
-            bytes: fs::read(&self.work_plan).unwrap_or_default(),
+            bytes: self.working_bytes.clone(),
             plan: self.plan.clone(),
             report: self.report.clone(),
             selection: self.selection.clone(),
+            current_layer: self.current_layer.clone(),
         };
-        match self.write_working(&next.bytes) {
+        match self.swap_working(next.bytes.clone()) {
             Ok(()) => {
                 self.undo_stack.push(cur);
                 self.plan = next.plan;
                 self.report = next.report;
                 self.selection = next.selection;
-                self.dirty = true;
+                self.current_layer = next.current_layer;
+                self.restore_current_layer();
                 self.active_tool = None;
                 self.echo(format!("REDO: {}.", next.name), Tone::Info);
             }
@@ -1122,21 +1523,18 @@ impl Shell {
     }
 
     fn save_to(&mut self, path: &Path, cx: &mut Context<Self>) {
-        let bytes = match fs::read(&self.work_plan) {
-            Ok(b) => b,
-            Err(e) => {
-                self.report_error("SAVE", format!("cannot read working plan: {e}"), vec![]);
-                self.refresh(cx);
-                return;
-            }
-        };
-        match fs::write(path, &bytes) {
+        let bytes = self.working_bytes.clone();
+        match atomic_write_bytes(path, &bytes) {
             Ok(()) => {
                 self.doc_path = Some(path.to_path_buf());
+                self.clean_bytes = bytes;
                 self.dirty = false;
-                self.echo(format!("SAVE: {} ({} bytes)", path.display(), bytes.len()), Tone::Success);
+                self.echo(format!("SAVE: {} ({} bytes, atomic replace)", path.display(), self.clean_bytes.len()), Tone::Success);
             }
-            Err(e) => self.report_error("SAVE", format!("cannot write {}: {e}", path.display()), vec![]),
+            Err(e) => {
+                // Failure leaves the existing destination untouched and the plan dirty.
+                self.report_error("SAVE", e, vec![]);
+            }
         }
         self.refresh(cx);
     }
@@ -1153,23 +1551,49 @@ impl Shell {
                 .unwrap_or_else(|_| self.core.work_dir.clone())
                 .join(format!("{}-plot.svg", sanitize_stem(&self.plan.name)))
         };
+        if out.is_dir() {
+            self.report_error("PLOT", format!("cannot write {}: destination is a directory", out.display()), vec![]);
+            self.refresh(cx);
+            return;
+        }
+        // Render into a unique sibling temp ending in .svg, then atomically replace the target.
+        let parent = out.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
+        let stem = out.file_stem().and_then(|s| s.to_str()).unwrap_or("plan");
+        let tmp = parent.join(format!(".{stem}.plot-{}-{}.svg", std::process::id(), temp_counter()));
         let mut args = vec![
             "render".to_string(),
             self.work_plan.to_string_lossy().to_string(),
-            out.to_string_lossy().to_string(),
+            tmp.to_string_lossy().to_string(),
         ];
         if let Some(p) = paper {
             args.push("--paper".into());
             args.push(p.to_string());
         }
         match self.core.run(&args) {
-            Ok((true, _, _)) => {
-                self.echo(format!("PLOT: SVG written to {}", out.display()), Tone::Success);
+            Ok((true, _, stderr)) => {
+                let staged = fs::read(&tmp);
+                let _ = fs::remove_file(&tmp);
+                match staged {
+                    Ok(bytes) => match atomic_write_bytes(&out, &bytes) {
+                        Ok(()) => {
+                            if !stderr.trim().is_empty() {
+                                self.push_inbox(Severity::Warning, "PLOT", format!("render stderr: {}", strip_error_prefix(&stderr)), vec![]);
+                            }
+                            self.echo(format!("PLOT: SVG written atomically to {}", out.display()), Tone::Success);
+                        }
+                        Err(e) => self.report_error("PLOT", e, vec![]),
+                    },
+                    Err(e) => self.report_error("PLOT", format!("cannot read staged SVG: {e}"), vec![]),
+                }
             }
             Ok((false, _, stderr)) => {
+                let _ = fs::remove_file(&tmp);
                 self.report_error("PLOT", strip_error_prefix(&stderr), vec![]);
             }
-            Err(e) => self.report_error("PLOT", e, vec![]),
+            Err(e) => {
+                let _ = fs::remove_file(&tmp);
+                self.report_error("PLOT", e, vec![]);
+            }
         }
         self.refresh(cx);
     }
@@ -2131,10 +2555,10 @@ impl Shell {
                 if rest.is_empty() {
                     self.report_error("OPEN", "OPEN needs a path — OPEN path\\plan.scarpa", vec![]);
                 } else {
-                    self.open_plan_path(Path::new(rest.trim_matches('"')), cx);
+                    self.request_open(Path::new(rest.trim_matches('"')), cx);
                 }
             }
-            "NEW" => self.new_blank(cx),
+            "NEW" => self.request_new(cx),
             "PLOT" => self.cmd_plot(rest, cx),
             "HELP" => self.cmd_help(rest),
             "GRID" => self.cmd_toggle(rest, ToggleKind::Grid, cx),
@@ -2716,7 +3140,16 @@ impl Shell {
                     let lt = tok.to_ascii_lowercase();
                     if ["continuous", "dashed", "center", "hidden", "dotted"].contains(&lt.as_str()) {
                         args["linetype"] = json!(lt);
+                        idx += 1;
                     }
+                }
+                if let Some(tok) = tokens.get(idx) {
+                    self.report_error(
+                        "LAYER",
+                        format!("unexpected argument '{tok}' — LAYER NEW name [#RRGGBB] [lineweight_mm] [linetype]"),
+                        vec![],
+                    );
+                    return;
                 }
                 if self.apply_edit("LAYER NEW", vec![("layer.create".into(), args)], Some(self.selection.clone()), "LAYER: {ids}").is_some() {
                     self.current_layer = name.to_string();
@@ -3060,7 +3493,7 @@ impl Shell {
             match rx.await {
                 Ok(Ok(Some(paths))) => {
                     if let Some(path) = paths.into_iter().next() {
-                        let _ = this.update(cx, |this, cx| this.open_plan_path(&path, cx));
+                        let _ = this.update(cx, |this, cx| this.request_open(&path, cx));
                     }
                 }
                 Ok(Ok(None)) => {}
@@ -3093,8 +3526,11 @@ impl Shell {
 
     fn on_ui(&mut self, action: UiAction, cx: &mut Context<Self>) {
         match action {
-            UiAction::New => self.new_blank(cx),
+            UiAction::New => self.request_new(cx),
             UiAction::OpenDialog => self.ui_open_dialog(cx),
+            UiAction::ConfirmDiscard => self.confirm_pending(cx),
+            UiAction::CancelPending => self.cancel_pending(cx),
+            UiAction::SaveThenPending => self.save_then_pending(cx),
             UiAction::Save => self.ui_save(cx),
             UiAction::SaveAs => self.ui_save_as_dialog(cx),
             UiAction::Plot => self.plot_to_svg(None, None, cx),
@@ -3255,8 +3691,9 @@ impl Shell {
                 self.refresh(cx);
             }
         }
-        if let Some(i) = self.kb_focus {
-            let len = focus_items(self.clean_screen).len();
+        if self.kb_focus.is_some() {
+            let len = focus_items(self).len();
+            let i = self.kb_focus.unwrap_or(0);
             self.kb_focus = if len == 0 { None } else { Some(i.min(len - 1)) };
         }
     }
@@ -3364,6 +3801,10 @@ impl Shell {
         // Clicking the drawing keeps the command line as the typing surface.
         let focus = self.command.read(cx).focus_handle().clone();
         window.focus(&focus, cx);
+        if self.pending_confirm.is_some() {
+            // The unsaved-changes strip needs an explicit Y/N or button; viewport clicks wait.
+            return;
+        }
         let pos = ev.position;
         let shift = ev.modifiers.shift;
         self.update_pointer_at(pos, shift);
@@ -3443,6 +3884,9 @@ impl Shell {
     fn on_mouse_down_middle(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let focus = self.command.read(cx).focus_handle().clone();
         window.focus(&focus, cx);
+        if self.pending_confirm.is_some() {
+            return;
+        }
         self.pan_drag = Some(ev.position);
         self.pointer = Some(ev.position);
         self.hover = None;
@@ -3608,14 +4052,16 @@ impl Shell {
                 let a = c.distance(*m);
                 let rot = m.sub(*c).angle_deg();
                 let b = c.distance(cur).min(a).max(1e-6);
-                out.push(PreviewStroke { pts: sample_ellipse(*c, a, b, rot, 0.0, 360.0, 72), closed: false });
+                let tol = crate::viewport::display_tol(&self.camera);
+                out.push(PreviewStroke { pts: flatten_ellipse_tol(*c, a, b, rot, 0.0, 360.0, tol), closed: false });
             }
             ActiveTool::Spline { pts } => {
                 let mut all = pts.clone();
                 all.push(cur);
                 if all.len() >= 2 {
                     let degree = (all.len() - 1).min(3);
-                    out.push(PreviewStroke { pts: sample_spline(&all, degree, false, 56), closed: false });
+                    let tol = crate::viewport::display_tol(&self.camera);
+                    out.push(PreviewStroke { pts: flatten_spline_tol(&all, degree, false, tol), closed: false });
                 }
             }
             ActiveTool::Rect { first: Some(a) } => {
@@ -3804,7 +4250,7 @@ impl Shell {
         self.ui_open_dialog(cx);
     }
     fn act_new(&mut self, _: &KeyNew, _w: &mut Window, cx: &mut Context<Self>) {
-        self.new_blank(cx);
+        self.request_new(cx);
     }
     fn act_plot(&mut self, _: &KeyPlot, _w: &mut Window, cx: &mut Context<Self>) {
         self.plot_to_svg(None, None, cx);
@@ -3843,6 +4289,7 @@ enum BtnKind {
     SmallDanger,
     SmallToggle(bool),
     LayerName(bool),
+    LayerToggle(bool),
 }
 
 fn selected_fg(theme: Theme) -> Hsla {
@@ -3852,6 +4299,28 @@ fn selected_fg(theme: Theme) -> Hsla {
 fn semantic_chip(theme: Theme, color: u32) -> (Hsla, Hsla, Hsla) {
     let fg = if theme.is_dark() { hex(color) } else { hex(theme.ink) };
     (hex_a(color, 0.14), hex_a(color, 0.65), fg)
+}
+
+/// 2 px ring at a 2 px visual offset, drawn as stacked zero-blur shadows (no layout shift).
+/// The inner shadow matches the parent surface to create the offset gap; the outer is the
+/// full-strength focus colour (`theme.focus`, ≥3:1 on every surface in both themes).
+fn focus_ring(theme: Theme, gap_color: u32) -> Vec<BoxShadow> {
+    vec![
+        BoxShadow {
+            color: hex(theme.focus),
+            offset: point(px(0.0), px(0.0)),
+            blur_radius: px(0.0),
+            spread_radius: px(4.0),
+            inset: false,
+        },
+        BoxShadow {
+            color: hex(gap_color),
+            offset: point(px(0.0), px(0.0)),
+            blur_radius: px(0.0),
+            spread_radius: px(2.0),
+            inset: false,
+        },
+    ]
 }
 
 fn ui_btn(
@@ -3865,69 +4334,86 @@ fn ui_btn(
     aria: Option<String>,
 ) -> gpui::Stateful<gpui::Div> {
     let id: String = id.into();
-    let focused = KB_FOCUS_ID.with(|f| f.borrow().as_deref() == Some(id.as_str()));
+    let focused = enabled && KB_FOCUS_ID.with(|f| f.borrow().as_deref() == Some(id.as_str()));
     let label: SharedString = label.into();
     let label_string = label.to_string();
-    let aria_label = aria.unwrap_or_else(|| label_string.clone());
+    let mut aria_label = aria.unwrap_or_else(|| label_string.clone());
+    if !enabled {
+        aria_label = format!("{aria_label} — unavailable");
+    }
     let (h, pad_x, fs, mono, weight, bg, fg, border, radius) = match kind {
         BtnKind::Qat => (24.0, 8.0, 12.0, false, FontWeight::MEDIUM, hex_a(theme.panel, 0.0), hex(theme.ink), hex_a(theme.border, 0.0), 3.0),
-        BtnKind::QatPrimary => (24.0, 9.0, 12.0, false, FontWeight::SEMIBOLD, hex_a(theme.primary, 0.16), selected_fg(theme), hex_a(theme.primary, 0.7), 3.0),
+        BtnKind::QatPrimary => (24.0, 9.0, 12.0, false, FontWeight::SEMIBOLD, hex_a(theme.focus, 0.14), selected_fg(theme), hex(theme.focus), 3.0),
         BtnKind::Ribbon => (24.0, 8.0, 11.5, false, FontWeight::MEDIUM, hex_a(theme.panel, 0.0), hex(theme.ink), hex_a(theme.border, 0.0), 3.0),
         BtnKind::RibbonToggle(on) => {
             if on {
-                (24.0, 8.0, 11.5, false, FontWeight::SEMIBOLD, hex_a(theme.primary, 0.15), selected_fg(theme), hex_a(theme.primary, 0.65), 3.0)
+                (24.0, 8.0, 11.5, false, FontWeight::SEMIBOLD, hex_a(theme.focus, 0.14), selected_fg(theme), hex(theme.focus), 3.0)
             } else {
                 (24.0, 8.0, 11.5, false, FontWeight::MEDIUM, hex_a(theme.panel, 0.0), hex(theme.ink_muted), hex_a(theme.border, 0.0), 3.0)
             }
         }
         BtnKind::Tab(on) => {
             if on {
-                (26.0, 11.0, 12.0, false, FontWeight::SEMIBOLD, hex(theme.panel), selected_fg(theme), hex(theme.primary), 0.0)
+                (26.0, 11.0, 12.0, false, FontWeight::SEMIBOLD, hex(theme.panel), selected_fg(theme), hex(theme.focus), 0.0)
             } else {
                 (26.0, 11.0, 12.0, false, FontWeight::MEDIUM, hex_a(theme.panel, 0.0), hex(theme.ink_muted), hex_a(theme.border, 0.0), 0.0)
             }
         }
         BtnKind::StatusToggle(on) => {
             if on {
-                (19.0, 3.0, 9.5, true, FontWeight::SEMIBOLD, hex_a(theme.primary, 0.16), selected_fg(theme), hex_a(theme.primary, 0.6), 2.0)
+                (19.0, 3.0, 9.5, true, FontWeight::SEMIBOLD, hex_a(theme.focus, 0.14), selected_fg(theme), hex(theme.focus), 2.0)
             } else {
                 (19.0, 3.0, 9.5, true, FontWeight::NORMAL, hex_a(theme.panel_raised, 0.0), hex(theme.ink_muted), hex_a(theme.border, 0.0), 2.0)
             }
         }
         BtnKind::Segment(on) => {
             if on {
-                (19.0, 4.0, 9.5, true, FontWeight::SEMIBOLD, hex(theme.panel_raised), selected_fg(theme), hex_a(theme.primary, 0.7), 2.0)
+                (19.0, 4.0, 9.5, true, FontWeight::SEMIBOLD, hex(theme.panel_raised), selected_fg(theme), hex(theme.focus), 2.0)
             } else {
                 (19.0, 4.0, 9.5, true, FontWeight::NORMAL, hex_a(theme.panel_raised, 0.0), hex(theme.ink_muted), hex_a(theme.border, 0.0), 2.0)
             }
         }
         BtnKind::Small => (20.0, 5.0, 10.0, false, FontWeight::MEDIUM, hex(theme.panel_raised), hex(theme.ink), hex(theme.border), 2.0),
-        BtnKind::SmallPrimary => (20.0, 6.0, 10.0, false, FontWeight::SEMIBOLD, hex_a(theme.primary, 0.16), selected_fg(theme), hex_a(theme.primary, 0.7), 2.0),
-        BtnKind::SmallDanger => (20.0, 5.0, 10.0, false, FontWeight::MEDIUM, hex_a(theme.error, 0.10), if theme.is_dark() { hex(theme.error) } else { hex(theme.ink) }, hex_a(theme.error, 0.6), 2.0),
+        BtnKind::SmallPrimary => (20.0, 6.0, 10.0, false, FontWeight::SEMIBOLD, hex_a(theme.focus, 0.14), selected_fg(theme), hex(theme.focus), 2.0),
+        BtnKind::SmallDanger => (20.0, 5.0, 10.0, false, FontWeight::MEDIUM, hex_a(theme.error, 0.10), if theme.is_dark() { hex(theme.error) } else { hex(theme.ink) }, hex_a(theme.error, 0.75), 2.0),
         BtnKind::SmallToggle(on) => {
             if on {
-                (20.0, 5.0, 10.0, false, FontWeight::SEMIBOLD, hex_a(theme.primary, 0.16), selected_fg(theme), hex_a(theme.primary, 0.65), 2.0)
+                (20.0, 5.0, 10.0, false, FontWeight::SEMIBOLD, hex_a(theme.focus, 0.14), selected_fg(theme), hex(theme.focus), 2.0)
             } else {
                 (20.0, 5.0, 10.0, false, FontWeight::MEDIUM, hex(theme.panel_raised), hex(theme.ink_muted), hex(theme.border), 2.0)
             }
         }
         BtnKind::LayerName(on) => {
             if on {
-                (18.0, 3.0, 10.5, true, FontWeight::SEMIBOLD, hex_a(theme.primary, 0.15), selected_fg(theme), hex_a(theme.primary, 0.65), 2.0)
+                (17.0, 3.0, 10.0, true, FontWeight::SEMIBOLD, hex_a(theme.focus, 0.14), selected_fg(theme), hex(theme.focus), 2.0)
             } else {
-                (18.0, 3.0, 10.5, true, FontWeight::MEDIUM, hex_a(theme.panel, 0.0), hex(theme.ink), hex_a(theme.border, 0.0), 2.0)
+                (17.0, 3.0, 10.0, true, FontWeight::MEDIUM, hex_a(theme.panel, 0.0), hex(theme.ink), hex_a(theme.border, 0.0), 2.0)
+            }
+        }
+        BtnKind::LayerToggle(on) => {
+            if on {
+                (17.0, 3.0, 9.5, true, FontWeight::SEMIBOLD, hex_a(theme.focus, 0.14), selected_fg(theme), hex(theme.focus), 2.0)
+            } else {
+                (17.0, 3.0, 9.5, true, FontWeight::MEDIUM, hex(theme.panel_raised), hex(theme.ink_muted), hex(theme.border), 2.0)
             }
         }
     };
     let is_tab = matches!(kind, BtnKind::Tab(_));
-    let is_layername = matches!(kind, BtnKind::LayerName(_));
     let is_selected = matches!(
         kind,
-        BtnKind::RibbonToggle(true) | BtnKind::Tab(true) | BtnKind::StatusToggle(true) | BtnKind::Segment(true) | BtnKind::SmallPrimary | BtnKind::SmallToggle(true) | BtnKind::QatPrimary | BtnKind::LayerName(true)
+        BtnKind::RibbonToggle(true) | BtnKind::Tab(true) | BtnKind::StatusToggle(true) | BtnKind::Segment(true) | BtnKind::SmallPrimary | BtnKind::SmallToggle(true) | BtnKind::QatPrimary | BtnKind::LayerName(true) | BtnKind::LayerToggle(true)
     );
-    let hover_bg = if is_selected { hex_a(theme.primary, 0.24) } else { hex(theme.panel_raised) };
-    let hover_border = if is_selected { hex_a(theme.primary, 0.9) } else { hex(theme.border) };
-    let press_bg = if is_selected { hex_a(theme.primary, 0.30) } else { hex(theme.border) };
+    let toggled: Option<bool> = match kind {
+        BtnKind::RibbonToggle(on) | BtnKind::StatusToggle(on) | BtnKind::SmallToggle(on) | BtnKind::LayerToggle(on) => Some(on),
+        _ => None,
+    };
+    let hover_bg = if is_selected { hex_a(theme.focus, 0.22) } else { hex(theme.panel_raised) };
+    let hover_border = if is_selected { hex(theme.focus) } else { hex(theme.border) };
+    let press_bg = if is_selected { hex_a(theme.focus, 0.30) } else { hex(theme.border) };
+    let gap_color = match kind {
+        BtnKind::Qat | BtnKind::Tab(_) | BtnKind::StatusToggle(_) | BtnKind::Segment(_) => theme.chrome,
+        _ => theme.panel,
+    };
     let mut d = div()
         .id(id)
         .flex()
@@ -3939,28 +4425,25 @@ fn ui_btn(
         .h(px(h))
         .px(px(pad_x))
         .rounded(px(radius))
-        .bg(bg)
+        .bg(if focused { if is_selected { hex_a(theme.focus, 0.20) } else { hex_a(theme.focus, 0.10) } } else { bg })
         .text_color(fg)
         .font_family(if mono { "IBM Plex Mono" } else { "IBM Plex Sans" })
         .text_size(px(fs))
         .font_weight(weight)
         .role(gpui::accesskit::Role::Button)
         .aria_label(aria_label)
-        .tab_stop(true);
+        .tab_stop(enabled);
+    if let Some(on) = toggled {
+        d = d.aria_toggled(if on { gpui::accesskit::Toggled::True } else { gpui::accesskit::Toggled::False });
+    }
     if is_tab {
-        d = d.border_b(px(if focused { 3.0 } else { 2.0 })).border_color(if focused { hex(theme.primary) } else { border });
-        if focused {
-            d = d.bg(hex_a(theme.primary, 0.14));
-        }
-    } else if focused {
-        // Visible focus ring: 2 px primary at full strength (paired with the prompt reading
-        // "Keyboard focus ▸ <control>" so state is never carried by colour alone).
-        d = d.border_2().border_color(hex(theme.primary));
-        if !is_selected {
-            d = d.bg(hex_a(theme.primary, 0.10));
-        }
+        d = d.border_b(px(2.0)).border_color(if is_selected || focused { hex(theme.focus) } else { border });
     } else {
-        d = d.border_1().border_color(border);
+        d = d.border_1().border_color(if is_selected { hex(theme.focus) } else { border });
+    }
+    if focused {
+        // Focus ring: 2 px full-strength focus colour with a 2 px offset gap; never changes layout.
+        d = d.shadow(focus_ring(theme, gap_color));
     }
     d = d.child(label);
     if enabled {
@@ -3969,7 +4452,7 @@ fn ui_btn(
             .active(move |s| s.bg(press_bg))
             .on_click(make_click(entity, action))
     } else {
-        d.text_color(hex_a(theme.ink_muted, 0.55))
+        d.text_color(hex_a(theme.ink_muted, 0.65))
     }
 }
 
@@ -4028,7 +4511,7 @@ fn render_title(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
         .as_ref()
         .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
         .unwrap_or_else(|| format!("{}.scarpa", shell.plan.name));
-    let reg = shell.report.register.chip();
+    let reg = shell.report.register.chip_full();
 
     div()
         .flex()
@@ -4364,11 +4847,91 @@ fn honest_tab(t: Theme, title: &'static str, note: &'static str) -> AnyElement {
         .into_any_element()
 }
 
+// -------------------------------------------------- unsaved-changes confirm ----
+
+/// Inline confirmation strip shown for NEW / OPEN / QUIT while `dirty`. Not a toast and
+/// not a modal: it stays until the user clicks a button, types Y/N, or presses Esc.
+fn render_confirm_strip(shell: &Shell, entity: &Entity<Shell>) -> Option<AnyElement> {
+    let p = shell.pending_confirm.as_ref()?;
+    let t = shell.theme;
+    let (bg, border, fg) = semantic_chip(t, t.warning);
+    let verb = p.action.verb();
+    let mut buttons: Vec<AnyElement> = Vec::new();
+    if shell.doc_path.is_some() {
+        buttons.push(
+            ui_btn(
+                entity,
+                t,
+                "confirm-save",
+                "Save, then continue",
+                UiAction::SaveThenPending,
+                BtnKind::SmallPrimary,
+                true,
+                Some(format!("Save {} first, then continue with {verb}", shell.doc_label())),
+            )
+            .into_any_element(),
+        );
+    }
+    buttons.push(
+        ui_btn(
+            entity,
+            t,
+            "confirm-discard",
+            format!("Discard edits & {verb}"),
+            UiAction::ConfirmDiscard,
+            BtnKind::SmallDanger,
+            true,
+            Some(format!("Discard unsaved edits and {verb} — this cannot be undone")),
+        )
+        .into_any_element(),
+    );
+    buttons.push(
+        ui_btn(entity, t, "confirm-cancel", "Cancel (Esc)", UiAction::CancelPending, BtnKind::Small, true, Some("Keep the current plan and edits (Esc)".into())).into_any_element(),
+    );
+    Some(
+        div()
+            .id("confirm-strip")
+            .role(gpui::accesskit::Role::Alert)
+            .aria_label(p.message.clone())
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap(px(8.0))
+            .w_full()
+            .min_h(px(32.0))
+            .px(px(8.0))
+            .py(px(4.0))
+            .flex_none()
+            .bg(hex_a(t.warning, 0.10))
+            .border_b_2()
+            .border_color(hex(t.warning))
+            .child(
+                div()
+                    .flex_none()
+                    .px(px(5.0))
+                    .py(px(1.0))
+                    .rounded(px(2.0))
+                    .bg(bg)
+                    .border_1()
+                    .border_color(border)
+                    .text_size(px(10.0))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(fg)
+                    .child("UNSAVED"),
+            )
+            .child(div().flex_1().min_w(px(240.0)).text_size(px(11.5)).font_weight(FontWeight::MEDIUM).text_color(hex(t.ink)).child(format!("{} Nothing is discarded until you confirm.", p.message)))
+            .child(div().flex_none().text_size(px(10.0)).text_color(hex(t.ink_muted)).child("type Y to discard · N / Esc to cancel"))
+            .children(buttons)
+            .into_any_element(),
+    )
+}
+
 // ---------------------------------------------------------------- viewport ----
 
 fn dyn_field(t: Theme, prefix: &'static str, value: String, highlight: bool) -> AnyElement {
-    let border = if highlight { hex(t.primary) } else { hex(t.border) };
-    let bg = if highlight { hex_a(t.primary, 0.22) } else { hex(t.panel_raised) };
+    let border = if highlight { hex(t.focus) } else { hex(t.border) };
+    let bg = if highlight { hex_a(t.focus, 0.18) } else { hex(t.panel_raised) };
     div()
         .flex()
         .flex_none()
@@ -4411,6 +4974,16 @@ fn render_viewport(shell: &Shell, _entity: &Entity<Shell>, cx: &mut Context<Shel
         crossing: m.current.x < m.start.x,
     });
 
+    let space_word = if on_paper { "Paper" } else { "Model" };
+    let viewport_aria = format!(
+        "Plan viewport, {space_word} space. {} entities: {} confirmed, {} proposed. {} selected. {}",
+        model.entities.len(),
+        model.confirmed_count(),
+        model.proposed_count(),
+        shell.selection.len(),
+        if panning { "Panning." } else { "Wheel zooms at the cursor; middle-drag pans; drag empty space for window or crossing selection." }
+    );
+
     let prepaint_shell = cx.entity().downgrade();
     let canvas_el = canvas(
         move |bounds, _window, cx| {
@@ -4445,6 +5018,9 @@ fn render_viewport(shell: &Shell, _entity: &Entity<Shell>, cx: &mut Context<Shel
 
     let mut wrapper = div()
         .id("plan-viewport")
+        .role(gpui::accesskit::Role::Canvas)
+        .aria_label(viewport_aria)
+        .aria_description("Plan drawing surface. Use the command line and keyboard focus ring (Tab on an empty line) for non-pointer control.")
         .relative()
         .flex_1()
         .min_h(px(0.0))
@@ -4694,23 +5270,27 @@ fn palette_section(
     cap_h: f32,
     content: AnyElement,
 ) -> AnyElement {
+    let header_id = format!("palette-header-{title}");
+    let focused = KB_FOCUS_ID.with(|f| f.borrow().as_deref() == Some(header_id.as_str()));
     let header = div()
-        .id(format!("palette-header-{title}"))
+        .id(header_id)
         .flex()
         .flex_row()
         .items_center()
         .gap(px(5.0))
         .w_full()
-        .h(px(23.0))
+        .h(px(22.0))
         .px(px(6.0))
         .flex_none()
-        .bg(hex(t.panel))
-        .border_b_1()
-        .border_color(hex(t.border))
+        .bg(if focused { hex_a(t.focus, 0.16) } else { hex(t.panel) })
+        .border_b(px(if focused { 2.0 } else { 1.0 }))
+        .border_color(if focused { hex(t.focus) } else { hex(t.border) })
+        .when(focused, |d| d.shadow(focus_ring(t, t.panel)))
         .cursor(CursorStyle::PointingHand)
         .hover(|s| s.bg(hex(t.panel_raised)))
         .role(gpui::accesskit::Role::Button)
         .aria_label(format!("{title} palette, {}. Click to {}.", if open { "expanded" } else { "collapsed" }, if open { "collapse" } else { "expand" }))
+        .aria_expanded(open)
         .tab_stop(true)
         .on_click(make_click(entity, UiAction::Palette(kind)))
         .child(div().text_size(px(10.5)).font_weight(FontWeight::SEMIBOLD).text_color(hex(t.ink)).child(title))
@@ -4736,7 +5316,7 @@ fn palette_section(
                 .gap(px(4.0))
                 .w_full()
                 .px(px(6.0))
-                .py(px(3.0))
+                .py(px(2.0))
                 .bg(hex(t.panel))
                 .border_b_1()
                 .border_color(hex(t.border))
@@ -4789,6 +5369,17 @@ fn swatch(color: u32, t: Theme, size: f32) -> AnyElement {
         .into_any_element()
 }
 
+fn short_linetype(lt: &str) -> &str {
+    match lt {
+        "continuous" => "cont",
+        "dashed" => "dash",
+        "center" => "ctr",
+        "hidden" => "hid",
+        "dotted" => "dot",
+        other => other,
+    }
+}
+
 fn properties_content(shell: &Shell, t: Theme) -> AnyElement {
     if shell.selection.is_empty() {
         return div()
@@ -4833,14 +5424,15 @@ fn properties_content(shell: &Shell, t: Theme) -> AnyElement {
     };
     let layer = shell.plan.layer(&e.layer);
     let layer_text = match layer {
-        Some(l) => format!("{}  {}  {} mm  {}", e.layer, hex_string(l.color), fmt_mm(l.lineweight_mm), l.linetype),
-        None => format!("{} (layer missing from export)", e.layer),
+        Some(l) => format!("{} · {} · {}mm {}", e.layer, hex_string(l.color), fmt_mm(l.lineweight_mm), short_linetype(&l.linetype)),
+        None => format!("{} (layer missing)", e.layer),
     };
     let mut rows: Vec<AnyElement> = Vec::new();
     rows.push(prop_row(t, "ID", e.id.clone()));
     rows.push(prop_row(t, "Kind", e.kind()));
     rows.push(prop_row(t, "Layer", layer_text));
     let state_text = if e.is_proposed() { "PROPOSED — dashed ghost, never issued".to_string() } else { "confirmed / issued".to_string() };
+    let state_swatch = if e.is_proposed() { t.proposed_ink } else { layer.map(|l| l.color).unwrap_or(t.ink) };
     rows.push(
         div()
             .flex()
@@ -4849,8 +5441,8 @@ fn properties_content(shell: &Shell, t: Theme) -> AnyElement {
             .gap(px(6.0))
             .w_full()
             .child(div().w(px(72.0)).flex_none().text_size(px(10.0)).text_color(hex(t.ink_muted)).child("State"))
-            .child(swatch(if e.is_proposed() { t.proposed } else { layer.map(|l| l.color).unwrap_or(t.ink) }, t, 10.0))
-            .child(div().flex_1().min_w(px(0.0)).font_family("IBM Plex Mono").text_size(px(10.5)).text_color(if e.is_proposed() { if t.is_dark() { hex(0xc4b5fd) } else { hex(t.ink) } } else { hex(t.ink) }).child(state_text))
+            .child(swatch(state_swatch, t, 10.0))
+            .child(div().flex_1().min_w(px(0.0)).font_family("IBM Plex Mono").text_size(px(10.5)).text_color(if e.is_proposed() { hex(t.proposed_ink) } else { hex(t.ink) }).child(state_text))
             .into_any_element(),
     );
     rows.push(prop_row(t, "Provenance", if e.provenance.is_empty() { "not recorded".to_string() } else { e.provenance.clone() }));
@@ -4901,7 +5493,9 @@ fn properties_content(shell: &Shell, t: Theme) -> AnyElement {
             rows.push(prop_row(t, "Rotation", format!("{:.2}°", rotation_deg)));
         }
     }
-    rows.push(small_note(t, "Geometry from export-json · DERIVED lengths are display only."));
+    let nc_count = shell.report.register.not_claimed.split(',').filter(|s| !s.trim().is_empty()).count();
+    rows.push(prop_row(t, "Not claimed", if nc_count == 0 { "none".to_string() } else { format!("{nc_count} items — see Register") }));
+    rows.push(small_note(t, "export-json fields · DERIVED = display only."));
     div().flex().flex_col().gap(px(2.0)).w_full().children(rows).into_any_element()
 }
 
@@ -4953,7 +5547,7 @@ fn layers_content(shell: &Shell, entity: &Entity<Shell>, t: Theme) -> AnyElement
                     format!("layer-vis-{}", l.name),
                     if l.visible { "on" } else { "off" },
                     UiAction::LayerToggleVisible(l.name.clone()),
-                    BtnKind::SmallToggle(l.visible),
+                    BtnKind::LayerToggle(l.visible),
                     true,
                     Some(format!("Layer '{}' visibility: {}. Toggle via layer.set.", l.name, if l.visible { "visible" } else { "hidden" })),
                 )
@@ -4966,7 +5560,7 @@ fn layers_content(shell: &Shell, entity: &Entity<Shell>, t: Theme) -> AnyElement
                     format!("layer-lock-{}", l.name),
                     if l.locked { "unlock" } else { "lock" },
                     UiAction::LayerToggleLocked(l.name.clone()),
-                    BtnKind::SmallToggle(l.locked),
+                    BtnKind::LayerToggle(l.locked),
                     true,
                     Some(format!("Layer '{}' is {}. Toggle lock via layer.set.", l.name, if l.locked { "locked" } else { "unlocked" })),
                 )
@@ -4982,9 +5576,9 @@ fn layers_content(shell: &Shell, entity: &Entity<Shell>, t: Theme) -> AnyElement
                     .px(px(4.0))
                     .py(px(1.0))
                     .rounded(px(2.0))
-                    .bg(hex_a(t.primary, 0.18))
+                    .bg(hex_a(t.focus, 0.14))
                     .border_1()
-                    .border_color(hex_a(t.primary, 0.6))
+                    .border_color(hex(t.focus))
                     .text_size(px(9.5))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(selected_fg(t))
@@ -5008,8 +5602,8 @@ fn proposals_content(shell: &Shell, entity: &Entity<Shell>, t: Theme) -> AnyElem
             .items_start()
             .gap(px(5.0))
             .w_full()
-            .child(div().mt(px(2.0)).flex_none().child(swatch(t.proposed, t, 10.0)))
-            .child(div().flex_1().min_w(px(0.0)).text_size(px(10.0)).line_height(px(14.0)).text_color(hex(t.ink)).child(format!("PROPOSED = dashed purple ghost, never issued · report: {}", shell.report.proposed)))
+            .child(div().mt(px(2.0)).flex_none().child(swatch(t.proposed_ink, t, 10.0)))
+            .child(div().flex_1().min_w(px(0.0)).text_size(px(10.0)).line_height(px(14.0)).text_color(hex(t.ink)).child(format!("PROPOSED = dashed purple ghost (screen {}, print #7C3AED), never issued · report: {}", hex_string(t.proposed_ink), shell.report.proposed)))
             .into_any_element(),
     );
     if proposed.is_empty() {
@@ -5113,14 +5707,30 @@ fn inbox_content(shell: &Shell, entity: &Entity<Shell>, t: Theme) -> AnyElement 
         let (bg, border, fg) = semantic_chip(t, color);
         let affected_existing: Vec<String> = e.affected.iter().filter(|id| shell.plan.entity(id).is_some()).cloned().collect();
         let clickable = !affected_existing.is_empty();
+        let row_id = format!("inbox-row-{}", e.seq);
+        let row_focused = KB_FOCUS_ID.with(|f| f.borrow().as_deref() == Some(row_id.as_str()));
+        let row_aria = format!(
+            "Error Inbox item #{}, {}. Source {}. {} Status {}. {}{}",
+            e.seq,
+            e.severity.label(),
+            e.source,
+            e.message,
+            e.status,
+            if e.affected.is_empty() { String::new() } else { format!("Affected id: {}. ", e.affected.join(", ")) },
+            if clickable { "Activate to select and highlight the affected entity." } else { "No plan entity to highlight." }
+        );
         let mut msg = div()
-            .id(format!("inbox-row-{}", e.seq))
+            .id(format!("inbox-msg-{}", e.seq))
+            .role(gpui::accesskit::Role::Button)
+            .aria_label(row_aria)
+            .tab_stop(true)
             .flex()
             .flex_col()
             .gap(px(2.0))
             .w_full()
             .cursor(if clickable { CursorStyle::PointingHand } else { CursorStyle::Arrow })
-            .when(clickable, |d| d.hover(|s| s.bg(hex(t.panel_raised))).on_click(make_click(entity, UiAction::InboxRow(e.seq))))
+            .when(clickable, |d| d.hover(|s| s.bg(hex(t.panel_raised))))
+            .on_click(make_click(entity, UiAction::InboxRow(e.seq)))
             .child(
                 div()
                     .flex()
@@ -5178,6 +5788,9 @@ fn inbox_content(shell: &Shell, entity: &Entity<Shell>, t: Theme) -> AnyElement 
             .child(ui_btn(entity, t, format!("inbox-ack-{}", e.seq), "Ack", UiAction::InboxAck(e.seq), BtnKind::Small, true, Some(format!("Acknowledge inbox item #{}", e.seq))));
         rows.push(
             div()
+                .id(row_id)
+                .role(gpui::accesskit::Role::Group)
+                .aria_label(format!("Error Inbox item #{} ({})", e.seq, e.severity.label()))
                 .flex()
                 .flex_col()
                 .gap(px(3.0))
@@ -5186,8 +5799,9 @@ fn inbox_content(shell: &Shell, entity: &Entity<Shell>, t: Theme) -> AnyElement 
                 .py(px(5.0))
                 .rounded(px(2.0))
                 .border_1()
-                .border_color(hex(t.border))
-                .bg(hex(t.panel))
+                .border_color(if row_focused { hex(t.focus) } else { hex(t.border) })
+                .bg(if row_focused { hex_a(t.focus, 0.10) } else { hex(t.panel) })
+                .when(row_focused, |d| d.shadow(focus_ring(t, t.panel)))
                 .child(msg)
                 .child(footer)
                 .into_any_element(),
@@ -5214,6 +5828,7 @@ fn render_palettes(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
         _ => format!("{proposed} proposed"),
     };
     let inbox_meta = format!("{errors} err · {warnings} warn");
+    let inbox_cap = if shell.inbox.is_empty() { 92.0 } else { 136.0 };
 
     div()
         .id("palettes-scroll")
@@ -5226,10 +5841,10 @@ fn render_palettes(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
         .border_l_1()
         .border_color(hex(t.border))
         .overflow_y_scroll()
-        .child(palette_section(entity, t, PaletteKind::Properties, "PROPERTIES", props_meta, shell.open_properties, 178.0, properties_content(shell, t)))
-        .child(palette_section(entity, t, PaletteKind::Layers, "LAYERS", layers_meta, shell.open_layers, 178.0, layers_content(shell, entity, t)))
-        .child(palette_section(entity, t, PaletteKind::Proposals, "PROPOSALS", proposals_meta, shell.open_proposals, 104.0, proposals_content(shell, entity, t)))
-        .child(palette_section(entity, t, PaletteKind::Inbox, "ERROR INBOX", inbox_meta, shell.open_inbox, 106.0, inbox_content(shell, entity, t)))
+        .child(palette_section(entity, t, PaletteKind::Properties, "PROPERTIES", props_meta, shell.open_properties, 174.0, properties_content(shell, t)))
+        .child(palette_section(entity, t, PaletteKind::Layers, "LAYERS", layers_meta, shell.open_layers, 172.0, layers_content(shell, entity, t)))
+        .child(palette_section(entity, t, PaletteKind::Proposals, "PROPOSALS", proposals_meta, shell.open_proposals, 92.0, proposals_content(shell, entity, t)))
+        .child(palette_section(entity, t, PaletteKind::Inbox, "ERROR INBOX", inbox_meta, shell.open_inbox, inbox_cap, inbox_content(shell, entity, t)))
         .into_any_element()
 }
 
@@ -5245,8 +5860,10 @@ fn render_cycle_picker(shell: &Shell, entity: &Entity<Shell>) -> Option<AnyEleme
     for (i, id) in picker.ids.iter().take(10).enumerate() {
         let Some(e) = shell.plan.entity(id) else { continue };
         let label = format!("{:<6} {:<9} layer {}", e.id, e.kind(), e.layer);
+        let rid = format!("cycle-row-{i}");
+        let focused = KB_FOCUS_ID.with(|f| f.borrow().as_deref() == Some(rid.as_str()));
         let mut r = div()
-            .id(("cycle-row", i))
+            .id(rid)
             .flex()
             .flex_row()
             .items_center()
@@ -5254,14 +5871,23 @@ fn render_cycle_picker(shell: &Shell, entity: &Entity<Shell>) -> Option<AnyEleme
             .w_full()
             .h(px(24.0))
             .px(px(8.0))
+            .bg(if focused { hex_a(t.focus, 0.16) } else { hex(t.panel) })
+            .when(focused, |d| d.shadow(focus_ring(t, t.panel)))
             .cursor(CursorStyle::PointingHand)
             .hover(|s| s.bg(hex(t.panel_raised)))
             .role(gpui::accesskit::Role::Button)
-            .aria_label(format!("Select {} ({}, layer {})", e.id, e.kind(), e.layer))
+            .aria_label(format!(
+                "Selection cycling: pick {} ({}, layer {}, {}). Press Enter to select.",
+                e.id,
+                e.kind(),
+                e.layer,
+                if e.is_proposed() { "PROPOSED" } else { "issued" }
+            ))
+            .tab_stop(true)
             .on_click(make_click(entity, UiAction::CyclePick(e.id.clone())))
             .child(div().flex_1().min_w(px(0.0)).truncate().font_family("IBM Plex Mono").text_size(px(11.0)).text_color(hex(t.ink)).child(label));
         if e.is_proposed() {
-            r = r.child(div().flex_none().text_size(px(10.0)).font_weight(FontWeight::SEMIBOLD).text_color(if t.is_dark() { hex(0xc4b5fd) } else { hex(t.ink) }).child("PROPOSED"));
+            r = r.child(div().flex_none().text_size(px(10.0)).font_weight(FontWeight::SEMIBOLD).text_color(if t.is_dark() { hex(t.proposed_ink) } else { hex(t.ink) }).child("PROPOSED"));
         } else {
             r = r.child(div().flex_none().text_size(px(10.0)).text_color(hex(t.ink_muted)).child("issued"));
         }
@@ -5279,7 +5905,7 @@ fn render_cycle_picker(shell: &Shell, entity: &Entity<Shell>) -> Option<AnyEleme
             .flex_col()
             .bg(hex(t.panel))
             .border_1()
-            .border_color(hex_a(t.primary, 0.8))
+            .border_color(hex(t.focus))
             .rounded(px(3.0))
             .overflow_hidden()
             .child(
@@ -5322,7 +5948,7 @@ fn render_register_popup(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
         .rounded(px(4.0))
         .bg(hex(t.panel))
         .border_1()
-        .border_color(hex_a(t.primary, 0.75))
+        .border_color(hex(t.focus))
         .child(
             div()
                 .flex()
@@ -5348,7 +5974,7 @@ fn render_register_popup(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
                 .child(format!("Confirmed: {}", shell.report.confirmed))
                 .child(format!("Total: {}", shell.report.total)),
         )
-        .child(small_note(t, &format!("Not claimed: {}. PROPOSED objects are drawn as dashed #7C3AED ghosts and are never printed as issued. Counts refresh after every committed edit.", if reg.not_claimed.is_empty() { "—" } else { &reg.not_claimed })))
+        .child(small_note(t, &format!("Not claimed: {}. PROPOSED objects are dashed purple ghosts (screen {}, print/SVG #7C3AED) and are never printed as issued. Counts refresh after every committed edit.", if reg.not_claimed.is_empty() { "—" } else { &reg.not_claimed }, hex_string(t.proposed_ink))))
         .into_any_element()
 }
 
@@ -5361,10 +5987,7 @@ fn render_status(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
     let scale = shell.camera.scale_label();
     let polar_on = shell.polar;
     let polar_label = format!("Polar {:.0}° {}", shell.polar_step, on_word(polar_on));
-    let reg = {
-        let r = &shell.report.register;
-        format!("FACTS {} · DERIV {} · EST {} · PROP {}", r.facts, r.derived, r.estimates, r.proposed)
-    };
+    let reg = shell.report.register.chip_full();
     let mode = t.mode;
 
     let toggle_aria = |name: &str, on: bool, key: &str| format!("{name}: {}. Toggle ({key}).", on_word(on));
@@ -5406,7 +6029,7 @@ fn render_status(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
         .child(ui_btn(entity, t, "st-lwt", format!("Lineweight {}", on_word(shell.lineweights)), UiAction::Toggle(ToggleKind::Lineweight), BtnKind::StatusToggle(shell.lineweights), true, Some(toggle_aria("Display lineweights", shell.lineweights, "LWT command"))))
         .child(ui_btn(entity, t, "st-cycle", format!("Selection Cycling {}", on_word(shell.sel_cycle)), UiAction::Toggle(ToggleKind::Cycle), BtnKind::StatusToggle(shell.sel_cycle), true, Some(toggle_aria("Selection cycling picker on overlapping clicks", shell.sel_cycle, "CYCLE command"))))
         .child(vsep(t))
-        .child(div().flex_none().px(px(4.0)).font_family("IBM Plex Mono").text_size(px(10.5)).text_color(hex(t.ink_muted)).child(scale))
+        .child(div().flex_none().px(px(4.0)).font_family("IBM Plex Mono").text_size(px(9.5)).text_color(hex(t.ink_muted)).child(format!("View {scale}")))
         .child(vsep(t))
         .child(ui_btn(entity, t, "st-isolate", format!("Isolate Proposed {}", on_word(shell.isolate_proposed)), UiAction::Toggle(ToggleKind::Isolate), BtnKind::StatusToggle(shell.isolate_proposed), true, Some(toggle_aria("Isolate PROPOSED: ghost all confirmed geometry", shell.isolate_proposed, "ISOLATE command"))))
         .child(ui_btn(entity, t, "st-register", reg, UiAction::RegisterToggle, BtnKind::StatusToggle(shell.register_popup), true, Some(format!("Register chip: {}. Click for breakdown and Error Inbox counts.", shell.report.register.full_line()))))
@@ -5425,15 +6048,14 @@ impl Render for Shell {
         self.frames += 1;
 
         // Publish the current keyboard-focus target for `ui_btn`'s 2 px focus ring.
-        let focus_id = self
-            .kb_focus
-            .and_then(|i| focus_items(self.clean_screen).get(i).map(|(id, _, _)| id.to_string()));
+        let focus_id = self.kb_focus.and_then(|i| focus_items(self).get(i).map(|it| it.id.clone()));
         KB_FOCUS_ID.with(|f| *f.borrow_mut() = focus_id);
 
         let entity = cx.entity();
         let t = self.theme;
         let title = render_title(self, &entity);
         let ribbon = if self.clean_screen { None } else { Some(render_ribbon(self, &entity)) };
+        let confirm = render_confirm_strip(self, &entity);
         let viewport = render_viewport(self, &entity, cx);
         let view_tabs = render_view_tabs(self, &entity);
         let dock = render_command_dock(self, &entity);
@@ -5489,6 +6111,7 @@ impl Render for Shell {
             .on_action(cx.listener(Self::act_help))
             .child(title)
             .when_some(ribbon, |d, r| d.child(r))
+            .when_some(confirm, |d, c| d.child(c))
             .child(main)
             .child(status)
             .when_some(popup, |d, p| d.child(p))
@@ -5984,5 +6607,513 @@ mod tests {
         assert_eq!(shell.read_with(&vcx, |s, _| s.selection.clone()), vec!["e1".to_string()], "inbox row click selects affected id");
         shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::InboxAck(seq), cx));
         assert!(shell.read_with(&vcx, |s, _| s.inbox.is_empty()), "Ack removes the row");
+    }
+
+    // ------------------------------------------------- P1 regression tests ----
+
+    fn test_tmp(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("scarpa-ui-test-{tag}-{}-{}", std::process::id(), temp_counter()));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn lingering_temps(dir: &Path) -> Vec<String> {
+        fs::read_dir(dir)
+            .map(|rd| {
+                rd.flatten()
+                    .filter_map(|e| e.file_name().into_string().ok())
+                    .filter(|n| n.contains(".tmp-") || n.contains(".plot-"))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn atomic_write_replaces_whole_file_and_preserves_destination_on_failure() {
+        let dir = test_tmp("atomic");
+        let dest = dir.join("plan.scarpa");
+        fs::write(&dest, b"OLD-CONTENT").unwrap();
+        atomic_write_bytes(&dest, b"NEW-CONTENT-LONGER").unwrap();
+        assert_eq!(fs::read(&dest).unwrap(), b"NEW-CONTENT-LONGER");
+        assert!(lingering_temps(&dir).is_empty(), "temp sibling must be moved/removed");
+        // A second replace over an existing destination works without deleting first.
+        atomic_write_bytes(&dest, b"THIRD").unwrap();
+        assert_eq!(fs::read(&dest).unwrap(), b"THIRD");
+        assert!(lingering_temps(&dir).is_empty());
+
+        // Failure: destination is a directory — untouched, no temp left.
+        let target_dir = dir.join("a-directory");
+        fs::create_dir_all(&target_dir).unwrap();
+        let err = atomic_write_bytes(&target_dir, b"data").unwrap_err();
+        assert!(err.contains("directory") || err.contains("replace"), "unexpected error: {err}");
+        assert!(target_dir.is_dir());
+        assert!(lingering_temps(&dir).is_empty(), "failed write must clean its temp sibling");
+
+        // Failure: missing parent directory — no partial destination created.
+        let missing = dir.join("no-such-dir").join("out.scarpa");
+        assert!(atomic_write_bytes(&missing, b"data").is_err());
+        assert!(!missing.exists());
+        assert!(lingering_temps(&dir).is_empty());
+
+        // Failure: read-only destination (Windows MoveFileEx replace is refused) — old bytes intact.
+        #[cfg(windows)]
+        {
+            let ro = dir.join("readonly.scarpa");
+            fs::write(&ro, b"ORIGINAL-VALID-BYTES").unwrap();
+            let mut perms = fs::metadata(&ro).unwrap().permissions();
+            perms.set_readonly(true);
+            fs::set_permissions(&ro, perms).unwrap();
+            let err = atomic_write_bytes(&ro, b"REPLACEMENT-SHOULD-NOT-LAND").unwrap_err();
+            assert!(err.contains("replace"), "unexpected error: {err}");
+            assert_eq!(fs::read(&ro).unwrap(), b"ORIGINAL-VALID-BYTES", "read-only target must keep old bytes");
+            assert!(lingering_temps(&dir).is_empty(), "failed replace must clean its temp sibling");
+            let mut perms = fs::metadata(&ro).unwrap().permissions();
+            perms.set_readonly(false);
+            fs::set_permissions(&ro, perms).unwrap();
+            atomic_write_bytes(&ro, b"NOW-WRITABLE").unwrap();
+            assert_eq!(fs::read(&ro).unwrap(), b"NOW-WRITABLE");
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[gpui::test]
+    async fn failed_open_keeps_current_plan_and_later_save_never_writes_bad_bytes(cx: &mut TestAppContext) {
+        let (shell, mut vcx) = open_test_shell(cx, Some(example_plan())).await;
+        let tmp = test_tmp("failed-open");
+        let good = tmp.join("good.scarpa");
+        type_line(&mut vcx, &format!("SAVE {}", good.display()));
+        assert!(good.is_file());
+        assert!(!shell.read_with(&vcx, |s, _| s.dirty));
+        let good_saved = fs::read(&good).unwrap();
+
+        // Make a valid unsaved edit (dirty, undo stack, selection, path = good).
+        type_line(&mut vcx, "CIRCLE 200,150 10");
+        let before = shell.read_with(&vcx, |s, _| {
+            (
+                s.plan.entities.len(),
+                s.doc_path.clone(),
+                s.dirty,
+                s.undo_stack.len(),
+                s.redo_stack.len(),
+                s.selection.clone(),
+                s.working_bytes.clone(),
+                s.clean_bytes.clone(),
+                s.current_layer.clone(),
+            )
+        });
+        assert_eq!(before.0, 272);
+        assert!(before.2, "edit makes the plan dirty");
+        assert_eq!(before.3, 1);
+
+        // Three invalid candidates: missing file, non-plan text, corrupt SCMB bytes.
+        let missing = tmp.join("missing.scarpa");
+        let malformed = tmp.join("malformed.scarpa");
+        fs::write(&malformed, b"this is a text file, not a binary .scarpa plan").unwrap();
+        let corrupt = tmp.join("corrupt.scarpa");
+        fs::write(&corrupt, &good_saved[..good_saved.len().min(12)]).unwrap();
+        assert!(good_saved.len() > 12);
+
+        for bad in [&missing, &malformed, &corrupt] {
+            // Dirty OPEN asks first; the document is untouched while the prompt is up.
+            type_line(&mut vcx, &format!("OPEN {}", bad.display()));
+            assert!(
+                shell.read_with(&vcx, |s, _| matches!(s.pending_confirm.as_ref().map(|p| &p.action), Some(PendingAction::Open(_)))),
+                "dirty OPEN must prompt before opening {}",
+                bad.display()
+            );
+            let during = shell.read_with(&vcx, |s, _| {
+                (s.plan.entities.len(), s.doc_path.clone(), s.dirty, s.undo_stack.len(), s.redo_stack.len(), s.selection.clone(), s.working_bytes.clone(), s.current_layer.clone())
+            });
+            assert_eq!((during.0, during.1.clone(), during.2, during.3, during.4, during.5.clone(), during.6.clone(), during.7.clone()), (before.0, before.1.clone(), before.2, before.3, before.4, before.5.clone(), before.6.clone(), before.8.clone()));
+            // Confirm discard -> validation fails -> everything remains untouched.
+            type_line(&mut vcx, "Y");
+            let after = shell.read_with(&vcx, |s, _| {
+                (
+                    s.plan.entities.len(),
+                    s.doc_path.clone(),
+                    s.dirty,
+                    s.undo_stack.len(),
+                    s.redo_stack.len(),
+                    s.selection.clone(),
+                    s.working_bytes.clone(),
+                    s.clean_bytes.clone(),
+                    s.current_layer.clone(),
+                    s.pending_confirm.is_some(),
+                    s.inbox.last().map(|e| (e.source.clone(), e.status.clone(), e.message.clone())),
+                )
+            });
+            assert_eq!(after.0, before.0, "failed OPEN must not change the plan ({})", bad.display());
+            assert_eq!(after.1, before.1, "failed OPEN must not change doc_path");
+            assert_eq!(after.2, before.2, "failed OPEN must not change dirty state");
+            assert_eq!(after.3, before.3, "failed OPEN must keep the undo stack");
+            assert_eq!(after.4, before.4, "failed OPEN must keep the redo stack");
+            assert_eq!(after.5, before.5, "failed OPEN must keep selection");
+            assert_eq!(after.6, before.6, "failed OPEN must not poison the working bytes");
+            assert_eq!(after.7, before.7, "failed OPEN must keep the clean baseline");
+            assert_eq!(after.8, before.8, "failed OPEN must keep the current layer");
+            assert!(!after.9, "pending prompt cleared after the failed attempt");
+            let (src, status, msg) = after.10.expect("OPEN failure lands in Error Inbox");
+            assert_eq!(src, "OPEN");
+            assert_eq!(status, "failed");
+            assert!(!msg.is_empty());
+            assert_eq!(fs::read(&good).unwrap(), good_saved, "destination file is untouched by failed OPEN");
+        }
+        // The working copy on disk is still the valid edited plan (not any bad candidate).
+        let (work_bytes, work_path) = shell.read_with(&vcx, |s, _| (s.working_bytes.clone(), s.work_plan.clone()));
+        assert_eq!(fs::read(&work_path).unwrap(), work_bytes);
+
+        // SAVE now writes the valid edited plan, never the bad bytes from a failed OPEN.
+        type_line(&mut vcx, "SAVE");
+        assert!(!shell.read_with(&vcx, |s, _| s.dirty));
+        let saved = fs::read(&good).unwrap();
+        assert_eq!(saved, work_bytes);
+        assert_ne!(saved, b"this is a text file, not a binary .scarpa plan");
+        let mut check_core = CoreClient::new(locate_core().unwrap());
+        check_core.load_catalog().unwrap();
+        let exported = check_core.export_plan_text(&good).expect("saved file must be a valid .scarpa plan");
+        let model = PlanModel::from_json(&exported).unwrap();
+        assert_eq!(model.entities.len(), 272, "saved file holds the edited plan (271 + circle)");
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[gpui::test]
+    async fn save_failure_leaves_old_file_intact_and_reports_typed_error(cx: &mut TestAppContext) {
+        let (shell, mut vcx) = open_test_shell(cx, None).await;
+        let tmp = test_tmp("save-failure");
+        type_line(&mut vcx, "CIRCLE 100,100 20");
+        assert_eq!(count(&shell, &vcx), 1);
+        let (work_bytes, _) = shell.read_with(&vcx, |s, _| (s.working_bytes.clone(), s.dirty));
+        assert!(shell.read_with(&vcx, |s, _| s.dirty));
+
+        // Failure 1: destination is a directory.
+        let dir_target = tmp.join("target-dir");
+        fs::create_dir_all(&dir_target).unwrap();
+        shell.update(&mut vcx, |s, cx| s.save_to(&dir_target, cx));
+        let st = shell.read_with(&vcx, |s, _| (s.dirty, s.doc_path.clone(), s.inbox.last().map(|e| (e.source.clone(), e.status.clone(), e.message.clone()))));
+        assert!(st.0, "failed SAVE keeps dirty");
+        assert_eq!(st.1, None, "failed SAVE does not adopt the bad destination as doc_path");
+        let (src, status, msg) = st.2.expect("typed SAVE error in inbox");
+        assert_eq!(src, "SAVE");
+        assert_eq!(status, "failed");
+        assert!(msg.contains("directory") || msg.contains("replace"), "error: {msg}");
+        assert!(dir_target.is_dir());
+        assert!(lingering_temps(&tmp).is_empty());
+
+        // Failure 2: read-only existing destination keeps the old bytes.
+        #[cfg(windows)]
+        {
+            let ro = tmp.join("locked.scarpa");
+            fs::write(&ro, b"OLD-VALID-SCARPA-BYTES").unwrap();
+            let mut perms = fs::metadata(&ro).unwrap().permissions();
+            perms.set_readonly(true);
+            fs::set_permissions(&ro, perms).unwrap();
+            shell.update(&mut vcx, |s, cx| s.save_to(&ro, cx));
+            assert_eq!(fs::read(&ro).unwrap(), b"OLD-VALID-SCARPA-BYTES", "read-only target must remain intact");
+            let st = shell.read_with(&vcx, |s, _| (s.dirty, s.doc_path.clone(), s.clean_bytes.clone(), s.working_bytes.clone()));
+            assert!(st.0, "failed SAVE stays dirty");
+            assert_eq!(st.1, None, "failed SAVE keeps previous doc_path");
+            assert_ne!(st.2, st.3, "clean baseline not updated on failure");
+            assert_eq!(shell.read_with(&vcx, |s, _| fs::read(&s.work_plan).unwrap()), work_bytes, "working copy intact after failed SAVE");
+            assert!(lingering_temps(&tmp).is_empty(), "no temp sibling left after failed SAVE");
+            let mut perms = fs::metadata(&ro).unwrap().permissions();
+            perms.set_readonly(false);
+            fs::set_permissions(&ro, perms).unwrap();
+            shell.update(&mut vcx, |s, cx| s.save_to(&ro, cx));
+            let st = shell.read_with(&vcx, |s, _| (s.dirty, s.doc_path.clone(), fs::read(&ro).unwrap()));
+            assert!(!st.0, "successful retry clears dirty");
+            assert_eq!(st.1, Some(ro.clone()));
+            assert_eq!(st.2, work_bytes, "successful SAVE writes the working bytes atomically");
+            assert_eq!(&st.2[..4], b"SCMB");
+            assert!(lingering_temps(&tmp).is_empty());
+        }
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[gpui::test]
+    async fn dirty_new_open_quit_require_confirmation_and_clean_plans_do_not_prompt(cx: &mut TestAppContext) {
+        let example = example_plan();
+        let (shell, mut vcx) = open_test_shell(cx, Some(example.clone())).await;
+        let tmp = test_tmp("confirm");
+        let mine = tmp.join("mine.scarpa");
+
+        // Clean plan: NEW and OPEN happen immediately with no prompt.
+        type_line(&mut vcx, "NEW");
+        assert!(shell.read_with(&vcx, |s, _| s.pending_confirm.is_none()), "clean NEW never prompts");
+        assert_eq!(count(&shell, &vcx), 0);
+        type_line(&mut vcx, &format!("OPEN {}", example.display()));
+        assert!(shell.read_with(&vcx, |s, _| s.pending_confirm.is_none()), "clean OPEN never prompts");
+        assert_eq!(count(&shell, &vcx), 271);
+        assert_eq!(shell.read_with(&vcx, |s, _| s.doc_path.clone()), Some(example.clone()));
+
+        // Edit, save a working copy under tmp, edit again -> dirty with doc_path = mine.
+        type_line(&mut vcx, "CIRCLE 200,150 10");
+        type_line(&mut vcx, &format!("SAVE {}", mine.display()));
+        assert!(mine.is_file());
+        assert!(!shell.read_with(&vcx, |s, _| s.dirty));
+        type_line(&mut vcx, "CIRCLE 300,150 10");
+        let before = shell.read_with(&vcx, |s, _| {
+            (s.plan.entities.len(), s.doc_path.clone(), s.dirty, s.undo_stack.len(), s.selection.clone(), s.working_bytes.clone())
+        });
+        assert_eq!(before.0, 273);
+        assert_eq!(before.1, Some(mine.clone()));
+        assert!(before.2);
+        assert_eq!(before.3, 2);
+
+        // Dirty NEW -> prompt; Esc cancels and keeps plan, path, dirty, selection, undo.
+        type_line(&mut vcx, "NEW");
+        assert!(shell.read_with(&vcx, |s, _| matches!(s.pending_confirm.as_ref().map(|p| &p.action), Some(PendingAction::New))));
+        let prompt = shell.read_with(&vcx, |s, app| s.command.read(app).prompt.clone());
+        assert!(prompt.contains("Unsaved changes") && prompt.contains("NEW"), "prompt: {prompt}");
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        let after_cancel = shell.read_with(&vcx, |s, _| (s.plan.entities.len(), s.doc_path.clone(), s.dirty, s.undo_stack.len(), s.selection.clone(), s.working_bytes.clone(), s.pending_confirm.is_some()));
+        assert_eq!((after_cancel.0, after_cancel.1.clone(), after_cancel.2, after_cancel.3, after_cancel.4.clone(), after_cancel.5.clone(), after_cancel.6), (before.0, before.1.clone(), before.2, before.3, before.4.clone(), before.5.clone(), false));
+
+        // While the prompt is up, other commands are blocked; N cancels via typing.
+        type_line(&mut vcx, "NEW");
+        type_line(&mut vcx, "CIRCLE 1,1 1");
+        assert_eq!(count(&shell, &vcx), before.0, "command blocked while unsaved-changes prompt is open");
+        assert!(echo_tail(&shell, &vcx).contains("Unsaved changes"), "{}", echo_tail(&shell, &vcx));
+        type_line(&mut vcx, "N");
+        assert!(shell.read_with(&vcx, |s, _| s.pending_confirm.is_none()));
+        assert_eq!(count(&shell, &vcx), before.0);
+        assert!(shell.read_with(&vcx, |s, _| s.dirty));
+        assert_eq!(shell.read_with(&vcx, |s, _| s.undo_stack.len()), before.3);
+
+        // Dirty OPEN -> prompt; N cancels and keeps everything.
+        type_line(&mut vcx, &format!("OPEN {}", example.display()));
+        assert!(shell.read_with(&vcx, |s, _| matches!(s.pending_confirm.as_ref().map(|p| &p.action), Some(PendingAction::Open(_)))));
+        type_line(&mut vcx, "N");
+        let after_n = shell.read_with(&vcx, |s, _| (s.plan.entities.len(), s.doc_path.clone(), s.dirty, s.undo_stack.len(), s.selection.clone(), s.pending_confirm.is_some()));
+        assert_eq!(after_n, (before.0, before.1.clone(), true, before.3, before.4.clone(), false));
+
+        // Dirty OPEN + explicit Y discards and opens; undo/redo/selection cleared only now.
+        type_line(&mut vcx, &format!("OPEN {}", example.display()));
+        assert!(shell.read_with(&vcx, |s, _| s.pending_confirm.is_some()));
+        type_line(&mut vcx, "Y");
+        let opened = shell.read_with(&vcx, |s, _| (s.plan.entities.len(), s.doc_path.clone(), s.dirty, s.undo_stack.len(), s.redo_stack.len(), s.selection.is_empty(), s.pending_confirm.is_none(), s.inbox.is_empty()));
+        assert_eq!(opened, (271, Some(example.clone()), false, 0, 0, true, true, true));
+
+        // Dirty NEW + explicit Y discards; undo is cleared only after confirmation.
+        type_line(&mut vcx, "CIRCLE 210,150 10");
+        assert!(shell.read_with(&vcx, |s, _| s.dirty));
+        assert_eq!(shell.read_with(&vcx, |s, _| s.undo_stack.len()), 1);
+        type_line(&mut vcx, "NEW");
+        assert_eq!(shell.read_with(&vcx, |s, _| s.undo_stack.len()), 1, "undo kept until confirmation");
+        type_line(&mut vcx, "Y");
+        let blank = shell.read_with(&vcx, |s, _| (s.plan.entities.len(), s.doc_path.clone(), s.dirty, s.undo_stack.len(), s.redo_stack.len(), s.selection.is_empty(), s.pending_confirm.is_none()));
+        assert_eq!(blank, (0, None, false, 0, 0, true, true));
+        type_line(&mut vcx, "NEW");
+        assert!(shell.read_with(&vcx, |s, _| s.pending_confirm.is_none()), "clean blank NEW does not prompt");
+
+        // Save & continue: save the edits, then apply the pending NEW.
+        // `mine.scarpa` holds 272 entities (271 + first circle); the second circle was not saved.
+        type_line(&mut vcx, &format!("OPEN {}", mine.display()));
+        assert_eq!(count(&shell, &vcx), 272);
+        type_line(&mut vcx, "CIRCLE 310,150 10");
+        assert_eq!(count(&shell, &vcx), 273);
+        assert!(shell.read_with(&vcx, |s, _| s.dirty));
+        type_line(&mut vcx, "NEW");
+        assert!(shell.read_with(&vcx, |s, _| s.pending_confirm.is_some()));
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::SaveThenPending, cx));
+        let after_save_new = shell.read_with(&vcx, |s, _| (s.plan.entities.len(), s.doc_path.clone(), s.dirty, s.pending_confirm.is_some()));
+        assert_eq!(after_save_new, (0, None, false, false), "Save & continue saved then created the blank plan");
+        type_line(&mut vcx, &format!("OPEN {}", mine.display()));
+        assert_eq!(count(&shell, &vcx), 273, "Save & continue persisted the edits before NEW");
+
+        // QUIT guard: clean plan may close; dirty plan blocks and shows the same prompt.
+        assert!(shell.update(&mut vcx, |s, cx| s.allow_close(cx)), "clean plan closes without prompt");
+        type_line(&mut vcx, "CIRCLE 340,150 10");
+        assert_eq!(count(&shell, &vcx), 274);
+        assert!(shell.read_with(&vcx, |s, _| s.dirty));
+        assert!(!shell.update(&mut vcx, |s, cx| s.allow_close(cx)), "dirty plan must block close");
+        let quit_state = shell.read_with(&vcx, |s, _| (s.pending_confirm.as_ref().map(|p| p.action.clone()), s.plan.entities.len(), s.dirty, s.undo_stack.len()));
+        assert_eq!(quit_state, (Some(PendingAction::Quit), 274, true, 1));
+        assert!(!shell.update(&mut vcx, |s, cx| s.allow_close(cx)), "second close request stays blocked while prompt is open");
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        let after_quit_cancel = shell.read_with(&vcx, |s, _| (s.pending_confirm.is_some(), s.plan.entities.len(), s.dirty, s.undo_stack.len()));
+        assert_eq!(after_quit_cancel, (false, 274, true, 1), "Esc cancels QUIT and keeps edits");
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[gpui::test]
+    async fn undo_restores_current_layer_and_dirty_baseline(cx: &mut TestAppContext) {
+        let (shell, mut vcx) = open_test_shell(cx, Some(example_plan())).await;
+        let tmp = test_tmp("undo-layer");
+        let saved = tmp.join("layer.scarpa");
+        type_line(&mut vcx, "CIRCLE 200,150 10");
+        type_line(&mut vcx, &format!("SAVE {}", saved.display()));
+        assert!(!shell.read_with(&vcx, |s, _| s.dirty));
+        let saved_count = count(&shell, &vcx);
+        assert_eq!(saved_count, 272);
+
+        type_line(&mut vcx, "LAYER NEW drafting #7AA2F7");
+        assert_eq!(shell.read_with(&vcx, |s, _| s.plan.layers.len()), 9);
+        assert_eq!(shell.read_with(&vcx, |s, _| s.current_layer.clone()), "drafting");
+        assert!(shell.read_with(&vcx, |s, _| s.dirty));
+        type_line(&mut vcx, "CIRCLE 300,150 12");
+        let layer_of_new = shell.read_with(&vcx, |s, _| s.selection.first().and_then(|id| s.plan.entity(id)).map(|e| e.layer.clone()));
+        assert_eq!(layer_of_new.as_deref(), Some("drafting"), "new circle uses the new current layer");
+        assert_eq!(count(&shell, &vcx), saved_count + 1);
+        // Undo stack: CIRCLE (saved), LAYER NEW, CIRCLE on drafting.
+        assert_eq!(shell.read_with(&vcx, |s, _| s.undo_stack.len()), 3);
+
+        // Undo circle: current layer remains the still-existing `drafting`.
+        type_line(&mut vcx, "U");
+        assert_eq!(count(&shell, &vcx), saved_count);
+        assert_eq!(shell.read_with(&vcx, |s, _| s.current_layer.clone()), "drafting");
+        assert!(shell.read_with(&vcx, |s, _| s.plan.layer("drafting").is_some()));
+        assert!(shell.read_with(&vcx, |s, _| s.dirty), "edits still differ from saved baseline");
+
+        // Undo layer creation: current layer falls back to 0 (not the deleted layer),
+        // and the plan matches the saved baseline again -> dirty is false.
+        type_line(&mut vcx, "U");
+        let after = shell.read_with(&vcx, |s, _| (s.current_layer.clone(), s.plan.layer("drafting").is_some(), s.plan.layer("0").is_some(), s.dirty, s.working_bytes.clone(), s.clean_bytes.clone()));
+        assert_eq!(after.0, "0", "undoing LAYER NEW restores the previous current layer");
+        assert!(!after.1, "drafting layer removed by undo");
+        assert!(after.2, "layer 0 exists");
+        assert!(!after.3, "undoing back to the saved bytes is clean, not dirty forever");
+        assert_eq!(after.4, after.5, "working bytes equal the saved baseline");
+
+        // REDO back through layer creation: current layer is restored to `drafting`.
+        type_line(&mut vcx, "REDO");
+        let redo_layer = shell.read_with(&vcx, |s, _| (s.current_layer.clone(), s.plan.layer("drafting").is_some(), s.dirty));
+        assert_eq!(redo_layer, ("drafting".to_string(), true, true), "redo restores current_layer with the layer");
+        type_line(&mut vcx, "REDO");
+        assert_eq!(count(&shell, &vcx), saved_count + 1);
+        assert_eq!(shell.read_with(&vcx, |s, _| s.current_layer.clone()), "drafting");
+        let layer_of_redone = shell.read_with(&vcx, |s, _| s.selection.first().and_then(|id| s.plan.entity(id)).map(|e| e.layer.clone()));
+        assert_eq!(layer_of_redone.as_deref(), Some("drafting"));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[gpui::test]
+    async fn focus_order_reaches_palettes_inbox_rows_and_command_line(cx: &mut TestAppContext) {
+        let (shell, mut vcx) = open_test_shell(cx, None).await;
+        type_line(&mut vcx, "CIRCLE 100,100 10"); // e1
+        shell.update(&mut vcx, |s, cx| {
+            s.report_error("test", "simulated failure on e1", vec![]);
+            s.refresh(cx);
+        });
+        let ids = shell.read_with(&vcx, |s, _| focus_items(s).iter().map(|it| it.id.clone()).collect::<Vec<_>>());
+        for want in [
+            "palette-header-PROPERTIES",
+            "palette-header-LAYERS",
+            "palette-header-PROPOSALS",
+            "palette-header-ERROR INBOX",
+            "inbox-f-all",
+            "inbox-clear",
+            "inbox-row-1",
+            "inbox-ack-1",
+            "command-line",
+        ] {
+            assert!(ids.iter().any(|id| id == want), "focus order missing {want}: {ids:?}");
+        }
+        assert_eq!(ids.last().map(String::as_str), Some("command-line"));
+
+        // Shift+Tab from the empty line lands on the command-line item; Enter returns to typing.
+        vcx.simulate_keystrokes("shift-tab");
+        vcx.run_until_parked();
+        assert_eq!(shell.read_with(&vcx, |s, _| s.kb_focus), Some(ids.len() - 1));
+        let prompt = shell.read_with(&vcx, |s, app| s.command.read(app).prompt.clone());
+        assert!(prompt.contains("Keyboard focus") && prompt.contains("Command line"), "{prompt}");
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        assert!(shell.read_with(&vcx, |s, _| s.kb_focus.is_none()), "Enter on Command line returns to typing");
+
+        // Palette header focus renders its ring target and Enter toggles the palette.
+        let layers_idx = ids.iter().position(|id| id == "palette-header-LAYERS").unwrap();
+        shell.update(&mut vcx, |s, cx| {
+            s.kb_focus = Some(layers_idx);
+            s.refresh(cx);
+        });
+        vcx.run_until_parked();
+        assert_eq!(KB_FOCUS_ID.with(|f| f.borrow().clone()).as_deref(), Some("palette-header-LAYERS"));
+        shell.update(&mut vcx, |s, cx| s.kb_focus_activate(cx));
+        assert!(!shell.read_with(&vcx, |s, _| s.open_layers), "Enter on Layers palette header collapses it");
+        shell.update(&mut vcx, |s, cx| s.kb_focus_activate(cx));
+        assert!(shell.read_with(&vcx, |s, _| s.open_layers), "Enter again expands it");
+
+        // Error Inbox row focus: Enter highlights affected e1; Ack focus removes the row.
+        let row_idx = shell.read_with(&vcx, |s, _| focus_items(s).iter().position(|it| it.id == "inbox-row-1")).unwrap();
+        shell.update(&mut vcx, |s, cx| {
+            s.selection.clear();
+            s.kb_focus = Some(row_idx);
+            s.kb_focus_activate(cx);
+        });
+        assert_eq!(shell.read_with(&vcx, |s, _| s.selection.clone()), vec!["e1".to_string()], "Enter on inbox row selects affected entity");
+        let ack_idx = shell.read_with(&vcx, |s, _| focus_items(s).iter().position(|it| it.id == "inbox-ack-1")).unwrap();
+        shell.update(&mut vcx, |s, cx| {
+            s.kb_focus = Some(ack_idx);
+            s.kb_focus_activate(cx);
+        });
+        assert!(shell.read_with(&vcx, |s, _| s.inbox.is_empty()), "Enter on Ack removes the inbox row");
+    }
+
+    fn curves_fixture() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/ui0-curves.scarpa")
+    }
+
+    /// Committed display fixture exercising the ellipse, spline and bulged-polyline paths
+    /// end-to-end in the shell (the six architect studies contain none of these kinds).
+    #[gpui::test]
+    async fn curves_fixture_exercises_ellipse_spline_and_bulge_paths(cx: &mut TestAppContext) {
+        let fixture = curves_fixture();
+        assert!(fixture.is_file(), "missing fixture {}", fixture.display());
+        let (shell, mut vcx) = open_test_shell(cx, Some(fixture)).await;
+        let summary = shell.read_with(&vcx, |s, _| {
+            let mut bulged = 0usize;
+            let mut ellipse_full = 0usize;
+            let mut ellipse_partial = 0usize;
+            let mut spline_open = 0usize;
+            let mut spline_closed = 0usize;
+            for e in &s.plan.entities {
+                match &e.shape {
+                    Shape::Polyline { bulges_mdeg, .. } if bulges_mdeg.iter().any(|b| *b != 0) => bulged += 1,
+                    Shape::Ellipse { sweep_deg, .. } if (*sweep_deg - 360.0).abs() < 1e-6 => ellipse_full += 1,
+                    Shape::Ellipse { .. } => ellipse_partial += 1,
+                    Shape::Spline { closed: true, .. } => spline_closed += 1,
+                    Shape::Spline { closed: false, .. } => spline_open += 1,
+                    _ => {}
+                }
+            }
+            (s.plan.entities.len(), bulged, ellipse_full, ellipse_partial, spline_open, spline_closed, s.inbox.is_empty())
+        });
+        assert_eq!(summary, (12, 2, 1, 1, 1, 1, true), "fixture must carry bulged polylines, full/partial ellipses, open/closed splines, no errors");
+
+        // Every curve kind is pickable through the adaptive flattening (hit test near sampled points).
+        let hits = shell.read_with(&vcx, |s, _| {
+            let mut out = Vec::new();
+            for e in &s.plan.entities {
+                if matches!(e.shape, Shape::Ellipse { .. } | Shape::Spline { .. }) || matches!(&e.shape, Shape::Polyline { bulges_mdeg, .. } if bulges_mdeg.iter().any(|b| *b != 0)) {
+                    let pts = flatten_entity(e);
+                    let mid = pts[pts.len() / 2];
+                    let hit = s.plan.hit_test(mid, 0.05).map(|id| id.to_string());
+                    out.push((e.id.clone(), hit));
+                }
+            }
+            out
+        });
+        assert_eq!(hits.len(), 6, "two bulged polylines + two ellipses + two splines");
+        for (id, hit) in &hits {
+            assert!(hit.is_some(), "sampled point of {id} should hit an entity");
+
+        }
+
+        // Typed selection reaches the curve kinds; adaptive viewport flatten runs through the paint path.
+        type_line(&mut vcx, "SELECT kind:ellipse");
+        assert_eq!(shell.read_with(&vcx, |s, _| s.selection.len()), 2);
+        type_line(&mut vcx, "SELECT kind:spline");
+        assert_eq!(shell.read_with(&vcx, |s, _| s.selection.len()), 2);
+        let zoom_before = shell.read_with(&vcx, |s, _| s.camera.px_per_mm);
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::ZoomIn, cx));
+        // Force a few more frames at deeper zoom so display_tol drives denser flattening.
+        for _ in 0..3 {
+            shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::ZoomIn, cx));
+            vcx.run_until_parked();
+        }
+        assert!(shell.read_with(&vcx, |s, _| s.camera.px_per_mm) > zoom_before * 2.0);
+        assert!(shell.read_with(&vcx, |s, _| s.inbox.is_empty()), "rendering curves at higher zoom produces no errors");
     }
 }
