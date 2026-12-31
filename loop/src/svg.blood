@@ -1,0 +1,243 @@
+/// Deterministic SVG plan plotter for the Scarpa paper loop.
+///
+/// Page = plan paper in millimetres (1 um = 0.001 mm) rendered at 96 dpi
+/// (1 mm = 3.7795 px). Paper coordinates are bottom-left origin, +Y up; SVG
+/// user space is top-left origin, +Y down, so Y is flipped about the page
+/// height. Layers are emitted in plan order and entities in plan order within
+/// their layer. Confirmed entities are solid in their layer colour, lineweight
+/// and linetype; proposed entities are always dashed #7C3AED ghosts with a
+/// PROPOSED marker, never styled as issued. No clock, randomness or locale:
+/// the same plan produces byte-identical SVG.
+namespace scarpa.loop.svg
+
+pub const PX_PER_MM: f64 = 3.7795
+pub const PROPOSED_COLOR: str = "#7C3AED"
+pub const PROPOSED_DASH: str = "6 4"
+
+fn xml_escape(text: str) -> str {
+    let out: str = ""
+    let at: u64 = 0
+    while at < text.len() {
+        let decoded = std.text.decode_char(text, at)
+        let c: u32 = decoded.c
+        at += decoded.len
+        if c == '&' { out.push("&amp;") }
+        else if c == '<' { out.push("&lt;") }
+        else if c == '>' { out.push("&gt;") }
+        else if c == '"' { out.push("&quot;") }
+        else if c == '\'' { out.push("&apos;") }
+        else if c == 9 || c == 10 || c == 13 { out.push(" ") }
+        else if c < 32 || c == 65_534 || c == 65_535 { }
+        else { std.text.push_scalar(mut out, c) }
+    }
+    out
+}
+
+fn num(value: f64) -> str {
+    scarpa.loop.plan.fmt_fixed(value, 3)
+}
+
+fn bool_text(value: bool) -> str {
+    if value { "true" } else { "false" }
+}
+
+fn px_x(um: i64) -> f64 {
+    um.to_f64() * 0.001 * PX_PER_MM
+}
+
+fn px_y(um_y: i64, page_h_um: i64) -> f64 {
+    (page_h_um - um_y).to_f64() * 0.001 * PX_PER_MM
+}
+
+fn px_xf(um: f64) -> f64 {
+    um * 0.001 * PX_PER_MM
+}
+
+fn px_yf(um_y: f64, page_h_um: i64) -> f64 {
+    (page_h_um.to_f64() - um_y) * 0.001 * PX_PER_MM
+}
+
+fn px_len(um: f64) -> f64 {
+    um * 0.001 * PX_PER_MM
+}
+
+fn linetype_dash(linetype: str) -> Option<str> {
+    if linetype == "continuous" {
+        .None
+    } else if linetype == "dashed" || linetype == "hidden" {
+        .Some("6 4")
+    } else if linetype == "dotted" {
+        .Some("1.5 3")
+    } else if linetype == "center" {
+        .Some("12 3 2 3")
+    } else {
+        .Some("4 3")
+    }
+}
+
+fn shape_style(e: scarpa.loop.plan.Entity, layer: scarpa.loop.plan.Layer) -> str {
+    let stroke = if e.state == "proposed" { PROPOSED_COLOR } else { layer.color }
+    let width = layer.lineweight_mm * PX_PER_MM
+    let out: str = "stroke=\"${xml_escape(stroke)}\" stroke-width=\"${num(width)}\" fill=\"none\""
+    let dash: Option<str> = if e.state == "proposed" {
+        .Some(PROPOSED_DASH)
+    } else {
+        linetype_dash(layer.linetype)
+    }
+    match dash {
+        .Some(pattern) => out.push(" stroke-dasharray=\"${pattern}\""),
+        .None => {},
+    }
+    out.push(" stroke-linecap=\"round\" stroke-linejoin=\"round\"")
+    out
+}
+
+fn anchor_px(e: scarpa.loop.plan.Entity, page_h_um: i64) -> (f64, f64) {
+    if e.kind == "line" && e.a_um.len() == 2 && e.b_um.len() == 2 {
+        let mx = (e.a_um[0].to_f64() + e.b_um[0].to_f64()) / 2.0
+        let my = (e.a_um[1].to_f64() + e.b_um[1].to_f64()) / 2.0
+        return (px_xf(mx), px_yf(my, page_h_um))
+    }
+    if (e.kind == "polyline" || e.kind == "arc" || e.kind == "circle") && e.center_um.len() == 2 {
+        return (px_x(e.center_um[0]), px_y(e.center_um[1], page_h_um))
+    }
+    if e.kind == "polyline" && e.points_um.len() >= 1 && e.points_um[0].len() == 2 {
+        return (px_x(e.points_um[0][0]), px_y(e.points_um[0][1], page_h_um))
+    }
+    if e.kind == "text" && e.position_um.len() == 2 {
+        return (px_x(e.position_um[0]), px_y(e.position_um[1], page_h_um))
+    }
+    (0.0, px_y(0, page_h_um))
+}
+
+fn proposed_marker(e: scarpa.loop.plan.Entity, page_h_um: i64) -> str {
+    if e.state != "proposed" {
+        return ""
+    }
+    let (ax, ay) = anchor_px(e, page_h_um)
+    "<text x=\"${num(ax + 4.0)}\" y=\"${num(ay - 4.0)}\" font-size=\"9.000\" font-weight=\"700\" fill=\"${PROPOSED_COLOR}\" font-family=\"sans-serif\" class=\"proposed-marker\" data-marker=\"PROPOSED\">PROPOSED</text>\n"
+}
+
+fn render_entity(e: scarpa.loop.plan.Entity, layer: scarpa.loop.plan.Layer, page_h_um: i64) -> str {
+    let attrs = "data-entity=\"${xml_escape(e.id)}\" data-kind=\"${xml_escape(e.kind)}\" data-state=\"${xml_escape(e.state)}\""
+    let style = shape_style(e, layer)
+    let out: str = ""
+    if e.kind == "line" && e.a_um.len() == 2 && e.b_um.len() == 2 {
+        let x1 = px_x(e.a_um[0])
+        let y1 = px_y(e.a_um[1], page_h_um)
+        let x2 = px_x(e.b_um[0])
+        let y2 = px_y(e.b_um[1], page_h_um)
+        out.push("<line ${attrs} x1=\"${num(x1)}\" y1=\"${num(y1)}\" x2=\"${num(x2)}\" y2=\"${num(y2)}\" ${style}/>\n")
+    } else if e.kind == "polyline" && e.points_um.len() >= 2 {
+        let pts: str = ""
+        for i in 0..e.points_um.len() {
+            if i > 0 { pts.push(" ") }
+            let p = e.points_um[i]
+            if p.len() == 2 {
+                pts.push("${num(px_x(p[0]))},${num(px_y(p[1], page_h_um))}")
+            }
+        }
+        let tag = if e.closed { "polygon" } else { "polyline" }
+        out.push("<${tag} ${attrs} points=\"${pts}\" ${style}/>\n")
+    } else if e.kind == "circle" && e.center_um.len() == 2 {
+        let cx = px_x(e.center_um[0])
+        let cy = px_y(e.center_um[1], page_h_um)
+        let r = px_len(e.radius_um.to_f64())
+        out.push("<circle ${attrs} cx=\"${num(cx)}\" cy=\"${num(cy)}\" r=\"${num(r)}\" ${style}/>\n")
+    } else if e.kind == "arc" && e.center_um.len() == 2 {
+        let cx = e.center_um[0]
+        let cy = e.center_um[1]
+        let start_norm = ((e.start_mdeg % 360_000) + 360_000) % 360_000
+        let start_rad = start_norm.to_f64() * std.f64.PI / 180_000.0
+        let end_rad = (start_norm.to_f64() + e.sweep_mdeg.to_f64()) * std.f64.PI / 180_000.0
+        let r = e.radius_um.to_f64()
+        let sx = cx.to_f64() + r * std.f64.cos(start_rad)
+        let sy = cy.to_f64() + r * std.f64.sin(start_rad)
+        let ex = cx.to_f64() + r * std.f64.cos(end_rad)
+        let ey = cy.to_f64() + r * std.f64.sin(end_rad)
+        let rpx = px_len(r)
+        let large = if e.sweep_mdeg > 180_000 || e.sweep_mdeg < -180_000 { "1" } else { "0" }
+        // Positive paper sweep is counterclockwise in paper coordinates; the
+        // flipped SVG Y axis makes that sweep-flag 0.
+        let sweep_flag = if e.sweep_mdeg > 0 { "0" } else { "1" }
+        let path = "M ${num(px_xf(sx))} ${num(px_yf(sy, page_h_um))} A ${num(rpx)} ${num(rpx)} 0 ${large} ${sweep_flag} ${num(px_xf(ex))} ${num(px_yf(ey, page_h_um))}"
+        out.push("<path ${attrs} d=\"${path}\" ${style}/>\n")
+    } else if e.kind == "text" && e.position_um.len() == 2 {
+        let x = px_x(e.position_um[0])
+        let y = px_y(e.position_um[1], page_h_um)
+        let fill = if e.state == "proposed" { PROPOSED_COLOR } else { layer.color }
+        let size = px_len(e.height_um.to_f64())
+        let transform = if e.rotation_mdeg != 0 {
+            " transform=\"rotate(${num(-(e.rotation_mdeg.to_f64() / 1000.0))} ${num(x)} ${num(y)})\""
+        } else {
+            ""
+        }
+        out.push("<text ${attrs} x=\"${num(x)}\" y=\"${num(y)}\" fill=\"${xml_escape(fill)}\" font-size=\"${num(size)}\" font-family=\"sans-serif\"${transform}>${xml_escape(e.text)}</text>\n")
+    }
+    out.push(proposed_marker(e, page_h_um))
+    out
+}
+
+fn title_block(plan: scarpa.loop.plan.Plan, page: scarpa.loop.plan.Paper) -> str {
+    let w_px = px_x(page.width_um)
+    let h_px = px_y(0, page.height_um)
+    let derived = scarpa.loop.plan.derived_count(plan)
+    let proposed = scarpa.loop.plan.proposed_count(plan)
+    let core = scarpa.loop.plan.register_core(plan)
+    let band_h = if h_px >= 336.0 { 84.0 } else { h_px * 0.25 }
+    let y0 = h_px - band_h
+    let width_mm = page.width_um.to_f64() / 1000.0
+    let height_mm = page.height_um.to_f64() / 1000.0
+    let out: str = ""
+    out.push("<g id=\"titleblock\" data-derived=\"${derived}\" data-proposed=\"${proposed}\">\n")
+    out.push("<rect x=\"0.000\" y=\"${num(y0)}\" width=\"${num(w_px)}\" height=\"${num(band_h)}\" fill=\"#FFFFFF\"/>\n")
+    out.push("<line x1=\"0.000\" y1=\"${num(y0)}\" x2=\"${num(w_px)}\" y2=\"${num(y0)}\" stroke=\"#1B222A\" stroke-width=\"1.000\"/>\n")
+    out.push("<text x=\"14.000\" y=\"${num(y0 + 20.0)}\" font-size=\"13.000\" font-weight=\"700\" fill=\"#1B222A\" font-family=\"sans-serif\">Plan: ${xml_escape(plan.name)} — paper ${num(width_mm)} x ${num(height_mm)} mm</text>\n")
+    out.push("<text id=\"register\" x=\"14.000\" y=\"${num(y0 + 37.0)}\" font-size=\"11.500\" fill=\"#1B222A\" font-family=\"sans-serif\">${xml_escape(core)}</text>\n")
+    out.push("<text x=\"14.000\" y=\"${num(y0 + 53.0)}\" font-size=\"10.500\" fill=\"#1B222A\" font-family=\"sans-serif\">not claimed: ${xml_escape(scarpa.loop.plan.NOT_CLAIMED)}</text>\n")
+    out.push("<text x=\"14.000\" y=\"${num(y0 + 69.0)}\" font-size=\"10.500\" fill=\"${PROPOSED_COLOR}\" font-family=\"sans-serif\">PROPOSED: dashed ${PROPOSED_COLOR} ghost — not issued</text>\n")
+    out.push("</g>\n")
+    out
+}
+
+fn render_valid(plan: scarpa.loop.plan.Plan, page: scarpa.loop.plan.Paper) -> str {
+    let w_px = px_x(page.width_um)
+    let h_px = px_y(0, page.height_um)
+    let width_mm = page.width_um.to_f64() / 1000.0
+    let height_mm = page.height_um.to_f64() / 1000.0
+    let out: str = ""
+    out.push("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
+    out.push("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${num(width_mm)}mm\" height=\"${num(height_mm)}mm\" viewBox=\"0 0 ${num(w_px)} ${num(h_px)}\" data-schema=\"${scarpa.loop.plan.PLAN_SCHEMA}\">\n")
+    out.push("<title>${xml_escape(plan.name)} — Scarpa paper loop plan</title>\n")
+    out.push("<rect x=\"0.000\" y=\"0.000\" width=\"${num(w_px)}\" height=\"${num(h_px)}\" fill=\"#FFFFFF\"/>\n")
+    out.push("<g id=\"layers\">\n")
+    for layer in plan.layers {
+        out.push("<g class=\"layer\" data-layer=\"${xml_escape(layer.name)}\" data-visible=\"${bool_text(layer.visible)}\" data-locked=\"${bool_text(layer.locked)}\">\n")
+        if layer.visible {
+            for e in plan.entities {
+                if e.layer == layer.name {
+                    out.push(render_entity(e, layer, page.height_um))
+                }
+            }
+        }
+        out.push("</g>\n")
+    }
+    out.push("</g>\n")
+    out.push(title_block(plan, page))
+    out.push("</svg>\n")
+    out
+}
+
+/// Render using the plan's own paper size.
+pub fn render(plan: scarpa.loop.plan.Plan) -> str fails { scarpa.loop.plan.PlanError } {
+    scarpa.loop.plan.validate_plan(plan)?
+    let page = plan.paper
+    render_valid(plan, page)
+}
+
+/// Render with an explicit page size (the CLI `--paper WxH` override).
+pub fn render_with_paper(plan: scarpa.loop.plan.Plan, page: scarpa.loop.plan.Paper) -> str fails { scarpa.loop.plan.PlanError } {
+    scarpa.loop.plan.validate_plan(plan)?
+    scarpa.loop.plan.validate_paper(page)?
+    render_valid(plan, page)
+}

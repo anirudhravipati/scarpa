@@ -1,8 +1,321 @@
-/// Scarpa paper loop CLI entry (v0 skeleton).
+/// Scarpa paper-loop CLI: a thin adapter over the pure plan and SVG modules.
+/// Authored plan inputs/outputs are binary `.scarpa` (SCMB v1, plan schema 8);
+/// JSON is only accepted as `scarpa.sensed/1` sensor interchange for
+/// `import-sensed` and written by `export-json` as a debug view.
+/// Exit codes: 0 ok; 1 typed failure (`scarpa-loop for <path>: <reason>` on
+/// stderr, no output file written); 2 usage.
+namespace scarpa.loop.cli
+
+pub const USAGE: str = "usage: scarpa-loop <import-sensed|accept|move|add-line|trim|report|render|export-json|commands> ..."
+
+@derive(std.Eq)
+enum CliError {
+    Usage { reason: str },
+    Failed { path: str, reason: str },
+}
+
+fn usage_error(reason: str) -> CliError {
+    CliError.Usage { reason: reason.clone() }
+}
+
+fn failed(path: str, reason: str) -> CliError {
+    CliError.Failed { path: path.clone(), reason: reason.clone() }
+}
+
+fn read_input(path: str) -> str needs { std.sys.Fs } fails { CliError } {
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => { fail failed(path, "cannot read file") },
+        std.Malformed { .. } => { fail failed(path, "file is not valid UTF-8 text") },
+    }
+    text
+}
+
+fn read_input_bytes(path: str) -> Vec<u8> needs { std.sys.Fs } fails { CliError } {
+    let bytes = std.sys.Fs.read(path) catch {
+        std.sys.IoError { .. } => { fail failed(path, "cannot read file") },
+    }
+    bytes
+}
+
+fn write_output_bytes(path: str, content: Vec<u8>) -> () needs { std.sys.Fs } fails { CliError } {
+    std.sys.Fs.write_atomic(path, content.view_of()) catch {
+        std.sys.IoError { .. } => { fail failed(path, "cannot write output file") },
+    }
+}
+
+fn write_output(path: str, content: str) -> () needs { std.sys.Fs } fails { CliError } {
+    let bytes = std.bytes.of_str(content)
+    write_output_bytes(path, bytes)?
+}
+
+fn sniff_scmb(bytes: [u8]) -> bool {
+    bytes.len() >= 4u64 && bytes[0] == 83u8 && bytes[1] == 67u8 && bytes[2] == 77u8 && bytes[3] == 66u8
+}
+
+fn load_plan_file(path: str) -> scarpa.loop.plan.Plan needs { std.sys.Fs } fails { CliError } {
+    let bytes = read_input_bytes(path)?
+    if !sniff_scmb(bytes.view_of()) {
+        fail failed(path, "not a plan file (binary .scarpa required)")
+    }
+    let plan = scarpa.loop.plan.decode_scmb(bytes.view_of()) catch {
+        e => { fail failed(path, scarpa.loop.plan.error_reason(e)) },
+    }
+    plan
+}
+
+fn write_plan_file(path: str, plan: scarpa.loop.plan.Plan) -> () needs { std.sys.Fs } fails { CliError } {
+    let bytes = scarpa.loop.plan.encode_scmb(plan) catch {
+        e => { fail failed(path, scarpa.loop.plan.error_reason(e)) },
+    }
+    let reread = scarpa.loop.plan.decode_scmb(bytes.view_of()) catch {
+        e => { fail failed(path, scarpa.loop.plan.error_reason(e)) },
+    }
+    if reread != plan {
+        fail failed(path, "SCMB self-check failed: encoded bytes re-read to a different plan")
+    }
+    write_output_bytes(path, bytes)?
+}
+
+fn parse_i64_arg(text: str, what: str) -> i64 fails { CliError } {
+    let value = std.num.parse_i64(text) catch {
+        std.Malformed { .. } => { fail usage_error("${what} expects an integer micrometre value, got '${text}'") },
+        std.Overflow { .. } => { fail usage_error("${what} is out of range: '${text}'") },
+    }
+    value
+}
+
+fn parse_paper_arg(text: str) -> scarpa.loop.plan.Paper fails { CliError } {
+    let parts = text.split("x")
+    if parts.len() != 2 {
+        fail usage_error("--paper expects WxH in millimetres, got '${text}'")
+    }
+    let width = std.num.parse_f64(parts[0]) catch {
+        std.Malformed { .. } => { fail usage_error("--paper width is not a number: '${parts[0]}'") },
+    }
+    let height = std.num.parse_f64(parts[1]) catch {
+        std.Malformed { .. } => { fail usage_error("--paper height is not a number: '${parts[1]}'") },
+    }
+    if !std.f64.is_finite(width) || !std.f64.is_finite(height) || width <= 0.0 || height <= 0.0 {
+        fail usage_error("--paper width and height must be positive millimetres")
+    }
+    if width > 1_000_000_000_000.0 || height > 1_000_000_000_000.0 {
+        fail usage_error("--paper dimensions exceed the coordinate domain")
+    }
+    let paper = scarpa.loop.plan.Paper {
+        width_um: std.f64.round(width * 1000.0).to_i64(),
+        height_um: std.f64.round(height * 1000.0).to_i64(),
+    }
+    scarpa.loop.plan.validate_paper(paper) catch {
+        e => { fail usage_error("--paper: ${scarpa.loop.plan.error_reason(e)}") },
+    }
+    paper
+}
+
+fn cmd_import_sensed(args: Vec<str>) -> () needs { std.sys.Fs } fails { CliError } {
+    if args.len() != 3 {
+        fail usage_error("import-sensed needs SENSED.json OUT.scarpa")
+    }
+    let in_path = args[1]
+    let out_path = args[2]
+    let text = read_input(in_path)?
+    let sensed = scarpa.loop.plan.sensed_from_json(text) catch {
+        std.json.Bad { .. } => { fail failed(in_path, "invalid sensed JSON or invalid field type") },
+        e => { fail failed(in_path, scarpa.loop.plan.error_reason(e)) },
+    }
+    let plan = scarpa.loop.plan.import_sensed(sensed) catch {
+        e => { fail failed(in_path, scarpa.loop.plan.error_reason(e)) },
+    }
+    write_plan_file(out_path, plan)?
+}
+
+fn cmd_accept(args: Vec<str>) -> () needs { std.sys.Fs } fails { CliError } {
+    if args.len() < 3 {
+        fail usage_error("accept needs PLAN.scarpa [--all | ID...] OUT.scarpa")
+    }
+    let plan_path = args[1]
+    let out_path = args[args.len() - 1]
+    let ids: Vec<str> = []
+    let selector_count = args.len() - 3
+    if selector_count == 1 && args[2] == "--all" {
+        // --all: empty id list means accept every proposed entity
+    } else {
+        for i in 2..args.len() - 1 {
+            let selector = args[i]
+            if selector == "--all" {
+                fail usage_error("accept takes --all alone or one or more entity ids")
+            }
+            if selector.starts_with("-") {
+                fail usage_error("unknown accept option '${selector}'")
+            }
+            if selector.is_empty() {
+                fail usage_error("accept entity ids must be nonempty")
+            }
+            ids.push(selector.clone())
+        }
+    }
+    let plan = load_plan_file(plan_path)?
+    let updated = scarpa.loop.plan.accept(plan, ids) catch {
+        e => { fail failed(plan_path, scarpa.loop.plan.error_reason(e)) },
+    }
+    write_plan_file(out_path, updated)?
+}
+
+fn cmd_move(args: Vec<str>) -> () needs { std.sys.Fs } fails { CliError } {
+    if args.len() != 6 {
+        fail usage_error("move needs PLAN.scarpa ID DX_UM DY_UM OUT.scarpa")
+    }
+    let plan_path = args[1]
+    let id = args[2]
+    let dx = parse_i64_arg(args[3], "DX_UM")?
+    let dy = parse_i64_arg(args[4], "DY_UM")?
+    let out_path = args[5]
+    let plan = load_plan_file(plan_path)?
+    let updated = scarpa.loop.plan.move_entity(plan, id, dx, dy) catch {
+        e => { fail failed(plan_path, scarpa.loop.plan.error_reason(e)) },
+    }
+    write_plan_file(out_path, updated)?
+}
+
+fn cmd_add_line(args: Vec<str>) -> () needs { std.sys.Fs } fails { CliError } {
+    if args.len() != 8 {
+        fail usage_error("add-line needs PLAN.scarpa LAYER X1_UM Y1_UM X2_UM Y2_UM OUT.scarpa")
+    }
+    let plan_path = args[1]
+    let layer = args[2]
+    let x1 = parse_i64_arg(args[3], "X1_UM")?
+    let y1 = parse_i64_arg(args[4], "Y1_UM")?
+    let x2 = parse_i64_arg(args[5], "X2_UM")?
+    let y2 = parse_i64_arg(args[6], "Y2_UM")?
+    let out_path = args[7]
+    let plan = load_plan_file(plan_path)?
+    let updated = scarpa.loop.plan.add_line(plan, layer, x1, y1, x2, y2) catch {
+        e => { fail failed(plan_path, scarpa.loop.plan.error_reason(e)) },
+    }
+    write_plan_file(out_path, updated)?
+}
+
+fn cmd_trim(args: Vec<str>) -> () needs { std.sys.Fs } fails { CliError } {
+    if args.len() != 7 {
+        fail usage_error("trim needs PLAN.scarpa TARGET_ID CUTTER_ID PICK_X_UM PICK_Y_UM OUT.scarpa")
+    }
+    let plan_path = args[1]
+    let target_id = args[2]
+    let cutter_id = args[3]
+    let pick_x = parse_i64_arg(args[4], "PICK_X_UM")?
+    let pick_y = parse_i64_arg(args[5], "PICK_Y_UM")?
+    let out_path = args[6]
+    let plan = load_plan_file(plan_path)?
+    let updated = scarpa.loop.plan.trim_entity(plan, target_id, cutter_id, pick_x, pick_y) catch {
+        e => { fail failed(plan_path, scarpa.loop.plan.error_reason(e)) },
+    }
+    write_plan_file(out_path, updated)?
+}
+
+fn cmd_report(args: Vec<str>) -> () needs { std.sys.Fs, std.sys.Stdio } fails { CliError } {
+    if args.len() != 2 {
+        fail usage_error("report needs PLAN.scarpa")
+    }
+    let plan_path = args[1]
+    let plan = load_plan_file(plan_path)?
+    let text = scarpa.loop.plan.report(plan) catch {
+        e => { fail failed(plan_path, scarpa.loop.plan.error_reason(e)) },
+    }
+    std.sys.Stdio.write_out(text) catch {
+        std.sys.IoError { .. } => { fail failed(plan_path, "cannot write report to stdout") },
+    }
+}
+
+fn cmd_render(args: Vec<str>) -> () needs { std.sys.Fs } fails { CliError } {
+    if !(args.len() == 3 || (args.len() == 5 && args[3] == "--paper")) {
+        fail usage_error("render needs PLAN.scarpa OUT.svg [--paper WxH]")
+    }
+    let plan_path = args[1]
+    let out_path = args[2]
+    let plan = load_plan_file(plan_path)?
+    let svg_text = if args.len() == 5 {
+        let paper = parse_paper_arg(args[4])?
+        scarpa.loop.svg.render_with_paper(plan, paper) catch {
+            e => { fail failed(plan_path, scarpa.loop.plan.error_reason(e)) },
+        }
+    } else {
+        scarpa.loop.svg.render(plan) catch {
+            e => { fail failed(plan_path, scarpa.loop.plan.error_reason(e)) },
+        }
+    }
+    write_output(out_path, svg_text)?
+}
+
+fn cmd_export_json(args: Vec<str>) -> () needs { std.sys.Fs } fails { CliError } {
+    if args.len() != 3 {
+        fail usage_error("export-json needs PLAN.scarpa OUT.json")
+    }
+    let plan_path = args[1]
+    let out_path = args[2]
+    let plan = load_plan_file(plan_path)?
+    let text = scarpa.loop.plan.debug_json(plan) catch {
+        e => { fail failed(plan_path, scarpa.loop.plan.error_reason(e)) },
+    }
+    write_output(out_path, text)?
+}
+
+fn cmd_commands(args: Vec<str>) -> () needs { std.sys.Stdio } fails { CliError } {
+    if args.len() > 2 || (args.len() == 2 && args[1] != "--json") {
+        fail usage_error("commands takes no arguments or --json")
+    }
+    let text = scarpa.loop.plan.command_catalog_json()
+    std.sys.Stdio.write_out(text) catch {
+        std.sys.IoError { .. } => { fail failed("commands", "cannot write command catalog to stdout") },
+    }
+}
+
+fn run(args: Vec<str>) -> () needs { std.sys.Fs, std.sys.Stdio } fails { CliError } {
+    if args.len() < 1 {
+        fail usage_error("missing command")
+    }
+    let verb = args[0]
+    if verb == "import-sensed" {
+        cmd_import_sensed(args)?
+    } else if verb == "accept" {
+        cmd_accept(args)?
+    } else if verb == "move" {
+        cmd_move(args)?
+    } else if verb == "add-line" {
+        cmd_add_line(args)?
+    } else if verb == "trim" {
+        cmd_trim(args)?
+    } else if verb == "report" {
+        cmd_report(args)?
+    } else if verb == "render" {
+        cmd_render(args)?
+    } else if verb == "export-json" {
+        cmd_export_json(args)?
+    } else if verb == "commands" {
+        cmd_commands(args)?
+    } else {
+        fail usage_error("unknown command '${verb}'")
+    }
+}
+
+/// Thin CLI dispatcher over the pure plan/SVG operations. Tests drive this
+/// with MemFs/Stdio.Capture; `main` passes `std.os.args()`.
+pub fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    try { run(args)?; 0 } catch {
+        CliError.Usage { reason } => {
+            std.sys.Stdio.eprintln(scarpa.loop.cli.USAGE)
+            std.sys.Stdio.eprintln("scarpa-loop: ${reason}")
+            2
+        },
+        CliError.Failed { path, reason } => {
+            std.sys.Stdio.eprintln("scarpa-loop for ${path}: ${reason}")
+            1
+        },
+    }
+}
+
 namespace scarpa.loop.main
 
-pub fn main() fails { std.sys.IoError, std.Malformed } {
+pub fn main() -> u8 {
     provide { std.sys.Host } {
-        std.sys.Stdio.write_out("scarpa-loop 0.1.0\n")?
+        scarpa.loop.cli.dispatch(std.os.args())
     }
 }

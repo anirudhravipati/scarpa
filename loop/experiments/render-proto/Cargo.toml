@@ -1,0 +1,24 @@
+[package]
+name = "scarpa-render-proto"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Rasteriser experiments for the Scarpa paper-loop plan renderer (A3 plan -> PNG)"
+
+[lib]
+name = "scarpa_render_proto"
+path = "src/lib.rs"
+
+[[bin]]
+name = "scarpa-render-proto"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+png = "0.18"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

@@ -42,7 +42,15 @@ Notes:
   (creating the layer, default style, if absent).
 - The sensor never emits semantic labels (no `wall`/`door`); it emits geometry only.
 
-## `scarpa.plan/1` — Blood persistence (JSON, deterministic, sorted keys/order)
+## `scarpa.plan/1` — deterministic JSON debug export (NOT the authored file)
+
+**The authored plan file is binary `.scarpa`** — SCMB v1 envelope, plan `schema_version = 8`,
+7 sections (string table, schema_version, name, paper, layers, entities, next_id), CRC-32C,
+canonical minimal varints/zigzag/f64 rules, strict refusals. The normative byte layout is
+`docs/paper-loop/plan-file-format.md`. Every authored CLI verb reads and writes `.scarpa`
+binary only; JSON is written only by `export-json` as a debug view and is not accepted as plan
+input. The JSON shape below is that debug export (same keys as before), deterministic and
+re-readable to the same plan.
 
 ```json
 {
@@ -95,14 +103,21 @@ Run the binary from `loop/` (`blood build -o ../build/scarpa-loop.exe` from `loo
 `scarpa-loop for <path>: <reason>` on stderr and no output file, 2 usage):
 
 ```
-scarpa-loop import-sensed SENSED.json OUT.plan.json
-scarpa-loop accept PLAN.json [--all | ID...] OUT.plan.json
-scarpa-loop move PLAN.json ID DX_UM DY_UM OUT.plan.json
-scarpa-loop add-line PLAN.json LAYER X1_UM Y1_UM X2_UM Y2_UM OUT.plan.json
-scarpa-loop trim PLAN.json TARGET_ID CUTTER_ID PICK_X_UM PICK_Y_UM OUT.plan.json   (v0.1, optional)
-scarpa-loop report PLAN.json
-scarpa-loop render PLAN.json OUT.svg [--paper WxH]   (page defaults to the plan's paper)
+scarpa-loop import-sensed SENSED.json OUT.scarpa
+scarpa-loop accept PLAN.scarpa [--all | ID...] OUT.scarpa
+scarpa-loop move PLAN.scarpa ID DX_UM DY_UM OUT.scarpa
+scarpa-loop add-line PLAN.scarpa LAYER X1_UM Y1_UM X2_UM Y2_UM OUT.scarpa
+scarpa-loop trim PLAN.scarpa TARGET_ID CUTTER_ID PICK_X_UM PICK_Y_UM OUT.scarpa   (v0.1, optional)
+scarpa-loop report PLAN.scarpa
+scarpa-loop render PLAN.scarpa OUT.svg [--paper WxH]   (page defaults to the plan's paper)
+scarpa-loop export-json PLAN.scarpa OUT.json          (debug export only; not plan input)
+scarpa-loop commands [--json]                         (command catalog)
 ```
+
+Plan inputs are read by leading bytes: `SCMB` → binary plan decoder (schema 8; schema 7 Building
+is a typed `not a plan file`, schema > 8 `Unsupported`); anything else, including `{`, is a typed
+`not a plan file (binary .scarpa required)` refusal. `scarpa.sensed/1` JSON stays the sensor →
+Blood interchange format.
 
 `accept` with no IDs means `--all`. Moving/adding/trimming never changes another entity's
 `state`; accepting changes `proposed` → `confirmed` (idempotent on already-confirmed ids).

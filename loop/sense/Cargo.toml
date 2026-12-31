@@ -1,0 +1,23 @@
+[package]
+name = "scarpa-sense"
+version = "0.1.0"
+edition = "2021"
+description = "Deterministic paper-loop sensor: ASCII DXF, synthetic sheet generator, raster image sensor"
+publish = false
+
+[lib]
+name = "scarpa_sense"
+path = "src/lib.rs"
+
+[[bin]]
+name = "scarpa-sense"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+png = "=0.18.1"
+sha2 = "=0.10.9"
+
+[profile.release]
+opt-level = 3

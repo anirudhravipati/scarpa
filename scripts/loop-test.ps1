@@ -41,3 +41,4 @@ if (Test-Path $eval) {
 
 if ($fail -gt 0) { Write-Output "LOOP TEST GATE FAILED ($fail failures)"; exit 1 }
 Write-Output 'LOOP TEST GATE OK'
+exit 0

@@ -1,0 +1,393 @@
+//! Integration tests for the ASCII DXF reader (`scarpa-sense dxf` core).
+
+use scarpa_sense::dxf::{parse_dxf, DxfOptions, DxfUnits};
+use scarpa_sense::schema::{Calibration, EntityKind, SourceKind};
+use scarpa_sense::SenseError;
+use serde_json::{json, Value};
+
+fn dxf_bytes(entities: &str) -> Vec<u8> {
+    format!("0\nSECTION\n2\nENTITIES\n{entities}0\nENDSEC\n0\nEOF\n").into_bytes()
+}
+
+fn parse(entities: &str) -> scarpa_sense::schema::SensedDrawing {
+    parse_dxf(&dxf_bytes(entities), "plan.dxf", &DxfOptions::default()).unwrap()
+}
+
+const ALL_ENTITIES: &str = "\
+0
+LINE
+8
+WALLS
+10
+0
+20
+0
+11
+100
+21
+50
+0
+LWPOLYLINE
+8
+0
+90
+4
+70
+1
+10
+0
+20
+0
+10
+10
+20
+0
+10
+10
+20
+10
+10
+0
+20
+10
+0
+ARC
+8
+DOORS
+10
+50
+20
+50
+40
+20
+50
+350
+51
+20
+0
+CIRCLE
+8
+FURNITURE
+10
+50
+20
+50
+40
+20
+0
+TEXT
+8
+NOTES
+10
+10
+20
+12
+40
+3.5
+50
+15
+1
+KITCHEN
+0
+MTEXT
+8
+NOTES
+10
+1
+20
+2
+40
+5
+50
+0
+3
+Hello 
+3
+World
+1
+!
+";
+
+#[test]
+fn parses_all_supported_entities_with_layers() {
+    let d = parse(ALL_ENTITIES);
+    assert_eq!(d.schema, "scarpa.sensed/1");
+    assert_eq!(d.source.kind, SourceKind::Dxf);
+    assert_eq!(d.source.name, "plan.dxf");
+    assert_eq!(d.source.sha256.len(), 64);
+    assert_eq!(d.paper.width_um, 420_000);
+    assert_eq!(d.paper.height_um, 297_000);
+    assert_eq!(d.paper.calibration, Calibration::Known);
+    assert!(d.paper.note.contains("drawing units declared mm"), "{}", d.paper.note);
+    assert!(d.paper.note.contains("assumed"), "{}", d.paper.note);
+    assert_eq!(d.entities.len(), 6);
+
+    let ids: Vec<&str> = d.entities.iter().map(|e| e.sensed_id.as_str()).collect();
+    assert_eq!(ids, ["s1", "s2", "s3", "s4", "s5", "s6"]);
+
+    let line = &d.entities[0];
+    assert_eq!(line.kind, EntityKind::Line);
+    assert_eq!(line.layer, "WALLS");
+    assert_eq!(line.a_um, Some([0, 0]));
+    assert_eq!(line.b_um, Some([100_000, 50_000]));
+    assert_eq!(line.residual_um, 0.0);
+    assert_eq!(line.confidence, 1.0);
+    assert_eq!(line.center_um, None);
+
+    let pl = &d.entities[1];
+    assert_eq!(pl.kind, EntityKind::Polyline);
+    assert_eq!(pl.layer, "0");
+    assert_eq!(pl.closed, Some(true));
+    assert_eq!(pl.points_um.as_ref().unwrap().len(), 4);
+    assert_eq!(pl.points_um.as_ref().unwrap()[2], [10_000, 10_000]);
+
+    let arc = &d.entities[2];
+    assert_eq!(arc.kind, EntityKind::Arc);
+    assert_eq!(arc.layer, "DOORS");
+    assert_eq!(arc.center_um, Some([50_000, 50_000]));
+    assert_eq!(arc.radius_um, Some(20_000));
+    // 350° → 20° wraps through 360°: sweep = 30°.
+    assert_eq!(arc.start_mdeg, Some(350_000));
+    assert_eq!(arc.sweep_mdeg, Some(30_000));
+
+    let circle = &d.entities[3];
+    assert_eq!(circle.kind, EntityKind::Circle);
+    assert_eq!(circle.layer, "FURNITURE");
+    assert_eq!(circle.center_um, Some([50_000, 50_000]));
+    assert_eq!(circle.radius_um, Some(20_000));
+
+    let text = &d.entities[4];
+    assert_eq!(text.kind, EntityKind::Text);
+    assert_eq!(text.layer, "NOTES");
+    assert_eq!(text.position_um, Some([10_000, 12_000]));
+    assert_eq!(text.height_um, Some(3_500));
+    assert_eq!(text.rotation_mdeg, Some(15_000));
+    assert_eq!(text.text.as_deref(), Some("KITCHEN"));
+
+    let mtext = &d.entities[5];
+    assert_eq!(mtext.kind, EntityKind::Text);
+    assert_eq!(mtext.text.as_deref(), Some("Hello World!"));
+    assert_eq!(mtext.height_um, Some(5_000));
+    assert_eq!(mtext.rotation_mdeg, Some(0));
+
+    // Wire JSON: common keys present on every entity, kind-specific keys only where relevant.
+    let v: Value = serde_json::from_str(&d.to_json().unwrap()).unwrap();
+    assert_eq!(v["schema"], json!("scarpa.sensed/1"));
+    for ent in v["entities"].as_array().unwrap() {
+        for key in ["sensed_id", "kind", "layer", "residual_um", "confidence"] {
+            assert!(ent.get(key).is_some(), "missing common key {key} in {ent}");
+        }
+    }
+    let line = &v["entities"][0];
+    assert!(line.get("a_um").is_some() && line.get("b_um").is_some());
+    assert!(line.get("points_um").is_none() && line.get("center_um").is_none());
+    assert!(v["entities"][2].get("start_mdeg").is_some());
+    assert!(v["entities"][2].get("points_um").is_none());
+    assert!(v["entities"][3].get("sweep_mdeg").is_none());
+    assert!(v["entities"][4].get("text").is_some());
+    assert!(v["entities"][4].get("radius_um").is_none());
+}
+
+#[test]
+fn arc_sweeps_are_positive_ccw() {
+    let cases = [
+        ("0", "90", 0, 90_000),
+        ("350", "20", 350_000, 30_000),
+        ("-90", "0", 270_000, 90_000),
+        ("45", "45", 45_000, 360_000),
+        ("270", "90", 270_000, 180_000),
+    ];
+    for (start, end, want_start, want_sweep) in cases {
+        let d = parse(&format!(
+            "0\nARC\n10\n0\n20\n0\n40\n10\n50\n{start}\n51\n{end}\n"
+        ));
+        let arc = &d.entities[0];
+        assert_eq!(arc.start_mdeg, Some(want_start), "start {start} end {end}");
+        assert_eq!(arc.sweep_mdeg, Some(want_sweep), "start {start} end {end}");
+        assert!(arc.sweep_mdeg.unwrap() > 0);
+    }
+}
+
+#[test]
+fn units_and_paper_override() {
+    let body = "0\nLINE\n10\n1\n20\n2\n11\n3\n21\n4\n";
+    let cm = parse_dxf(
+        &dxf_bytes(body),
+        "cm.dxf",
+        &DxfOptions { units: DxfUnits::Cm, paper_um: Some((297_000, 210_000)) },
+    )
+    .unwrap();
+    assert_eq!(cm.entities[0].a_um, Some([10_000, 20_000]));
+    assert_eq!(cm.entities[0].b_um, Some([30_000, 40_000]));
+    assert_eq!(cm.paper.width_um, 297_000);
+    assert_eq!(cm.paper.height_um, 210_000);
+    assert!(cm.paper.note.contains("drawing units declared cm"));
+    assert!(cm.paper.note.contains("297x210 mm declared by caller"), "{}", cm.paper.note);
+
+    let m = parse_dxf(
+        &dxf_bytes(body),
+        "m.dxf",
+        &DxfOptions { units: DxfUnits::M, paper_um: None },
+    )
+    .unwrap();
+    assert_eq!(m.entities[0].a_um, Some([1_000_000, 2_000_000]));
+    assert_eq!(m.entities[0].b_um, Some([3_000_000, 4_000_000]));
+    assert!(m.paper.note.contains("drawing units declared m"));
+}
+
+#[test]
+fn handles_crlf_bom_and_odd_spacing() {
+    let text = "\u{feff}  0 \r\nSECTION\r\n 2\r\nENTITIES\r\n0\r\nLINE\r\n  8 \r\n  WALLS \r\n 10 \r\n 0 \r\n20\r\n0\r\n11\r\n1e2\r\n21\r\n-2.5e1\r\n0\r\nENDSEC\r\n0\r\nEOF\r\n\r\n";
+    let d = parse_dxf(text.as_bytes(), "crlf.dxf", &DxfOptions::default()).unwrap();
+    assert_eq!(d.entities.len(), 1);
+    assert_eq!(d.entities[0].layer, "WALLS");
+    assert_eq!(d.entities[0].a_um, Some([0, 0]));
+    assert_eq!(d.entities[0].b_um, Some([100_000, -25_000]));
+}
+
+#[test]
+fn sections_outside_entities_are_skipped_and_unknown_entities_ignored() {
+    let text = "\
+0
+SECTION
+2
+HEADER
+9
+$ACADVER
+1
+AC1015
+0
+ENDSEC
+0
+SECTION
+2
+ENTITIES
+0
+INSERT
+8
+BLOCK
+2
+DOOR
+10
+5
+20
+5
+0
+LINE
+8
+0
+10
+0
+20
+0
+11
+10
+21
+0
+0
+POINT
+10
+1
+20
+2
+0
+ENDSEC
+0
+EOF
+";
+    let d = parse_dxf(text.as_bytes(), "mixed.dxf", &DxfOptions::default()).unwrap();
+    assert_eq!(d.entities.len(), 1);
+    assert_eq!(d.entities[0].kind, EntityKind::Line);
+}
+
+#[test]
+fn lwpolyline_open_flag_and_repeated_closing_vertex() {
+    let open = parse("0\nLWPOLYLINE\n70\n0\n10\n0\n20\n0\n10\n10\n20\n10\n");
+    assert_eq!(open.entities[0].closed, Some(false));
+    assert_eq!(open.entities[0].points_um.as_ref().unwrap().len(), 2);
+
+    let closed = parse(
+        "0\nLWPOLYLINE\n90\n4\n70\n129\n10\n0\n20\n0\n10\n10\n20\n0\n10\n10\n20\n10\n10\n0\n20\n0\n",
+    );
+    assert_eq!(closed.entities[0].closed, Some(true));
+    // repeated first vertex is dropped
+    assert_eq!(closed.entities[0].points_um.as_ref().unwrap().len(), 3);
+}
+
+#[test]
+fn empty_entities_section_is_valid() {
+    let d = parse("");
+    assert!(d.entities.is_empty());
+    assert_eq!(d.paper.calibration, Calibration::Known);
+}
+
+#[test]
+fn binary_dxf_is_a_typed_error() {
+    let mut bytes = b"AutoCAD Binary DXF\r\n\x1a\0".to_vec();
+    bytes.extend_from_slice(&[0u8; 32]);
+    let err = parse_dxf(&bytes, "bin.dxf", &DxfOptions::default()).unwrap_err();
+    assert!(matches!(err, SenseError::Dxf(_)), "{err:?}");
+    assert!(err.to_string().contains("binary DXF"), "{err}");
+    assert_eq!(err.exit_code(), 1);
+}
+
+#[test]
+fn malformed_inputs_are_typed_errors() {
+    let cases: Vec<(&str, Vec<u8>)> = vec![
+        ("missing ENTITIES", b"0\nSECTION\n2\nHEADER\n0\nENDSEC\n0\nEOF\n".to_vec()),
+        ("truncated pair", b"0\nSECTION\n2\nENTITIES\n0\nLINE\n10\n".to_vec()),
+        ("bad group code", b"0\nSECTION\n2\nENTITIES\nX\nLINE\n0\nENDSEC\n".to_vec()),
+        (
+            "non-numeric coordinate",
+            dxf_bytes("0\nLINE\n10\nabc\n20\n0\n11\n1\n21\n1\n"),
+        ),
+        ("missing coordinate", dxf_bytes("0\nLINE\n10\n0\n20\n0\n11\n1\n")),
+        ("zero-length line", dxf_bytes("0\nLINE\n10\n5\n20\n5\n11\n5\n21\n5\n")),
+        (
+            "negative radius circle",
+            dxf_bytes("0\nCIRCLE\n10\n0\n20\n0\n40\n-3\n"),
+        ),
+        (
+            "zero radius arc",
+            dxf_bytes("0\nARC\n10\n0\n20\n0\n40\n0\n50\n0\n51\n90\n"),
+        ),
+        (
+            "declared vertex count mismatch",
+            dxf_bytes("0\nLWPOLYLINE\n90\n3\n10\n0\n20\n0\n10\n1\n20\n1\n"),
+        ),
+        (
+            "nonzero bulge",
+            dxf_bytes("0\nLWPOLYLINE\n90\n2\n10\n0\n20\n0\n42\n0.5\n10\n1\n20\n1\n"),
+        ),
+        (
+            "polyline too short",
+            dxf_bytes("0\nLWPOLYLINE\n90\n1\n10\n0\n20\n0\n"),
+        ),
+        (
+            "text missing content",
+            dxf_bytes("0\nTEXT\n10\n0\n20\n0\n40\n2.5\n"),
+        ),
+        (
+            "missing ENDSEC",
+            b"0\nSECTION\n2\nENTITIES\n0\nLINE\n10\n0\n20\n0\n11\n1\n21\n1\n0\nEOF\n".to_vec(),
+        ),
+        ("not utf-8", vec![0x80, 0xff, 0x00, 0x01]),
+    ];
+    for (name, bytes) in cases {
+        let err = parse_dxf(&bytes, "bad.dxf", &DxfOptions::default())
+            .err()
+            .unwrap_or_else(|| panic!("case {name}: expected an error"));
+        assert!(matches!(err, SenseError::Dxf(_)), "case {name}: {err:?}");
+        assert_eq!(err.exit_code(), 1, "case {name}");
+    }
+}
+
+#[test]
+fn sha256_is_over_raw_file_bytes() {
+    let bytes = dxf_bytes("0\nCIRCLE\n10\n0\n20\n0\n40\n1\n");
+    let d = parse_dxf(&bytes, "c.dxf", &DxfOptions::default()).unwrap();
+    assert_eq!(d.source.sha256, scarpa_sense::sha256_hex(&bytes));
+    // deterministic
+    let d2 = parse_dxf(&bytes, "c.dxf", &DxfOptions::default()).unwrap();
+    assert_eq!(d.to_json().unwrap(), d2.to_json().unwrap());
+}

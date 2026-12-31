@@ -56,7 +56,10 @@ A complete vertical slice with fast Blood + Rust loops:
    - `exact2d.blood`: exact i128 orientation predicates, segment/line-arc-circle intersection,
      arrangement (nodes/edges/incidence), measurement, snap candidates, move/diff;
    - `plan.blood`: PlanDocument (layers, entities with `state: confirmed|proposed` and
-     provenance/register), named-edit command/undo journal, JSON persistence (`scarpa.plan/1`);
+     provenance/register), pure plan commands, binary `.scarpa` wrappers and JSON debug export
+     (`scarpa.plan/1`);
+   - `scmb_plan.blood`: SCMB v1 plan schema 8 binary codec for the authored `.scarpa` plan file
+     (CRC-32C, string table, strict canonical decode, typed refusals; `plan-file-format.md`);
    - `import-sensed`: sensed primitives become `PROPOSED` entities;
    - `accept`: confirm proposed entities; `move`/`add-line` commands with exact consequence;
    - `report`: counts, register line, lengths/areas, intersection graph summary;
@@ -84,7 +87,7 @@ A complete vertical slice with fast Blood + Rust loops:
   each entity has `residual_um`. No silent `1:100` assumption.
 - Register line vocabulary: `FACTS k / DERIVED n / ESTIMATES e / PROPOSED p / not claimed`.
 - No LLM/VLM in the measurement path. No cloud calls in v0.
-- Same input → byte-identical output (SVG, JSON, sensed drawing).
+- Same input → byte-identical output (SVG, `.scarpa` binary plan, JSON debug export, sensed drawing).
 
 North-star: consulted — register vocabulary, `PROPOSED`/`not claimed` honesty, capability
 boundaries (sensor limits, uncalibrated paper), and what an output claims.

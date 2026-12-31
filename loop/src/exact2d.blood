@@ -1,0 +1,467 @@
+/// Exact 2D predicates and measurements for the paper-loop plan kernel.
+///
+/// Coordinates are signed integer micrometres (`i64`) in paper coordinates:
+/// origin bottom-left of the sheet, +X right, +Y up, 1 m = 1 000 000 um.
+/// The declared coordinate domain is +/-1e15 um (1e9 m).
+///
+/// Exactness boundary:
+/// - `orient` and the classification of `segments_intersect` use exact
+///   128-bit cross-product signs computed from 64x64->128-bit limb
+///   arithmetic; they never trust an f64 cross product. This matters near
+///   +/-1e15 um where the cross product reaches ~4e30 and a near-collinear
+///   triple can have an exact cross product of +/-1.
+/// - Materialised intersection coordinates, parameters and all measurements
+///   are f64 micrometres (or um^2). Callers that store a materialised point
+///   in the integer plan round each coordinate to the nearest micrometre.
+namespace scarpa.loop.exact2d
+
+/// Largest coordinate magnitude in the declared micrometer domain.
+pub const COORDINATE_LIMIT_UM: i64 = 1_000_000_000_000_000
+
+/// An exact integer-micrometre point.
+@derive(std.Eq, Copy, std.Show)
+pub struct Pt {
+    pub x: i64,
+    pub y: i64,
+}
+
+/// A materialised f64-micrometre point.
+@derive(std.Eq, Copy, std.Show)
+pub struct PtF {
+    pub x: f64,
+    pub y: f64,
+}
+
+/// Result of a closed-segment intersection.
+///
+/// `Point` is a single touching/crossing point with f64 micrometre
+/// coordinates and segment parameters `t` (on a-b) and `u` (on c-d), each
+/// clamped to [0,1]. `Overlap` is a nonzero-length collinear overlap whose
+/// endpoints are exact integer points (ordered along the shared line).
+@derive(std.Eq, Copy, std.Show)
+pub enum SegHit {
+    Point { x: f64, y: f64, t: f64, u: f64 },
+    Overlap { a: Pt, b: Pt },
+}
+
+// ------------------------------------------------------- exact 128-bit ----
+
+fn sign_i64(v: i64) -> i64 {
+    if v > 0 { 1 } else if v < 0 { -1 } else { 0 }
+}
+
+fn abs_mag(v: i64) -> u64 {
+    if v < 0 { (-v).to_u64() } else { v.to_u64() }
+}
+
+/// Unsigned 64x64 -> 128-bit product limbs `(hi, lo)`.
+/// `value = hi * 2^64 + lo`; the limb split is exact for every u64 pair.
+@overflow(wrap)
+fn mul_u64_128(a: u64, b: u64) -> (u64, u64) {
+    let mask: u64 = 0xFFFF_FFFF
+    let a0 = a & mask
+    let a1 = a >> 32
+    let b0 = b & mask
+    let b1 = b >> 32
+    let p00 = a0 * b0
+    let p01 = a0 * b1
+    let p10 = a1 * b0
+    let p11 = a1 * b1
+    let middle = (p00 >> 32) + (p01 & mask) + (p10 & mask)
+    let lo = (p00 & mask) | ((middle & mask) << 32)
+    let hi = p11 + (p01 >> 32) + (p10 >> 32) + (middle >> 32)
+    (hi, lo)
+}
+
+@overflow(wrap)
+fn add_u128(ah: u64, al: u64, bh: u64, bl: u64) -> (u64, u64) {
+    let lo = al + bl
+    let carry = if lo < al { 1u64 } else { 0u64 }
+    (ah + bh + carry, lo)
+}
+
+/// `a - b` assuming `a >= b` as unsigned 128-bit magnitudes.
+@overflow(wrap)
+fn sub_u128(ah: u64, al: u64, bh: u64, bl: u64) -> (u64, u64) {
+    let lo = al - bl
+    let borrow = if al < bl { 1u64 } else { 0u64 }
+    (ah - bh - borrow, lo)
+}
+
+fn cmp_u128(ah: u64, al: u64, bh: u64, bl: u64) -> i64 {
+    if ah < bh { -1 } else if ah > bh { 1 } else if al < bl { -1 } else if al > bl { 1 } else { 0 }
+}
+
+/// Sign and unsigned 128-bit magnitude of `ax * by - ay * bx`.
+/// All four operands are signed 64-bit values in the declared domain, so each
+/// product magnitude fits in 128 bits and their sum/difference is well below
+/// 2^128.
+@derive(std.Eq, Copy)
+struct ExactCross {
+    sign: i64,
+    hi: u64,
+    lo: u64,
+}
+
+fn exact_cross(ax: i64, ay: i64, bx: i64, by: i64) -> ExactCross {
+    let s_a = sign_i64(ax) * sign_i64(by)
+    let s_b = sign_i64(ay) * sign_i64(bx)
+    let (a_hi, a_lo) = mul_u64_128(abs_mag(ax), abs_mag(by))
+    let (b_hi, b_lo) = mul_u64_128(abs_mag(ay), abs_mag(bx))
+    if s_a == 0 && s_b == 0 {
+        return ExactCross { sign: 0, hi: 0, lo: 0 }
+    }
+    if s_a >= 0 && s_b <= 0 {
+        if s_a > 0 {
+            let (hi, lo) = add_u128(a_hi, a_lo, b_hi, b_lo)
+            return ExactCross { sign: 1, hi, lo }
+        }
+        // A == 0 and B < 0: A - B = +|B|.
+        return ExactCross { sign: 1, hi: b_hi, lo: b_lo }
+    }
+    if s_a <= 0 && s_b >= 0 {
+        if s_a < 0 {
+            let (hi, lo) = add_u128(a_hi, a_lo, b_hi, b_lo)
+            return ExactCross { sign: -1, hi, lo }
+        }
+        // A == 0 and B > 0: A - B = -|B|.
+        return ExactCross { sign: -1, hi: b_hi, lo: b_lo }
+    }
+    // Same nonzero sign: compare product magnitudes.
+    let cmp = cmp_u128(a_hi, a_lo, b_hi, b_lo)
+    if cmp == 0 { return ExactCross { sign: 0, hi: 0, lo: 0 } }
+    if cmp > 0 {
+        let (hi, lo) = sub_u128(a_hi, a_lo, b_hi, b_lo)
+        return ExactCross { sign: s_a, hi, lo }
+    }
+    let (hi, lo) = sub_u128(b_hi, b_lo, a_hi, a_lo)
+    ExactCross { sign: -s_a, hi, lo }
+}
+
+/// Signed f64 value of an exact 128-bit cross product (for ratios and
+/// coordinates only; sign decisions never go through this conversion).
+fn cross_to_f64(c: ExactCross) -> f64 {
+    let mag = c.hi.to_f64() * 18_446_744_073_709_551_616.0 + c.lo.to_f64()
+    if c.sign < 0 { -mag } else { mag }
+}
+
+/// Exact orientation sign of the ordered triple `(a, b, c)`:
+/// +1 counterclockwise (left) turn, -1 clockwise (right) turn, 0 collinear.
+/// Equal to the sign of `(b - a) x (c - a)` computed exactly in 128 bits.
+pub fn orient(a: Pt, b: Pt, c: Pt) -> i64 {
+    let cross = exact_cross(b.x - a.x, b.y - a.y, c.x - a.x, c.y - a.y)
+    cross.sign
+}
+
+// ------------------------------------------------------------ segments ----
+
+fn between_i64(v: i64, a: i64, b: i64) -> bool {
+    if a <= b { v >= a && v <= b } else { v >= b && v <= a }
+}
+
+fn in_bbox(a: Pt, b: Pt, p: Pt) -> bool {
+    between_i64(p.x, a.x, b.x) && between_i64(p.y, a.y, b.y)
+}
+
+fn boxes_overlap(a: Pt, b: Pt, c: Pt, d: Pt) -> bool {
+    let a_min_x = if a.x < b.x { a.x } else { b.x }
+    let a_max_x = if a.x > b.x { a.x } else { b.x }
+    let a_min_y = if a.y < b.y { a.y } else { b.y }
+    let a_max_y = if a.y > b.y { a.y } else { b.y }
+    let c_min_x = if c.x < d.x { c.x } else { d.x }
+    let c_max_x = if c.x > d.x { c.x } else { d.x }
+    let c_min_y = if c.y < d.y { c.y } else { d.y }
+    let c_max_y = if c.y > d.y { c.y } else { d.y }
+    !(a_max_x < c_min_x || c_max_x < a_min_x || a_max_y < c_min_y || c_max_y < a_min_y)
+}
+
+/// Parameter of point `p` on segment `a-b` (a non-degenerate segment) by
+/// projecting onto the longer coordinate axis.
+fn param_on_segment(a: Pt, b: Pt, p: Pt) -> f64 {
+    let dx = b.x - a.x
+    let dy = b.y - a.y
+    let adx = if dx < 0 { -dx } else { dx }
+    let ady = if dy < 0 { -dy } else { dy }
+    if adx >= ady && adx != 0 {
+        (p.x - a.x).to_f64() / dx.to_f64()
+    } else if dy != 0 {
+        (p.y - a.y).to_f64() / dy.to_f64()
+    } else {
+        0.0
+    }
+}
+
+fn clamp01(v: f64) -> f64 {
+    if v < 0.0 { 0.0 } else if v > 1.0 { 1.0 } else { v }
+}
+
+fn min_i64(a: i64, b: i64) -> i64 {
+    if a < b { a } else { b }
+}
+
+fn max_i64(a: i64, b: i64) -> i64 {
+    if a > b { a } else { b }
+}
+
+fn axis_value(p: Pt, use_x: bool) -> i64 {
+    if use_x { p.x } else { p.y }
+}
+
+fn endpoint_at(a: Pt, b: Pt, c: Pt, d: Pt, value: i64, use_x: bool) -> Pt {
+    if axis_value(a, use_x) == value { return a }
+    if axis_value(b, use_x) == value { return b }
+    if axis_value(c, use_x) == value { return c }
+    d
+}
+
+/// Collinear overlap of two non-degenerate segments (all four orientations
+/// are exactly zero). Intersect their closed intervals on the axis where a-b
+/// is non-constant; overlap endpoints are always original endpoints.
+fn collinear_intersection(a: Pt, b: Pt, c: Pt, d: Pt) -> Option<SegHit> {
+    let use_x = a.x != b.x
+    let a_lo = if use_x { min_i64(a.x, b.x) } else { min_i64(a.y, b.y) }
+    let a_hi = if use_x { max_i64(a.x, b.x) } else { max_i64(a.y, b.y) }
+    let c_lo = if use_x { min_i64(c.x, d.x) } else { min_i64(c.y, d.y) }
+    let c_hi = if use_x { max_i64(c.x, d.x) } else { max_i64(c.y, d.y) }
+    let lo = if a_lo > c_lo { a_lo } else { c_lo }
+    let hi = if a_hi < c_hi { a_hi } else { c_hi }
+    if lo > hi { return .None }
+    let lo_pt = endpoint_at(a, b, c, d, lo, use_x)
+    let hi_pt = endpoint_at(a, b, c, d, hi, use_x)
+    if lo == hi {
+        let t = clamp01(param_on_segment(a, b, lo_pt))
+        let u = clamp01(param_on_segment(c, d, lo_pt))
+        return .Some(.Point { x: lo_pt.x.to_f64(), y: lo_pt.y.to_f64(), t: t, u: u })
+    }
+    .Some(.Overlap { a: lo_pt, b: hi_pt })
+}
+
+/// Closed-segment intersection between a-b and c-d.
+///
+/// Kinds: proper interior crossing, endpoint/touch (a single point), nonzero
+/// collinear overlap, or `.None` for disjoint/parallel segments. Existence
+/// and kind are decided solely by exact orientation signs and exact integer
+/// bounding boxes; only the returned point coordinates and t/u parameters
+/// are materialised in f64 (micrometres and [0,1]).
+pub fn segments_intersect(a: Pt, b: Pt, c: Pt, d: Pt) -> Option<SegHit> {
+    // Degenerate zero-length segments behave as points.
+    if a == b && c == d {
+        if a == c {
+            return .Some(.Point { x: a.x.to_f64(), y: a.y.to_f64(), t: 0.0, u: 0.0 })
+        }
+        return .None
+    }
+    if a == b {
+        if orient(c, d, a) == 0 && in_bbox(c, d, a) {
+            let u = clamp01(param_on_segment(c, d, a))
+            return .Some(.Point { x: a.x.to_f64(), y: a.y.to_f64(), t: 0.0, u: u })
+        }
+        return .None
+    }
+    if c == d {
+        if orient(a, b, c) == 0 && in_bbox(a, b, c) {
+            let t = clamp01(param_on_segment(a, b, c))
+            return .Some(.Point { x: c.x.to_f64(), y: c.y.to_f64(), t: t, u: 0.0 })
+        }
+        return .None
+    }
+    if !boxes_overlap(a, b, c, d) { return .None }
+    let o1 = orient(a, b, c)
+    let o2 = orient(a, b, d)
+    let o3 = orient(c, d, a)
+    let o4 = orient(c, d, b)
+    if o1 == 0 && o2 == 0 && o3 == 0 && o4 == 0 {
+        return collinear_intersection(a, b, c, d)
+    }
+    if o1 * o2 < 0 && o3 * o4 < 0 {
+        // Proper interior crossing: t = cross(c-a, s) / cross(r, s),
+        // u = cross(c-a, r) / cross(r, s), with exact 128-bit numerators
+        // and denominator converted to f64 only for the final ratio.
+        let rx = b.x - a.x
+        let ry = b.y - a.y
+        let sx = d.x - c.x
+        let sy = d.y - c.y
+        let qx = c.x - a.x
+        let qy = c.y - a.y
+        let den = exact_cross(rx, ry, sx, sy)
+        let num_t = exact_cross(qx, qy, sx, sy)
+        let num_u = exact_cross(qx, qy, rx, ry)
+        let den_f = cross_to_f64(den)
+        let t = clamp01(cross_to_f64(num_t) / den_f)
+        let u = clamp01(cross_to_f64(num_u) / den_f)
+        let x = a.x.to_f64() + t * rx.to_f64()
+        let y = a.y.to_f64() + t * ry.to_f64()
+        return .Some(.Point { x: x, y: y, t: t, u: u })
+    }
+    // Endpoint touches on a non-collinear pair.
+    if o1 == 0 && in_bbox(a, b, c) {
+        let t = clamp01(param_on_segment(a, b, c))
+        return .Some(.Point { x: c.x.to_f64(), y: c.y.to_f64(), t: t, u: 0.0 })
+    }
+    if o2 == 0 && in_bbox(a, b, d) {
+        let t = clamp01(param_on_segment(a, b, d))
+        return .Some(.Point { x: d.x.to_f64(), y: d.y.to_f64(), t: t, u: 1.0 })
+    }
+    if o3 == 0 && in_bbox(c, d, a) {
+        let u = clamp01(param_on_segment(c, d, a))
+        return .Some(.Point { x: a.x.to_f64(), y: a.y.to_f64(), t: 0.0, u: u })
+    }
+    if o4 == 0 && in_bbox(c, d, b) {
+        let u = clamp01(param_on_segment(c, d, b))
+        return .Some(.Point { x: b.x.to_f64(), y: b.y.to_f64(), t: 1.0, u: u })
+    }
+    .None
+}
+
+// ----------------------------------------------------------- line/circle ----
+
+/// Intersections of the infinite line through `a` and `b` with the circle
+/// centred at `center` of radius `radius_um`: 0, 1 (tangent) or 2 points,
+/// ordered by the line parameter from a toward b. Degenerate line (`a == b`)
+/// and non-positive radius yield no points. Coordinates are f64 micrometres;
+/// the line is infinite (points behind a or beyond b are included).
+pub fn line_circle_points(a: Pt, b: Pt, center: Pt, radius_um: i64) -> Vec<PtF> {
+    let points: Vec<PtF> = []
+    if a == b || radius_um <= 0 { return points }
+    let dx = (b.x - a.x).to_f64()
+    let dy = (b.y - a.y).to_f64()
+    let fx = (a.x - center.x).to_f64()
+    let fy = (a.y - center.y).to_f64()
+    let len2 = dx * dx + dy * dy
+    if len2 <= 0.0 || !len2.is_finite() { return points }
+    let t0 = -(fx * dx + fy * dy) / len2
+    let foot_x = fx + t0 * dx
+    let foot_y = fy + t0 * dy
+    let dist2 = foot_x * foot_x + foot_y * foot_y
+    let r = radius_um.to_f64()
+    let r2 = r * r
+    let tol = 0.000_000_000_001 * (1.0 + r2 + dist2)
+    if dist2 > r2 + tol { return points }
+    let remain = r2 - dist2
+    if remain <= tol {
+        let px = a.x.to_f64() + t0 * dx
+        let py = a.y.to_f64() + t0 * dy
+        points.push(PtF { x: px, y: py })
+        return points
+    }
+    let dt = std.f64.sqrt(remain / len2)
+    let t1 = t0 - dt
+    let t2 = t0 + dt
+    points.push(PtF { x: a.x.to_f64() + t1 * dx, y: a.y.to_f64() + t1 * dy })
+    points.push(PtF { x: a.x.to_f64() + t2 * dx, y: a.y.to_f64() + t2 * dy })
+    points
+}
+
+// ---------------------------------------------------------- measurements ----
+
+/// Point-in-polygon by exact integer winding number.
+/// The boundary (including vertices and edges) counts as inside. Rings with
+/// fewer than three vertices contain nothing.
+pub fn point_in_polygon(p: Pt, ring: [Pt]) -> bool {
+    let n = ring.len()
+    if n < 3 { return false }
+    let winding: i64 = 0
+    for i in 0..n {
+        let a = ring[i]
+        let b = ring[(if i + 1 == n { 0 } else { i + 1 })]
+        let o = orient(a, b, p)
+        if o == 0 && in_bbox(a, b, p) { return true }
+        if a.y <= p.y {
+            if b.y > p.y && o > 0 { winding += 1 }
+        } else {
+            if b.y <= p.y && o < 0 { winding -= 1 }
+        }
+    }
+    winding != 0
+}
+
+/// Absolute polygon area in um^2, fanned into triangles from the first
+/// vertex so translation keeps exact integer differences.
+pub fn polygon_area_um2(ring: [Pt]) -> f64 {
+    let n = ring.len()
+    if n < 3 { return 0.0 }
+    let p0 = ring[0]
+    let sum = 0.0
+    for i in 1..n - 1 {
+        let a = ring[i]
+        let b = ring[i + 1]
+        let ax = (a.x - p0.x).to_f64()
+        let ay = (a.y - p0.y).to_f64()
+        let bx = (b.x - p0.x).to_f64()
+        let by = (b.y - p0.y).to_f64()
+        sum += ax * by - ay * bx
+    }
+    let half = sum * 0.5
+    if half < 0.0 { -half } else { half }
+}
+
+/// Euclidean distance between two points, in micrometres.
+pub fn dist_um(a: Pt, b: Pt) -> f64 {
+    let dx = (b.x - a.x).to_f64()
+    let dy = (b.y - a.y).to_f64()
+    std.f64.hypot(dx, dy)
+}
+
+/// Open-polyline length in micrometres (sum of consecutive segment lengths).
+pub fn polyline_length_um(points: [Pt]) -> f64 {
+    if points.len() < 2 { return 0.0 }
+    let total = 0.0
+    for i in 1..points.len() {
+        total += dist_um(points[i - 1], points[i])
+    }
+    total
+}
+
+/// Circular arc length in micrometres: `radius * |sweep|` with the sweep in
+/// signed millidegrees (360000 = full turn).
+pub fn arc_length_um(radius_um: i64, sweep_mdeg: i64) -> f64 {
+    let r = if radius_um < 0 { -radius_um } else { radius_um }
+    let s = if sweep_mdeg < 0 { -sweep_mdeg } else { sweep_mdeg }
+    r.to_f64() * s.to_f64() * std.f64.PI / 180_000.0
+}
+
+/// Area of a circle of radius `radius_um`, in um^2.
+pub fn circle_area_um2(radius_um: i64) -> f64 {
+    let r = radius_um.to_f64()
+    std.f64.PI * r * r
+}
+
+// ------------------------------------------------------------------ trim ----
+
+fn distance_point_segment(p: Pt, a: Pt, b: Pt) -> f64 {
+    let dx = (b.x - a.x).to_f64()
+    let dy = (b.y - a.y).to_f64()
+    let px = (p.x - a.x).to_f64()
+    let py = (p.y - a.y).to_f64()
+    let len2 = dx * dx + dy * dy
+    if len2 <= 0.0 { return std.f64.hypot(px, py) }
+    let t = (px * dx + py * dy) / len2
+    let tc = if t < 0.0 { 0.0 } else if t > 1.0 { 1.0 } else { t }
+    let cx = px - tc * dx
+    let cy = py - tc * dy
+    std.f64.hypot(cx, cy)
+}
+
+/// Cut target segment a-b at its single intersection with cutter c-d,
+/// keeping the piece nearest `pick` (when the pick is ambiguous, the nearer
+/// piece wins; an exact tie keeps the a-side). Returns None for a degenerate
+/// target, disjoint segments or a collinear overlap (no single intersection).
+/// The materialised cut point is rounded to the nearest micrometre.
+pub fn trim(a: Pt, b: Pt, c: Pt, d: Pt, pick: Pt) -> Option<(Pt, Pt)> {
+    if a == b { return .None }
+    let hit = segments_intersect(a, b, c, d)
+    let point = match hit {
+        .None => return .None,
+        .Some(h) => match h {
+            .Point { x, y, .. } => Pt { x: std.f64.round(x).to_i64(), y: std.f64.round(y).to_i64() },
+            .Overlap { .. } => return .None,
+        },
+    }
+    let d_a = distance_point_segment(pick, a, point)
+    let d_b = distance_point_segment(pick, point, b)
+    if d_a <= d_b {
+        .Some((a, point))
+    } else {
+        .Some((point, b))
+    }
+}

@@ -1,0 +1,871 @@
+/// SCMB v1 binary plan file (`.scarpa`, plan schema 8) per
+/// docs/paper-loop/plan-file-format.md.
+///
+/// Layout (little-endian, packed, no padding):
+///   header   32 bytes: magic "SCMB" | format_version u16 = 1 |
+///            schema_version u16 = 8 | flags u16 = 0 | header_size u16 = 32 |
+///            payload_length u32 | CRC-32C checksum u32 over [32, file_length) |
+///            section_count u32 = 7 | file_length u64;
+///   table    7 x 12 bytes: { id u16, flags u16, offset u32, length u32 },
+///            ids 1..7 ascending, contiguous from byte 116, all lengths >= 1;
+///   payload  section 1 string table (count u32 >= 1, n+1 u32 offsets,
+///            UTF-8 blob; index 0 = "", first-use order, deduplicated,
+///            every listed string referenced), then sections 2..7:
+///            2 schema_version u64 = 8, 3 name str, 4 paper (width_um i64,
+///            height_um i64), 5 layers Vec<Layer>, 6 entities Vec<Entity>,
+///            7 next_id u64.
+///
+/// Values: u8/bool one byte; u64 minimal LEB128; i64 zigzag minimal LEB128;
+/// f64 IEEE-754 binary64 little-endian finite only (-0.0 written as +0.0 and
+/// refused on read); str minimal-LEB128 string-table index; Vec<T> count then
+/// items. Every section is consumed exactly. The decoder checks header,
+/// section table, string-table canonicality and re-encode equality
+/// (`encode(decode(x)) == x`); refusals are typed and name the section and
+/// byte offset where practical.
+namespace scarpa.loop.scmb_plan
+
+pub const FORMAT_VERSION: u16 = 1
+pub const SCHEMA_VERSION: u16 = 8
+pub const HEADER_BYTES: u16 = 32
+pub const SECTION_ENTRY_BYTES: u32 = 12
+pub const SECTION_COUNT: u32 = 7
+pub const STRING_TABLE_SECTION: u16 = 1
+pub const MAX_FILE_BYTES: u64 = 268_435_456
+const MAGIC_U32: u32 = 1_112_359_763u32
+const NEGATIVE_ZERO_BITS: u64 = 9_223_372_036_854_775_808u64
+
+fn invalid(detail: str) -> scarpa.loop.plan.PlanError {
+    scarpa.loop.plan.PlanError.InvalidModel { detail: detail.clone() }
+}
+
+fn header_err(at: u64, detail: str) -> scarpa.loop.plan.PlanError {
+    invalid("SCMB header at byte $at: ${detail}")
+}
+
+fn section_label(id: u16) -> str {
+    match id {
+        1u16 => "section 1 (string table)",
+        2u16 => "section 2 (schema_version)",
+        3u16 => "section 3 (name)",
+        4u16 => "section 4 (paper)",
+        5u16 => "section 5 (layers)",
+        6u16 => "section 6 (entities)",
+        7u16 => "section 7 (next_id)",
+        _ => "section $id",
+    }
+}
+
+// --------------------------------------------------------------- encoding ---
+
+/// Signed-to-unsigned zigzag: 0, -1, 1, -2, 2, ... -> 0, 1, 2, 3, 4, ...
+@overflow(wrap)
+fn zigzag(v: i64) -> u64 {
+    ((v << 1) ^ (v >> 63)).to_u64()
+}
+
+@overflow(wrap)
+fn unzigzag(u: u64) -> i64 {
+    ((u >> 1).to_i64()) ^ ((0u64 - (u & 1u64)).to_i64())
+}
+
+struct Enc {
+    out: Vec<u8>,
+    strings: Vec<str>,
+    index: Map<str, u64>,
+    sec: u16,
+}
+
+fn Enc.new() -> Enc {
+    let index = Map.new<str, u64>()
+    index.insert("".clone(), 0u64)
+    Enc { out: [], strings: [""], index, sec: 0u16 }
+}
+
+fn Enc.begin(mut e: Enc, id: u16) {
+    e.sec = id
+}
+
+fn Enc.len(e: Enc) -> u64 {
+    e.out.len()
+}
+
+fn Enc.put_u8(mut e: Enc, v: u8) {
+    e.out.push(v)
+}
+
+fn Enc.put_flag(mut e: Enc, v: bool) {
+    if v { e.out.push(1u8) } else { e.out.push(0u8) }
+}
+
+/// Minimal unsigned LEB128 (1..10 bytes for u64).
+fn Enc.put_u64(mut e: Enc, v: u64) {
+    let x = v
+    let more = x >= 128u64
+    while more {
+        e.out.push(((x & 127u64) | 128u64).to_u8())
+        x = x >> 7
+        more = x >= 128u64
+    }
+    e.out.push(x.to_u8())
+}
+
+fn Enc.put_i64(mut e: Enc, v: i64) {
+    e.put_u64(zigzag(v))
+}
+
+fn Enc.put_f64(mut e: Enc, v: f64) -> () fails { scarpa.loop.plan.PlanError } {
+    if !std.f64.is_finite(v) {
+        fail invalid("SCMB encode ${section_label(e.sec)}: a non-finite f64 cannot be written (finite IEEE-754 binary64 only)")
+    }
+    let x = if v == 0.0 { 0.0 } else { v }
+    let bits = std.f64.to_bits(x)
+    let i: u32 = 0
+    while i < 8u32 {
+        e.out.push(((bits >> (i * 8u32)) & 255u64).to_u8())
+        i += 1u32
+    }
+}
+
+fn Enc.put_str(mut e: Enc, s: str) {
+    let idx = e.intern(s)
+    e.put_u64(idx)
+}
+
+fn Enc.intern(mut e: Enc, s: str) -> u64 {
+    match e.index.lookup(s) {
+        .Some(found) => found,
+        .None => {
+            let next = e.strings.len()
+            e.strings.push(s.clone())
+            e.index.insert(s.clone(), next)
+            next
+        },
+    }
+}
+
+fn build_string_table(strings: Vec<str>) -> Vec<u8> {
+    let count = strings.len()
+    let st = std.bytes.Bytes.with_capacity(4u64 + 4u64 * (count + 1u64) + 1u64)
+    st.push_u32_le(count.to_u32())
+    let at: u64 = 0
+    for s in strings {
+        st.push_u32_le(at.to_u32())
+        at += s.len()
+    }
+    st.push_u32_le(at.to_u32())
+    for s in strings {
+        st.push_str(s)
+    }
+    st.into_vec()
+}
+
+fn entity_kind_tag(ent: scarpa.loop.plan.Entity) -> u8 fails { scarpa.loop.plan.PlanError } {
+    if ent.kind == "line" { 0u8 }
+    else if ent.kind == "polyline" { 1u8 }
+    else if ent.kind == "arc" { 2u8 }
+    else if ent.kind == "circle" { 3u8 }
+    else if ent.kind == "text" { 4u8 }
+    else { fail invalid("SCMB encode section 6: entity ${ent.id} has unknown kind '${ent.kind}'") }
+}
+
+fn entity_state_tag(ent: scarpa.loop.plan.Entity) -> u8 fails { scarpa.loop.plan.PlanError } {
+    if ent.state == "proposed" { 0u8 }
+    else if ent.state == "confirmed" { 1u8 }
+    else { fail invalid("SCMB encode section 6: entity ${ent.id} has unknown state '${ent.state}'") }
+}
+
+fn entity_provenance_tag(ent: scarpa.loop.plan.Entity) -> u8 fails { scarpa.loop.plan.PlanError } {
+    if ent.provenance == "declared" { 0u8 }
+    else if ent.provenance == "sensed" { 1u8 }
+    else { fail invalid("SCMB encode section 6: entity ${ent.id} has unknown provenance '${ent.provenance}'") }
+}
+
+fn encode_entity(mut e: Enc, ent: scarpa.loop.plan.Entity) -> () fails { scarpa.loop.plan.PlanError } {
+    let kind_tag = entity_kind_tag(ent)?
+    let state_tag = entity_state_tag(ent)?
+    let provenance_tag = entity_provenance_tag(ent)?
+    e.put_str(ent.id)
+    e.put_u8(kind_tag)
+    e.put_str(ent.layer)
+    e.put_u8(state_tag)
+    e.put_u8(provenance_tag)
+    e.put_str(ent.sensed_id)
+    e.put_f64(ent.residual_um)?
+    e.put_f64(ent.confidence)?
+    if kind_tag == 0u8 {
+        e.put_i64(ent.a_um[0])
+        e.put_i64(ent.a_um[1])
+        e.put_i64(ent.b_um[0])
+        e.put_i64(ent.b_um[1])
+    } else if kind_tag == 1u8 {
+        e.put_u64(ent.points_um.len())
+        for point in ent.points_um {
+            e.put_i64(point[0])
+            e.put_i64(point[1])
+        }
+        e.put_flag(ent.closed)
+    } else if kind_tag == 2u8 {
+        e.put_i64(ent.center_um[0])
+        e.put_i64(ent.center_um[1])
+        e.put_i64(ent.radius_um)
+        e.put_i64(ent.start_mdeg)
+        e.put_i64(ent.sweep_mdeg)
+    } else if kind_tag == 3u8 {
+        e.put_i64(ent.center_um[0])
+        e.put_i64(ent.center_um[1])
+        e.put_i64(ent.radius_um)
+    } else {
+        e.put_i64(ent.position_um[0])
+        e.put_i64(ent.position_um[1])
+        e.put_i64(ent.height_um)
+        e.put_i64(ent.rotation_mdeg)
+        e.put_str(ent.text)
+    }
+}
+
+fn encode_plan_body(mut e: Enc, plan: scarpa.loop.plan.Plan, mut ends: Vec<u64>) -> () fails { scarpa.loop.plan.PlanError } {
+    e.begin(2u16)
+    e.put_u64(SCHEMA_VERSION.to_u64())
+    ends.push(e.len())
+
+    e.begin(3u16)
+    e.put_str(plan.name)
+    ends.push(e.len())
+
+    e.begin(4u16)
+    e.put_i64(plan.paper.width_um)
+    e.put_i64(plan.paper.height_um)
+    ends.push(e.len())
+
+    e.begin(5u16)
+    e.put_u64(plan.layers.len())
+    for layer in plan.layers {
+        e.put_str(layer.name)
+        e.put_str(layer.color)
+        e.put_f64(layer.lineweight_mm)?
+        e.put_str(layer.linetype)
+        e.put_flag(layer.visible)
+        e.put_flag(layer.locked)
+    }
+    ends.push(e.len())
+
+    e.begin(6u16)
+    e.put_u64(plan.entities.len())
+    for ent in plan.entities {
+        encode_entity(mut e, ent)?
+    }
+    ends.push(e.len())
+
+    e.begin(7u16)
+    e.put_u64(plan.next_id.to_u64())
+    ends.push(e.len())
+}
+
+fn bytes_equal(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() {
+        return false
+    }
+    for i in 0..a.len() {
+        if a[i] != b[i] {
+            return false
+        }
+    }
+    true
+}
+
+/// Encode a validated plan as canonical SCMB v1 schema-8 `.scarpa` bytes.
+/// The plan is validated first; invalid models are refused typed. The same
+/// plan always produces the same bytes.
+pub fn encode_plan(plan: scarpa.loop.plan.Plan) -> Vec<u8> fails { scarpa.loop.plan.PlanError } {
+    scarpa.loop.plan.validate_plan(plan)?
+    let e = Enc.new()
+    let ends: Vec<u64> = []
+    encode_plan_body(mut e, plan, mut ends)?
+
+    let strings = e.strings
+    let body = e.out
+    let string_table = build_string_table(strings)
+    let string_length = string_table.len()
+    let table_bytes = SECTION_COUNT.to_u64() * SECTION_ENTRY_BYTES.to_u64()
+    let sections_length = table_bytes + string_length + body.len()
+    let file_length = HEADER_BYTES.to_u64() + sections_length
+    if file_length > MAX_FILE_BYTES {
+        fail invalid("SCMB encode: the plan is $file_length bytes, above the SCMB v1 maximum of $MAX_FILE_BYTES bytes")
+    }
+
+    let table = std.bytes.Bytes.with_capacity(table_bytes)
+    table.push_u16_le(1u16)
+    table.push_u16_le(0u16)
+    table.push_u32_le((HEADER_BYTES.to_u64() + table_bytes).to_u32())
+    table.push_u32_le(string_length.to_u32())
+    let body_start = HEADER_BYTES.to_u64() + table_bytes + string_length
+    let previous_end: u64 = 0
+    for i in 0..ends.len() {
+        let end = ends[i]
+        table.push_u16_le((i.to_u32() + 2u32).to_u16())
+        table.push_u16_le(0u16)
+        table.push_u32_le((body_start + previous_end).to_u32())
+        table.push_u32_le((end - previous_end).to_u32())
+        previous_end = end
+    }
+
+    let payload = std.bytes.Bytes.with_capacity(sections_length)
+    payload.push_bytes(table.view_of())
+    payload.push_bytes(string_table.view_of())
+    payload.push_bytes(body.view_of())
+    let checksum = std.hash.crc32c(payload.view_of())
+
+    let file = std.bytes.Bytes.with_capacity(file_length)
+    file.resize(HEADER_BYTES.to_u64(), 0u8)
+    file.put_u32_le(0u64, MAGIC_U32)
+    file.put_u16_le(4u64, FORMAT_VERSION)
+    file.put_u16_le(6u64, SCHEMA_VERSION)
+    file.put_u16_le(8u64, 0u16)
+    file.put_u16_le(10u64, HEADER_BYTES)
+    file.put_u32_le(12u64, sections_length.to_u32())
+    file.put_u32_le(16u64, checksum)
+    file.put_u32_le(20u64, SECTION_COUNT)
+    file.put_u64_le(24u64, file_length)
+    file.push_bytes(payload.view_of())
+    file.into_vec()
+}
+
+// --------------------------------------------------------------- decoding ---
+
+struct Dec {
+    bytes: [u8],
+    pos: u64,
+    end: u64,
+    sec: u16,
+    strings: Vec<str>,
+    next_first_use: u64,
+}
+
+fn Dec.err(d: Dec, detail: str) -> scarpa.loop.plan.PlanError {
+    invalid("SCMB ${section_label(d.sec)} at byte ${d.pos}: ${detail}")
+}
+
+fn Dec.err_at(d: Dec, at: u64, detail: str) -> scarpa.loop.plan.PlanError {
+    invalid("SCMB ${section_label(d.sec)} at byte $at: $detail")
+}
+
+fn Dec.enter(mut d: Dec, offset: u64, length: u64, id: u16) {
+    d.pos = offset
+    d.end = offset + length
+    d.sec = id
+}
+
+fn Dec.finish_section(d: Dec) -> () fails { scarpa.loop.plan.PlanError } {
+    if d.pos != d.end {
+        fail d.err("section has ${d.end - d.pos} trailing byte(s) after its declared value")
+    }
+}
+
+fn Dec.get_u8(mut d: Dec) -> u8 fails { scarpa.loop.plan.PlanError } {
+    if d.pos >= d.end {
+        fail d.err("truncated: the section ended where a value was expected")
+    }
+    let b = d.bytes[d.pos]
+    d.pos += 1u64
+    b
+}
+
+fn Dec.get_flag(mut d: Dec) -> bool fails { scarpa.loop.plan.PlanError } {
+    let at = d.pos
+    let b = d.get_u8()?
+    if b == 0u8 { false }
+    else if b == 1u8 { true }
+    else { fail d.err_at(at, "bool byte $b must be 0 or 1") }
+}
+
+/// Minimal unsigned LEB128: at most 10 bytes, overflow-checked, and the last
+/// byte of a multi-byte varint must be nonzero (overlong refused).
+fn Dec.get_u64(mut d: Dec, what: str) -> u64 fails { scarpa.loop.plan.PlanError } {
+    let start = d.pos
+    let result: u64 = 0
+    let shift: u32 = 0
+    let count: u64 = 0
+    let done = false
+    while !done {
+        if d.pos >= d.end {
+            fail d.err_at(start, "truncated varint for $what")
+        }
+        let b = d.bytes[d.pos]
+        d.pos += 1u64
+        count += 1u64
+        if count > 10u64 {
+            fail d.err_at(start, "varint for $what is longer than 10 bytes")
+        }
+        if count == 10u64 {
+            if b >= 128u8 {
+                fail d.err_at(start, "varint for $what is longer than 10 bytes")
+            }
+            if b > 1u8 {
+                fail d.err_at(start, "varint for $what overflows u64")
+            }
+        }
+        result = result | ((b & 127u8).to_u64() << shift)
+        shift += 7u32
+        if b < 128u8 {
+            if count > 1u64 && b == 0u8 {
+                fail d.err_at(start, "varint for $what is overlong (not minimal LEB128)")
+            }
+            done = true
+        }
+    }
+    result
+}
+
+fn Dec.get_count(mut d: Dec, what: str) -> u64 fails { scarpa.loop.plan.PlanError } {
+    let start = d.pos
+    let n = d.get_u64(what)?
+    let remaining = d.end - d.pos
+    if n > remaining {
+        fail d.err_at(start, "count $n for $what exceeds the $remaining remaining byte(s) of the section")
+    }
+    n
+}
+
+fn Dec.get_i64(mut d: Dec, what: str) -> i64 fails { scarpa.loop.plan.PlanError } {
+    let u = d.get_u64(what)?
+    unzigzag(u)
+}
+
+/// IEEE-754 binary64 little-endian; NaN, +/-inf and -0.0 refused.
+fn Dec.get_f64(mut d: Dec, what: str) -> f64 fails { scarpa.loop.plan.PlanError } {
+    let at = d.pos
+    if d.pos + 8u64 > d.end {
+        fail d.err_at(at, "truncated f64 for $what")
+    }
+    let bits = std.bytes.load_u64_le(d.bytes, d.pos)
+    d.pos += 8u64
+    if bits == NEGATIVE_ZERO_BITS {
+        fail d.err_at(at, "f64 for $what is -0.0; only +0.0 is a canonical zero")
+    }
+    let x = std.f64.from_bits(bits)
+    if !std.f64.is_finite(x) {
+        fail d.err_at(at, "f64 for $what is not finite (NaN and +/-inf are refused)")
+    }
+    x
+}
+
+/// String reference: varint index in range, canonical first-use order.
+fn Dec.get_str(mut d: Dec) -> str fails { scarpa.loop.plan.PlanError } {
+    let at = d.pos
+    let idx = d.get_u64("string index")?
+    if idx >= d.strings.len() {
+        fail d.err_at(at, "string index $idx is out of range (the string table has ${d.strings.len()} strings)")
+    }
+    if idx > 0u64 {
+        if idx == d.next_first_use {
+            d.next_first_use += 1u64
+        } else if idx > d.next_first_use {
+            fail d.err_at(at, "string index $idx is not the next first use (${d.next_first_use}): the string table is not in first-use order")
+        }
+    }
+    d.strings[idx].clone()
+}
+
+fn string_err(at: u64, detail: str) -> scarpa.loop.plan.PlanError {
+    invalid("SCMB section 1 (string table) at byte $at: ${detail}")
+}
+
+/// Section 1: count u32 >= 1, n+1 u32 offsets (offsets[0] = offsets[1] = 0,
+/// strictly increasing from index 1, offsets[n] = blob length), UTF-8 blob.
+fn decode_string_table(bytes: [u8], offset: u64, length: u64) -> Vec<str> fails { scarpa.loop.plan.PlanError } {
+    if length < 8u64 {
+        fail string_err(offset, "section is $length bytes, too short for a count and two offsets")
+    }
+    let count = std.bytes.load_u32_le(bytes, offset).to_u64()
+    if count == 0u64 {
+        fail string_err(offset, "count must be at least 1 (index 0 is the empty string)")
+    }
+    let offsets_at = offset + 4u64
+    if count > (length - 8u64) / 4u64 {
+        fail string_err(offset + 4u64, "count $count offsets do not fit in the section length $length")
+    }
+    let offs: Vec<u64> = Vec.with_capacity(count + 1u64)
+    let prev: u64 = 0
+    let k: u64 = 0
+    while k <= count {
+        let at = offsets_at + k * 4u64
+        let o = std.bytes.load_u32_le(bytes, at).to_u64()
+        if k == 0u64 {
+            if o != 0u64 {
+                fail string_err(at, "offsets[0] must be 0, found $o")
+            }
+        } else if k == 1u64 {
+            if o != 0u64 {
+                fail string_err(at, "index 0 must be the empty string: offsets[1] = $o")
+            }
+        } else if o <= prev {
+            fail string_err(at, "offsets[$k] = $o does not increase on offsets[${k - 1u64}] = $prev (every string after index 0 is non-empty and the table is deduplicated)")
+        }
+        offs.push(o)
+        prev = o
+        k += 1u64
+    }
+    let blob_at = offsets_at + (count + 1u64) * 4u64
+    let blob_length = prev
+    if blob_at + blob_length != offset + length {
+        fail string_err(blob_at, "the last offset is $blob_length but the section holds ${offset + length - blob_at} blob byte(s)")
+    }
+    let blob = bytes[blob_at..blob_at + blob_length]
+    std.bytes.validate_utf8(blob) catch {
+        std.Malformed { at } => fail string_err(blob_at + at, "the string table blob is not valid UTF-8"),
+    }
+    let strings: Vec<str> = Vec.with_capacity(count)
+    let seen = Map.new<str, u64>()
+    let i: u64 = 0
+    while i < count {
+        let from = blob_at + offs[i]
+        let to = blob_at + offs[i + 1u64]
+        let piece = bytes[from..to]
+        let text = std.text.from_utf8_slice(piece) catch {
+            std.Malformed { .. } => fail string_err(from, "the string table blob is not valid UTF-8"),
+        }
+        match seen.lookup(text) {
+            .Some(earlier) => fail string_err(from, "string index $i repeats the text of index $earlier (the table is deduplicated)"),
+            .None => {},
+        }
+        seen.insert(text.clone(), i)
+        strings.push(text)
+        i += 1u64
+    }
+    strings
+}
+
+fn dec_entity(mut d: Dec) -> scarpa.loop.plan.Entity fails { scarpa.loop.plan.PlanError } {
+    let id = d.get_str()?
+    let kind_at = d.pos
+    let kind_tag = d.get_u8()?
+    let kind = if kind_tag == 0u8 { "line".clone() }
+        else if kind_tag == 1u8 { "polyline".clone() }
+        else if kind_tag == 2u8 { "arc".clone() }
+        else if kind_tag == 3u8 { "circle".clone() }
+        else if kind_tag == 4u8 { "text".clone() }
+        else { fail d.err_at(kind_at, "unknown entity kind tag $kind_tag (0=line, 1=polyline, 2=arc, 3=circle, 4=text)") }
+    let layer = d.get_str()?
+    let state_at = d.pos
+    let state_tag = d.get_u8()?
+    let state = if state_tag == 0u8 { "proposed".clone() }
+        else if state_tag == 1u8 { "confirmed".clone() }
+        else { fail d.err_at(state_at, "unknown entity state tag $state_tag (0=proposed, 1=confirmed)") }
+    let provenance_at = d.pos
+    let provenance_tag = d.get_u8()?
+    let provenance = if provenance_tag == 0u8 { "declared".clone() }
+        else if provenance_tag == 1u8 { "sensed".clone() }
+        else { fail d.err_at(provenance_at, "unknown entity provenance tag $provenance_tag (0=declared, 1=sensed)") }
+    let sensed_id = d.get_str()?
+    let residual_um = d.get_f64("entity.residual_um")?
+    let confidence = d.get_f64("entity.confidence")?
+    let a_um: Vec<i64> = []
+    let b_um: Vec<i64> = []
+    let points_um: Vec<Vec<i64>> = []
+    let closed = false
+    let center_um: Vec<i64> = []
+    let radius_um: i64 = 0
+    let start_mdeg: i64 = 0
+    let sweep_mdeg: i64 = 0
+    let position_um: Vec<i64> = []
+    let height_um: i64 = 0
+    let rotation_mdeg: i64 = 0
+    let text: str = ""
+    if kind_tag == 0u8 {
+        let ax = d.get_i64("line.a_x")?
+        let ay = d.get_i64("line.a_y")?
+        let bx = d.get_i64("line.b_x")?
+        let by = d.get_i64("line.b_y")?
+        a_um.push(ax)
+        a_um.push(ay)
+        b_um.push(bx)
+        b_um.push(by)
+    } else if kind_tag == 1u8 {
+        let count_at = d.pos
+        let n = d.get_u64("polyline point count")?
+        let remaining = d.end - d.pos
+        if n > remaining {
+            fail d.err_at(count_at, "polyline point count $n exceeds the $remaining remaining byte(s) of the section")
+        }
+        let i: u64 = 0
+        while i < n {
+            let x = d.get_i64("polyline point x")?
+            let y = d.get_i64("polyline point y")?
+            let pair: Vec<i64> = [x, y]
+            points_um.push(pair)
+            i += 1u64
+        }
+        closed = d.get_flag()?
+    } else if kind_tag == 2u8 {
+        let cx = d.get_i64("arc.center_x")?
+        let cy = d.get_i64("arc.center_y")?
+        let r = d.get_i64("arc.radius_um")?
+        let start = d.get_i64("arc.start_mdeg")?
+        let sweep = d.get_i64("arc.sweep_mdeg")?
+        center_um.push(cx)
+        center_um.push(cy)
+        radius_um = r
+        start_mdeg = start
+        sweep_mdeg = sweep
+    } else if kind_tag == 3u8 {
+        let cx = d.get_i64("circle.center_x")?
+        let cy = d.get_i64("circle.center_y")?
+        let r = d.get_i64("circle.radius_um")?
+        center_um.push(cx)
+        center_um.push(cy)
+        radius_um = r
+    } else {
+        let px = d.get_i64("text.pos_x")?
+        let py = d.get_i64("text.pos_y")?
+        let h = d.get_i64("text.height_um")?
+        let rot = d.get_i64("text.rotation_mdeg")?
+        let body = d.get_str()?
+        position_um.push(px)
+        position_um.push(py)
+        height_um = h
+        rotation_mdeg = rot
+        text = body
+    }
+    scarpa.loop.plan.Entity {
+        id,
+        kind,
+        layer,
+        state,
+        provenance,
+        sensed_id,
+        residual_um,
+        confidence,
+        a_um,
+        b_um,
+        points_um,
+        closed,
+        center_um,
+        radius_um,
+        start_mdeg,
+        sweep_mdeg,
+        position_um,
+        height_um,
+        rotation_mdeg,
+        text,
+    }
+}
+
+/// Decode SCMB v1 plan schema-8 bytes into a validated Plan. Refusals are
+/// typed: bad magic is `not a Scarpa model file`; schema < 8 (including a
+/// schema-7 Building model) is `not a plan file`; schema > 8, an unknown
+/// section id, a too-new format version or unknown flags are `Unsupported`;
+/// malformed headers, CRC mismatch, truncation/trailing bytes, section table
+/// errors, string table errors, overlong varints, unknown tags and non-finite
+/// or -0.0 floats are `Invalid` naming the section and byte offset where
+/// practical. Geometry/model validation runs after decode and fails typed.
+pub fn decode_plan(bytes: [u8]) -> scarpa.loop.plan.Plan fails { scarpa.loop.plan.PlanError } {
+    let length = bytes.len()
+    if length < 4u64 || bytes[0] != 83u8 || bytes[1] != 67u8 || bytes[2] != 77u8 || bytes[3] != 66u8 {
+        fail scarpa.loop.plan.PlanError.NotPlanFile { detail: "not a Scarpa model file: the leading bytes are not the SCMB magic" }
+    }
+    if length < HEADER_BYTES.to_u64() {
+        fail header_err(length, "the file is $length bytes, shorter than the 32-byte SCMB header")
+    }
+    if length > MAX_FILE_BYTES {
+        fail scarpa.loop.plan.PlanError.Unsupported { feature: "SCMB file size", detail: "the file is $length bytes, above the SCMB v1 maximum of $MAX_FILE_BYTES bytes" }
+    }
+    let format_version = std.bytes.load_u16_le(bytes, 4u64)
+    let schema_version = std.bytes.load_u16_le(bytes, 6u64)
+    let flags = std.bytes.load_u16_le(bytes, 8u64)
+    let header_size = std.bytes.load_u16_le(bytes, 10u64)
+    let payload_length = std.bytes.load_u32_le(bytes, 12u64)
+    let checksum = std.bytes.load_u32_le(bytes, 16u64)
+    let section_count = std.bytes.load_u32_le(bytes, 20u64)
+    let file_length = std.bytes.load_u64_le(bytes, 24u64)
+
+    if format_version != FORMAT_VERSION {
+        if format_version > FORMAT_VERSION {
+            fail scarpa.loop.plan.PlanError.Unsupported { feature: "SCMB format_version", detail: "SCMB format_version $format_version is newer than this reader's $FORMAT_VERSION; upgrade Scarpa to read the file" }
+        }
+        fail header_err(4u64, "format_version $format_version is not valid in SCMB v1 (expected $FORMAT_VERSION)")
+    }
+    if schema_version == 0u16 {
+        fail header_err(6u64, "schema_version 0 is not a valid plan schema")
+    }
+    if schema_version > SCHEMA_VERSION {
+        fail scarpa.loop.plan.PlanError.Unsupported { feature: "SCMB schema_version", detail: "SCMB schema_version $schema_version is newer than this plan reader's $SCHEMA_VERSION; upgrade Scarpa to read the plan" }
+    }
+    if schema_version < SCHEMA_VERSION {
+        if schema_version == 7u16 {
+            fail scarpa.loop.plan.PlanError.NotPlanFile { detail: "not a plan file: SCMB schema_version 7 is a Building model, not a plan (plan schema is $SCHEMA_VERSION)" }
+        }
+        fail scarpa.loop.plan.PlanError.NotPlanFile { detail: "not a plan file: SCMB schema_version $schema_version is not plan schema $SCHEMA_VERSION" }
+    }
+    if flags != 0u16 {
+        if (flags & 1u16) == 1u16 {
+            fail scarpa.loop.plan.PlanError.Unsupported { feature: "SCMB flags", detail: "SCMB flags $flags set reserved bit 0 (whole-body compression), which is not used in format_version 1" }
+        }
+        fail scarpa.loop.plan.PlanError.Unsupported { feature: "SCMB flags", detail: "SCMB flags $flags are unknown in format_version 1" }
+    }
+    if header_size != HEADER_BYTES {
+        fail header_err(10u64, "header_size $header_size; format_version 1 fixes the header at 32 bytes")
+    }
+    if file_length != length {
+        if file_length < length {
+            fail header_err(24u64, "trailing bytes: file_length declares $file_length but the file is $length bytes")
+        }
+        fail header_err(24u64, "truncated: file_length declares $file_length but the file is $length bytes")
+    }
+    if file_length != header_size.to_u64() + payload_length.to_u64() {
+        fail header_err(12u64, "payload_length $payload_length and file_length $file_length do not satisfy file_length == header_size + payload_length")
+    }
+    if HEADER_BYTES.to_u64() + section_count.to_u64() * SECTION_ENTRY_BYTES.to_u64() > file_length {
+        fail header_err(20u64, "section_count $section_count does not fit in the $payload_length-byte payload")
+    }
+    if section_count < SECTION_COUNT {
+        fail header_err(20u64, "section_count $section_count: expected $SECTION_COUNT sections (ids 1..7), found $section_count — a required section is missing")
+    }
+    let computed = std.hash.crc32c(bytes[header_size.to_u64()..file_length])
+    if computed != checksum {
+        fail header_err(16u64, "CRC-32C checksum mismatch: the header holds $checksum, the payload computes $computed")
+    }
+
+    // Section table: 7 entries of { id u16, flags u16, offset u32, length u32 },
+    // ascending ids 1..7, contiguous, every section at least one byte.
+    let table_end = header_size.to_u64() + section_count.to_u64() * SECTION_ENTRY_BYTES.to_u64()
+    let sec_offsets: Vec<u64> = []
+    let sec_lengths: Vec<u64> = []
+    let expected_offset = table_end
+    let i: u32 = 0
+    while i < section_count {
+        let at = header_size.to_u64() + i.to_u64() * SECTION_ENTRY_BYTES.to_u64()
+        let id = std.bytes.load_u16_le(bytes, at)
+        let sflags = std.bytes.load_u16_le(bytes, at + 2u64)
+        let offset = std.bytes.load_u32_le(bytes, at + 4u64)
+        let slength = std.bytes.load_u32_le(bytes, at + 8u64)
+        let want_id = (i + 1u32).to_u16()
+        if id > SECTION_COUNT.to_u16() {
+            fail scarpa.loop.plan.PlanError.Unsupported { feature: "SCMB section", detail: "unknown section id $id in format_version 1 (plan sections are 1..$SECTION_COUNT)" }
+        }
+        if id != want_id {
+            fail invalid("SCMB section table at byte $at: ids must be 1..$SECTION_COUNT in ascending order without gaps; expected $want_id, found $id")
+        }
+        if sflags != 0u16 {
+            fail invalid("SCMB section $id at byte $at: section flags must be 0 in format_version 1, found $sflags")
+        }
+        if offset.to_u64() != expected_offset {
+            fail invalid("SCMB section $id at byte $at: offset $offset is not contiguous (expected $expected_offset) — the section table is unsorted, gapped or overlapping")
+        }
+        let end_offset = offset.to_u64() + slength.to_u64()
+        if end_offset > file_length {
+            fail invalid("SCMB section $id at byte $at: offset $offset + length $slength runs past file_length $file_length")
+        }
+        if slength == 0u32 {
+            fail invalid("SCMB section $id at byte $at: length 0; every section must be at least 1 byte")
+        }
+        sec_offsets.push(offset.to_u64())
+        sec_lengths.push(slength.to_u64())
+        expected_offset = end_offset
+        i += 1u32
+    }
+    if section_count != SECTION_COUNT {
+        fail invalid("SCMB section table at byte ${header_size.to_u64() + 20u64}: expected $SECTION_COUNT sections (ids 1..7), found $section_count — a required section is missing")
+    }
+    if expected_offset != file_length {
+        fail invalid("SCMB section table: the last section ends at byte $expected_offset but file_length is $file_length (trailing bytes)")
+    }
+
+    let strings = decode_string_table(bytes, sec_offsets[0], sec_lengths[0])?
+    let d = Dec { bytes: bytes, pos: 0u64, end: 0u64, sec: STRING_TABLE_SECTION, strings: strings, next_first_use: 1u64 }
+
+    d.enter(sec_offsets[1], sec_lengths[1], 2u16)
+    let decoded_schema = d.get_u64("schema_version")?
+    d.finish_section()?
+    if decoded_schema != schema_version.to_u64() {
+        fail d.err_at(sec_offsets[1], "the plan schema_version $decoded_schema differs from the header's schema_version $schema_version")
+    }
+
+    d.enter(sec_offsets[2], sec_lengths[2], 3u16)
+    let name = d.get_str()?
+    d.finish_section()?
+
+    d.enter(sec_offsets[3], sec_lengths[3], 4u16)
+    let width_um = d.get_i64("paper.width_um")?
+    let height_um = d.get_i64("paper.height_um")?
+    d.finish_section()?
+
+    d.enter(sec_offsets[4], sec_lengths[4], 5u16)
+    let layer_count = d.get_count("layers")?
+    let layers: Vec<scarpa.loop.plan.Layer> = []
+    let li: u64 = 0
+    while li < layer_count {
+        let layer_name = d.get_str()?
+        let color = d.get_str()?
+        let lineweight_mm = d.get_f64("layer.lineweight_mm")?
+        let linetype = d.get_str()?
+        let visible = d.get_flag()?
+        let locked = d.get_flag()?
+        layers.push(scarpa.loop.plan.Layer {
+            name: layer_name,
+            color,
+            lineweight_mm,
+            linetype,
+            visible,
+            locked,
+        })
+        li += 1u64
+    }
+    d.finish_section()?
+
+    d.enter(sec_offsets[5], sec_lengths[5], 6u16)
+    let entity_count = d.get_count("entities")?
+    let entities: Vec<scarpa.loop.plan.Entity> = []
+    let ei: u64 = 0
+    while ei < entity_count {
+        let ent = dec_entity(mut d)?
+        entities.push(ent)
+        ei += 1u64
+    }
+    d.finish_section()?
+
+    d.enter(sec_offsets[6], sec_lengths[6], 7u16)
+    let next_raw = d.get_u64("next_id")?
+    d.finish_section()?
+    if next_raw > 9_223_372_036_854_775_807u64 {
+        fail d.err_at(sec_offsets[6], "next_id $next_raw overflows the signed i64 plan field")
+    }
+    let next_id = next_raw.to_i64()
+
+    if d.next_first_use != d.strings.len() {
+        let used = d.next_first_use - 1u64
+        fail invalid("SCMB section 1 (string table) at byte ${sec_offsets[0]}: ${d.strings.len()} strings are listed but only $used are referenced (first-use order, no unused strings)")
+    }
+
+    let plan = scarpa.loop.plan.Plan {
+        schema: "scarpa.plan/1",
+        name,
+        paper: scarpa.loop.plan.Paper { width_um, height_um },
+        layers,
+        entities,
+        next_id,
+    }
+    scarpa.loop.plan.validate_plan(plan)?
+
+    // Re-encode equality self-check: canonical inputs satisfy
+    // encode(decode(x)) == x byte for byte.
+    let reencoded = encode_plan(plan)?
+    if !bytes_equal(reencoded.view_of(), bytes) {
+        fail invalid("SCMB canonical self-check failed: re-encoding the decoded plan differs from the input bytes")
+    }
+    plan
+}
+
+/// Encode, decode, compare the typed plan and re-encode bytes. Returns the
+/// encoded bytes only when the full self-check passes.
+pub fn encode_checked(plan: scarpa.loop.plan.Plan) -> Vec<u8> fails { scarpa.loop.plan.PlanError } {
+    let bytes = encode_plan(plan)?
+    let reread = decode_plan(bytes.view_of())?
+    if reread != plan {
+        fail invalid("SCMB plan self-check failed: the encoded bytes re-read to a different plan")
+    }
+    let again = encode_plan(reread)?
+    if !bytes_equal(again.view_of(), bytes.view_of()) {
+        fail invalid("SCMB plan self-check failed: re-encoding the re-read plan produced different bytes")
+    }
+    bytes
+}

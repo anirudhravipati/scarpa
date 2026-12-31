@@ -1,0 +1,590 @@
+namespace scarpa.loop.exact2d_tests
+
+fn pt(x: i64, y: i64) -> scarpa.loop.exact2d.Pt {
+    scarpa.loop.exact2d.Pt { x: x, y: y }
+}
+
+fn close(a: f64, b: f64, tol: f64) -> bool {
+    std.f64.abs(a - b) <= tol
+}
+
+fn is_point_hit(hit: Option<scarpa.loop.exact2d.SegHit>, ex: f64, ey: f64, et: f64, eu: f64, tol_xy: f64, tol_tu: f64) -> bool {
+    match hit {
+        .Some(h) => match h {
+            .Point { x, y, t, u } => close(x, ex, tol_xy) && close(y, ey, tol_xy) && close(t, et, tol_tu) && close(u, eu, tol_tu),
+            .Overlap { .. } => false,
+        },
+        .None => false,
+    }
+}
+
+fn is_overlap_hit(hit: Option<scarpa.loop.exact2d.SegHit>, ax: i64, ay: i64, bx: i64, by: i64) -> bool {
+    match hit {
+        .Some(h) => match h {
+            .Overlap { a, b } => a.x == ax && a.y == ay && b.x == bx && b.y == by,
+            .Point { .. } => false,
+        },
+        .None => false,
+    }
+}
+
+fn is_none_hit(hit: Option<scarpa.loop.exact2d.SegHit>) -> bool {
+    match hit {
+        .None => true,
+        .Some(_) => false,
+    }
+}
+
+// Deterministic seeded pseudo-random values for the property loops.
+@overflow(wrap)
+fn mix64(seed: u64, index: u64) -> u64 {
+    let x = seed + index * 1_140_072_131_546_552_593 + 1_000_003
+    let y = (x ^ (x >> 30)) * 7_684_069_479_524_179_269
+    let z = (y ^ (y >> 27)) * 1_326_863_123_590_338_781
+    z ^ (z >> 31)
+}
+
+fn rand_signed(seed: u64, index: u64, half: i64) -> i64 {
+    let span = (2 * half + 1).to_u64()
+    let v = mix64(seed, index) % span
+    v.to_i64() - half
+}
+
+fn rand_pt(seed: u64, index: u64, half: i64) -> scarpa.loop.exact2d.Pt {
+    pt(rand_signed(seed, index, half), rand_signed(seed, index + 1, half))
+}
+
+fn nondegenerate_second(a: scarpa.loop.exact2d.Pt, b: scarpa.loop.exact2d.Pt) -> scarpa.loop.exact2d.Pt {
+    if a.x == b.x && a.y == b.y {
+        pt(b.x + 1, b.y)
+    } else {
+        b
+    }
+}
+
+// Independent reference intersection predicate built only from the public
+// exact orient and exact integer comparisons.
+fn ref_between(v: i64, a: i64, b: i64) -> bool {
+    if a <= b { v >= a && v <= b } else { v >= b && v <= a }
+}
+
+fn ref_on_segment(a: scarpa.loop.exact2d.Pt, b: scarpa.loop.exact2d.Pt, p: scarpa.loop.exact2d.Pt) -> bool {
+    scarpa.loop.exact2d.orient(a, b, p) == 0
+        && ref_between(p.x, a.x, b.x) && ref_between(p.y, a.y, b.y)
+}
+
+fn ref_boxes_overlap(a: scarpa.loop.exact2d.Pt, b: scarpa.loop.exact2d.Pt, c: scarpa.loop.exact2d.Pt, d: scarpa.loop.exact2d.Pt) -> bool {
+    let a_min_x = if a.x < b.x { a.x } else { b.x }
+    let a_max_x = if a.x > b.x { a.x } else { b.x }
+    let a_min_y = if a.y < b.y { a.y } else { b.y }
+    let a_max_y = if a.y > b.y { a.y } else { b.y }
+    let c_min_x = if c.x < d.x { c.x } else { d.x }
+    let c_max_x = if c.x > d.x { c.x } else { d.x }
+    let c_min_y = if c.y < d.y { c.y } else { d.y }
+    let c_max_y = if c.y > d.y { c.y } else { d.y }
+    !(a_max_x < c_min_x || c_max_x < a_min_x || a_max_y < c_min_y || c_max_y < a_min_y)
+}
+
+fn ref_segments_intersect(a: scarpa.loop.exact2d.Pt, b: scarpa.loop.exact2d.Pt, c: scarpa.loop.exact2d.Pt, d: scarpa.loop.exact2d.Pt) -> bool {
+    if !ref_boxes_overlap(a, b, c, d) { return false }
+    let o1 = scarpa.loop.exact2d.orient(a, b, c)
+    let o2 = scarpa.loop.exact2d.orient(a, b, d)
+    let o3 = scarpa.loop.exact2d.orient(c, d, a)
+    let o4 = scarpa.loop.exact2d.orient(c, d, b)
+    let proper_a = (o1 > 0 && o2 < 0) || (o1 < 0 && o2 > 0)
+    let proper_b = (o3 > 0 && o4 < 0) || (o3 < 0 && o4 > 0)
+    if proper_a && proper_b { return true }
+    if o1 == 0 && ref_on_segment(a, b, c) { return true }
+    if o2 == 0 && ref_on_segment(a, b, d) { return true }
+    if o3 == 0 && ref_on_segment(c, d, a) { return true }
+    if o4 == 0 && ref_on_segment(c, d, b) { return true }
+    false
+}
+
+fn hit_is_some(hit: Option<scarpa.loop.exact2d.SegHit>) -> bool {
+    match hit {
+        .Some(_) => true,
+        .None => false,
+    }
+}
+
+fn point_matches_segment(a: scarpa.loop.exact2d.Pt, b: scarpa.loop.exact2d.Pt, x: f64, y: f64, t: f64) -> bool {
+    let px = a.x.to_f64() + t * (b.x - a.x).to_f64()
+    let py = a.y.to_f64() + t * (b.y - a.y).to_f64()
+    close(px, x, 0.000001) && close(py, y, 0.000001)
+}
+
+fn hit_geometry_valid(a: scarpa.loop.exact2d.Pt, b: scarpa.loop.exact2d.Pt, c: scarpa.loop.exact2d.Pt, d: scarpa.loop.exact2d.Pt, hit: Option<scarpa.loop.exact2d.SegHit>) -> bool {
+    match hit {
+        .None => true,
+        .Some(h) => match h {
+            .Point { x, y, t, u } => {
+                t >= 0.0 && t <= 1.0 && u >= 0.0 && u <= 1.0
+                    && point_matches_segment(a, b, x, y, t)
+                    && point_matches_segment(c, d, x, y, u)
+            },
+            .Overlap { a: oa, b: ob } => {
+                oa != ob
+                    && ref_on_segment(a, b, oa) && ref_on_segment(a, b, ob)
+                    && ref_on_segment(c, d, oa) && ref_on_segment(c, d, ob)
+            },
+        },
+    }
+}
+
+fn swapped_hits_match(h0: Option<scarpa.loop.exact2d.SegHit>, h1: Option<scarpa.loop.exact2d.SegHit>) -> bool {
+    match h0 {
+        .None => match h1 { .None => true, .Some(_) => false },
+        .Some(a) => match h1 {
+            .None => false,
+            .Some(b) => match a {
+                .Point { x: x0, y: y0, t: t0, u: u0 } => match b {
+                    .Point { x: x1, y: y1, t: t1, u: u1 } => {
+                        close(x0, x1, 0.000001) && close(y0, y1, 0.000001)
+                            && close(t0, u1, 0.000000001) && close(u0, t1, 0.000000001)
+                    },
+                    .Overlap { .. } => false,
+                },
+                .Overlap { a: a0, b: b0 } => match b {
+                    .Overlap { a: a1, b: b1 } => (a0 == a1 && b0 == b1) || (a0 == b1 && b0 == a1),
+                    .Point { .. } => false,
+                },
+            },
+        },
+    }
+}
+
+fn shifted_hits_match(h0: Option<scarpa.loop.exact2d.SegHit>, h1: Option<scarpa.loop.exact2d.SegHit>, tx: i64, ty: i64) -> bool {
+    match h0 {
+        .None => match h1 { .None => true, .Some(_) => false },
+        .Some(a) => match h1 {
+            .None => false,
+            .Some(b) => match a {
+                .Point { x: x0, y: y0, t: t0, u: u0 } => match b {
+                    .Point { x: x1, y: y1, t: t1, u: u1 } => {
+                        close(x1, x0 + tx.to_f64(), 0.000001)
+                            && close(y1, y0 + ty.to_f64(), 0.000001)
+                            && close(t1, t0, 0.000000001) && close(u1, u0, 0.000000001)
+                    },
+                    .Overlap { .. } => false,
+                },
+                .Overlap { a: a0, b: b0 } => match b {
+                    .Overlap { a: a1, b: b1 } => {
+                        a1.x == a0.x + tx && a1.y == a0.y + ty
+                            && b1.x == b0.x + tx && b1.y == b0.y + ty
+                    },
+                    .Point { .. } => false,
+                },
+            },
+        },
+    }
+}
+
+fn linear_pt(p: scarpa.loop.exact2d.Pt, m00: i64, m01: i64, m10: i64, m11: i64) -> scarpa.loop.exact2d.Pt {
+    pt(m00 * p.x + m01 * p.y, m10 * p.x + m11 * p.y)
+}
+
+fn linear_hits_match(h0: Option<scarpa.loop.exact2d.SegHit>, h1: Option<scarpa.loop.exact2d.SegHit>, m00: i64, m01: i64, m10: i64, m11: i64) -> bool {
+    match h0 {
+        .None => match h1 { .None => true, .Some(_) => false },
+        .Some(a) => match h1 {
+            .None => false,
+            .Some(b) => match a {
+                .Point { x: x0, y: y0, t: t0, u: u0 } => match b {
+                    .Point { x: x1, y: y1, t: t1, u: u1 } => {
+                        let ex = m00.to_f64() * x0 + m01.to_f64() * y0
+                        let ey = m10.to_f64() * x0 + m11.to_f64() * y0
+                        close(x1, ex, 0.00001) && close(y1, ey, 0.00001)
+                            && close(t1, t0, 0.000000001) && close(u1, u0, 0.000000001)
+                    },
+                    .Overlap { .. } => false,
+                },
+                .Overlap { a: a0, b: b0 } => match b {
+                    .Overlap { a: a1, b: b1 } => {
+                        let ea = linear_pt(a0, m00, m01, m10, m11)
+                        let eb = linear_pt(b0, m00, m01, m10, m11)
+                        a1 == ea && b1 == eb
+                    },
+                    .Point { .. } => false,
+                },
+            },
+        },
+    }
+}
+
+// ---------------------------------------------------------------- orient ----
+
+test "orient basic signs and collinearity" {
+    let o = pt(0, 0)
+    let ex = pt(10, 0)
+    let ey = pt(0, 10)
+    assert scarpa.loop.exact2d.orient(o, ex, ey) == 1
+    assert scarpa.loop.exact2d.orient(o, ey, ex) == -1
+    assert scarpa.loop.exact2d.orient(o, ex, pt(5, 0)) == 0
+    assert scarpa.loop.exact2d.orient(o, pt(2, 2), pt(7, 7)) == 0
+    assert scarpa.loop.exact2d.orient(o, ex, o) == 0
+    // Cyclic invariance and reversal antisymmetry.
+    assert scarpa.loop.exact2d.orient(ex, ey, o) == 1
+    assert scarpa.loop.exact2d.orient(ey, o, ex) == 1
+    assert scarpa.loop.exact2d.orient(ex, o, ey) == -1
+}
+
+test "orient exact at extreme and near-collinear coordinates" {
+    // Naive f64 cross products cancel here: the exact cross is -1 at 1e15 um.
+    let a = pt(0, 0)
+    let b = pt(1_000_000_000_000_000, 999_999_999_999_999)
+    let c = pt(999_999_999_999_999, 999_999_999_999_998)
+    assert scarpa.loop.exact2d.orient(a, b, c) == -1
+    assert scarpa.loop.exact2d.orient(a, c, b) == 1
+    assert scarpa.loop.exact2d.orient(b, c, a) == -1
+    // Same relative geometry translated to the negative extreme.
+    let a2 = pt(-1_000_000_000_000_000, -1_000_000_000_000_000)
+    let b2 = pt(0, -1)
+    let c2 = pt(-1, -2)
+    assert scarpa.loop.exact2d.orient(a2, b2, c2) == -1
+    assert scarpa.loop.exact2d.orient(a2, c2, b2) == 1
+    // Large cross product (~4e30 um^2) near opposite corners of the domain.
+    let p1 = pt(-1_000_000_000_000_000, -1_000_000_000_000_000)
+    let p2 = pt(1_000_000_000_000_000, 1_000_000_000_000_000)
+    let p3 = pt(-1_000_000_000_000_000, 1_000_000_000_000_000)
+    assert scarpa.loop.exact2d.orient(p1, p2, p3) == 1
+    assert scarpa.loop.exact2d.orient(p1, p3, p2) == -1
+    // Extreme collinear diagonal.
+    let q0 = pt(-1_000_000_000_000_000, -1_000_000_000_000_000)
+    let q1 = pt(0, 0)
+    let q2 = pt(1_000_000_000_000_000, 1_000_000_000_000_000)
+    assert scarpa.loop.exact2d.orient(q0, q1, q2) == 0
+    // One-micrometre perturbations above and below a huge near-diagonal.
+    let up = pt(1_000_000_000_000_000, 1_000_000_000_000_000)
+    let down = pt(1_000_000_000_000_000, 999_999_999_999_998)
+    assert scarpa.loop.exact2d.orient(a, b, up) == 1
+    assert scarpa.loop.exact2d.orient(a, b, down) == -1
+    assert scarpa.loop.exact2d.orient(a, b, b) == 0
+}
+
+// -------------------------------------------------------------- segments ----
+
+test "segments intersect: proper crossing and endpoints" {
+    // Proper interior crossing of two diagonals.
+    let hit = scarpa.loop.exact2d.segments_intersect(pt(0, 0), pt(10, 10), pt(0, 10), pt(10, 0))
+    assert is_point_hit(hit, 5.0, 5.0, 0.5, 0.5, 0.000001, 0.000000001)
+    // Endpoint-endpoint touch.
+    let touch = scarpa.loop.exact2d.segments_intersect(pt(0, 0), pt(10, 0), pt(10, 0), pt(10, 10))
+    assert is_point_hit(touch, 10.0, 0.0, 1.0, 0.0, 0.000001, 0.000000001)
+    // Endpoint of one segment on the interior of the other.
+    let t_touch = scarpa.loop.exact2d.segments_intersect(pt(0, 0), pt(10, 0), pt(5, 0), pt(5, 10))
+    assert is_point_hit(t_touch, 5.0, 0.0, 0.5, 0.0, 0.000001, 0.000000001)
+    // Both endpoints of the second segment on the first is a collinear overlap.
+    let contained = scarpa.loop.exact2d.segments_intersect(pt(0, 0), pt(10, 0), pt(2, 0), pt(8, 0))
+    assert is_overlap_hit(contained, 2, 0, 8, 0)
+    // Parallel disjoint and collinear disjoint.
+    assert is_none_hit(scarpa.loop.exact2d.segments_intersect(pt(0, 0), pt(10, 0), pt(0, 1), pt(10, 1)))
+    assert is_none_hit(scarpa.loop.exact2d.segments_intersect(pt(0, 0), pt(5, 0), pt(6, 0), pt(10, 0)))
+    // Non-collinear segments whose bounding boxes overlap but do not meet.
+    assert is_none_hit(scarpa.loop.exact2d.segments_intersect(pt(0, 0), pt(10, 10), pt(0, 4), pt(4, 8)))
+}
+
+test "segments intersect: collinear overlaps and touches" {
+    let overlap = scarpa.loop.exact2d.segments_intersect(pt(0, 0), pt(10, 0), pt(5, 0), pt(15, 0))
+    assert is_overlap_hit(overlap, 5, 0, 10, 0)
+    // Reversed endpoint order still materialises the same overlap interval.
+    let reversed = scarpa.loop.exact2d.segments_intersect(pt(10, 0), pt(0, 0), pt(5, 0), pt(15, 0))
+    assert is_overlap_hit(reversed, 5, 0, 10, 0)
+    // Vertical overlap.
+    let vertical = scarpa.loop.exact2d.segments_intersect(pt(0, 0), pt(0, 10), pt(0, 5), pt(0, 15))
+    assert is_overlap_hit(vertical, 0, 5, 0, 10)
+    // Collinear single-endpoint touch is a Point, not an Overlap.
+    let touch = scarpa.loop.exact2d.segments_intersect(pt(0, 0), pt(5, 0), pt(5, 0), pt(10, 0))
+    assert is_point_hit(touch, 5.0, 0.0, 1.0, 0.0, 0.000001, 0.000000001)
+    // Diagonal overlap.
+    let diag = scarpa.loop.exact2d.segments_intersect(pt(0, 0), pt(10, 10), pt(4, 4), pt(14, 14))
+    assert is_overlap_hit(diag, 4, 4, 10, 10)
+    // Degenerate point segments.
+    let point_hit = scarpa.loop.exact2d.segments_intersect(pt(3, 3), pt(3, 3), pt(0, 0), pt(10, 10))
+    assert is_point_hit(point_hit, 3.0, 3.0, 0.0, 0.3, 0.000001, 0.000000001)
+    assert is_none_hit(scarpa.loop.exact2d.segments_intersect(pt(3, 5), pt(3, 5), pt(0, 0), pt(10, 10)))
+    assert is_point_hit(scarpa.loop.exact2d.segments_intersect(pt(2, 2), pt(2, 2), pt(2, 2), pt(2, 2)), 2.0, 2.0, 0.0, 0.0, 0.000001, 0.000000001)
+}
+
+test "segments intersect near-collinear extremes stay exact" {
+    // c is one unit (2e15-1 um^2 cross) below a-b, d is 2e15-1 above;
+    // both lie at x = 1e15 - 1 near the far end of a-b.
+    let a = pt(0, 0)
+    let b = pt(1_000_000_000_000_000, 999_999_999_999_999)
+    let c = pt(999_999_999_999_999, 999_999_999_999_998)
+    let d = pt(999_999_999_999_999, 1_000_000_000_000_000)
+    let hit = scarpa.loop.exact2d.segments_intersect(a, b, c, d)
+    match hit {
+        .Some(h) => match h {
+            .Point { x, y, t, u } => {
+                assert close(x, 999_999_999_999_999.0, 1.0)
+                assert close(y, 999_999_999_999_998.0, 1.0)
+                assert close(t, 0.999_999_999_999_999, 0.000_000_000_001)
+                assert close(u, 0.000_000_000_000_000_5, 0.000_000_000_000_001)
+            },
+            .Overlap { .. } => assert false,
+        },
+        .None => assert false,
+    }
+    // Same extreme triple with the near-collinear endpoints reversed is disjoint
+    // (c and d both below a-b).
+    let c2 = pt(999_999_999_999_999, 999_999_999_999_997)
+    assert is_none_hit(scarpa.loop.exact2d.segments_intersect(a, b, c, c2))
+}
+
+// ------------------------------------------------------------- line/circle ----
+
+test "line-circle intersections: secant, tangent, miss, degenerate" {
+    let center = pt(0, 0)
+    let secant = scarpa.loop.exact2d.line_circle_points(pt(-10, 0), pt(10, 0), center, 5)
+    assert secant.len() == 2
+    assert close(secant[0].x, -5.0, 0.000001) && close(secant[0].y, 0.0, 0.000001)
+    assert close(secant[1].x, 5.0, 0.000001) && close(secant[1].y, 0.0, 0.000001)
+    let tangent = scarpa.loop.exact2d.line_circle_points(pt(-10, 5), pt(10, 5), center, 5)
+    assert tangent.len() == 1
+    assert close(tangent[0].x, 0.0, 0.000001) && close(tangent[0].y, 5.0, 0.000001)
+    assert scarpa.loop.exact2d.line_circle_points(pt(-10, 6), pt(10, 6), center, 5).len() == 0
+    let diagonal = scarpa.loop.exact2d.line_circle_points(pt(-10, -10), pt(10, 10), center, 5)
+    assert diagonal.len() == 2
+    let root = 5.0 / std.f64.sqrt(2.0)
+    assert close(diagonal[0].x, -root, 0.000001) && close(diagonal[0].y, -root, 0.000001)
+    assert close(diagonal[1].x, root, 0.000001) && close(diagonal[1].y, root, 0.000001)
+    // Shifted circle and line.
+    let shifted = scarpa.loop.exact2d.line_circle_points(pt(0, 50), pt(200, 50), pt(100, 50), 25)
+    assert shifted.len() == 2
+    assert close(shifted[0].x, 75.0, 0.000001) && close(shifted[0].y, 50.0, 0.000001)
+    assert close(shifted[1].x, 125.0, 0.000001) && close(shifted[1].y, 50.0, 0.000001)
+    // Infinite line includes intersections behind the given endpoints.
+    let behind = scarpa.loop.exact2d.line_circle_points(pt(10, 0), pt(20, 0), center, 5)
+    assert behind.len() == 2
+    assert close(behind[0].x, -5.0, 0.000001) && close(behind[1].x, 5.0, 0.000001)
+    // Tangent with a non-axis-aligned integer line: y = x + 5*sqrt? use 3-4-5:
+    // line 3x + 4y = 25 is tangent to circle radius 5 at (3,4). Direction (4,-3)
+    // through (3,4) is (4t+3, -3t+4); pick integer points (3-4, 4+3)=( -1,7)
+    // and (3+4,4-3)=(7,1).
+    let tangent_diag = scarpa.loop.exact2d.line_circle_points(pt(-1, 7), pt(7, 1), center, 5)
+    assert tangent_diag.len() == 1
+    assert close(tangent_diag[0].x, 3.0, 0.000001) && close(tangent_diag[0].y, 4.0, 0.000001)
+    // Degenerate line and non-positive radius.
+    assert scarpa.loop.exact2d.line_circle_points(pt(1, 1), pt(1, 1), center, 5).len() == 0
+    assert scarpa.loop.exact2d.line_circle_points(pt(-10, 0), pt(10, 0), center, 0).len() == 0
+    assert scarpa.loop.exact2d.line_circle_points(pt(-10, 0), pt(10, 0), center, -5).len() == 0
+}
+
+// ------------------------------------------------------------ polygon/area ----
+
+test "point in polygon: edges, vertices, concave, clockwise, translated" {
+    let square: [scarpa.loop.exact2d.Pt] = [pt(0, 0), pt(100, 0), pt(100, 100), pt(0, 100)]
+    assert scarpa.loop.exact2d.point_in_polygon(pt(50, 50), square)
+    assert scarpa.loop.exact2d.point_in_polygon(pt(50, 0), square)
+    assert scarpa.loop.exact2d.point_in_polygon(pt(0, 0), square)
+    assert scarpa.loop.exact2d.point_in_polygon(pt(100, 100), square)
+    assert !scarpa.loop.exact2d.point_in_polygon(pt(150, 50), square)
+    assert !scarpa.loop.exact2d.point_in_polygon(pt(-1, 50), square)
+    assert !scarpa.loop.exact2d.point_in_polygon(pt(101, 50), square)
+    let clockwise: [scarpa.loop.exact2d.Pt] = [pt(0, 0), pt(0, 100), pt(100, 100), pt(100, 0)]
+    assert scarpa.loop.exact2d.point_in_polygon(pt(50, 50), clockwise)
+    assert !scarpa.loop.exact2d.point_in_polygon(pt(-5, 50), clockwise)
+    // Concave L-shape.
+    let lshape: [scarpa.loop.exact2d.Pt] = [pt(0, 0), pt(100, 0), pt(100, 40), pt(40, 40), pt(40, 100), pt(0, 100)]
+    assert scarpa.loop.exact2d.point_in_polygon(pt(20, 80), lshape)
+    assert !scarpa.loop.exact2d.point_in_polygon(pt(70, 70), lshape)
+    assert scarpa.loop.exact2d.point_in_polygon(pt(40, 70), lshape)
+    // Translated near 1e15 um with a small 1000 um square.
+    let ox: i64 = 999_999_999_999_000
+    let oy: i64 = 999_999_999_999_000
+    let far: [scarpa.loop.exact2d.Pt] = [
+        pt(ox, oy), pt(ox + 1000, oy), pt(ox + 1000, oy + 1000), pt(ox, oy + 1000)
+    ]
+    assert scarpa.loop.exact2d.point_in_polygon(pt(ox + 500, oy + 500), far)
+    assert scarpa.loop.exact2d.point_in_polygon(pt(ox + 1000, oy + 500), far)
+    assert !scarpa.loop.exact2d.point_in_polygon(pt(ox - 1, oy + 500), far)
+    // Degenerate rings contain nothing.
+    assert !scarpa.loop.exact2d.point_in_polygon(pt(0, 0), [pt(0, 0), pt(1, 1)])
+    assert !scarpa.loop.exact2d.point_in_polygon(pt(5, 5), [pt(0, 0), pt(10, 0), pt(20, 0)])
+}
+
+test "polygon area and measurements" {
+    let square: [scarpa.loop.exact2d.Pt] = [pt(0, 0), pt(100, 0), pt(100, 50), pt(0, 50)]
+    assert close(scarpa.loop.exact2d.polygon_area_um2(square), 5000.0, 0.000001)
+    let cw: [scarpa.loop.exact2d.Pt] = [pt(0, 0), pt(0, 50), pt(100, 50), pt(100, 0)]
+    assert close(scarpa.loop.exact2d.polygon_area_um2(cw), 5000.0, 0.000001)
+    let tri: [scarpa.loop.exact2d.Pt] = [pt(0, 0), pt(10, 0), pt(0, 10)]
+    assert close(scarpa.loop.exact2d.polygon_area_um2(tri), 50.0, 0.000001)
+    let collinear: [scarpa.loop.exact2d.Pt] = [pt(0, 0), pt(5, 5), pt(10, 10)]
+    assert close(scarpa.loop.exact2d.polygon_area_um2(collinear), 0.0, 0.000001)
+    let empty: [scarpa.loop.exact2d.Pt] = []
+    assert close(scarpa.loop.exact2d.polygon_area_um2(empty), 0.0, 0.000001)
+    // Translation near 1e15 um must not destroy a 1000 x 1000 um area.
+    let ox: i64 = 999_999_999_999_000
+    let oy: i64 = -999_999_999_999_000
+    let far: [scarpa.loop.exact2d.Pt] = [
+        pt(ox, oy), pt(ox + 1000, oy), pt(ox + 1000, oy + 1000), pt(ox, oy + 1000)
+    ]
+    assert close(scarpa.loop.exact2d.polygon_area_um2(far), 1_000_000.0, 0.0001)
+
+    assert close(scarpa.loop.exact2d.dist_um(pt(0, 0), pt(3, 4)), 5.0, 0.000000001)
+    assert close(scarpa.loop.exact2d.dist_um(pt(7, 7), pt(7, 7)), 0.0, 0.000000001)
+    let polyline: [scarpa.loop.exact2d.Pt] = [pt(0, 0), pt(3, 4), pt(-1, 4)]
+    assert close(scarpa.loop.exact2d.polyline_length_um(polyline), 9.0, 0.000000001)
+    let one_point: [scarpa.loop.exact2d.Pt] = [pt(0, 0)]
+    assert close(scarpa.loop.exact2d.polyline_length_um(one_point), 0.0, 0.000000001)
+    assert close(scarpa.loop.exact2d.arc_length_um(10, 180_000), 10.0 * std.f64.PI, 0.000000001)
+    assert close(scarpa.loop.exact2d.arc_length_um(10, -90_000), 5.0 * std.f64.PI, 0.000000001)
+    assert close(scarpa.loop.exact2d.arc_length_um(10, 360_000), 20.0 * std.f64.PI, 0.000000001)
+    assert close(scarpa.loop.exact2d.arc_length_um(10, 0), 0.0, 0.000000001)
+    assert close(scarpa.loop.exact2d.circle_area_um2(10), 100.0 * std.f64.PI, 0.000000001)
+    assert close(scarpa.loop.exact2d.circle_area_um2(-10), 100.0 * std.f64.PI, 0.000000001)
+}
+
+// ------------------------------------------------------------------ trim ----
+
+fn trim_matches(result: Option<(scarpa.loop.exact2d.Pt, scarpa.loop.exact2d.Pt)>, ax: i64, ay: i64, bx: i64, by: i64) -> bool {
+    match result {
+        .Some(pair) => pair.0.x == ax && pair.0.y == ay && pair.1.x == bx && pair.1.y == by,
+        .None => false,
+    }
+}
+
+fn trim_is_none(result: Option<(scarpa.loop.exact2d.Pt, scarpa.loop.exact2d.Pt)>) -> bool {
+    match result {
+        .None => true,
+        .Some(_) => false,
+    }
+}
+
+test "trim keeps the picked side and rejects non-single intersections" {
+    let a = pt(0, 0)
+    let b = pt(100, 0)
+    let c = pt(40, -10)
+    let d = pt(40, 10)
+    assert trim_matches(scarpa.loop.exact2d.trim(a, b, c, d, pt(10, 0)), 0, 0, 40, 0)
+    assert trim_matches(scarpa.loop.exact2d.trim(a, b, c, d, pt(70, 0)), 40, 0, 100, 0)
+    // Off-line picks still select the nearer piece.
+    assert trim_matches(scarpa.loop.exact2d.trim(a, b, c, d, pt(20, 5)), 0, 0, 40, 0)
+    assert trim_matches(scarpa.loop.exact2d.trim(a, b, c, d, pt(70, -5)), 40, 0, 100, 0)
+    // Pick at the cut point is ambiguous; the deterministic tie keeps the a-side.
+    assert trim_matches(scarpa.loop.exact2d.trim(a, b, c, d, pt(40, 0)), 0, 0, 40, 0)
+    // No intersection, parallel, collinear overlap and degenerate target all fail.
+    assert trim_is_none(scarpa.loop.exact2d.trim(a, b, pt(0, 5), pt(100, 5), pt(10, 0)))
+    assert trim_is_none(scarpa.loop.exact2d.trim(a, b, pt(20, 0), pt(80, 0), pt(10, 0)))
+    assert trim_is_none(scarpa.loop.exact2d.trim(pt(0, 0), pt(0, 0), c, d, pt(0, 0)))
+    // Cutter touching the target endpoint keeps the full segment for an interior pick.
+    assert trim_matches(scarpa.loop.exact2d.trim(a, b, pt(0, -10), pt(0, 10), pt(50, 0)), 0, 0, 100, 0)
+    // Fractional intersection 10/3 rounds to 3 um when materialised.
+    assert trim_matches(scarpa.loop.exact2d.trim(a, b, pt(10, -10), pt(0, 5), pt(8, 0)), 3, 0, 100, 0)
+}
+
+// -------------------------------------------------------------- properties ----
+
+test "property segment intersections are translation invariant" {
+    for i in 0..64u64 {
+        let seed = 7_000u64 + i
+        let a = rand_pt(seed, 0, 100_000)
+        let b = nondegenerate_second(a, rand_pt(seed, 2, 100_000))
+        let c = rand_pt(seed, 4, 100_000)
+        let d = nondegenerate_second(c, rand_pt(seed, 6, 100_000))
+        let hit = scarpa.loop.exact2d.segments_intersect(a, b, c, d)
+        let tx = rand_signed(seed, 8, 1_000_000_000)
+        let ty = rand_signed(seed, 9, 1_000_000_000)
+        let a2 = pt(a.x + tx, a.y + ty)
+        let b2 = pt(b.x + tx, b.y + ty)
+        let c2 = pt(c.x + tx, c.y + ty)
+        let d2 = pt(d.x + tx, d.y + ty)
+        let hit2 = scarpa.loop.exact2d.segments_intersect(a2, b2, c2, d2)
+        assert shifted_hits_match(hit, hit2, tx, ty)
+    }
+}
+
+test "property intersections are reflection and scale invariant" {
+    for i in 0..64u64 {
+        let seed = 11_000u64 + i
+        let a = rand_pt(seed, 0, 100_000)
+        let b = nondegenerate_second(a, rand_pt(seed, 2, 100_000))
+        let c = rand_pt(seed, 4, 100_000)
+        let d = nondegenerate_second(c, rand_pt(seed, 6, 100_000))
+        let hit = scarpa.loop.exact2d.segments_intersect(a, b, c, d)
+        // Scale by 3 and reflect across the X axis: (x, y) -> (3x, -3y).
+        let ra = linear_pt(a, 3, 0, 0, -3)
+        let rb = linear_pt(b, 3, 0, 0, -3)
+        let rc = linear_pt(c, 3, 0, 0, -3)
+        let rd = linear_pt(d, 3, 0, 0, -3)
+        let rhit = scarpa.loop.exact2d.segments_intersect(ra, rb, rc, rd)
+        assert linear_hits_match(hit, rhit, 3, 0, 0, -3)
+        // Scale by 3 and rotate 90 degrees CCW: (x, y) -> (-3y, 3x).
+        let sa = linear_pt(a, 0, -3, 3, 0)
+        let sb = linear_pt(b, 0, -3, 3, 0)
+        let sc = linear_pt(c, 0, -3, 3, 0)
+        let sd = linear_pt(d, 0, -3, 3, 0)
+        let shit = scarpa.loop.exact2d.segments_intersect(sa, sb, sc, sd)
+        assert linear_hits_match(hit, shit, 0, -3, 3, 0)
+    }
+}
+
+test "property orient is antisymmetric and matches small integer cross" {
+    for i in 0..128u64 {
+        let seed = 13_000u64 + i
+        let a = rand_pt(seed, 0, 1_000_000)
+        let b = rand_pt(seed, 2, 1_000_000)
+        let c = rand_pt(seed, 4, 1_000_000)
+        let o = scarpa.loop.exact2d.orient(a, b, c)
+        assert o >= -1 && o <= 1
+        assert scarpa.loop.exact2d.orient(a, c, b) == -o
+        assert scarpa.loop.exact2d.orient(b, a, c) == -o
+        assert scarpa.loop.exact2d.orient(b, c, a) == o
+        assert scarpa.loop.exact2d.orient(c, a, b) == o
+        let naive = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+        let expected: i64 = if naive > 0 { 1 } else if naive < 0 { -1 } else { 0 }
+        assert o == expected
+        // Translation invariance of the exact sign.
+        let tx = rand_signed(seed, 6, 500_000_000)
+        let ty = rand_signed(seed, 7, 500_000_000)
+        let a2 = pt(a.x + tx, a.y + ty)
+        let b2 = pt(b.x + tx, b.y + ty)
+        let c2 = pt(c.x + tx, c.y + ty)
+        assert scarpa.loop.exact2d.orient(a2, b2, c2) == o
+        // Uniform positive scale preserves the sign.
+        let a3 = pt(a.x * 3, a.y * 3)
+        let b3 = pt(b.x * 3, b.y * 3)
+        let c3 = pt(c.x * 3, c.y * 3)
+        assert scarpa.loop.exact2d.orient(a3, b3, c3) == o
+    }
+}
+
+test "property random segments classify consistently with exact reference" {
+    for i in 0..128u64 {
+        let seed = 17_000u64 + i
+        let a = rand_pt(seed, 0, 50_000)
+        let b = nondegenerate_second(a, rand_pt(seed, 2, 50_000))
+        let c = rand_pt(seed, 4, 50_000)
+        let d = nondegenerate_second(c, rand_pt(seed, 6, 50_000))
+        let hit = scarpa.loop.exact2d.segments_intersect(a, b, c, d)
+        let expected = ref_segments_intersect(a, b, c, d)
+        assert hit_is_some(hit) == expected
+        assert hit_geometry_valid(a, b, c, d, hit)
+        let swapped = scarpa.loop.exact2d.segments_intersect(c, d, a, b)
+        assert swapped_hits_match(hit, swapped)
+    }
+    // Structured random cases: collinear overlaps/touches built on the same line.
+    for i in 0..32u64 {
+        let seed = 19_000u64 + i
+        let x0 = rand_signed(seed, 0, 10_000)
+        let y0 = rand_signed(seed, 1, 10_000)
+        let raw_dx = rand_signed(seed, 2, 100)
+        let raw_dy = rand_signed(seed, 3, 100)
+        let adx = if raw_dx < 0 { -raw_dx } else { raw_dx }
+        let ady = if raw_dy < 0 { -raw_dy } else { raw_dy }
+        let step_dx = if adx == 0 && ady == 0 { 1 } else { adx }
+        let step_dy = ady
+        let a = pt(x0, y0)
+        let b = pt(x0 + 3 * step_dx, y0 + 3 * step_dy)
+        let c = pt(x0 + step_dx, y0 + step_dy)
+        let d = pt(x0 + 5 * step_dx, y0 + 5 * step_dy)
+        let hit = scarpa.loop.exact2d.segments_intersect(a, b, c, d)
+        assert hit_is_some(hit)
+        assert is_overlap_hit(hit, x0 + step_dx, y0 + step_dy, x0 + 3 * step_dx, y0 + 3 * step_dy)
+        // Touching only at the shared endpoint.
+        let touch = scarpa.loop.exact2d.segments_intersect(a, b, b, pt(x0 + 4 * step_dx, y0 + 4 * step_dy))
+        assert is_point_hit(touch, b.x.to_f64(), b.y.to_f64(), 1.0, 0.0, 0.000001, 0.000000001)
+    }
+}

@@ -1,0 +1,1553 @@
+/// Scarpa paper-loop plan model, validation, deterministic commands, exact
+/// measurements, intersection graph and the text report.
+///
+/// Coordinates are signed integer micrometres in paper coordinates (origin
+/// bottom-left, +X right, +Y up). Every entity is either `confirmed` (issued
+/// geometry) or `proposed` (ghost overlay). Proposed entities never contribute
+/// to issued measurements, intersections or the DERIVED register count; they
+/// are counted only by PROPOSED.
+namespace scarpa.loop.plan
+
+pub const PLAN_SCHEMA: str = "scarpa.plan/1"
+pub const SENSED_SCHEMA: str = "scarpa.sensed/1"
+pub const COORDINATE_LIMIT_UM: i64 = 1_000_000_000_000_000
+pub const DEFAULT_LAYER_COLOR: str = "#1B222A"
+pub const DEFAULT_LINEWEIGHT_MM: f64 = 0.25
+pub const DEFAULT_LINETYPE: str = "continuous"
+pub const NOT_CLAIMED: str = "semantic labels, material properties, code compliance"
+pub const STATE_CONFIRMED: str = "confirmed"
+pub const STATE_PROPOSED: str = "proposed"
+
+@derive(std.Eq, std.Show)
+pub enum PlanError {
+    InvalidModel { detail: str },
+    Unsupported { feature: str, detail: str },
+    NotPlanFile { detail: str },
+}
+
+fn invalid(detail: str) -> PlanError {
+    PlanError.InvalidModel { detail: detail.clone() }
+}
+
+/// Stable one-line reason for a typed plan failure, used by the CLI stderr
+/// line `scarpa-loop for <path>: <reason>` and debug surfaces.
+pub fn error_reason(error: PlanError) -> str {
+    match error {
+        .InvalidModel { detail } => detail.clone(),
+        .Unsupported { feature, detail } => "Unsupported (${feature}): ${detail}",
+        .NotPlanFile { detail } => detail.clone(),
+    }
+}
+
+// ------------------------------------------------------------- model ----
+
+@derive(std.Json, std.Eq)
+pub struct Paper {
+    pub width_um: i64,
+    pub height_um: i64,
+}
+
+@derive(std.Json, std.Eq)
+pub struct Layer {
+    pub name: str,
+    pub color: str,
+    pub lineweight_mm: f64,
+    pub linetype: str,
+    pub visible: bool,
+    pub locked: bool,
+}
+
+/// Flat entity record: common fields plus every kind-specific field
+/// materialised (unused kind fields are zero/empty/false), matching the
+/// `scarpa.plan/1` JSON contract.
+@derive(std.Json, std.Eq)
+pub struct Entity {
+    pub id: str,
+    pub kind: str,
+    pub layer: str,
+    pub state: str,
+    pub provenance: str,
+    pub sensed_id: str,
+    pub residual_um: f64,
+    pub confidence: f64,
+    pub a_um: Vec<i64>,
+    pub b_um: Vec<i64>,
+    pub points_um: Vec<Vec<i64>>,
+    pub closed: bool,
+    pub center_um: Vec<i64>,
+    pub radius_um: i64,
+    pub start_mdeg: i64,
+    pub sweep_mdeg: i64,
+    pub position_um: Vec<i64>,
+    pub height_um: i64,
+    pub rotation_mdeg: i64,
+    pub text: str,
+}
+
+@derive(std.Json, std.Eq)
+pub struct Plan {
+    pub schema: str,
+    pub name: str,
+    pub paper: Paper,
+    pub layers: Vec<Layer>,
+    pub entities: Vec<Entity>,
+    pub next_id: i64,
+}
+
+// ---------------------------------------------------------- sensed ----
+
+@derive(std.Json, std.Eq)
+pub struct SensedSource {
+    pub kind: str,
+    pub name: str,
+    pub sha256: str,
+}
+
+@derive(std.Json, std.Eq)
+pub struct SensedPaper {
+    pub width_um: i64,
+    pub height_um: i64,
+    pub calibration: str,
+    pub note: str,
+}
+
+@derive(std.Json, std.Eq)
+pub struct SensedEntity {
+    pub sensed_id: str,
+    pub kind: str,
+    pub layer: str,
+    pub residual_um: f64 = 0.0,
+    pub confidence: f64 = 1.0,
+    pub a_um: Vec<i64> = [],
+    pub b_um: Vec<i64> = [],
+    pub points_um: Vec<Vec<i64>> = [],
+    pub closed: bool = false,
+    pub center_um: Vec<i64> = [],
+    pub radius_um: i64 = 0,
+    pub start_mdeg: i64 = 0,
+    pub sweep_mdeg: i64 = 0,
+    pub position_um: Vec<i64> = [],
+    pub height_um: i64 = 0,
+    pub rotation_mdeg: i64 = 0,
+    pub text: str = "",
+}
+
+@derive(std.Json, std.Eq)
+pub struct SensedDocument {
+    pub schema: str,
+    pub source: SensedSource,
+    pub paper: SensedPaper,
+    pub entities: Vec<SensedEntity>,
+}
+
+// -------------------------------------------------------- formatting ----
+
+fn pow10(count: u64) -> i64 {
+    let value = 1
+    for _ in 0..count {
+        value = value * 10
+    }
+    value
+}
+
+/// Deterministic fixed-decimal formatting with half-away rounding and no
+/// negative zero. Locale-free: no float formatting library participates.
+pub fn fmt_fixed(value: f64, decimals: u64) -> str {
+    let units = pow10(decimals)
+    let scaled_f = value * units.to_f64()
+    if !std.f64.is_finite(scaled_f) || scaled_f >= 9.0e18 || scaled_f <= -9.0e18 {
+        return "$value"
+    }
+    let scaled = std.f64.round(scaled_f).to_i64()
+    let negative = scaled < 0
+    let magnitude = if negative { -scaled } else { scaled }
+    let whole = magnitude / units
+    let remainder = magnitude % units
+    let text: str = ""
+    if negative && magnitude != 0 {
+        text.push("-")
+    }
+    std.text.push_i64(mut text, whole)
+    if decimals > 0 {
+        text.push(".")
+        let divisor = units / 10
+        let digits = remainder
+        for _ in 0..decimals {
+            let digit = digits / divisor
+            text.push("$digit")
+            digits = digits % divisor
+            divisor = divisor / 10
+        }
+    }
+    text
+}
+
+/// Three-decimal print form for lengths, areas and intersection coordinates.
+pub fn fmt3(value: f64) -> str {
+    fmt_fixed(value, 3)
+}
+
+fn push_line(mut out: str, line: str) {
+    out.push(line)
+    out.push("\n")
+}
+
+fn bool_text(value: bool) -> str {
+    if value { "true" } else { "false" }
+}
+
+// -------------------------------------------------- JSON key checks ----
+
+fn require_keys(value: view std.json.Value, allowed: [str], what: str) -> () fails { PlanError } {
+    match value {
+        .Object { keys, .. } => {
+            let seen = Set.new<str>()
+            for ki in 0..keys.len() {
+                let key = keys[ki]
+                if !seen.insert(key.clone()) {
+                    fail invalid("${what} has duplicate key '${key}'")
+                }
+                let known = false
+                for a in allowed {
+                    if key == a {
+                        known = true
+                    }
+                }
+                if !known {
+                    fail invalid("${what} has unknown key '${key}'")
+                }
+            }
+            for req in allowed {
+                let found = false
+                for ki in 0..keys.len() {
+                    if keys[ki] == req {
+                        found = true
+                    }
+                }
+                if !found {
+                    fail invalid("${what} is missing key '${req}'")
+                }
+            }
+        },
+        _ => fail invalid("${what} must be a JSON object"),
+    }
+}
+
+fn value_string(value: view std.json.Value, what: str) -> str fails { PlanError } {
+    match value {
+        .Str { value } => value.clone(),
+        _ => fail invalid("${what} must be a JSON string"),
+    }
+}
+
+fn check_plan_json_keys(text: str) -> () fails { PlanError, std.json.Bad } {
+    let root = std.json.Value.parse(text)?
+    require_keys(root, ["schema", "name", "paper", "layers", "entities", "next_id"], "plan")?
+    match root.get_view("paper") {
+        .Some(v) => {
+            require_keys(v, ["width_um", "height_um"], "paper")?
+        },
+        .None => fail invalid("plan is missing key 'paper'"),
+    }
+    match root.get_view("layers") {
+        .Some(v) => match v {
+            .List { items } => {
+                for li in 0..items.len() {
+                    require_keys(items[li], ["name", "color", "lineweight_mm", "linetype", "visible", "locked"], "layer")?
+                }
+            },
+            _ => fail invalid("layers must be a JSON array"),
+        },
+        .None => fail invalid("plan is missing key 'layers'"),
+    }
+    match root.get_view("entities") {
+        .Some(v) => match v {
+            .List { items } => {
+                for li in 0..items.len() {
+                    require_keys(items[li], [
+                        "id", "kind", "layer", "state", "provenance", "sensed_id",
+                        "residual_um", "confidence", "a_um", "b_um", "points_um",
+                        "closed", "center_um", "radius_um", "start_mdeg", "sweep_mdeg",
+                        "position_um", "height_um", "rotation_mdeg", "text",
+                    ], "entity")?
+                }
+            },
+            _ => fail invalid("entities must be a JSON array"),
+        },
+        .None => fail invalid("plan is missing key 'entities'"),
+    }
+}
+
+fn check_sensed_json_keys(text: str) -> () fails { PlanError, std.json.Bad } {
+    let root = std.json.Value.parse(text)?
+    require_keys(root, ["schema", "source", "paper", "entities"], "sensed document")?
+    match root.get_view("source") {
+        .Some(v) => {
+            require_keys(v, ["kind", "name", "sha256"], "source")?
+        },
+        .None => fail invalid("sensed document is missing key 'source'"),
+    }
+    match root.get_view("paper") {
+        .Some(v) => {
+            require_keys(v, ["width_um", "height_um", "calibration", "note"], "paper")?
+        },
+        .None => fail invalid("sensed document is missing key 'paper'"),
+    }
+    match root.get_view("entities") {
+        .Some(v) => match v {
+            .List { items } => {
+                for li in 0..items.len() {
+                    let item = items[li]
+                    let kind_text = match item.get_view("kind") {
+                        .Some(kv) => value_string(kv, "sensed entity kind")?,
+                        .None => fail invalid("sensed entity is missing key 'kind'"),
+                    }
+                    if kind_text == "line" {
+                        require_keys(item, ["sensed_id", "kind", "layer", "residual_um", "confidence", "a_um", "b_um"], "sensed line")?
+                    } else if kind_text == "polyline" {
+                        require_keys(item, ["sensed_id", "kind", "layer", "residual_um", "confidence", "points_um", "closed"], "sensed polyline")?
+                    } else if kind_text == "arc" {
+                        require_keys(item, ["sensed_id", "kind", "layer", "residual_um", "confidence", "center_um", "radius_um", "start_mdeg", "sweep_mdeg"], "sensed arc")?
+                    } else if kind_text == "circle" {
+                        require_keys(item, ["sensed_id", "kind", "layer", "residual_um", "confidence", "center_um", "radius_um"], "sensed circle")?
+                    } else if kind_text == "text" {
+                        require_keys(item, ["sensed_id", "kind", "layer", "residual_um", "confidence", "position_um", "height_um", "rotation_mdeg", "text"], "sensed text")?
+                    } else {
+                        fail invalid("sensed entity has unknown kind '${kind_text}'")
+                    }
+                }
+            },
+            _ => fail invalid("sensed entities must be a JSON array"),
+        },
+        .None => fail invalid("sensed document is missing key 'entities'"),
+    }
+}
+
+// ------------------------------------------------------- validation ----
+
+pub fn validate_paper(paper: Paper) -> () fails { PlanError } {
+    if paper.width_um <= 0 || paper.height_um <= 0 {
+        fail invalid("paper width and height must be positive micrometres")
+    }
+    if paper.width_um > COORDINATE_LIMIT_UM || paper.height_um > COORDINATE_LIMIT_UM {
+        fail invalid("paper dimensions exceed the +/-1e15 um coordinate domain")
+    }
+}
+
+fn validate_entity_measure_metadata(e: Entity) -> () fails { PlanError } {
+    if e.id.is_empty() {
+        fail invalid("entity id must be nonempty")
+    }
+    if e.state != STATE_CONFIRMED && e.state != STATE_PROPOSED {
+        fail invalid("entity ${e.id} has invalid state '${e.state}' (expected confirmed|proposed)")
+    }
+    if !(e.provenance == "declared" || e.provenance == "sensed") {
+        fail invalid("entity ${e.id} has invalid provenance '${e.provenance}' (expected declared|sensed)")
+    }
+    if !std.f64.is_finite(e.residual_um) || e.residual_um < 0.0 {
+        fail invalid("entity ${e.id} residual_um must be finite and nonnegative")
+    }
+    if !std.f64.is_finite(e.confidence) || e.confidence < 0.0 || e.confidence > 1.0 {
+        fail invalid("entity ${e.id} confidence must lie in [0,1]")
+    }
+}
+
+fn point_in_paper(paper: Paper, v: Vec<i64>, what: str) -> () fails { PlanError } {
+    if v.len() != 2 {
+        fail invalid("${what} must be [x, y]")
+    }
+    let x = v[0]
+    let y = v[1]
+    if x < 0 || y < 0 || x > paper.width_um || y > paper.height_um {
+        fail invalid("${what} (${x}, ${y}) lies outside the paper bounds 0..${paper.width_um} x 0..${paper.height_um} um")
+    }
+}
+
+fn min_mdeg(v: i64) -> i64 {
+    let r = v % 360000
+    if r < 0 { r + 360000 } else { r }
+}
+
+fn arc_point_f(cx: i64, cy: i64, radius: i64, mdeg: i64) -> (f64, f64) {
+    let radians = mdeg.to_f64() * std.f64.PI / 180_000.0
+    let r = radius.to_f64()
+    (cx.to_f64() + r * std.f64.cos(radians), cy.to_f64() + r * std.f64.sin(radians))
+}
+
+fn arc_includes_angle(start_norm: i64, sweep: i64, angle_mdeg: i64) -> bool {
+    let delta = if sweep > 0 {
+        min_mdeg(angle_mdeg - start_norm)
+    } else {
+        min_mdeg(start_norm - angle_mdeg)
+    }
+    let abs_sweep = if sweep < 0 { -sweep } else { sweep }
+    delta <= abs_sweep
+}
+
+fn validate_arc_bounds(paper: Paper, cx: i64, cy: i64, radius: i64, start_mdeg: i64, sweep: i64) -> () fails { PlanError } {
+    let start_norm = min_mdeg(start_mdeg)
+    let end_unwrapped = start_norm + sweep
+    let (sx, sy) = arc_point_f(cx, cy, radius, start_norm)
+    let min_x = sx
+    let max_x = sx
+    let min_y = sy
+    let max_y = sy
+    let (ex, ey) = arc_point_f(cx, cy, radius, end_unwrapped)
+    if ex < min_x { min_x = ex }
+    if ex > max_x { max_x = ex }
+    if ey < min_y { min_y = ey }
+    if ey > max_y { max_y = ey }
+    for cardinal in [0i64, 90_000, 180_000, 270_000] {
+        if arc_includes_angle(start_norm, sweep, cardinal) {
+            let (px, py) = arc_point_f(cx, cy, radius, cardinal)
+            if px < min_x { min_x = px }
+            if px > max_x { max_x = px }
+            if py < min_y { min_y = py }
+            if py > max_y { max_y = py }
+        }
+    }
+    let tol = 0.000_001
+    if min_x < -tol || min_y < -tol || max_x > paper.width_um.to_f64() + tol || max_y > paper.height_um.to_f64() + tol {
+        fail invalid("arc lies outside the paper bounds 0..${paper.width_um} x 0..${paper.height_um} um")
+    }
+}
+
+fn is_hex_digit(c: u8) -> bool {
+    (c >= 48u8 && c <= 57u8) || (c >= 65u8 && c <= 70u8) || (c >= 97u8 && c <= 102u8)
+}
+
+fn is_hex_color(text: str) -> bool {
+    if text.len() != 7u64 || text.byte(0u64) != 35u8 {
+        return false
+    }
+    let i: u64 = 1u64
+    while i < 7u64 {
+        if !is_hex_digit(text.byte(i)) {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}
+
+fn is_known_linetype(name: str) -> bool {
+    name == "continuous" || name == "dashed" || name == "center" || name == "hidden" || name == "dotted"
+}
+
+/// The flat entity record materialises unused kind fields as zero/empty/
+/// default. Refusing non-default unused fields keeps JSON debug export and
+/// binary encode/decode round-trips exact.
+fn validate_unused_fields(e: Entity) -> () fails { PlanError } {
+    let unused_nondefault = false
+    if e.kind == "line" {
+        unused_nondefault = e.points_um.len() != 0 || e.closed || e.center_um.len() != 0 || e.radius_um != 0 || e.start_mdeg != 0 || e.sweep_mdeg != 0 || e.position_um.len() != 0 || e.height_um != 0 || e.rotation_mdeg != 0 || !e.text.is_empty()
+    } else if e.kind == "polyline" {
+        unused_nondefault = e.a_um.len() != 0 || e.b_um.len() != 0 || e.center_um.len() != 0 || e.radius_um != 0 || e.start_mdeg != 0 || e.sweep_mdeg != 0 || e.position_um.len() != 0 || e.height_um != 0 || e.rotation_mdeg != 0 || !e.text.is_empty()
+    } else if e.kind == "arc" {
+        unused_nondefault = e.a_um.len() != 0 || e.b_um.len() != 0 || e.points_um.len() != 0 || e.closed || e.position_um.len() != 0 || e.height_um != 0 || e.rotation_mdeg != 0 || !e.text.is_empty()
+    } else if e.kind == "circle" {
+        unused_nondefault = e.a_um.len() != 0 || e.b_um.len() != 0 || e.points_um.len() != 0 || e.closed || e.start_mdeg != 0 || e.sweep_mdeg != 0 || e.position_um.len() != 0 || e.height_um != 0 || e.rotation_mdeg != 0 || !e.text.is_empty()
+    } else if e.kind == "text" {
+        unused_nondefault = e.a_um.len() != 0 || e.b_um.len() != 0 || e.points_um.len() != 0 || e.closed || e.center_um.len() != 0 || e.radius_um != 0 || e.start_mdeg != 0 || e.sweep_mdeg != 0
+    }
+    if unused_nondefault {
+        fail invalid("${e.kind} ${e.id} carries non-default fields of another entity kind")
+    }
+}
+
+fn validate_entity_geometry(paper: Paper, e: Entity) -> () fails { PlanError } {
+    validate_entity_measure_metadata(e)?
+    validate_unused_fields(e)?
+    if e.kind == "line" {
+        point_in_paper(paper, e.a_um, "line ${e.id} a_um")?
+        point_in_paper(paper, e.b_um, "line ${e.id} b_um")?
+        if e.a_um[0] == e.b_um[0] && e.a_um[1] == e.b_um[1] {
+            fail invalid("line ${e.id} has zero length")
+        }
+    } else if e.kind == "polyline" {
+        if e.points_um.len() < 2 {
+            fail invalid("polyline ${e.id} needs at least two points")
+        }
+        let any_segment = false
+        for i in 0..e.points_um.len() {
+            point_in_paper(paper, e.points_um[i], "polyline ${e.id} point ${i}")?
+            if i > 0 {
+                let prev = e.points_um[i - 1]
+                let curr = e.points_um[i]
+                if prev[0] != curr[0] || prev[1] != curr[1] {
+                    any_segment = true
+                }
+            }
+        }
+        if !any_segment {
+            fail invalid("polyline ${e.id} has zero length")
+        }
+        if e.closed && e.points_um.len() < 3 {
+            fail invalid("closed polyline ${e.id} needs at least three points")
+        }
+    } else if e.kind == "arc" {
+        point_in_paper(paper, e.center_um, "arc ${e.id} center_um")?
+        if e.radius_um <= 0 || e.radius_um > COORDINATE_LIMIT_UM {
+            fail invalid("arc ${e.id} radius must be positive and within the coordinate domain")
+        }
+        if e.sweep_mdeg == 0 || e.sweep_mdeg <= -360_000 || e.sweep_mdeg >= 360_000 {
+            fail invalid("arc ${e.id} sweep_mdeg must be nonzero and strictly less than a full turn")
+        }
+        validate_arc_bounds(paper, e.center_um[0], e.center_um[1], e.radius_um, e.start_mdeg, e.sweep_mdeg)?
+    } else if e.kind == "circle" {
+        point_in_paper(paper, e.center_um, "circle ${e.id} center_um")?
+        if e.radius_um <= 0 || e.radius_um > COORDINATE_LIMIT_UM {
+            fail invalid("circle ${e.id} radius must be positive and within the coordinate domain")
+        }
+        let cx = e.center_um[0]
+        let cy = e.center_um[1]
+        if cx - e.radius_um < 0 || cy - e.radius_um < 0 || cx + e.radius_um > paper.width_um || cy + e.radius_um > paper.height_um {
+            fail invalid("circle ${e.id} lies outside the paper bounds 0..${paper.width_um} x 0..${paper.height_um} um")
+        }
+    } else if e.kind == "text" {
+        point_in_paper(paper, e.position_um, "text ${e.id} position_um")?
+        if e.height_um <= 0 || e.height_um > COORDINATE_LIMIT_UM {
+            fail invalid("text ${e.id} height_um must be positive and within the coordinate domain")
+        }
+        if e.text.is_empty() {
+            fail invalid("text ${e.id} must be nonempty")
+        }
+    } else {
+        fail invalid("entity ${e.id} has unknown kind '${e.kind}'")
+    }
+}
+
+fn layer_exists(plan: Plan, name: str) -> bool {
+    for layer in plan.layers {
+        if layer.name == name {
+            return true
+        }
+    }
+    false
+}
+
+fn find_layer_index(plan: Plan, name: str) -> Option<u64> {
+    for i in 0..plan.layers.len() {
+        if plan.layers[i].name == name {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+pub fn validate_plan(plan: Plan) -> () fails { PlanError } {
+    if plan.schema != PLAN_SCHEMA {
+        fail invalid("unsupported plan schema '${plan.schema}' (expected ${PLAN_SCHEMA})")
+    }
+    if plan.name.is_empty() {
+        fail invalid("plan name must be nonempty")
+    }
+    validate_paper(plan.paper)?
+    if plan.next_id < 1 {
+        fail invalid("plan next_id must be at least 1")
+    }
+    if plan.layers.len() == 0 {
+        fail invalid("plan needs at least one layer")
+    }
+    let layer_names = Set.new<str>()
+    for layer in plan.layers {
+        if layer.name.is_empty() {
+            fail invalid("layer name must be nonempty")
+        }
+        if !layer_names.insert(layer.name.clone()) {
+            fail invalid("layer names must be unique: '${layer.name}' repeats")
+        }
+        if !is_hex_color(layer.color) {
+            fail invalid("layer '${layer.name}' color must be #RRGGBB hex, found '${layer.color}'")
+        }
+        if !std.f64.is_finite(layer.lineweight_mm) || layer.lineweight_mm < 0.0 || layer.lineweight_mm > 10.0 {
+            fail invalid("layer '${layer.name}' lineweight_mm must be finite and between 0 and 10 mm")
+        }
+        if !is_known_linetype(layer.linetype) {
+            fail invalid("layer '${layer.name}' linetype '${layer.linetype}' is not known (continuous|dashed|center|hidden|dotted)")
+        }
+    }
+    let ids = Set.new<str>()
+    for e in plan.entities {
+        if e.id.is_empty() {
+            fail invalid("entity id must be nonempty")
+        }
+        if !ids.insert(e.id.clone()) {
+            fail invalid("entity ids must be unique: '${e.id}' repeats")
+        }
+        if e.layer.is_empty() || !layer_exists(plan, e.layer) {
+            fail invalid("entity ${e.id} references unknown layer '${e.layer}'")
+        }
+        validate_entity_geometry(plan.paper, e)?
+    }
+    let next_entity_id = "e${plan.next_id}"
+    if ids.contains(next_entity_id) {
+        fail invalid("plan next_id ${plan.next_id} collides with existing entity '${next_entity_id}'")
+    }
+}
+
+// --------------------------------------------------------- decoding ----
+
+pub fn plan_from_json(text: str) -> Plan fails { std.json.Bad, PlanError } {
+    check_plan_json_keys(text)?
+    let plan = std.json.decode<Plan>(text)?
+    validate_plan(plan)?
+    plan
+}
+
+pub fn plan_to_json(plan: Plan) -> str fails { PlanError } {
+    validate_plan(plan)?
+    let text = std.json.encode_pretty(plan)
+    "${text}\n"
+}
+
+/// Encode a validated plan as canonical SCMB v1 schema-8 `.scarpa` bytes
+/// (the authored binary plan file; the wrapper lives here so callers use one
+/// plan API).
+pub fn encode_scmb(plan: Plan) -> Vec<u8> fails { PlanError } {
+    scarpa.loop.scmb_plan.encode_plan(plan)?
+}
+
+/// Decode SCMB v1 schema-8 `.scarpa` bytes into a validated Plan.
+pub fn decode_scmb(bytes: [u8]) -> Plan fails { PlanError } {
+    scarpa.loop.scmb_plan.decode_plan(bytes)?
+}
+
+/// Encode -> decode -> compare -> re-encode self-check; returns the bytes
+/// only when the full round-trip is exact.
+pub fn encode_scmb_checked(plan: Plan) -> Vec<u8> fails { PlanError } {
+    scarpa.loop.scmb_plan.encode_checked(plan)?
+}
+
+/// Deterministic `scarpa.plan/1` JSON debug export, self-checked by re-reading
+/// the JSON to the same plan. This is never an authored plan input.
+pub fn debug_json(plan: Plan) -> str fails { PlanError } {
+    let text = plan_to_json(plan)?
+    let parsed = plan_from_json(text) catch {
+        std.json.Bad { .. } => { fail invalid("JSON debug export self-check failed: the export is not valid JSON") },
+        e => { fail invalid("JSON debug export self-check failed: ${error_reason(e)}") },
+    }
+    if parsed != plan {
+        fail invalid("JSON debug export self-check failed: re-reading the JSON differs from the plan")
+    }
+    text
+}
+
+pub fn sensed_from_json(text: str) -> SensedDocument fails { std.json.Bad, PlanError } {
+    check_sensed_json_keys(text)?
+    let doc = std.json.decode<SensedDocument>(text)?
+    validate_sensed(doc)?
+    doc
+}
+
+pub fn validate_sensed(doc: SensedDocument) -> () fails { PlanError } {
+    if doc.schema != SENSED_SCHEMA {
+        fail invalid("unsupported sensed schema '${doc.schema}' (expected ${SENSED_SCHEMA})")
+    }
+    if !(doc.source.kind == "dxf" || doc.source.kind == "image" || doc.source.kind == "synthetic") {
+        fail invalid("sensed source kind '${doc.source.kind}' must be dxf|image|synthetic")
+    }
+    if !(doc.paper.calibration == "known" || doc.paper.calibration == "unclaimed") {
+        fail invalid("sensed paper calibration '${doc.paper.calibration}' must be known|unclaimed")
+    }
+    validate_paper(Paper { width_um: doc.paper.width_um, height_um: doc.paper.height_um })?
+    let ids = Set.new<str>()
+    for se in doc.entities {
+        if se.sensed_id.is_empty() {
+            fail invalid("sensed entities require a nonempty sensed_id")
+        }
+        if !ids.insert(se.sensed_id.clone()) {
+            fail invalid("sensed_ids must be unique: '${se.sensed_id}' repeats")
+        }
+        if se.layer.is_empty() {
+            fail invalid("sensed entity ${se.sensed_id} requires a nonempty layer")
+        }
+        if !(se.kind == "line" || se.kind == "polyline" || se.kind == "arc" || se.kind == "circle" || se.kind == "text") {
+            fail invalid("sensed entity ${se.sensed_id} has unknown kind '${se.kind}'")
+        }
+        let e = entity_from_sensed(se, se.sensed_id.clone())
+        validate_entity_geometry(Paper { width_um: doc.paper.width_um, height_um: doc.paper.height_um }, e)?
+    }
+}
+
+// ------------------------------------------------------- constructors ----
+
+pub fn default_layer() -> Layer {
+    Layer {
+        name: "0",
+        color: DEFAULT_LAYER_COLOR,
+        lineweight_mm: DEFAULT_LINEWEIGHT_MM,
+        linetype: DEFAULT_LINETYPE,
+        visible: true,
+        locked: false,
+    }
+}
+
+fn make_layer(name: str) -> Layer {
+    Layer {
+        name: name.clone(),
+        color: DEFAULT_LAYER_COLOR,
+        lineweight_mm: DEFAULT_LINEWEIGHT_MM,
+        linetype: DEFAULT_LINETYPE,
+        visible: true,
+        locked: false,
+    }
+}
+
+pub fn new_plan(name: str, width_um: i64, height_um: i64) -> Plan fails { PlanError } {
+    let plan = Plan {
+        schema: PLAN_SCHEMA,
+        name: name.clone(),
+        paper: Paper { width_um, height_um },
+        layers: [default_layer()],
+        entities: [],
+        next_id: 1,
+    }
+    validate_plan(plan)?
+    plan
+}
+
+fn empty_entity(id: str, kind: str, layer: str, state: str, provenance: str) -> Entity {
+    Entity {
+        id: id.clone(),
+        kind: kind.clone(),
+        layer: layer.clone(),
+        state: state.clone(),
+        provenance: provenance.clone(),
+        sensed_id: "",
+        residual_um: 0.0,
+        confidence: 1.0,
+        a_um: [],
+        b_um: [],
+        points_um: [],
+        closed: false,
+        center_um: [],
+        radius_um: 0,
+        start_mdeg: 0,
+        sweep_mdeg: 0,
+        position_um: [],
+        height_um: 0,
+        rotation_mdeg: 0,
+        text: "",
+    }
+}
+
+fn entity_from_sensed(se: SensedEntity, id: str) -> Entity {
+    let e = empty_entity(id, se.kind, se.layer, STATE_PROPOSED, "sensed")
+    e.sensed_id = se.sensed_id.clone()
+    e.residual_um = se.residual_um
+    e.confidence = se.confidence
+    if se.kind == "line" {
+        e.a_um = se.a_um.clone()
+        e.b_um = se.b_um.clone()
+    } else if se.kind == "polyline" {
+        e.points_um = se.points_um.clone()
+        e.closed = se.closed
+    } else if se.kind == "arc" {
+        e.center_um = se.center_um.clone()
+        e.radius_um = se.radius_um
+        e.start_mdeg = se.start_mdeg
+        e.sweep_mdeg = se.sweep_mdeg
+    } else if se.kind == "circle" {
+        e.center_um = se.center_um.clone()
+        e.radius_um = se.radius_um
+    } else if se.kind == "text" {
+        e.position_um = se.position_um.clone()
+        e.height_um = se.height_um
+        e.rotation_mdeg = se.rotation_mdeg
+        e.text = se.text.clone()
+    }
+    e
+}
+
+/// Convert a sensed drawing into a new plan: every sensed entity becomes a
+/// `proposed` entity with provenance `sensed`, keeping sensed_id, residual_um,
+/// confidence and layer (creating default-styled layers in first-appearance
+/// order; layer "0" is always present).
+pub fn import_sensed(doc: SensedDocument) -> Plan fails { PlanError } {
+    validate_sensed(doc)?
+    let layers: Vec<Layer> = [default_layer()]
+    let entities: Vec<Entity> = []
+    let next: i64 = 1
+    for se in doc.entities {
+        let layer_known = false
+        for existing in layers {
+            if existing.name == se.layer {
+                layer_known = true
+            }
+        }
+        if !layer_known {
+            layers.push(make_layer(se.layer))
+        }
+        let id = "e${next}"
+        let entity = entity_from_sensed(se, id)
+        entities.push(entity)
+        next += 1
+    }
+    let plan_name = if doc.source.name.trim().is_empty() { "paper-loop".clone() } else { doc.source.name.clone() }
+    let plan = Plan {
+        schema: PLAN_SCHEMA,
+        name: plan_name,
+        paper: Paper { width_um: doc.paper.width_um, height_um: doc.paper.height_um },
+        layers,
+        entities,
+        next_id: next,
+    }
+    validate_plan(plan)?
+    plan
+}
+
+// --------------------------------------------------------- commands ----
+
+pub fn find_entity_index(plan: Plan, id: str) -> Option<u64> {
+    for i in 0..plan.entities.len() {
+        if plan.entities[i].id == id {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+fn checked_add_i64(a: i64, b: i64, what: str) -> i64 fails { PlanError } {
+    let result = try { std.i64.checked_add(a, b)? }
+    match result {
+        .Ok(value) => value,
+        .Err(_) => fail invalid("${what}: coordinate arithmetic overflow"),
+    }
+}
+
+fn shift_point(point: Vec<i64>, dx: i64, dy: i64, what: str) -> Vec<i64> fails { PlanError } {
+    if point.len() != 2 {
+        fail invalid("${what} is not a 2D point")
+    }
+    let nx = checked_add_i64(point[0], dx, what)?
+    let ny = checked_add_i64(point[1], dy, what)?
+    let out: Vec<i64> = [nx, ny]
+    out
+}
+
+fn require_unlocked_layer(plan: Plan, layer_name: str) -> () fails { PlanError } {
+    match find_layer_index(plan, layer_name) {
+        .Some(index) => {
+            if plan.layers[index].locked {
+                fail invalid("layer '${layer_name}' is locked")
+            }
+        },
+        .None => fail invalid("unknown layer '${layer_name}'"),
+    }
+}
+
+/// Accept proposed entities: an empty `ids` list accepts all proposed
+/// entities; otherwise each named id must exist and becomes confirmed.
+/// Already-confirmed ids are idempotent.
+pub fn accept(plan: Plan, ids: Vec<str>) -> Plan fails { PlanError } {
+    validate_plan(plan)?
+    let out = plan.clone()
+    if ids.len() == 0 {
+        for i in 0..out.entities.len() {
+            if out.entities[i].state == STATE_PROPOSED {
+                out.entities[i].state = STATE_CONFIRMED
+            }
+        }
+    } else {
+        for id in ids {
+            match find_entity_index(plan, id) {
+                .Some(index) => {
+                    if out.entities[index].state == STATE_PROPOSED {
+                        out.entities[index].state = STATE_CONFIRMED
+                    }
+                },
+                .None => fail invalid("unknown entity id '${id}'"),
+            }
+        }
+    }
+    out
+}
+
+/// Move one entity by an exact micrometre delta. Lines move both endpoints,
+/// polylines all points, arcs/circles their centre, text its position. State
+/// and every other entity are unchanged.
+pub fn move_entity(plan: Plan, id: str, dx: i64, dy: i64) -> Plan fails { PlanError } {
+    validate_plan(plan)?
+    let index = match find_entity_index(plan, id) {
+        .Some(i) => i,
+        .None => fail invalid("unknown entity id '${id}'"),
+    }
+    require_unlocked_layer(plan, plan.entities[index].layer)?
+    let out = plan.clone()
+    let kind = out.entities[index].kind.clone()
+    if kind == "line" {
+        out.entities[index].a_um = shift_point(out.entities[index].a_um, dx, dy, "line ${id} a_um")?
+        out.entities[index].b_um = shift_point(out.entities[index].b_um, dx, dy, "line ${id} b_um")?
+    } else if kind == "polyline" {
+        let moved: Vec<Vec<i64>> = []
+        for point in out.entities[index].points_um {
+            moved.push(shift_point(point, dx, dy, "polyline ${id} point")?)
+        }
+        out.entities[index].points_um = moved
+    } else if kind == "arc" || kind == "circle" {
+        out.entities[index].center_um = shift_point(out.entities[index].center_um, dx, dy, "${kind} ${id} center_um")?
+    } else if kind == "text" {
+        out.entities[index].position_um = shift_point(out.entities[index].position_um, dx, dy, "text ${id} position_um")?
+    } else {
+        fail invalid("move does not support entity kind '${kind}'")
+    }
+    validate_plan(out)?
+    out
+}
+
+/// Add a confirmed, declared line on an existing unlocked layer. The new
+/// entity takes id `e<next_id>` and advances next_id; nothing else changes.
+pub fn add_line(plan: Plan, layer: str, x1: i64, y1: i64, x2: i64, y2: i64) -> Plan fails { PlanError } {
+    validate_plan(plan)?
+    require_unlocked_layer(plan, layer)?
+    let id = "e${plan.next_id}"
+    if find_entity_index(plan, id) is .Some(_) {
+        fail invalid("next entity id '${id}' already exists")
+    }
+    let e = empty_entity(id, "line", layer, STATE_CONFIRMED, "declared")
+    e.a_um = [x1, y1]
+    e.b_um = [x2, y2]
+    let out = plan.clone()
+    out.entities.push(e)
+    out.next_id = checked_add_i64(plan.next_id, 1, "next_id")?
+    validate_plan(out)?
+    out
+}
+
+/// Trim a target line against a cutter line at the single intersection,
+/// keeping the piece nearest the pick point (exact2d.trim). State unchanged.
+pub fn trim_entity(plan: Plan, target_id: str, cutter_id: str, pick_x: i64, pick_y: i64) -> Plan fails { PlanError } {
+    validate_plan(plan)?
+    let target_index = match find_entity_index(plan, target_id) {
+        .Some(i) => i,
+        .None => fail invalid("unknown entity id '${target_id}'"),
+    }
+    let cutter_index = match find_entity_index(plan, cutter_id) {
+        .Some(i) => i,
+        .None => fail invalid("unknown entity id '${cutter_id}'"),
+    }
+    let target = plan.entities[target_index]
+    let cutter = plan.entities[cutter_index]
+    if target.kind != "line" {
+        fail invalid("trim supports only line targets; '${target_id}' is '${target.kind}'")
+    }
+    if cutter.kind != "line" {
+        fail invalid("trim supports only line cutters; '${cutter_id}' is '${cutter.kind}'")
+    }
+    require_unlocked_layer(plan, target.layer)?
+    if pick_x < 0 || pick_y < 0 || pick_x > plan.paper.width_um || pick_y > plan.paper.height_um {
+        fail invalid("trim pick point (${pick_x}, ${pick_y}) lies outside the paper bounds")
+    }
+    let a = scarpa.loop.exact2d.Pt { x: target.a_um[0], y: target.a_um[1] }
+    let b = scarpa.loop.exact2d.Pt { x: target.b_um[0], y: target.b_um[1] }
+    let c = scarpa.loop.exact2d.Pt { x: cutter.a_um[0], y: cutter.a_um[1] }
+    let d = scarpa.loop.exact2d.Pt { x: cutter.b_um[0], y: cutter.b_um[1] }
+    let pick = scarpa.loop.exact2d.Pt { x: pick_x, y: pick_y }
+    match scarpa.loop.exact2d.trim(a, b, c, d, pick) {
+        .Some((na, nb)) => {
+            let out = plan.clone()
+            out.entities[target_index].a_um = [na.x, na.y]
+            out.entities[target_index].b_um = [nb.x, nb.y]
+            validate_plan(out)?
+            out
+        },
+        .None => fail invalid("trim found no single intersection between '${target_id}' and '${cutter_id}'"),
+    }
+}
+
+// ------------------------------------------------------- measurements ----
+
+fn exact_point(v: Vec<i64>) -> Option<scarpa.loop.exact2d.Pt> {
+    if v.len() != 2 {
+        return .None
+    }
+    .Some(scarpa.loop.exact2d.Pt { x: v[0], y: v[1] })
+}
+
+fn entity_polyline_points(e: Entity) -> Vec<scarpa.loop.exact2d.Pt> {
+    let out: Vec<scarpa.loop.exact2d.Pt> = []
+    for i in 0..e.points_um.len() {
+        match exact_point(e.points_um[i]) {
+            .Some(p) => out.push(p),
+            .None => {},
+        }
+    }
+    out
+}
+
+/// Derived length in micrometres for confirmed-eligible entity kinds:
+/// line, polyline (closed polylines include the closing edge), arc. Circle
+/// and text have no length line; circle has area instead.
+pub fn entity_length_um(e: Entity) -> Option<f64> {
+    if e.kind == "line" {
+        match (exact_point(e.a_um), exact_point(e.b_um)) {
+            (.Some(a), .Some(b)) => {
+                if a == b {
+                    return .None
+                }
+                return .Some(scarpa.loop.exact2d.dist_um(a, b))
+            },
+            _ => return .None,
+        }
+    } else if e.kind == "polyline" {
+        let points = entity_polyline_points(e)
+        if points.len() < 2 || points.len() != e.points_um.len() {
+            return .None
+        }
+        let total = scarpa.loop.exact2d.polyline_length_um(points.view_of())
+        if e.closed && points.len() >= 3 {
+            total += scarpa.loop.exact2d.dist_um(points[points.len() - 1], points[0])
+        }
+        return .Some(total)
+    } else if e.kind == "arc" {
+        if e.radius_um <= 0 || e.sweep_mdeg == 0 {
+            return .None
+        }
+        return .Some(scarpa.loop.exact2d.arc_length_um(e.radius_um, e.sweep_mdeg))
+    }
+    .None
+}
+
+/// Derived area in square micrometres: circles and closed polylines only.
+pub fn entity_area_um2(e: Entity) -> Option<f64> {
+    if e.kind == "circle" {
+        if e.radius_um <= 0 {
+            return .None
+        }
+        return .Some(scarpa.loop.exact2d.circle_area_um2(e.radius_um))
+    } else if e.kind == "polyline" {
+        if !e.closed {
+            return .None
+        }
+        let points = entity_polyline_points(e)
+        if points.len() < 3 || points.len() != e.points_um.len() {
+            return .None
+        }
+        return .Some(scarpa.loop.exact2d.polygon_area_um2(points.view_of()))
+    }
+    .None
+}
+
+// ----------------------------------------------------- intersections ----
+
+@derive(std.Eq)
+pub struct Intersection {
+    pub a_index: u64,
+    pub b_index: u64,
+    pub x_um: i64,
+    pub y_um: i64,
+    pub kind: str,
+}
+
+@derive(Copy)
+struct Seg {
+    a: scarpa.loop.exact2d.Pt,
+    b: scarpa.loop.exact2d.Pt,
+}
+
+@derive(Copy)
+struct BBox {
+    min_x: f64,
+    max_x: f64,
+    min_y: f64,
+    max_y: f64,
+}
+
+fn entity_segments(e: Entity) -> Vec<Seg> {
+    let out: Vec<Seg> = []
+    if e.kind == "line" {
+        match (exact_point(e.a_um), exact_point(e.b_um)) {
+            (.Some(a), .Some(b)) => {
+                if a != b {
+                    out.push(Seg { a, b })
+                }
+            },
+            _ => {},
+        }
+    } else if e.kind == "polyline" {
+        let n = e.points_um.len()
+        if n >= 2 {
+            for i in 1..n {
+                match (exact_point(e.points_um[i - 1]), exact_point(e.points_um[i])) {
+                    (.Some(a), .Some(b)) => {
+                        if a != b {
+                            out.push(Seg { a, b })
+                        }
+                    },
+                    _ => {},
+                }
+            }
+            if e.closed && n >= 3 {
+                match (exact_point(e.points_um[n - 1]), exact_point(e.points_um[0])) {
+                    (.Some(a), .Some(b)) => {
+                        if a != b {
+                            out.push(Seg { a, b })
+                        }
+                    },
+                    _ => {},
+                }
+            }
+        }
+    }
+    out
+}
+
+fn entity_bbox(e: Entity) -> Option<BBox> {
+    let min_x = 0.0
+    let max_x = 0.0
+    let min_y = 0.0
+    let max_y = 0.0
+    if e.kind == "line" {
+        match (exact_point(e.a_um), exact_point(e.b_um)) {
+            (.Some(a), .Some(b)) => {
+                min_x = std.f64.min(a.x.to_f64(), b.x.to_f64())
+                max_x = std.f64.max(a.x.to_f64(), b.x.to_f64())
+                min_y = std.f64.min(a.y.to_f64(), b.y.to_f64())
+                max_y = std.f64.max(a.y.to_f64(), b.y.to_f64())
+                return .Some(BBox { min_x, max_x, min_y, max_y })
+            },
+            _ => return .None,
+        }
+    } else if e.kind == "polyline" {
+        if e.points_um.len() == 0 {
+            return .None
+        }
+        let first = true
+        for i in 0..e.points_um.len() {
+            match exact_point(e.points_um[i]) {
+                .Some(p) => {
+                    let px = p.x.to_f64()
+                    let py = p.y.to_f64()
+                    if first {
+                        min_x = px
+                        max_x = px
+                        min_y = py
+                        max_y = py
+                        first = false
+                    } else {
+                        min_x = std.f64.min(min_x, px)
+                        max_x = std.f64.max(max_x, px)
+                        min_y = std.f64.min(min_y, py)
+                        max_y = std.f64.max(max_y, py)
+                    }
+                },
+                .None => {},
+            }
+        }
+        if first {
+            return .None
+        }
+        return .Some(BBox { min_x, max_x, min_y, max_y })
+    } else if e.kind == "circle" || e.kind == "arc" {
+        match exact_point(e.center_um) {
+            .Some(c) => {
+                let r = e.radius_um.to_f64()
+                let cx = c.x.to_f64()
+                let cy = c.y.to_f64()
+                return .Some(BBox { min_x: cx - r, max_x: cx + r, min_y: cy - r, max_y: cy + r })
+            },
+            .None => return .None,
+        }
+    }
+    .None
+}
+
+fn bboxes_overlap(a: BBox, b: BBox) -> bool {
+    let slack = 1.0
+    !(a.max_x + slack < b.min_x || b.max_x + slack < a.min_x || a.max_y + slack < b.min_y || b.max_y + slack < a.min_y)
+}
+
+fn round_um(value: f64) -> i64 {
+    std.f64.round(value).to_i64()
+}
+
+fn push_hit(mut hits: Vec<Intersection>, a_index: u64, b_index: u64, x: i64, y: i64, kind: str) {
+    for hit in hits {
+        if hit.a_index == a_index && hit.b_index == b_index && hit.x_um == x && hit.y_um == y && hit.kind == kind {
+            return
+        }
+    }
+    hits.push(Intersection { a_index, b_index, x_um: x, y_um: y, kind: kind.clone() })
+}
+
+fn norm_angle_mdeg(deg: f64) -> f64 {
+    let m = deg % 360000.0
+    if m < 0.0 { m + 360000.0 } else { m }
+}
+
+fn arc_contains_point(e: Entity, px: f64, py: f64) -> (bool, bool) {
+    let c = exact_point(e.center_um) ?? scarpa.loop.exact2d.Pt { x: 0, y: 0 }
+    let theta = std.f64.atan2(py - c.y.to_f64(), px - c.x.to_f64()) * 180_000.0 / std.f64.PI
+    let start_norm = min_mdeg(e.start_mdeg).to_f64()
+    let abs_sweep = (if e.sweep_mdeg < 0 { -e.sweep_mdeg } else { e.sweep_mdeg }).to_f64()
+    let delta = if e.sweep_mdeg > 0 {
+        norm_angle_mdeg(theta - start_norm)
+    } else {
+        norm_angle_mdeg(start_norm - theta)
+    }
+    let tol = 0.01
+    if delta > 360000.0 - tol {
+        delta = 0.0
+    }
+    let on = delta <= abs_sweep + tol
+    let at_endpoint = delta <= tol || delta >= abs_sweep - tol
+    (on, at_endpoint)
+}
+
+fn segment_param(a: scarpa.loop.exact2d.Pt, b: scarpa.loop.exact2d.Pt, px: f64, py: f64) -> f64 {
+    let dx = (b.x - a.x).to_f64()
+    let dy = (b.y - a.y).to_f64()
+    let adx = if dx < 0.0 { -dx } else { dx }
+    let ady = if dy < 0.0 { -dy } else { dy }
+    if adx >= ady && adx > 0.0 {
+        (px - a.x.to_f64()) / dx
+    } else if ady > 0.0 {
+        (py - a.y.to_f64()) / dy
+    } else {
+        0.0
+    }
+}
+
+fn linear_curved_hits(mut hits: Vec<Intersection>, a_index: u64, b_index: u64, linear: Entity, curved: Entity) {
+    let c = exact_point(curved.center_um) ?? scarpa.loop.exact2d.Pt { x: 0, y: 0 }
+    let segments = entity_segments(linear)
+    for seg in segments {
+        let points = scarpa.loop.exact2d.line_circle_points(seg.a, seg.b, c, curved.radius_um)
+        let tangent = points.len() == 1
+        for p in points {
+            let t = segment_param(seg.a, seg.b, p.x, p.y)
+            if t < -0.000_000_001 || t > 1.000_000_001 {
+                continue
+            }
+            let on_segment = t >= -0.000_000_001 && t <= 1.000_000_001
+            if !on_segment {
+                continue
+            }
+            let at_arc_endpoint = false
+            if curved.kind == "arc" {
+                let (on_arc, at_end) = arc_contains_point(curved, p.x, p.y)
+                if !on_arc {
+                    continue
+                }
+                at_arc_endpoint = at_end
+            }
+            let at_line_end = t <= 0.000_000_001 || t >= 0.999_999_999
+            let kind = if tangent || at_line_end || at_arc_endpoint { "endpoint" } else { "proper" }
+            push_hit(mut hits, a_index, b_index, round_um(p.x), round_um(p.y), kind)
+        }
+    }
+}
+
+fn curved_curved_hits(mut hits: Vec<Intersection>, a_index: u64, b_index: u64, ea: Entity, eb: Entity) {
+    let ca = exact_point(ea.center_um) ?? scarpa.loop.exact2d.Pt { x: 0, y: 0 }
+    let cb = exact_point(eb.center_um) ?? scarpa.loop.exact2d.Pt { x: 0, y: 0 }
+    let r0 = ea.radius_um
+    let r1 = eb.radius_um
+    let d = scarpa.loop.exact2d.dist_um(ca, cb)
+    if d <= 0.0 {
+        return
+    }
+    let r0f = r0.to_f64()
+    let r1f = r1.to_f64()
+    let eps = 0.000_000_001 * (1.0 + d + r0f + r1f)
+    if d > r0f + r1f + eps {
+        return
+    }
+    let diff = r0f - r1f
+    let adiff = if diff < 0.0 { -diff } else { diff }
+    if d < adiff - eps {
+        return
+    }
+    let along = (r0f * r0f - r1f * r1f + d * d) / (2.0 * d)
+    let h2 = r0f * r0f - along * along
+    let h2_tol = eps * (1.0 + r0f + r1f)
+    if h2 < -h2_tol {
+        return
+    }
+    let h = if h2 <= 0.0 { 0.0 } else { std.f64.sqrt(h2) }
+    let ux = (cb.x - ca.x).to_f64() / d
+    let uy = (cb.y - ca.y).to_f64() / d
+    let base_x = ca.x.to_f64() + along * ux
+    let base_y = ca.y.to_f64() + along * uy
+    let points: Vec<scarpa.loop.exact2d.PtF> = []
+    if h == 0.0 {
+        points.push(scarpa.loop.exact2d.PtF { x: base_x, y: base_y })
+    } else {
+        let ox = -uy * h
+        let oy = ux * h
+        points.push(scarpa.loop.exact2d.PtF { x: base_x + ox, y: base_y + oy })
+        points.push(scarpa.loop.exact2d.PtF { x: base_x - ox, y: base_y - oy })
+    }
+    let tangent = points.len() == 1
+    for p in points {
+        let at_endpoint = false
+        if ea.kind == "arc" {
+            let (on_arc, at_end) = arc_contains_point(ea, p.x, p.y)
+            if !on_arc {
+                continue
+            }
+            if at_end {
+                at_endpoint = true
+            }
+        }
+        if eb.kind == "arc" {
+            let (on_arc, at_end) = arc_contains_point(eb, p.x, p.y)
+            if !on_arc {
+                continue
+            }
+            if at_end {
+                at_endpoint = true
+            }
+        }
+        let kind = if tangent || at_endpoint { "endpoint" } else { "proper" }
+        push_hit(mut hits, a_index, b_index, round_um(p.x), round_um(p.y), kind)
+    }
+}
+
+fn pair_hits(a_index: u64, b_index: u64, ea: Entity, eb: Entity) -> Vec<Intersection> {
+    let hits: Vec<Intersection> = []
+    let linear_a = ea.kind == "line" || ea.kind == "polyline"
+    let linear_b = eb.kind == "line" || eb.kind == "polyline"
+    let curved_a = ea.kind == "arc" || ea.kind == "circle"
+    let curved_b = eb.kind == "arc" || eb.kind == "circle"
+    if linear_a && linear_b {
+        let sa = entity_segments(ea)
+        let sb = entity_segments(eb)
+        for x in sa {
+            for y in sb {
+                match scarpa.loop.exact2d.segments_intersect(x.a, x.b, y.a, y.b) {
+                    .Some(hit) => match hit {
+                        .Overlap { a, b } => {
+                            let mx = round_um((a.x.to_f64() + b.x.to_f64()) / 2.0)
+                            let my = round_um((a.y.to_f64() + b.y.to_f64()) / 2.0)
+                            push_hit(mut hits, a_index, b_index, mx, my, "overlap")
+                        },
+                        .Point { x, y, t, u } => {
+                            let endpoint = t <= 0.000_000_001 || t >= 0.999_999_999 || u <= 0.000_000_001 || u >= 0.999_999_999
+                            let kind = if endpoint { "endpoint" } else { "proper" }
+                            push_hit(mut hits, a_index, b_index, round_um(x), round_um(y), kind)
+                        },
+                    },
+                    .None => {},
+                }
+            }
+        }
+    } else if linear_a && curved_b {
+        linear_curved_hits(mut hits, a_index, b_index, ea, eb)
+    } else if linear_b && curved_a {
+        linear_curved_hits(mut hits, a_index, b_index, eb, ea)
+    } else if curved_a && curved_b {
+        curved_curved_hits(mut hits, a_index, b_index, ea, eb)
+    }
+    hits
+}
+
+/// Intersection graph among confirmed entities in stable plan order: entity
+/// pairs i < j, then geometry order within the pair. Kinds are `endpoint`
+/// (endpoint/touch/tangent), `proper` or `overlap` (collinear segment overlap;
+/// point reported as the rounded overlap midpoint). Proposed entities are
+/// excluded (ghost geometry, never issued).
+pub fn intersections(plan: Plan) -> Vec<Intersection> {
+    let all: Vec<Intersection> = []
+    let n = plan.entities.len()
+    if n == 0 {
+        return all
+    }
+    let boxes: Vec<Option<BBox>> = []
+    for e in plan.entities {
+        boxes.push(entity_bbox(e))
+    }
+    for i in 0..n {
+        if plan.entities[i].state != STATE_CONFIRMED {
+            continue
+        }
+        let bi = match boxes[i] {
+            .Some(b) => b,
+            .None => continue,
+        }
+        for j in i + 1..n {
+            if plan.entities[j].state != STATE_CONFIRMED {
+                continue
+            }
+            let bj = match boxes[j] {
+                .Some(b) => b,
+                .None => continue,
+            }
+            if !bboxes_overlap(bi, bj) {
+                continue
+            }
+            let hits = pair_hits(i, j, plan.entities[i], plan.entities[j])
+            for hit in move hits {
+                all.push(hit)
+            }
+        }
+    }
+    all
+}
+
+/// DERIVED register count: every numeric geometric value printed above for
+/// confirmed (issued) geometry — one per length_um line, one per area_um2
+/// line and one per intersection record. The `intersections <n>` count is the
+/// cardinality of those records and is not counted again. Proposed entities
+/// contribute nothing to DERIVED.
+pub fn derived_count(plan: Plan) -> u64 {
+    let n: u64 = 0
+    for e in plan.entities {
+        if e.state == STATE_CONFIRMED {
+            if entity_length_um(e) is .Some(_) {
+                n += 1
+            }
+            if entity_area_um2(e) is .Some(_) {
+                n += 1
+            }
+        }
+    }
+    n + intersections(plan).len()
+}
+
+pub fn proposed_count(plan: Plan) -> u64 {
+    let n: u64 = 0
+    for e in plan.entities {
+        if e.state == STATE_PROPOSED {
+            n += 1
+        }
+    }
+    n
+}
+
+pub fn confirmed_count(plan: Plan) -> u64 {
+    let n: u64 = 0
+    for e in plan.entities {
+        if e.state == STATE_CONFIRMED {
+            n += 1
+        }
+    }
+    n
+}
+
+/// Register core without the `not claimed` suffix:
+/// `FACTS 0 / DERIVED n / ESTIMATES 0 / PROPOSED p`.
+pub fn register_core(plan: Plan) -> str {
+    let derived = derived_count(plan)
+    let proposed = proposed_count(plan)
+    "FACTS 0 / DERIVED ${derived} / ESTIMATES 0 / PROPOSED ${proposed}"
+}
+
+/// Full register line shared by report and title block:
+/// `FACTS 0 / DERIVED n / ESTIMATES 0 / PROPOSED p / not claimed: ...`.
+pub fn register_line(plan: Plan) -> str {
+    "${register_core(plan)} / not claimed: ${NOT_CLAIMED}"
+}
+
+// ---------------------------------------------------- command catalog ----
+
+@derive(std.Json, std.Eq)
+pub struct CommandDescriptor {
+    pub name: str,
+    pub args: Vec<str>,
+    pub mutates: bool,
+    pub undoable: bool,
+    pub description: str,
+}
+
+fn command_descriptor(name: str, args: Vec<str>, mutates: bool, undoable: bool, description: str) -> CommandDescriptor {
+    CommandDescriptor { name: name.clone(), args: args.clone(), mutates, undoable, description: description.clone() }
+}
+
+/// Deterministic catalog of the paper-loop operations, emitted by
+/// `scarpa-loop commands`. The plan commands themselves are pure named
+/// functions returning a new plan/result; the CLI is only an adapter. Authored
+/// plan inputs/outputs are binary `.scarpa` (SCMB v1, plan schema 8); JSON is
+/// only the deterministic debug export (`export-json`) and the sensor
+/// interchange format (`scarpa.sensed/1`). No command journal exists in v0,
+/// so `undoable` is honestly false.
+pub fn command_catalog() -> Vec<CommandDescriptor> {
+    [
+        command_descriptor("import-sensed", ["SENSED.json", "OUT.scarpa"], true, false, "Import scarpa.sensed/1 JSON primitives as proposed plan entities and write binary .scarpa (SCMB v1 plan schema 8)."),
+        command_descriptor("accept", ["PLAN.scarpa", "--all|ID...", "OUT.scarpa"], true, false, "Confirm proposed entities to confirmed in a binary .scarpa plan; no ids means --all; idempotent on confirmed ids."),
+        command_descriptor("move", ["PLAN.scarpa", "ID", "DX_UM", "DY_UM", "OUT.scarpa"], true, false, "Move one entity of a binary .scarpa plan by an exact micrometre delta without changing any state or other entity."),
+        command_descriptor("add-line", ["PLAN.scarpa", "LAYER", "X1_UM", "Y1_UM", "X2_UM", "Y2_UM", "OUT.scarpa"], true, false, "Add a confirmed declared line on an existing unlocked layer of a binary .scarpa plan with the next entity id."),
+        command_descriptor("trim", ["PLAN.scarpa", "TARGET_ID", "CUTTER_ID", "PICK_X_UM", "PICK_Y_UM", "OUT.scarpa"], true, false, "Trim a line target of a binary .scarpa plan at its single exact intersection with a line cutter, keeping the pick side."),
+        command_descriptor("report", ["PLAN.scarpa"], false, false, "Read a binary .scarpa plan and print deterministic counts, lengths, areas, intersection graph and honesty register."),
+        command_descriptor("render", ["PLAN.scarpa", "OUT.svg", "--paper WxH"], false, false, "Read a binary .scarpa plan and render deterministic SVG at the plan paper size or the optional WxH page override (mm)."),
+        command_descriptor("export-json", ["PLAN.scarpa", "OUT.json"], false, false, "Export a deterministic scarpa.plan/1 JSON debug view of a binary .scarpa plan (not accepted as plan input)."),
+        command_descriptor("commands", ["--json"], false, false, "Print this deterministic JSON command catalog."),
+    ]
+}
+
+/// Deterministic JSON text for the command catalog (trailing newline).
+pub fn command_catalog_json() -> str {
+    let text = std.json.encode_pretty(command_catalog())
+    "${text}\n"
+}
+
+// ------------------------------------------------------------ report ----
+
+const NOT_CLAIMED_LINE: str = "not claimed: semantic labels, material properties, code compliance"
+
+/// Deterministic machine-readable report text (trailing newline included).
+pub fn report(plan: Plan) -> str fails { PlanError } {
+    validate_plan(plan)?
+    let out: str = ""
+    push_line(mut out, "plan ${plan.name}")
+    push_line(mut out, "paper ${plan.paper.width_um} ${plan.paper.height_um}")
+    let total: u64 = 0
+    let confirmed: u64 = 0
+    let proposed: u64 = 0
+    let lines: u64 = 0
+    let polylines: u64 = 0
+    let arcs: u64 = 0
+    let circles: u64 = 0
+    let texts: u64 = 0
+    for e in plan.entities {
+        total += 1
+        if e.state == STATE_CONFIRMED { confirmed += 1 }
+        if e.state == STATE_PROPOSED { proposed += 1 }
+        if e.kind == "line" { lines += 1 }
+        else if e.kind == "polyline" { polylines += 1 }
+        else if e.kind == "arc" { arcs += 1 }
+        else if e.kind == "circle" { circles += 1 }
+        else if e.kind == "text" { texts += 1 }
+    }
+    push_line(mut out, "entities total=${total} confirmed=${confirmed} proposed=${proposed} lines=${lines} polylines=${polylines} arcs=${arcs} circles=${circles} texts=${texts}")
+    for layer in plan.layers {
+        let count: u64 = 0
+        for e in plan.entities {
+            if e.layer == layer.name {
+                count += 1
+            }
+        }
+        push_line(mut out, "layer ${layer.name} entities=${count} visible=${bool_text(layer.visible)} locked=${bool_text(layer.locked)}")
+    }
+    let derived: u64 = 0
+    for e in plan.entities {
+        if e.state != STATE_CONFIRMED {
+            continue
+        }
+        match entity_length_um(e) {
+            .Some(length) => {
+                push_line(mut out, "length_um ${e.id} ${fmt3(length)}")
+                derived += 1
+            },
+            .None => {},
+        }
+        match entity_area_um2(e) {
+            .Some(area) => {
+                push_line(mut out, "area_um2 ${e.id} ${fmt3(area)}")
+                derived += 1
+            },
+            .None => {},
+        }
+    }
+    let hits = intersections(plan)
+    push_line(mut out, "intersections ${hits.len()}")
+    for hit in hits {
+        let id_a = plan.entities[hit.a_index].id.clone()
+        let id_b = plan.entities[hit.b_index].id.clone()
+        push_line(mut out, "intersection ${id_a} ${id_b} ${fmt3(hit.x_um.to_f64())} ${fmt3(hit.y_um.to_f64())} ${hit.kind}")
+        derived += 1
+    }
+    push_line(mut out, "register FACTS 0 / DERIVED ${derived} / ESTIMATES 0 / PROPOSED ${proposed} / ${NOT_CLAIMED_LINE}")
+    out
+}

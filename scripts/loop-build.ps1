@@ -37,3 +37,4 @@ if (-not $SkipCargo) {
 Get-ChildItem $build -Filter 'scarpa-*.exe' -ErrorAction SilentlyContinue | ForEach-Object {
     "built $($_.Name) $($_.Length) bytes"
 }
+exit 0

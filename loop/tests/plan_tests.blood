@@ -1,0 +1,1067 @@
+namespace scarpa.loop.plan_tests
+
+fn sample_sensed_json() -> str {
+    r#"{
+  "schema": "scarpa.sensed/1",
+  "source": { "kind": "dxf", "name": "paper-loop", "sha256": "" },
+  "paper": { "width_um": 420000, "height_um": 297000, "calibration": "known", "note": "sheet" },
+  "entities": [
+    { "sensed_id": "s1", "kind": "line", "layer": "0", "a_um": [0, 0], "b_um": [100000, 0],
+      "residual_um": 0.0, "confidence": 1.0 },
+    { "sensed_id": "s2", "kind": "polyline", "layer": "walls",
+      "points_um": [[0, 0], [100000, 0], [100000, 50000]], "closed": false,
+      "residual_um": 0.0, "confidence": 1.0 },
+    { "sensed_id": "s3", "kind": "arc", "layer": "0", "center_um": [50000, 50000],
+      "radius_um": 20000, "start_mdeg": 0, "sweep_mdeg": 90000,
+      "residual_um": 0.0, "confidence": 1.0 },
+    { "sensed_id": "s4", "kind": "circle", "layer": "0", "center_um": [50000, 50000],
+      "radius_um": 20000, "residual_um": 0.0, "confidence": 1.0 },
+    { "sensed_id": "s5", "kind": "text", "layer": "0", "position_um": [10000, 10000],
+      "height_um": 3500, "rotation_mdeg": 0, "text": "KITCHEN",
+      "residual_um": 0.0, "confidence": 1.0 }
+  ]
+}"#
+}
+
+fn sample_sensed() -> scarpa.loop.plan.SensedDocument fails { std.json.Bad, scarpa.loop.plan.PlanError } {
+    scarpa.loop.plan.sensed_from_json(sample_sensed_json())?
+}
+
+fn sample_imported() -> scarpa.loop.plan.Plan fails { std.json.Bad, scarpa.loop.plan.PlanError } {
+    let doc = sample_sensed()?
+    scarpa.loop.plan.import_sensed(doc)?
+}
+
+fn sample_accepted() -> scarpa.loop.plan.Plan fails { std.json.Bad, scarpa.loop.plan.PlanError } {
+    let plan = sample_imported()?
+    let none: Vec<str> = []
+    scarpa.loop.plan.accept(plan, none)?
+}
+
+fn plan_json_reason(text: str) -> str {
+    let plan = scarpa.loop.plan.plan_from_json(text) catch {
+        std.json.Bad { .. } => { return "bad-json".clone() },
+        e => { return scarpa.loop.plan.error_reason(e) },
+    }
+    let n = plan.next_id
+    if n > 0 { "ok".clone() } else { "ok".clone() }
+}
+
+fn sensed_json_reason(text: str) -> str {
+    let doc = scarpa.loop.plan.sensed_from_json(text) catch {
+        std.json.Bad { .. } => { return "bad-json".clone() },
+        e => { return scarpa.loop.plan.error_reason(e) },
+    }
+    let n = doc.entities.len()
+    if n >= 0 { "ok".clone() } else { "ok".clone() }
+}
+
+fn plan_error_detail(result: Result<scarpa.loop.plan.Plan, scarpa.loop.plan.PlanError>) -> str {
+    match result {
+        .Ok(_) => "ok".clone(),
+        .Err(e) => scarpa.loop.plan.error_reason(e),
+    }
+}
+
+fn at(text: str, needle: str) -> u64 {
+    text.find(needle) ?? 999_999_999
+}
+
+fn count_substring(text: str, needle: str) -> u64 {
+    if needle.is_empty() {
+        return 0
+    }
+    let count: u64 = 0
+    let rest = text.clone()
+    loop {
+        let found = rest.find(needle) ?? 999_999_999_999
+        if found > rest.len() {
+            break count
+        }
+        count += 1
+        let next = found + needle.len()
+        if next >= rest.len() {
+            break count
+        }
+        rest = rest[next..rest.len()].clone()
+    }
+}
+
+// ------------------------------------------- binary SCMB test helpers ----
+
+fn bytes_same(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() {
+        return false
+    }
+    for i in 0..a.len() {
+        if a[i] != b[i] {
+            return false
+        }
+    }
+    true
+}
+
+fn copy_bytes(bytes: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i in 0..bytes.len() {
+        out.push(bytes[i])
+    }
+    out
+}
+
+fn reseal(bytes: Vec<u8>) -> Vec<u8> {
+    let crc = std.hash.crc32c(bytes.view_of()[32u64..bytes.len()])
+    let out = std.bytes.Bytes.from_vec(bytes.clone())
+    out.put_u32_le(16u64, crc)
+    out.into_vec()
+}
+
+fn patched_u16_sealed(bytes: [u8], at: u64, value: u16) -> Vec<u8> {
+    let out = std.bytes.Bytes.from_vec(copy_bytes(bytes))
+    out.put_u16_le(at, value)
+    reseal(out.into_vec())
+}
+
+fn patched_u32_sealed(bytes: [u8], at: u64, value: u32) -> Vec<u8> {
+    let out = std.bytes.Bytes.from_vec(copy_bytes(bytes))
+    out.put_u32_le(at, value)
+    reseal(out.into_vec())
+}
+
+fn raw_byte_patched(bytes: [u8], at: u64, value: u8) -> Vec<u8> {
+    let copy = copy_bytes(bytes)
+    copy[at] = value
+    copy
+}
+
+fn truncated(bytes: [u8], length: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < length && i < bytes.len() {
+        out.push(bytes[i])
+        i += 1u64
+    }
+    out
+}
+
+fn appended(bytes: [u8], tail: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i in 0..bytes.len() {
+        out.push(bytes[i])
+    }
+    for i in 0..tail.len() {
+        out.push(tail[i])
+    }
+    out
+}
+
+fn section_offset(bytes: [u8], id: u16) -> u64 {
+    std.bytes.load_u32_le(bytes, 32u64 + (id.to_u64() - 1u64) * 12u64 + 4u64).to_u64()
+}
+
+fn section_length(bytes: [u8], id: u16) -> u64 {
+    std.bytes.load_u32_le(bytes, 32u64 + (id.to_u64() - 1u64) * 12u64 + 8u64).to_u64()
+}
+
+fn section_bytes(bytes: [u8], id: u16) -> Vec<u8> {
+    let from = section_offset(bytes, id)
+    let len = section_length(bytes, id)
+    let out: Vec<u8> = []
+    let i = from
+    while i < from + len {
+        out.push(bytes[i])
+        i += 1u64
+    }
+    out
+}
+
+fn sections_2_to_7(bytes: [u8]) -> Vec<Vec<u8>> {
+    let out: Vec<Vec<u8>> = []
+    let id: u16 = 2u16
+    while id <= 7u16 {
+        out.push(section_bytes(bytes, id))
+        id += 1u16
+    }
+    out
+}
+
+fn raw_string_table(strings: Vec<str>) -> Vec<u8> {
+    let st = std.bytes.Bytes.with_capacity(4u64 + 4u64 * (strings.len() + 1u64) + 1u64)
+    st.push_u32_le(strings.len().to_u32())
+    let at: u64 = 0
+    for s in strings {
+        st.push_u32_le(at.to_u32())
+        at += s.len()
+    }
+    st.push_u32_le(at.to_u32())
+    for s in strings {
+        st.push_str(s)
+    }
+    st.into_vec()
+}
+
+fn strings_of_table(st: [u8]) -> Vec<str> {
+    let count = std.bytes.load_u32_le(st, 0u64).to_u64()
+    let blob_at = 4u64 + (count + 1u64) * 4u64
+    let out: Vec<str> = []
+    let i: u64 = 0
+    while i < count {
+        let from = blob_at + std.bytes.load_u32_le(st, 4u64 + i * 4u64).to_u64()
+        let to = blob_at + std.bytes.load_u32_le(st, 4u64 + (i + 1u64) * 4u64).to_u64()
+        let text = std.text.from_utf8_slice(st[from..to]) ?? ""
+        out.push(text)
+        i += 1u64
+    }
+    out
+}
+
+@overflow(wrap)
+fn zz_test(v: i64) -> u64 {
+    ((v << 1) ^ (v >> 63)).to_u64()
+}
+
+fn push_varint(mut out: Vec<u8>, value: u64) {
+    let x = value
+    let more = x >= 128u64
+    while more {
+        out.push(((x & 127u64) | 128u64).to_u8())
+        x = x >> 7
+        more = x >= 128u64
+    }
+    out.push(x.to_u8())
+}
+
+fn push_i64_varint(mut out: Vec<u8>, value: i64) {
+    push_varint(mut out, zz_test(value))
+}
+
+fn raw_plan_file(schema_version: u16, flags: u16, sections: Vec<Vec<u8>>, string_table: Vec<u8>) -> Vec<u8> {
+    let table_bytes: u64 = 84u64
+    let table_end: u64 = 32u64 + table_bytes
+    let payload_length: u64 = table_bytes + string_table.len()
+    for s in sections {
+        payload_length += s.len()
+    }
+    let payload = std.bytes.Bytes.with_capacity(payload_length)
+    payload.push_u16_le(1u16)
+    payload.push_u16_le(0u16)
+    payload.push_u32_le(table_end.to_u32())
+    payload.push_u32_le(string_table.len().to_u32())
+    let at = table_end + string_table.len()
+    for i in 0..sections.len() {
+        payload.push_u16_le((i.to_u32() + 2u32).to_u16())
+        payload.push_u16_le(0u16)
+        payload.push_u32_le(at.to_u32())
+        payload.push_u32_le(sections[i].len().to_u32())
+        at += sections[i].len()
+    }
+    payload.push_bytes(string_table.view_of())
+    for s in sections {
+        payload.push_bytes(s.view_of())
+    }
+    let crc = std.hash.crc32c(payload.view_of())
+    let file = std.bytes.Bytes.with_capacity(32u64 + payload_length)
+    file.resize(32u64, 0u8)
+    file.put_u32_le(0u64, 1_112_359_763u32)
+    file.put_u16_le(4u64, 1u16)
+    file.put_u16_le(6u64, schema_version)
+    file.put_u16_le(8u64, flags)
+    file.put_u16_le(10u64, 32u16)
+    file.put_u32_le(12u64, payload_length.to_u32())
+    file.put_u32_le(16u64, crc)
+    file.put_u32_le(20u64, 7u32)
+    file.put_u64_le(24u64, 32u64 + payload_length)
+    file.push_bytes(payload.view_of())
+    file.into_vec()
+}
+
+fn probe_prefix_sections() -> Vec<Vec<u8>> {
+    let s2: Vec<u8> = [8u8]
+    let s3: Vec<u8> = [0u8]
+    let s4: Vec<u8> = []
+    push_i64_varint(mut s4, 420000)
+    push_i64_varint(mut s4, 297000)
+    let s5: Vec<u8> = [0u8]
+    let s6: Vec<u8> = [0u8]
+    let s7: Vec<u8> = [1u8]
+    [s2, s3, s4, s5, s6, s7]
+}
+
+fn layer_probe_section(bits: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    out.push(1u8)
+    out.push(0u8)
+    out.push(0u8)
+    let i: u32 = 0
+    while i < 8u32 {
+        out.push(((bits >> (i * 8u32)) & 255u64).to_u8())
+        i += 1u32
+    }
+    out.push(0u8)
+    out.push(1u8)
+    out.push(0u8)
+    out
+}
+
+fn decode_kind(bytes: [u8]) -> str {
+    let result = try { scarpa.loop.plan.decode_scmb(bytes)? }
+    match result {
+        .Ok(_) => "ok".clone(),
+        .Err(scarpa.loop.plan.PlanError.InvalidModel { .. }) => "InvalidModel".clone(),
+        .Err(scarpa.loop.plan.PlanError.Unsupported { .. }) => "Unsupported".clone(),
+        .Err(scarpa.loop.plan.PlanError.NotPlanFile { .. }) => "NotPlanFile".clone(),
+    }
+}
+
+fn decode_reason(bytes: [u8]) -> str {
+    let result = try { scarpa.loop.plan.decode_scmb(bytes)? }
+    match result {
+        .Ok(_) => "ok".clone(),
+        .Err(e) => scarpa.loop.plan.error_reason(e),
+    }
+}
+
+test "import sensed creates proposed entities and deterministic JSON" {
+    let doc = sample_sensed()?
+    let plan = scarpa.loop.plan.import_sensed(doc)?
+    assert plan.schema == "scarpa.plan/1"
+    assert plan.name == "paper-loop"
+    assert plan.paper.width_um == 420000
+    assert plan.paper.height_um == 297000
+    assert plan.next_id == 6
+    assert plan.layers.len() == 2
+    assert plan.layers[0].name == "0"
+    assert plan.layers[0].color == "#1B222A"
+    assert plan.layers[0].lineweight_mm == 0.25
+    assert plan.layers[0].linetype == "continuous"
+    assert plan.layers[0].visible
+    assert !plan.layers[0].locked
+    assert plan.layers[1].name == "walls"
+    assert plan.entities.len() == 5
+    for e in plan.entities {
+        assert e.state == "proposed"
+        assert e.provenance == "sensed"
+        assert e.residual_um == 0.0
+        assert e.confidence == 1.0
+    }
+    assert plan.entities[0].id == "e1"
+    assert plan.entities[0].kind == "line"
+    assert plan.entities[0].sensed_id == "s1"
+    assert plan.entities[0].a_um == [0, 0]
+    assert plan.entities[0].b_um == [100000, 0]
+    assert plan.entities[1].id == "e2"
+    assert plan.entities[1].kind == "polyline"
+    assert plan.entities[1].layer == "walls"
+    assert plan.entities[1].points_um.len() == 3
+    assert plan.entities[1].points_um[2] == [100000, 50000]
+    assert !plan.entities[1].closed
+    assert plan.entities[2].kind == "arc"
+    assert plan.entities[2].center_um == [50000, 50000]
+    assert plan.entities[2].radius_um == 20000
+    assert plan.entities[2].start_mdeg == 0
+    assert plan.entities[2].sweep_mdeg == 90000
+    assert plan.entities[3].kind == "circle"
+    assert plan.entities[3].radius_um == 20000
+    assert plan.entities[4].kind == "text"
+    assert plan.entities[4].position_um == [10000, 10000]
+    assert plan.entities[4].height_um == 3500
+    assert plan.entities[4].text == "KITCHEN"
+    assert plan.entities[4].rotation_mdeg == 0
+    assert plan.entities[4].a_um.len() == 0
+    assert plan.entities[4].radius_um == 0
+
+    let json1 = scarpa.loop.plan.plan_to_json(plan)?
+    let json2 = scarpa.loop.plan.plan_to_json(plan)?
+    assert json1 == json2
+    assert json1.contains("\"schema\": \"scarpa.plan/1\"")
+    assert json1.contains("\"next_id\": 6")
+    assert json1.contains("\"sensed_id\": \"s1\"")
+    let parsed = scarpa.loop.plan.plan_from_json(json1)?
+    assert parsed == plan
+    let json3 = scarpa.loop.plan.plan_to_json(parsed)?
+    assert json3 == json1
+}
+
+test "accept all and selected ids change only state" {
+    let imported = sample_imported()?
+    let none: Vec<str> = []
+    let accepted = scarpa.loop.plan.accept(imported, none)?
+    assert scarpa.loop.plan.confirmed_count(accepted) == 5
+    assert scarpa.loop.plan.proposed_count(accepted) == 0
+    for e in accepted.entities {
+        assert e.state == "confirmed"
+        assert e.provenance == "sensed"
+    }
+    // pure: the input plan was not mutated
+    assert scarpa.loop.plan.proposed_count(imported) == 5
+    assert scarpa.loop.plan.confirmed_count(imported) == 0
+    // idempotent on already-confirmed ids
+    let again = scarpa.loop.plan.accept(accepted, ["e1".clone()])?
+    assert again.entities[0].state == "confirmed"
+    assert scarpa.loop.plan.plan_to_json(again)? == scarpa.loop.plan.plan_to_json(accepted)?
+    // selected id only
+    let only_e2 = scarpa.loop.plan.accept(imported, ["e2".clone()])?
+    assert only_e2.entities[1].state == "confirmed"
+    assert only_e2.entities[0].state == "proposed"
+    assert scarpa.loop.plan.confirmed_count(only_e2) == 1
+    assert scarpa.loop.plan.proposed_count(only_e2) == 4
+    // unknown id is a typed refusal
+    let missing = try { scarpa.loop.plan.accept(imported, ["e999".clone()])? }
+    assert plan_error_detail(missing) == "unknown entity id 'e999'"
+}
+
+test "move updates only target geometry and never state" {
+    let plan = sample_accepted()?
+    let moved = scarpa.loop.plan.move_entity(plan, "e1", 10000, 2000)?
+    assert moved.entities[0].a_um == [10000, 2000]
+    assert moved.entities[0].b_um == [110000, 2000]
+    assert moved.entities[0].state == "confirmed"
+    assert moved.entities[1].points_um[0] == [0, 0]
+    assert moved.entities[2].center_um == [50000, 50000]
+    assert moved.entities[3].center_um == [50000, 50000]
+    assert moved.entities[4].position_um == [10000, 10000]
+    // pure: original unchanged
+    assert plan.entities[0].a_um == [0, 0]
+    assert plan.entities[0].b_um == [100000, 0]
+
+    let moved_poly = scarpa.loop.plan.move_entity(plan, "e2", 1000, 2000)?
+    assert moved_poly.entities[1].points_um[0] == [1000, 2000]
+    assert moved_poly.entities[1].points_um[1] == [101000, 2000]
+    assert moved_poly.entities[1].points_um[2] == [101000, 52000]
+    let moved_arc = scarpa.loop.plan.move_entity(plan, "e3", 500, 600)?
+    assert moved_arc.entities[2].center_um == [50500, 50600]
+    assert moved_arc.entities[2].radius_um == 20000
+    assert moved_arc.entities[2].sweep_mdeg == 90000
+    let moved_circle = scarpa.loop.plan.move_entity(plan, "e4", -500, -600)?
+    assert moved_circle.entities[3].center_um == [49500, 49400]
+    let moved_text = scarpa.loop.plan.move_entity(plan, "e5", 300, 400)?
+    assert moved_text.entities[4].position_um == [10300, 10400]
+    assert moved_text.entities[4].text == "KITCHEN"
+
+    // moving a proposed entity keeps it proposed and never confirms it
+    let imported = sample_imported()?
+    let moved_proposed = scarpa.loop.plan.move_entity(imported, "e5", 500, 500)?
+    assert moved_proposed.entities[4].state == "proposed"
+    assert moved_proposed.entities[4].position_um == [10500, 10500]
+    assert scarpa.loop.plan.proposed_count(moved_proposed) == 5
+
+    let missing = try { scarpa.loop.plan.move_entity(plan, "e999", 1, 1)? }
+    assert plan_error_detail(missing).contains("unknown entity id")
+    let outside = try { scarpa.loop.plan.move_entity(plan, "e1", -10000, 0)? }
+    assert plan_error_detail(outside).contains("outside the paper bounds")
+
+    let locked = sample_accepted()?
+    locked.layers[1].locked = true
+    let blocked = try { scarpa.loop.plan.move_entity(locked, "e2", 1, 1)? }
+    assert plan_error_detail(blocked).contains("locked")
+}
+
+test "add-line appends a confirmed declared line and validates" {
+    let imported = sample_imported()?
+    let added = scarpa.loop.plan.add_line(imported, "0", 1000, 2000, 150000, 200000)?
+    assert added.entities.len() == 6
+    let e6 = added.entities[5]
+    assert e6.id == "e6"
+    assert e6.kind == "line"
+    assert e6.layer == "0"
+    assert e6.state == "confirmed"
+    assert e6.provenance == "declared"
+    assert e6.sensed_id == ""
+    assert e6.residual_um == 0.0
+    assert e6.confidence == 1.0
+    assert e6.a_um == [1000, 2000]
+    assert e6.b_um == [150000, 200000]
+    assert added.next_id == 7
+    // no other entity changes state: the five sensed entities stay proposed
+    for i in 0..5 {
+        assert added.entities[i].state == "proposed"
+    }
+    assert added.entities[1].layer == "walls"
+    // pure: the input plan has not gained the entity
+    assert imported.entities.len() == 5
+    assert imported.next_id == 6
+
+    let walls = scarpa.loop.plan.add_line(imported, "walls", 1000, 2000, 2000, 3000)?
+    assert walls.entities[5].layer == "walls"
+    let unknown_layer = try { scarpa.loop.plan.add_line(imported, "nope", 0, 0, 10, 10)? }
+    assert plan_error_detail(unknown_layer).contains("unknown layer")
+    let zero = try { scarpa.loop.plan.add_line(imported, "0", 10, 10, 10, 10)? }
+    assert plan_error_detail(zero).contains("zero length")
+    let outside = try { scarpa.loop.plan.add_line(imported, "0", 0, 0, 420001, 10)? }
+    assert plan_error_detail(outside).contains("outside the paper bounds")
+
+    let locked = sample_imported()?
+    locked.layers[0].locked = true
+    let blocked = try { scarpa.loop.plan.add_line(locked, "0", 0, 0, 100, 100)? }
+    assert plan_error_detail(blocked).contains("locked")
+}
+
+test "trim cuts a line at its intersection keeping the pick side" {
+    let base = sample_accepted()?
+    let with_target = scarpa.loop.plan.add_line(base, "0", 10000, 10000, 100000, 10000)?
+    let with_both = scarpa.loop.plan.add_line(with_target, "0", 50000, 0, 50000, 20000)?
+    let left = scarpa.loop.plan.trim_entity(with_both, "e6", "e7", 10000, 10000)?
+    assert left.entities[5].a_um == [10000, 10000]
+    assert left.entities[5].b_um == [50000, 10000]
+    assert left.entities[5].state == "confirmed"
+    assert left.entities[6].a_um == [50000, 0]
+    assert left.entities[6].b_um == [50000, 20000]
+    match scarpa.loop.plan.entity_length_um(left.entities[5]) {
+        .Some(length) => assert scarpa.loop.plan.fmt3(length) == "40000.000",
+        .None => assert false,
+    }
+    let right = scarpa.loop.plan.trim_entity(with_both, "e6", "e7", 90000, 10000)?
+    assert right.entities[5].a_um == [50000, 10000]
+    assert right.entities[5].b_um == [100000, 10000]
+    // pure: with_both still has the untrimmed target
+    assert with_both.entities[5].a_um == [10000, 10000]
+    let missing = try { scarpa.loop.plan.trim_entity(with_both, "e999", "e7", 10000, 10000)? }
+    assert plan_error_detail(missing).contains("unknown entity id")
+    let wrong_kind = try { scarpa.loop.plan.trim_entity(with_both, "e2", "e7", 10000, 10000)? }
+    assert plan_error_detail(wrong_kind).contains("line targets")
+    let disjoint = scarpa.loop.plan.add_line(with_both, "0", 200000, 200000, 210000, 210000)?
+    let no_hit = try { scarpa.loop.plan.trim_entity(disjoint, "e6", "e8", 10000, 10000)? }
+    assert plan_error_detail(no_hit).contains("no single intersection")
+}
+
+test "report counts, measurements, intersections and register honesty" {
+    let imported = sample_imported()?
+    let proposed_report = scarpa.loop.plan.report(imported)?
+    assert proposed_report.starts_with("plan paper-loop\npaper 420000 297000\n")
+    assert proposed_report.contains("entities total=5 confirmed=0 proposed=5 lines=1 polylines=1 arcs=1 circles=1 texts=1\n")
+    assert proposed_report.contains("layer 0 entities=4 visible=true locked=false\n")
+    assert proposed_report.contains("layer walls entities=1 visible=true locked=false\n")
+    assert !proposed_report.contains("length_um ")
+    assert !proposed_report.contains("area_um2 ")
+    assert proposed_report.contains("intersections 0\n")
+    assert !proposed_report.contains("intersection ")
+    assert proposed_report.ends_with("register FACTS 0 / DERIVED 0 / ESTIMATES 0 / PROPOSED 5 / not claimed: semantic labels, material properties, code compliance\n")
+    // proposed entities never count as derived/issued
+    assert scarpa.loop.plan.derived_count(imported) == 0
+
+    let accepted = sample_accepted()?
+    let accepted_report = scarpa.loop.plan.report(accepted)?
+    assert accepted_report.contains("entities total=5 confirmed=5 proposed=0 lines=1 polylines=1 arcs=1 circles=1 texts=1\n")
+    assert accepted_report.contains("length_um e1 100000.000\n")
+    assert accepted_report.contains("length_um e2 150000.000\n")
+    assert accepted_report.contains("length_um e3 31415.927\n")
+    assert accepted_report.contains("area_um2 e4 1256637061.436\n")
+    assert !accepted_report.contains("length_um e4 ")
+    assert !accepted_report.contains("length_um e5 ")
+    assert count_substring(accepted_report, "length_um ") == 3
+    assert count_substring(accepted_report, "area_um2 ") == 1
+    assert accepted_report.contains("intersections 2\n")
+    assert accepted_report.contains("intersection e1 e2 50000.000 0.000 overlap\n")
+    assert accepted_report.contains("intersection e1 e2 100000.000 0.000 endpoint\n")
+    assert accepted_report.ends_with("register FACTS 0 / DERIVED 6 / ESTIMATES 0 / PROPOSED 0 / not claimed: semantic labels, material properties, code compliance\n")
+    // derived rule: lengths + areas + intersection records
+    assert scarpa.loop.plan.derived_count(accepted) == 6
+
+    // mixed plan: only confirmed geometry contributes to DERIVED
+    let mixed = scarpa.loop.plan.accept(imported, ["e1".clone()])?
+    let mixed_report = scarpa.loop.plan.report(mixed)?
+    assert mixed_report.contains("length_um e1 100000.000\n")
+    assert !mixed_report.contains("length_um e2 ")
+    assert !mixed_report.contains("area_um2 e4 ")
+    assert count_substring(mixed_report, "length_um ") == 1
+    assert mixed_report.contains("intersections 0\n")
+    assert mixed_report.ends_with("register FACTS 0 / DERIVED 1 / ESTIMATES 0 / PROPOSED 4 / not claimed: semantic labels, material properties, code compliance\n")
+    assert scarpa.loop.plan.register_core(mixed) == "FACTS 0 / DERIVED 1 / ESTIMATES 0 / PROPOSED 4"
+    assert scarpa.loop.plan.register_line(mixed) == "FACTS 0 / DERIVED 1 / ESTIMATES 0 / PROPOSED 4 / not claimed: semantic labels, material properties, code compliance"
+}
+
+test "JSON validation rejects missing, unknown, duplicate and invalid data" {
+    let plan = sample_imported()?
+    let text = scarpa.loop.plan.plan_to_json(plan)?
+
+    let unknown_key = plan_json_reason(text.replace("\"schema\": \"scarpa.plan/1\",", "\"schema\": \"scarpa.plan/1\", \"unknown_key\": true,"))
+    assert unknown_key.contains("unknown key 'unknown_key'")
+    let duplicate_key = plan_json_reason(text.replace("\"name\": \"paper-loop\",", "\"name\": \"paper-loop\", \"name\": \"paper-loop\","))
+    assert duplicate_key.contains("duplicate key 'name'")
+    let missing_key = plan_json_reason(text.replace("\"next_id\": 6", "\"ignored_next\": 6"))
+    assert missing_key.contains("unknown key 'ignored_next'")
+    let missing_entity_key = plan_json_reason(text.replace("\"text\": \"KITCHEN\"", "\"ignored\": \"KITCHEN\""))
+    assert missing_entity_key.contains("unknown key 'ignored'")
+    assert plan_json_reason("{ not json") == "bad-json"
+    let wrong_type = plan_json_reason(text.replace("\"width_um\": 420000", "\"width_um\": \"wide\""))
+    assert wrong_type == "bad-json"
+    // wrong schema
+    let wrong_schema = plan_json_reason(text.replace("\"schema\": \"scarpa.plan/1\"", "\"schema\": \"scarpa.plan/2\""))
+    assert wrong_schema.contains("unsupported plan schema")
+
+    let bad_paper = sample_accepted()?
+    bad_paper.paper.width_um = 0
+    match (try { scarpa.loop.plan.validate_plan(bad_paper)? }) {
+        .Ok(_) => assert false,
+        .Err(e) => assert scarpa.loop.plan.error_reason(e).contains("paper width and height must be positive"),
+    }
+    let bad_line = sample_accepted()?
+    bad_line.entities[0].b_um = [0, 0]
+    match (try { scarpa.loop.plan.validate_plan(bad_line)? }) {
+        .Ok(_) => assert false,
+        .Err(e) => assert scarpa.loop.plan.error_reason(e).contains("zero length"),
+    }
+    let bad_radius = sample_accepted()?
+    bad_radius.entities[3].radius_um = -5
+    match (try { scarpa.loop.plan.validate_plan(bad_radius)? }) {
+        .Ok(_) => assert false,
+        .Err(e) => assert scarpa.loop.plan.error_reason(e).contains("radius must be positive"),
+    }
+    let bad_bounds = sample_accepted()?
+    bad_bounds.entities[0].a_um = [-1, 0]
+    match (try { scarpa.loop.plan.validate_plan(bad_bounds)? }) {
+        .Ok(_) => assert false,
+        .Err(e) => assert scarpa.loop.plan.error_reason(e).contains("outside the paper bounds"),
+    }
+    let bad_layer_ref = sample_accepted()?
+    bad_layer_ref.entities[1].layer = "nope".clone()
+    match (try { scarpa.loop.plan.validate_plan(bad_layer_ref)? }) {
+        .Ok(_) => assert false,
+        .Err(e) => assert scarpa.loop.plan.error_reason(e).contains("unknown layer 'nope'"),
+    }
+    let duplicate_id = sample_accepted()?
+    duplicate_id.entities[1].id = "e1".clone()
+    match (try { scarpa.loop.plan.validate_plan(duplicate_id)? }) {
+        .Ok(_) => assert false,
+        .Err(e) => assert scarpa.loop.plan.error_reason(e).contains("ids must be unique"),
+    }
+    let bad_state = sample_accepted()?
+    bad_state.entities[0].state = "ghost".clone()
+    match (try { scarpa.loop.plan.validate_plan(bad_state)? }) {
+        .Ok(_) => assert false,
+        .Err(e) => assert scarpa.loop.plan.error_reason(e).contains("invalid state"),
+    }
+
+    // sensed input strictness
+    let raw = sample_sensed_json()
+    let extra_key = sensed_json_reason(raw.replace("\"b_um\": [100000, 0],", "\"b_um\": [100000, 0], \"extra\": 1,"))
+    assert extra_key.contains("unknown key 'extra'")
+    let unknown_kind = sensed_json_reason(raw.replace("\"kind\": \"line\"", "\"kind\": \"wall\""))
+    assert unknown_kind.contains("unknown kind 'wall'")
+    let missing_sensed_key = sensed_json_reason(raw.replace("\"a_um\": [0, 0],", ""))
+    assert missing_sensed_key.contains("missing key")
+    let doc = sample_sensed()?
+    doc.entities[0].confidence = 1.5
+    match (try { scarpa.loop.plan.validate_sensed(doc)? }) {
+        .Ok(_) => assert false,
+        .Err(e) => assert scarpa.loop.plan.error_reason(e).contains("confidence must lie in [0,1]"),
+    }
+    let bad_calibration = sample_sensed()?
+    bad_calibration.paper.calibration = "guessed".clone()
+    match (try { scarpa.loop.plan.validate_sensed(bad_calibration)? }) {
+        .Ok(_) => assert false,
+        .Err(e) => assert scarpa.loop.plan.error_reason(e).contains("calibration"),
+    }
+}
+
+test "move and add-line recompute intersections and closed polyline area" {
+    let base = sample_accepted()?
+    let with_cross = scarpa.loop.plan.add_line(base, "0", 50000, 0, 50000, 10000)?
+    let before = scarpa.loop.plan.report(with_cross)?
+    assert before.contains("intersections 4\n")
+    assert before.contains("intersection e1 e6 50000.000 0.000 endpoint\n")
+    assert before.contains("intersection e2 e6 50000.000 0.000 endpoint\n")
+    let moved = scarpa.loop.plan.move_entity(with_cross, "e6", 5000, 0)?
+    let after = scarpa.loop.plan.report(moved)?
+    assert after.contains("intersections 4\n")
+    assert !after.contains("intersection e1 e6 50000.000 0.000 endpoint\n")
+    assert after.contains("intersection e1 e6 55000.000 0.000 endpoint\n")
+    assert after.contains("intersection e2 e6 55000.000 0.000 endpoint\n")
+    assert scarpa.loop.plan.derived_count(with_cross) == scarpa.loop.plan.derived_count(moved)
+    // pure consequence: the pre-move report is unchanged
+    assert scarpa.loop.plan.report(with_cross)? == before
+
+    // closed polyline perimeter includes the closing edge and has an area
+    let closed = sample_accepted()?
+    closed.entities[1].closed = true
+    let closed_report = scarpa.loop.plan.report(closed)?
+    assert closed_report.contains("length_um e2 261803.399\n")
+    assert closed_report.contains("area_um2 e2 2500000000.000\n")
+}
+
+test "SVG render is deterministic, ordered, escaped and keeps ghosts distinct" {
+    let imported = sample_imported()?
+    let svg1 = scarpa.loop.svg.render(imported)?
+    let svg2 = scarpa.loop.svg.render(imported)?
+    assert svg1 == svg2
+    assert svg1.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
+    assert svg1.contains("width=\"420.000mm\" height=\"297.000mm\"")
+    assert svg1.contains("viewBox=\"0 0 1587.390 1122.512\"")
+    assert svg1.contains("fill=\"#FFFFFF\"")
+    // layers in plan order, entities in plan order within their layer
+    assert at(svg1, "data-layer=\"0\"") < at(svg1, "data-layer=\"walls\"")
+    assert at(svg1, "data-entity=\"e1\"") < at(svg1, "data-entity=\"e3\"")
+    assert at(svg1, "data-entity=\"e3\"") < at(svg1, "data-entity=\"e4\"")
+    assert at(svg1, "data-entity=\"e4\"") < at(svg1, "data-entity=\"e5\"")
+    assert at(svg1, "data-entity=\"e5\"") < at(svg1, "data-entity=\"e2\"")
+    // proposed ghosts: dashed purple, every proposed entity marked, never issued style
+    assert svg1.contains("data-entity=\"e1\" data-kind=\"line\" data-state=\"proposed\"")
+    assert svg1.contains("stroke=\"#7C3AED\" stroke-width=\"0.945\" fill=\"none\" stroke-dasharray=\"6 4\"")
+    assert svg1.contains("class=\"proposed-marker\" data-marker=\"PROPOSED\">PROPOSED</text>")
+    assert count_substring(svg1, "class=\"proposed-marker\"") == 5
+    assert !svg1.contains("stroke=\"#1B222A\" stroke-width=\"0.945\" fill=\"none\"")
+    assert svg1.contains("id=\"register\"")
+    assert svg1.contains("FACTS 0 / DERIVED 0 / ESTIMATES 0 / PROPOSED 5</text>")
+    assert svg1.contains("not claimed: semantic labels, material properties, code compliance")
+    assert svg1.contains("PROPOSED: dashed #7C3AED ghost — not issued")
+    assert svg1.contains("data-derived=\"0\" data-proposed=\"5\"")
+    // shape elements
+    assert svg1.contains("<line ")
+    assert svg1.contains("<polyline ")
+    assert svg1.contains("<path ")
+    assert svg1.contains(" A 75.590 75.590 0 0 0 ")
+    assert svg1.contains("<circle ")
+    assert svg1.contains("<text ")
+
+    let accepted = sample_accepted()?
+    let with_line = scarpa.loop.plan.add_line(accepted, "0", 1000, 2000, 10000, 3000)?
+    let confirmed_svg = scarpa.loop.svg.render(with_line)?
+    assert confirmed_svg.contains("data-entity=\"e1\" data-kind=\"line\" data-state=\"confirmed\"")
+    assert confirmed_svg.contains("stroke=\"#1B222A\" stroke-width=\"0.945\" fill=\"none\"")
+    assert !confirmed_svg.contains("stroke-dasharray")
+    assert !confirmed_svg.contains("data-state=\"proposed\"")
+    assert confirmed_svg.contains("FACTS 0 / DERIVED 7 / ESTIMATES 0 / PROPOSED 0</text>")
+    assert confirmed_svg.contains("data-derived=\"7\" data-proposed=\"0\"")
+    assert scarpa.loop.svg.render(with_line)? == confirmed_svg
+
+    // page override
+    let a4 = scarpa.loop.plan.Paper { width_um: 297000, height_um: 210000 }
+    let a4_svg = scarpa.loop.svg.render_with_paper(imported, a4)?
+    assert a4_svg.contains("width=\"297.000mm\" height=\"210.000mm\"")
+    assert a4_svg.contains("viewBox=\"0 0 1122.512 793.695\"")
+    assert a4_svg.contains("paper 297.000 x 210.000 mm")
+
+    // text escaping, dashed layer linetype, hidden layer
+    let styled = sample_accepted()?
+    styled.name = "P&1".clone()
+    styled.entities[4].text = "<A&B> \"x\"".clone()
+    styled.layers[0].linetype = "dashed".clone()
+    let styled_svg = scarpa.loop.svg.render(styled)?
+    assert styled_svg.contains("Plan: P&amp;1 — paper 420.000 x 297.000 mm")
+    assert styled_svg.contains("&lt;A&amp;B&gt; &quot;x&quot;</text>")
+    assert styled_svg.contains("stroke=\"#1B222A\" stroke-width=\"0.945\" fill=\"none\" stroke-dasharray=\"6 4\"")
+    let hidden = sample_accepted()?
+    hidden.layers[0].visible = false
+    let hidden_svg = scarpa.loop.svg.render(hidden)?
+    assert !hidden_svg.contains("data-entity=\"e1\"")
+    assert hidden_svg.contains("data-entity=\"e2\"")
+    assert hidden_svg.contains("data-visible=\"false\"")
+}
+
+test "command catalog enumerates the operations deterministically" {
+    let catalog = scarpa.loop.plan.command_catalog()
+    assert catalog.len() == 9
+    assert catalog[0].name == "import-sensed"
+    assert catalog[1].name == "accept"
+    assert catalog[2].name == "move"
+    assert catalog[3].name == "add-line"
+    assert catalog[4].name == "trim"
+    assert catalog[5].name == "report"
+    assert catalog[6].name == "render"
+    assert catalog[7].name == "export-json"
+    assert catalog[8].name == "commands"
+    assert catalog[0].mutates
+    assert catalog[1].mutates
+    assert catalog[2].mutates
+    assert catalog[3].mutates
+    assert catalog[4].mutates
+    assert !catalog[5].mutates
+    assert !catalog[6].mutates
+    assert !catalog[7].mutates
+    assert !catalog[8].mutates
+    assert !catalog[0].undoable
+    assert catalog[0].args.len() == 2
+    assert catalog[0].args[1] == "OUT.scarpa"
+    assert catalog[2].args.len() == 5
+    assert catalog[2].args[0] == "PLAN.scarpa"
+    assert catalog[3].args.len() == 7
+    assert catalog[4].args.len() == 6
+    assert catalog[7].args.len() == 2
+    assert catalog[7].args[1] == "OUT.json"
+    assert catalog[8].description.contains("catalog")
+    assert catalog[7].description.contains("not accepted as plan input")
+    assert catalog[0].description.contains("binary .scarpa")
+    let json1 = scarpa.loop.plan.command_catalog_json()
+    let json2 = scarpa.loop.plan.command_catalog_json()
+    assert json1 == json2
+    assert json1.contains("\"name\": \"import-sensed\"")
+    assert json1.contains("\"name\": \"export-json\"")
+    assert json1.contains("\"name\": \"commands\"")
+    assert json1.contains("\"mutates\": true")
+    assert json1.contains("\"undoable\": false")
+    assert json1.ends_with("]\n")
+}
+
+test "binary .scarpa round-trip is canonical and deterministic" {
+    let plan = sample_accepted()?
+    let bytes = scarpa.loop.plan.encode_scmb(plan)?
+    assert bytes.len() >= 116u64
+    assert bytes[0] == 83u8 && bytes[1] == 67u8 && bytes[2] == 77u8 && bytes[3] == 66u8
+    let v = bytes.view_of()
+    assert std.bytes.load_u16_le(v, 4u64) == 1u16
+    assert std.bytes.load_u16_le(v, 6u64) == 8u16
+    assert std.bytes.load_u16_le(v, 8u64) == 0u16
+    assert std.bytes.load_u16_le(v, 10u64) == 32u16
+    let payload_len = std.bytes.load_u32_le(v, 12u64).to_u64()
+    assert payload_len == bytes.len() - 32u64
+    assert std.bytes.load_u32_le(v, 20u64) == 7u32
+    assert std.bytes.load_u64_le(v, 24u64) == bytes.len()
+    let checksum = std.bytes.load_u32_le(v, 16u64)
+    assert checksum == std.hash.crc32c(v[32u64..bytes.len()])
+    // section table: ids 1..7 ascending, contiguous from byte 116, length >= 1
+    let prev_end: u64 = 116u64
+    let id: u16 = 1u16
+    while id <= 7u16 {
+        let at = 32u64 + (id.to_u64() - 1u64) * 12u64
+        assert std.bytes.load_u16_le(v, at) == id
+        assert std.bytes.load_u16_le(v, at + 2u64) == 0u16
+        let off = std.bytes.load_u32_le(v, at + 4u64).to_u64()
+        let len = std.bytes.load_u32_le(v, at + 8u64).to_u64()
+        assert off == prev_end
+        assert len >= 1u64
+        prev_end = off + len
+        id += 1u16
+    }
+    assert prev_end == bytes.len()
+    let s2 = section_bytes(v, 2u16)
+    assert s2.len() == 1u64 && s2[0] == 8u8
+    let st_section = section_bytes(v, 1u16)
+    let st_strings = strings_of_table(st_section.view_of())
+    assert st_strings[0] == ""
+    let seen = Set.new<str>()
+    for s in st_strings {
+        assert seen.insert(s.clone())
+    }
+    let decoded = scarpa.loop.plan.decode_scmb(v)?
+    assert decoded == plan
+    let again = scarpa.loop.plan.encode_scmb(decoded)?
+    assert bytes_same(v, again.view_of())
+    let third = scarpa.loop.plan.encode_scmb(plan)?
+    assert bytes_same(v, third.view_of())
+    let checked = scarpa.loop.plan.encode_scmb_checked(plan)?
+    assert bytes_same(v, checked.view_of())
+
+    // closed polyline variant round-trips exactly
+    let rich = sample_accepted()?
+    rich.entities[1].closed = true
+    let rich_bytes = scarpa.loop.plan.encode_scmb(rich)?
+    let rich_back = scarpa.loop.plan.decode_scmb(rich_bytes.view_of())?
+    assert rich_back == rich
+    assert rich_back.entities[1].closed
+    assert bytes_same(rich_bytes.view_of(), scarpa.loop.plan.encode_scmb(rich_back)?.view_of())
+}
+
+test "binary .scarpa decoder refuses corrupt headers and sections typed" {
+    let plan = sample_imported()?
+    let valid = scarpa.loop.plan.encode_scmb(plan)?
+    let vb = valid.view_of()
+    let st_one = raw_string_table([""])
+    let prefix = probe_prefix_sections()
+    let zero: Vec<u8> = [0u8]
+    let one: Vec<u8> = [1u8]
+
+    // bad magic
+    let bad_magic = raw_byte_patched(vb, 0u64, 88u8)
+    assert decode_kind(bad_magic.view_of()) == "NotPlanFile"
+    assert decode_reason(bad_magic.view_of()).contains("not a Scarpa model file")
+    let tiny: Vec<u8> = [1u8, 2u8, 3u8]
+    assert decode_kind(tiny.view_of()) == "NotPlanFile"
+
+    // schema 7 (Building) is not a plan file; schema 9 is Unsupported
+    let schema7 = patched_u16_sealed(vb, 6u64, 7u16)
+    assert decode_kind(schema7.view_of()) == "NotPlanFile"
+    assert decode_reason(schema7.view_of()).contains("not a plan file")
+    let schema9 = patched_u16_sealed(vb, 6u64, 9u16)
+    assert decode_kind(schema9.view_of()) == "Unsupported"
+    assert decode_reason(schema9.view_of()).contains("Unsupported")
+    assert decode_reason(schema9.view_of()).contains("schema_version 9")
+    let fmt2 = patched_u16_sealed(vb, 4u64, 2u16)
+    assert decode_kind(fmt2.view_of()) == "Unsupported"
+    let hdr_flags = patched_u16_sealed(vb, 8u64, 1u16)
+    assert decode_kind(hdr_flags.view_of()) == "Unsupported"
+
+    // bad CRC (flip a payload byte without resealing)
+    let bad_crc = raw_byte_patched(vb, valid.len() - 1u64, vb[valid.len() - 1u64] ^ 1u8)
+    assert decode_kind(bad_crc.view_of()) == "InvalidModel"
+    assert decode_reason(bad_crc.view_of()).contains("CRC-32C checksum mismatch")
+
+    // truncated and trailing bytes
+    let cut = truncated(vb, valid.len() - 1u64)
+    assert decode_kind(cut.view_of()) == "InvalidModel"
+    assert decode_reason(cut.view_of()).contains("truncated")
+    let tail = appended(vb, [0u8])
+    assert decode_kind(tail.view_of()) == "InvalidModel"
+    assert decode_reason(tail.view_of()).contains("trailing bytes")
+
+    // section table: order, offset, flags, unknown id, zero length
+    let bad_order = patched_u16_sealed(vb, 32u64 + 12u64, 3u16)
+    assert decode_kind(bad_order.view_of()) == "InvalidModel"
+    assert decode_reason(bad_order.view_of()).contains("ascending order")
+    let off2 = std.bytes.load_u32_le(vb, 48u64)
+    let bad_offset = patched_u32_sealed(vb, 48u64, off2 + 1u32)
+    assert decode_kind(bad_offset.view_of()) == "InvalidModel"
+    assert decode_reason(bad_offset.view_of()).contains("not contiguous")
+    let bad_sflags = patched_u16_sealed(vb, 32u64 + 12u64 + 2u64, 1u16)
+    assert decode_reason(bad_sflags.view_of()).contains("section flags must be 0")
+    let bad_section = patched_u16_sealed(vb, 32u64 + 6u64 * 12u64, 8u16)
+    assert decode_kind(bad_section.view_of()) == "Unsupported"
+    assert decode_reason(bad_section.view_of()).contains("unknown section id 8")
+    let bad_len = patched_u32_sealed(vb, 32u64 + 6u64 * 12u64 + 8u64, 0u32)
+    assert decode_reason(bad_len.view_of()).contains("length 0")
+
+    // overlong varint in section 2 (8 encoded as 0x88 0x00)
+    let s2_over: Vec<u8> = [136u8, 0u8]
+    let over_sections: Vec<Vec<u8>> = [s2_over, prefix[1].clone(), prefix[2].clone(), zero.clone(), zero.clone(), one.clone()]
+    let over = raw_plan_file(8u16, 0u16, over_sections, st_one.clone())
+    assert decode_kind(over.view_of()) == "InvalidModel"
+    assert decode_reason(over.view_of()).contains("overlong")
+
+    // non-finite f64 and -0.0 in layer lineweight
+    let inf_sections: Vec<Vec<u8>> = [prefix[0].clone(), prefix[1].clone(), prefix[2].clone(), layer_probe_section(0x7FF0_0000_0000_0000u64), zero.clone(), one.clone()]
+    let inf_file = raw_plan_file(8u16, 0u16, inf_sections, st_one.clone())
+    assert decode_kind(inf_file.view_of()) == "InvalidModel"
+    assert decode_reason(inf_file.view_of()).contains("not finite")
+    let nz_sections: Vec<Vec<u8>> = [prefix[0].clone(), prefix[1].clone(), prefix[2].clone(), layer_probe_section(0x8000_0000_0000_0000u64), zero.clone(), one.clone()]
+    let nz_file = raw_plan_file(8u16, 0u16, nz_sections, st_one.clone())
+    assert decode_kind(nz_file.view_of()) == "InvalidModel"
+    assert decode_reason(nz_file.view_of()).contains("-0.0")
+
+    // unknown kind / state / provenance tags
+    let kind9: Vec<u8> = [1u8, 0u8, 9u8]
+    let kind_sections: Vec<Vec<u8>> = [prefix[0].clone(), prefix[1].clone(), prefix[2].clone(), zero.clone(), kind9, one.clone()]
+    let bad_kind = raw_plan_file(8u16, 0u16, kind_sections, st_one.clone())
+    assert decode_kind(bad_kind.view_of()) == "InvalidModel"
+    assert decode_reason(bad_kind.view_of()).contains("unknown entity kind tag 9")
+    let state7: Vec<u8> = [1u8, 0u8, 0u8, 0u8, 7u8]
+    let state_sections: Vec<Vec<u8>> = [prefix[0].clone(), prefix[1].clone(), prefix[2].clone(), zero.clone(), state7, one.clone()]
+    let bad_state_tag = raw_plan_file(8u16, 0u16, state_sections, st_one.clone())
+    assert decode_reason(bad_state_tag.view_of()).contains("unknown entity state tag 7")
+    let prov5: Vec<u8> = [1u8, 0u8, 0u8, 0u8, 0u8, 5u8]
+    let prov_sections: Vec<Vec<u8>> = [prefix[0].clone(), prefix[1].clone(), prefix[2].clone(), zero.clone(), prov5, one.clone()]
+    let bad_prov_tag = raw_plan_file(8u16, 0u16, prov_sections, st_one.clone())
+    assert decode_reason(bad_prov_tag.view_of()).contains("unknown entity provenance tag 5")
+
+    // repeated string and unreferenced string
+    let st_section = section_bytes(vb, 1u16)
+    let base_strings = strings_of_table(st_section.view_of())
+    assert base_strings.len() >= 2u64
+    let repeated: Vec<str> = []
+    for s in base_strings {
+        repeated.push(s.clone())
+    }
+    repeated.push(base_strings[1].clone())
+    let rep_file = raw_plan_file(8u16, 0u16, sections_2_to_7(vb), raw_string_table(repeated))
+    assert decode_kind(rep_file.view_of()) == "InvalidModel"
+    assert decode_reason(rep_file.view_of()).contains("repeats the text")
+    let unused: Vec<str> = []
+    for s in base_strings {
+        unused.push(s.clone())
+    }
+    unused.push("UNREFERENCED".clone())
+    let unused_file = raw_plan_file(8u16, 0u16, sections_2_to_7(vb), raw_string_table(unused))
+    assert decode_kind(unused_file.view_of()) == "InvalidModel"
+    assert decode_reason(unused_file.view_of()).contains("are listed but only")
+}
+
+test "JSON debug export keeps scarpa.plan/1 keys and round-trips" {
+    let plan = sample_accepted()?
+    let text = scarpa.loop.plan.debug_json(plan)?
+    assert text.contains("\"schema\": \"scarpa.plan/1\"")
+    for key in [
+        "schema", "name", "paper", "width_um", "height_um", "layers", "color",
+        "lineweight_mm", "linetype", "visible", "locked", "entities", "id",
+        "kind", "layer", "state", "provenance", "sensed_id", "residual_um",
+        "confidence", "a_um", "b_um", "points_um", "closed", "center_um",
+        "radius_um", "start_mdeg", "sweep_mdeg", "position_um", "height_um",
+        "rotation_mdeg", "text", "next_id",
+    ] {
+        assert text.contains("\"${key}\":")
+    }
+    let parsed = scarpa.loop.plan.plan_from_json(text)?
+    assert parsed == plan
+    let bytes = scarpa.loop.plan.encode_scmb(plan)?
+    let again = scarpa.loop.plan.encode_scmb(parsed)?
+    assert bytes_same(bytes.view_of(), again.view_of())
+}
+
+test "CLI drives authored .scarpa flows, refuses JSON plan input, exports JSON" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.write_text("/in.sensed.json", sample_sensed_json())?
+        assert scarpa.loop.cli.dispatch(["import-sensed", "/in.sensed.json", "/p1.scarpa"]) == 0
+        let b1 = std.sys.Fs.read("/p1.scarpa")?
+        assert b1.len() >= 4u64 && b1[0] == 83u8 && b1[1] == 67u8 && b1[2] == 77u8 && b1[3] == 66u8
+        let p1 = scarpa.loop.plan.decode_scmb(b1.view_of())?
+        assert p1 == sample_imported()?
+
+        assert scarpa.loop.cli.dispatch(["accept", "/p1.scarpa", "--all", "/p2.scarpa"]) == 0
+        let b2 = std.sys.Fs.read("/p2.scarpa")?
+        let p2 = scarpa.loop.plan.decode_scmb(b2.view_of())?
+        assert scarpa.loop.plan.confirmed_count(p2) == 5
+        assert scarpa.loop.plan.proposed_count(p2) == 0
+
+        assert scarpa.loop.cli.dispatch(["move", "/p2.scarpa", "e1", "10000", "2000", "/p3.scarpa"]) == 0
+        let b3 = std.sys.Fs.read("/p3.scarpa")?
+        let p3 = scarpa.loop.plan.decode_scmb(b3.view_of())?
+        assert p3.entities[0].a_um == [10000, 2000]
+        assert p3.entities[0].b_um == [110000, 2000]
+
+        assert scarpa.loop.cli.dispatch(["add-line", "/p3.scarpa", "0", "1000", "2000", "10000", "3000", "/p4.scarpa"]) == 0
+        let b4 = std.sys.Fs.read("/p4.scarpa")?
+        let p4 = scarpa.loop.plan.decode_scmb(b4.view_of())?
+        assert p4.entities.len() == 6
+        assert p4.entities[5].id == "e6"
+        assert p4.entities[5].state == "confirmed"
+
+        assert scarpa.loop.cli.dispatch(["add-line", "/p4.scarpa", "0", "20000", "0", "20000", "10000", "/p5.scarpa"]) == 0
+        assert scarpa.loop.cli.dispatch(["trim", "/p5.scarpa", "e1", "e7", "12000", "2000", "/p6.scarpa"]) == 0
+        let b6 = std.sys.Fs.read("/p6.scarpa")?
+        let p6 = scarpa.loop.plan.decode_scmb(b6.view_of())?
+        assert p6.entities[0].a_um == [10000, 2000]
+        assert p6.entities[0].b_um == [20000, 2000]
+        let b6_again = scarpa.loop.plan.encode_scmb(p6)?
+        assert bytes_same(b6.view_of(), b6_again.view_of())
+
+        std.sys.Stdio.Capture.clear_stdout()
+        assert scarpa.loop.cli.dispatch(["report", "/p6.scarpa"]) == 0
+        let report_text = std.sys.Stdio.Capture.stdout_text()?
+        assert report_text.contains("plan paper-loop\n")
+        assert report_text.contains("length_um e1 10000.000\n")
+        assert report_text.contains("register FACTS 0 / DERIVED ")
+
+        assert scarpa.loop.cli.dispatch(["render", "/p6.scarpa", "/p6.svg"]) == 0
+        let svg = std.sys.Fs.read_text("/p6.svg")?
+        assert svg.contains("<svg ")
+        assert svg.contains("#7C3AED")
+        assert svg.contains("FACTS 0 / DERIVED ")
+
+        // export-json writes deterministic scarpa.plan/1 debug view
+        assert scarpa.loop.cli.dispatch(["export-json", "/p6.scarpa", "/p6.json"]) == 0
+        let json_text = std.sys.Fs.read_text("/p6.json")?
+        assert json_text.contains("\"schema\": \"scarpa.plan/1\"")
+        let from_json = scarpa.loop.plan.plan_from_json(json_text)?
+        assert from_json == p6
+        let reencoded = scarpa.loop.plan.encode_scmb(from_json)?
+        assert bytes_same(reencoded.view_of(), b6.view_of())
+
+        // JSON plan input is refused by every authored plan verb; outputs untouched
+        std.sys.Stdio.Capture.clear_stderr()
+        assert scarpa.loop.cli.dispatch(["accept", "/p6.json", "--all", "/refused.scarpa"]) == 1
+        let err = std.sys.Stdio.Capture.stderr_text()?
+        assert err.contains("scarpa-loop for /p6.json: not a plan file (binary .scarpa required)")
+        assert !(std.sys.Fs.exists("/refused.scarpa")?)
+        assert scarpa.loop.cli.dispatch(["report", "/p6.json"]) == 1
+        assert scarpa.loop.cli.dispatch(["render", "/p6.json", "/refused.svg"]) == 1
+        assert !(std.sys.Fs.exists("/refused.svg")?)
+        assert scarpa.loop.cli.dispatch(["export-json", "/p6.json", "/refused.json"]) == 1
+        assert !(std.sys.Fs.exists("/refused.json")?)
+
+        // commands catalog agrees with the pure registry
+        std.sys.Stdio.Capture.clear_stdout()
+        assert scarpa.loop.cli.dispatch(["commands", "--json"]) == 0
+        let catalog = std.sys.Stdio.Capture.stdout_text()?
+        assert catalog == scarpa.loop.plan.command_catalog_json()
+        std.sys.Stdio.Capture.clear_stdout()
+        assert scarpa.loop.cli.dispatch(["commands"]) == 0
+        assert std.sys.Stdio.Capture.stdout_text()? == catalog
+    }
+}
