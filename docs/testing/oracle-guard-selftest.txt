@@ -1,10 +1,12 @@
-oracle-guard self-test: throwaway git repositories under C:\Users\ravip\AppData\Local\Temp\river-pilot-0bb64bbe\cbab78a4-0639\oracle-guard-selftest-o2t62ihh
+oracle-guard self-test: throwaway git repositories under C:\Users\ravip\AppData\Local\Temp\river-pilot-0bb64bbe\cbab78a4-0639\oracle-guard-selftest-q0a83elz
   PASS  positive: a new test file added (tests/phase11_tests.blood) - exit 0, CLEAN
   PASS  positive: a new check row appended to scripts/design-eval.py - exit 0, CLEAN
   PASS  positive: docs-only commit (docs/plan.md edited) - exit 0, CLEAN
   PASS  positive: oracle-only change with an Oracle-change: commit marker - exit 0, CLEAN
   PASS  positive: oracle-only change declared in the PR body (## Oracle change) - exit 0, CLEAN
   PASS  positive: a new scenario file added - exit 0, CLEAN
+  PASS  positive: scripts/oracle-guard.py modified alone with an Oracle-change: marker - exit 0, CLEAN
+  PASS  positive: scripts/envelope_sweep.py added as a new file - exit 0, CLEAN
   PASS  positive: report.json changed only in header.commit, timings and capture ms - exit 0, CLEAN
   PASS  positive: report.json with a new check row appended - exit 0, CLEAN
   PASS  negative: threshold loosened 16.7 -> 25 in scripts/design-eval.py - exit 1, FLAGGED
@@ -13,9 +15,10 @@ oracle-guard self-test: throwaway git repositories under C:\Users\ravip\AppData\
   PASS  negative: a test expectation removed in tests/phase10_tests.blood - exit 1, FLAGGED
   PASS  negative: a golden deleted - exit 1, FLAGGED
   PASS  negative: a scenario expect edited alone without a declaration - exit 1, FLAGGED
+  PASS  negative: scripts/oracle-guard.py modified alone without a declaration - exit 1, FLAGGED
   PASS  negative: a mixed diff (src file + test file) with no declaration - exit 1, FLAGGED
   PASS  negative: a mixed diff (src file + threshold) with an Oracle-change: marker is still flagged - exit 1, FLAGGED
   PASS  negative: report.json check P10-03 tolerance changed - exit 1, FLAGGED
   PASS  negative: report.json check row removed - exit 1, FLAGGED
   PASS  negative: report.md Checks row expected cell changed for an existing id - exit 1, FLAGGED
-oracle-guard self-test: 19 of 19 cases agree
+oracle-guard self-test: 22 of 22 cases agree
