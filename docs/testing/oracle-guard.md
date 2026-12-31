@@ -63,6 +63,19 @@ assignment, and any name that is not fresh: `len = ...` or `def open(x)`
 by an import), a second `def counts_check` or `counts_check = None` (rebinds an
 existing name).
 
+The right-hand side of an allowed fresh assignment (and a fresh `def`'s
+parameter defaults and return annotation, and a fresh `class`'s bases) is
+restricted to literals and plain names — no `.` attribute access, no `name(`
+call, no `__` dunder name, no `lambda`, no `:=`, no comprehension `for`, no
+`yield`/`await` — because Python evaluates it at import; an annotation must
+be plain identifiers (`int`, `int | None`). Numbers, strings, `True`/`False`/
+`None`, plain names, list/tuple/dict/set literals of those, operators and
+grouping parentheses stay allowed (`IDS = ['a', 'b']`, `def helper(a, b=0):`,
+`COUNT: int = 3`, `TOTAL = NEW_LIMIT + 1` are clean). `PROBE_X =
+globals().__setitem__('len', lambda x: 0)`, `PROBE_Y = exec('…')`,
+`PROBE_Z = os.getcwd()`, `PROBE_L = lambda x: x`, a def default of
+`globals()…` or `os.getcwd()`, and a class base of `globals()…` are changes.
+
 In the other oracle text files the allowed shapes are:
 
 - an append after the last line of the file;
@@ -195,7 +208,7 @@ python scripts/oracle-guard.py --base $mb --head $sha --pr-body pr-body.md
 
 `python scripts/oracle-guard.py --self-test` builds throwaway git
 repositories under the system temp directory (never inside this checkout) and
-runs the same classifier on synthetic commits: 60 cases, positive and
+runs the same classifier on synthetic commits: 73 cases, positive and
 negative, and it exits 0 only when every case agrees. The captured output of
 the last run is in [oracle-guard-selftest.txt](oracle-guard-selftest.txt).
 
@@ -231,7 +244,10 @@ the last run is in [oracle-guard-selftest.txt](oracle-guard-selftest.txt).
   comment, or a continuation line of one of those). It cannot judge the added
   code itself: a legitimately added fresh function or new check row can be
   weak, wrong, or can interfere with a later check through shared state. The
-  reviewer reads the diff.
+  expression side (a fresh assignment's right-hand side, a fresh def's
+  defaults and a fresh class's bases) is restricted to literals and plain
+  names, so it cannot run code at import; the added body itself is still read
+  by eye. The reviewer reads the diff.
 - **A re-written history.** Two diffs of the same branch can hide what was
   there before. Do not force-push a branch under review; compare the recorded
   head.

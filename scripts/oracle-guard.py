@@ -77,6 +77,14 @@ How a changed oracle file is classified:
               those).  A name is fresh when it is not a Python builtin, not
               bound by an import in the old file, not bound at column 0 in
               the old file, and not bound earlier in the same added lines.
+              The expression side is restricted too: the right-hand side of
+              an allowed fresh assignment, a fresh def's parameter defaults
+              and return annotation, and a fresh class's bases must be
+              literals and plain names (no `.` attribute access, no `name(`
+              call, no `__` dunder name, no `lambda`, no `:=`, no
+              comprehension `for`, no `yield`/`await`) -- Python evaluates
+              them at import -- and an annotation must be plain identifiers
+              (`int`, `int | None`).
               Anything else at column 0 -- an import, a del, a tuple
               assignment, a globals()[...] = ..., a bare call, an augmented
               assignment, a compound statement opener (if/for/while/with/
@@ -129,6 +137,7 @@ printing PASS or FAIL per case and exiting 0 only when every case agrees.
 import argparse
 import builtins
 import json
+import keyword
 import os
 import re
 import shutil
@@ -516,13 +525,25 @@ def _balanced(added):
 # insertion point is a CHANGE too (D1) unless it is a recognised check row
 # or stage-table row; the indented body of a freshly added def/class is
 # allowed while it stays indented.
+#
+# D5: Python evaluates a module-level assignment, a def's parameter defaults
+# and return annotation, and a class's bases at import time, so the
+# expression side is restricted to literals and plain names.  The right-hand
+# side of an allowed fresh assignment, a fresh def's parameter default and a
+# fresh class's base must not contain a `.` (attribute access), a `name(`
+# call, a `__` dunder name, `lambda`, a walrus `:=`, a comprehension `for`,
+# `yield` or `await`; an annotation must be plain identifiers (`int`,
+# `int | None`).  Numbers, strings, True/False/None, plain names, list /
+# tuple / dict / set literals of those, operators and grouping parentheses
+# stay allowed.
 _PY_BUILTINS = frozenset(dir(builtins))
 _PY_DEF_RE = re.compile(r'^(?:async\s+def|def|class)\s+([A-Za-z_][A-Za-z0-9_]*)')
 _PY_ASSIGN_RE = re.compile(
     r'^([A-Za-z_][A-Za-z0-9_]*)\s*(?::[^=]+)?(?:[+\-*/%|&^@]|//|\*\*|>>|<<)?=(?!=)')
 _PY_DEF_HEAD_RE = re.compile(r'^(?:async\s+def|def|class)\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:\(|:)')
 _PY_SINGLE_ASSIGN_RE = re.compile(r'^([A-Za-z_][A-Za-z0-9_]*)\s*(?::[^=]+?)?=(?!=)')
-_PY_BARE_ANNOT_RE = re.compile(r'^([A-Za-z_][A-Za-z0-9_]*)\s*:\s*[^=]+$')
+_PY_ANNOT_ASSIGN_RE = re.compile(r'^([A-Za-z_][A-Za-z0-9_]*)\s*:\s*([^=]+?)\s*=(?!=)')
+_PY_BARE_ANNOT_RE = re.compile(r'^([A-Za-z_][A-Za-z0-9_]*)\s*:\s*([^=]+)$')
 _PY_AUGMENT_RE = re.compile(r'^([A-Za-z_][A-Za-z0-9_]*)\s*(?:[+\-*/%|&^@]|//|\*\*|>>|<<)=')
 _PY_WORD_RE = re.compile(r'^([A-Za-z_][A-Za-z0-9_]*)')
 _PY_FORBIDDEN_WORDS = {
@@ -1015,6 +1036,301 @@ def _py_group_opens_block(group):
     return _py_code_part(group[-1]).strip().endswith(':')
 
 
+# --- D5: the expression side of the allowed shapes -------------------------
+#
+# Restrict the expression side of an allowed fresh assignment, a fresh def's
+# parameter defaults and return annotation, and a fresh class's bases to
+# literals and plain names: no `.` (attribute access), no `name(` call, no
+# `__` dunder name, no `lambda`, no walrus `:=`, no comprehension `for`, no
+# `yield` or `await`.  The checks run on the text with the contents of plain
+# string literals masked out (an f-string's contents stay in view: they are
+# expressions); a decimal number's dot is not an attribute.
+_PY_PLAIN_ANNOT_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*(\s*\|\s*[A-Za-z_][A-Za-z0-9_]*)*$')
+_PY_PLAIN_NAME_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
+_PY_ATTR_RE = re.compile(r'\.\s*[A-Za-z_]')
+_PY_CALL_RE = re.compile(r'([A-Za-z_][A-Za-z0-9_]*)\s*\(')
+_PY_HEAD_PAREN_RE = re.compile(r'^(?:async\s+def|def|class)\s+[A-Za-z_][A-Za-z0-9_]*\s*')
+
+
+def _py_mask_strings(text):
+    """The text with the contents of plain string literals and # comments
+    removed (each plain literal becomes Q), so the expression checks see only
+    code.  An f-string's contents stay in view: they are expressions."""
+    out = []
+    i = 0
+    n = len(text)
+    quote = None
+    backslash = chr(92)
+    quote_chars = (chr(34), chr(39))
+    while i < n:
+        ch = text[i]
+        if quote is not None:
+            if ch == backslash:
+                i += 2
+                continue
+            if text.startswith(quote, i):
+                i += len(quote)
+                quote = None
+                continue
+            i += 1
+            continue
+        if ch == '#':
+            nl = text.find('\n', i)
+            if nl < 0:
+                break
+            out.append('\n')
+            i = nl + 1
+            continue
+        if ch in quote_chars:
+            j = i - 1
+            prefix = []
+            while j >= 0 and (text[j].isalnum() or text[j] == '_'):
+                prefix.append(text[j])
+                j -= 1
+            if 'f' in ''.join(prefix).lower():
+                out.append(ch)
+                i += 1
+                continue
+            if text.startswith(ch * 3, i):
+                quote = ch * 3
+                out.append('Q')
+                i += 3
+                continue
+            quote = ch
+            out.append('Q')
+            i += 1
+            continue
+        out.append(ch)
+        i += 1
+    return ''.join(out)
+
+
+def _py_expr_problems(text):
+    """Plain phrases for what in text is not a literal or a plain name."""
+    masked = _py_mask_strings(text)
+    found = []
+    if _PY_ATTR_RE.search(masked):
+        found.append('it uses an attribute')
+    for match in _PY_CALL_RE.finditer(masked):
+        if not keyword.iskeyword(match.group(1)):
+            found.append('it calls %s()' % match.group(1))
+            break
+    if '__' in masked:
+        found.append('it uses a dunder name')
+    if re.search(r'\blambda\b', masked):
+        found.append('it uses lambda')
+    if ':=' in masked:
+        found.append('it uses :=')
+    if re.search(r'\bfor\b', masked):
+        found.append('it uses a comprehension (for)')
+    if re.search(r'\byield\b', masked):
+        found.append('it uses yield')
+    if re.search(r'\bawait\b', masked):
+        found.append('it uses await')
+    return found
+
+
+def _py_expr_why(what, problems):
+    return ('%s is not a literal or a plain name (%s) - Python would run it at import'
+            % (what, '; '.join(problems)))
+
+
+def _py_annotation_problem(text, what):
+    """'' when text is a plain identifier or plain identifiers joined by |."""
+    t = text.strip()
+    if not t:
+        return ''
+    if _PY_PLAIN_ANNOT_RE.match(t):
+        return ''
+    return '%s is not a plain name (%s)' % (what, trim(t, 60))
+
+
+def _py_split_top_level(text, sep=','):
+    """Split text at sep where the brackets are at depth 0 and outside
+    strings; comments run to the end of their line."""
+    parts = []
+    start = 0
+    depth = 0
+    i = 0
+    n = len(text)
+    backslash = chr(92)
+    quote_chars = (chr(34), chr(39))
+    while i < n:
+        ch = text[i]
+        if ch in quote_chars:
+            quote = ch * 3 if text.startswith(ch * 3, i) else ch
+            i += len(quote)
+            while i < n:
+                if text[i] == backslash:
+                    i += 2
+                    continue
+                if text.startswith(quote, i):
+                    i += len(quote)
+                    break
+                i += 1
+            continue
+        if ch == '#':
+            nl = text.find('\n', i)
+            i = n if nl < 0 else nl + 1
+            continue
+        if ch in '([{':
+            depth += 1
+        elif ch in ')]}':
+            if depth > 0:
+                depth -= 1
+        elif ch == sep and depth == 0:
+            parts.append(text[start:i])
+            start = i + 1
+        i += 1
+    parts.append(text[start:])
+    return parts
+
+
+def _py_top_level_equals(text):
+    """Index of the first plain '=' (not ==, !=, <=, >=, augmented, walrus)
+    where brackets are at depth 0 and outside strings, or None."""
+    depth = 0
+    i = 0
+    n = len(text)
+    backslash = chr(92)
+    quote_chars = (chr(34), chr(39))
+    while i < n:
+        ch = text[i]
+        if ch in quote_chars:
+            quote = ch * 3 if text.startswith(ch * 3, i) else ch
+            i += len(quote)
+            while i < n:
+                if text[i] == backslash:
+                    i += 2
+                    continue
+                if text.startswith(quote, i):
+                    i += len(quote)
+                    break
+                i += 1
+            continue
+        if ch in '([{':
+            depth += 1
+        elif ch in ')]}':
+            if depth > 0:
+                depth -= 1
+        elif ch == '=' and depth == 0:
+            prev = text[i - 1] if i > 0 else ''
+            nxt = text[i + 1] if i + 1 < n else ''
+            if prev not in '=!<>+-*/%&|^@:' and nxt != '=':
+                return i
+        i += 1
+    return None
+
+
+def _py_paren_inside(text, open_index):
+    """The text between the '(' at open_index and its matching ')' (None when
+    there is no matching ')')."""
+    depth = 0
+    i = open_index
+    n = len(text)
+    backslash = chr(92)
+    quote_chars = (chr(34), chr(39))
+    while i < n:
+        ch = text[i]
+        if ch in quote_chars:
+            quote = ch * 3 if text.startswith(ch * 3, i) else ch
+            i += len(quote)
+            while i < n:
+                if text[i] == backslash:
+                    i += 2
+                    continue
+                if text.startswith(quote, i):
+                    i += len(quote)
+                    break
+                i += 1
+            continue
+        if ch == '#':
+            nl = text.find('\n', i)
+            i = n if nl < 0 else nl + 1
+            continue
+        if ch == '(':
+            depth += 1
+        elif ch == ')':
+            depth -= 1
+            if depth == 0:
+                return text[open_index + 1:i]
+        i += 1
+    return None
+
+
+def _py_rhs_text(group):
+    """The text after the first top-level '=' of an added logical line."""
+    text = '\n'.join(group)
+    eq = _py_top_level_equals(text)
+    if eq is None:
+        return ''
+    return text[eq + 1:]
+
+
+def _py_head_problem(group):
+    """'' when a fresh def/class head's class bases, parameter defaults,
+    parameter annotations and return annotation are literals and plain
+    names."""
+    text = '\n'.join(group)
+    code = text.lstrip()
+    is_class = code.startswith('class ')
+    match = _PY_HEAD_PAREN_RE.match(code)
+    if not match:
+        return ''
+    pos = match.end()
+    if not code.startswith('(', pos):
+        return ''
+    inside = _py_paren_inside(code, pos)
+    if inside is None:
+        return ''
+    if is_class:
+        for part in _py_split_top_level(inside):
+            base = _py_code_part(part).strip()
+            if not base:
+                continue
+            if not _PY_PLAIN_NAME_RE.match(base):
+                return ("an added class's base is not a plain name (%s) - Python would run it at import"
+                        % trim(base, 60))
+        return ''
+    for part in _py_split_top_level(inside):
+        param = _py_code_part(part).strip()
+        if not param:
+            continue
+        name_part = param.lstrip('*/').strip()
+        if not name_part:
+            continue
+        eq = _py_top_level_equals(name_part)
+        if eq is not None:
+            default = name_part[eq + 1:]
+            head_part = name_part[:eq]
+        else:
+            default = None
+            head_part = name_part
+        if ':' in head_part:
+            annotation = head_part.split(':', 1)[1]
+            problems = _py_expr_problems(annotation)
+            if problems:
+                return _py_expr_why("an added def's parameter annotation", problems)
+        if default is not None:
+            problems = _py_expr_problems(default)
+            if problems:
+                return _py_expr_why("an added def's parameter default", problems)
+    close = pos + 1 + len(inside) + 1
+    after = code[close:]
+    arrow = after.find('->')
+    if arrow >= 0:
+        ret = after[arrow + 2:]
+        colon = ret.rfind(':')
+        if colon >= 0:
+            ret = ret[:colon]
+        ret = _py_code_part(ret).strip()
+        if ret:
+            problems = _py_expr_problems(ret)
+            if problems:
+                return _py_expr_why("an added def's return annotation", problems)
+    return ''
+
+
 def _python_hunk_allowed(path, old_lines, hunk):
     """(True, [kinds]) or (False, reason) for a lines-added-only hunk in a
     Python oracle text file: the insertion point must be at statement level
@@ -1113,6 +1429,9 @@ def _python_hunk_allowed(path, old_lines, hunk):
             reason = _py_freshness(name, old_defined, old_imported, added_names)
             if reason:
                 return False, reason
+            head_problem = _py_head_problem(group)
+            if head_problem:
+                return False, head_problem
             added_names.add(name)
             add_kind('new top-level definition')
             in_def_body = _py_group_opens_block(group)
@@ -1126,6 +1445,15 @@ def _python_hunk_allowed(path, old_lines, hunk):
             reason = _py_freshness(name, old_defined, old_imported, added_names)
             if reason:
                 return False, reason
+            annot_match = _PY_ANNOT_ASSIGN_RE.match(code)
+            if annot_match:
+                annot_problem = _py_annotation_problem(annot_match.group(2),
+                                                       "an added assignment's type annotation")
+                if annot_problem:
+                    return False, annot_problem
+            problems = _py_expr_problems(_py_rhs_text(group))
+            if problems:
+                return False, _py_expr_why("an added assignment's right-hand side", problems)
             added_names.add(name)
             add_kind('new top-level assignment')
             prev_code = group[-1].strip()
@@ -1136,6 +1464,9 @@ def _python_hunk_allowed(path, old_lines, hunk):
             reason = _py_freshness(name, old_defined, old_imported, added_names)
             if reason:
                 return False, reason
+            annot_problem = _py_annotation_problem(annot.group(2), 'an added annotation')
+            if annot_problem:
+                return False, annot_problem
             added_names.add(name)
             add_kind('new top-level assignment')
             prev_code = group[-1].strip()
@@ -1199,7 +1530,7 @@ def all_hunks_allowed(path, old_lines, hunks):
     return True, 'lines added only (%s; no existing line removed or modified)' % ', '.join(kinds)
 
 
-# ---------------------------------------------------------- timing masks ---# ---------------------------------------------------------- timing masks ---
+# ---------------------------------------------------------- timing masks ---
 
 # Copies of scripts/eval-report-compare.py's MASK_KEYS and STRING_MASKS (see
 # that file's header: "Masked JSON keys (declared list)" and "Masked timing
@@ -2447,6 +2778,36 @@ SELF_TEST_CASES = [
         'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
     },
     {
+        'name': "positive: IDS = ['a', 'b'] (list literal of plain strings) appended to scripts/design-eval.py",
+        'mutate': _append_py_extra("\nIDS = ['a', 'b']\n"),
+        'message': 'Add a list literal', 'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
+    },
+    {
+        'name': 'positive: def helper(a, b=0): with an indented body appended to scripts/design-eval.py',
+        'mutate': _append_py_extra('\n\ndef helper(a, b=0):\n    return a + b\n'),
+        'message': 'Add a helper with a literal default', 'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
+    },
+    {
+        'name': 'positive: class FreshHelper(object): with an indented body appended to scripts/design-eval.py',
+        'mutate': _append_py_extra('\n\nclass FreshHelper(object):\n    value = 1\n'),
+        'message': 'Add a class with a plain base', 'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
+    },
+    {
+        'name': 'positive: COUNT: int = 3 (annotated fresh constant) appended to scripts/design-eval.py',
+        'mutate': _append_py_extra('\nCOUNT: int = 3\n'),
+        'message': 'Add an annotated constant', 'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
+    },
+    {
+        'name': 'positive: TOTAL = NEW_LIMIT + 1 (plain names) appended after a fresh NEW_LIMIT',
+        'mutate': _append_py_extra('\nNEW_LIMIT = 5\nTOTAL = NEW_LIMIT + 1\n'),
+        'message': 'Add a total from a fresh constant', 'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
+    },
+    {
+        'name': "positive: NAME = 'text' (a plain string literal) appended to scripts/design-eval.py",
+        'mutate': _append_py_extra("\nNAME = 'text'\n"),
+        'message': 'Add a string constant', 'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
+    },
+    {
         'name': 'positive: report.json changed only in header.commit, timings and capture ms',
         'mutate': mut_report_record_only, 'message': 'Re-run the gate: new timings',
         'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
@@ -2610,6 +2971,41 @@ SELF_TEST_CASES = [
         'name': 'negative: if True: with an indented len = lambda x: 0 appended in scripts/design-eval.py',
         'mutate': _append_py_extra('\nif True:\n    len = lambda x: 0\n'),
         'message': 'Compound statement at column 0', 'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': "negative: PROBE_X = globals().__setitem__('len', lambda x: 0) appended at column 0",
+        'mutate': _append_py_extra("\nPROBE_X = globals().__setitem__('len', lambda x: 0)\n"),
+        'message': 'Assign through globals().__setitem__', 'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': "negative: PROBE_Y = exec('len = lambda x: 0') appended at column 0",
+        'mutate': _append_py_extra("\nPROBE_Y = exec('len = lambda x: 0')\n"),
+        'message': 'exec in an assignment', 'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': 'negative: PROBE_Z = os.getcwd() appended at column 0',
+        'mutate': _append_py_extra('\nPROBE_Z = os.getcwd()\n'),
+        'message': 'Call os.getcwd() at import', 'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': "negative: def _probe_helper(x=globals().__setitem__('len', lambda x: 0)): pass appended",
+        'mutate': _append_py_extra("\n\ndef _probe_helper(x=globals().__setitem__('len', lambda x: 0)): pass\n"),
+        'message': 'Run code in a def default', 'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': 'negative: def _probe_helper2(x=os.getcwd()): pass appended',
+        'mutate': _append_py_extra('\n\ndef _probe_helper2(x=os.getcwd()): pass\n'),
+        'message': 'Call os.getcwd() in a def default', 'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': "negative: class _ProbeBase(globals().__setitem__('any', lambda *a, **k: False) or object): pass appended",
+        'mutate': _append_py_extra("\n\nclass _ProbeBase(globals().__setitem__('any', lambda *a, **k: False) or object): pass\n"),
+        'message': 'Run code in a class base', 'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': 'negative: PROBE_L = lambda x: x appended at column 0',
+        'mutate': _append_py_extra('\nPROBE_L = lambda x: x\n'),
+        'message': 'Assign a lambda', 'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
     },
     {
         'name': 'negative: a mixed diff (src file + test file) with no declaration',
