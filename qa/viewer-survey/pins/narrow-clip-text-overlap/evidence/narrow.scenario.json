@@ -1,0 +1,13 @@
+﻿{
+  "schema": "scarpa.view.scenario/1",
+  "name": "clip-narrow",
+  "frame_ms": 16,
+  "frame_budget": 64,
+  "steps": [
+    { "op": "tick", "frames": 2, "id": "n01-open", "observe": ["state", "layout"] },
+    { "op": "shot", "id": "n01-open-shot" },
+    { "op": "event", "kind": "pointer_move", "x_px": 160.0, "y_px": 120.0, "id": "n02-hover" },
+    { "op": "tick", "frames": 2, "id": "n02-hover-resolved", "observe": ["layout", "pick"] },
+    { "op": "shot", "id": "n02-hover-shot" }
+  ]
+}
