@@ -137,18 +137,24 @@ overhangs. The rules, in order:
    the script drives, unchanged. `--window-smoke` opens the real window and so applies
    the fit like any window (with `--size 640x400` it opens at that size; without
    `--size` it shows the default clamp).
+The fit is applied once, at open: dragging the window to another monitor or a taskbar
+that appears later does not re-fit it. A runtime scale change is still handled as before
+(the surface is reconfigured for the new `ScaleFactorChanged`); the initial fit is not redone.
 
 `scarpa_viewer_window_info` (the smoke's `host` object) records the fit: `requested_logical`
 `[w, h]` (the requested logical inner size), `frame_px` `[w, h]` (outer minus inner,
 physical), `work_area_px` `[x, y, w, h]` (the monitor work area the fit used, physical
 desktop coordinates; `null` where the platform cannot report one), `window_outer_px`
 `[x, y, w, h]` (the live outer rectangle of the created window, frame included) and
-`fit_clamped` (true when the display forced a different inner size than requested).
+`fit_clamped` (true when the opened inner size differs from the requested size snapped
+to the dpr grid — the display forced a smaller size, the 320x200 floor raised it, or the
+request itself was off the dpr grid).
 Harness check **P10-19** (added with this fix; P10-16 is unchanged) asserts
 `window_outer_px` lies inside `work_area_px`, that `size_px` + `frame_px` = the outer
 size, that the inner size never drops below the 320x200 minimum, sits on the dpr render
 grid, is the fit of the request and is centred, that `fit_clamped` is true exactly when
-the display forced a different inner size and that a clamped fit is tight to the work
+the opened inner size differs from the request snapped to the dpr grid, and that a
+clamped fit is tight to the work
 area; it runs the smoke both with `--size 640x400` and without `--size` (the default
 request 1600x1000), and each run's PNG still decodes, is non-blank and draws the model.
 Positive controls: the pre-fix numbers (outer 2018x1297 at (160, 160) on a 1920x1020 work
