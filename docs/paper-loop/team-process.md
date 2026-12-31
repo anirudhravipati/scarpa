@@ -23,6 +23,26 @@ teammates are verified by the manager on the actual gate regardless of model.
 | **Rust eval harness** | `loop/eval/` (scenario runner, assertions, timings, JSON report) | fake results or gate on flaky timings |
 | **Graphics experiments** | `loop/experiments/render-proto/` + `docs/research/experiments-render.md` | set product rendering architecture by assumption; measure first |
 
+## Test ownership (binding from the UI-0 slice onward)
+
+- **Tests are written by an agent separate from the implementation.** A developer writes the
+  feature and may run throwaway checks, but the committed tests for that feature — unit,
+  property, scenario, integration — are authored by the independent test/property pod from the
+  contract and acceptance criteria, never by the developer who wrote the code. The implementer
+  fixes failures; the test author decides whether the contract is met. This strengthens the
+  frozen-oracle rule (no test/golden change in the same diff as product code).
+- **Property tests are part of every slice.** Each slice ships seeded randomized property loops
+  (Blood: deterministic LCG loops in `loop/tests/property_tests.blood`; Rust: deterministic
+  property tests in `*/tests/property_tests.rs`) covering invariants such as:
+  orientation antisymmetry/translation invariance; intersection symmetry and point-on-segment;
+  area/length invariance under translation/rotation (bulge/ellipse/spline); encode→decode→
+  encode byte equality; validation refuse-invalid; preview/commit state equality; accept
+  idempotence; batch == sequential; sensor schema round-trip; curve fit→check within tolerance.
+  Failing properties are reported with the seed, the developer fixes the product (never the
+  property), and the seed becomes a fixed regression case.
+- Test pod agents do not edit product code; they write new test files and report failures
+  honestly. The manager gates the slice on both the feature tests and the property suite.
+
 ## Skills (required where they fit)
 
 Teammates and the manager **load the matching skill with the `skill` tool before doing that
