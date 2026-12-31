@@ -9,7 +9,7 @@
   "--script",
   "examples/design-eval/viewer/scripts/zoom-in-bound.scenario.json",
   "--out",
-  "C:\\Users\\ravip\\River Pilot\\scarpa-zoom-defect\\build\\eval-zoom-final\\viewer\\zoom-bound\\run",
+  "C:\\Users\\ravip\\River Pilot\\scarpa-zoom-defect\\build\\eval-zoom-final2\\viewer\\zoom-bound\\run",
   "--size",
   "640x400",
   "--dpr",
@@ -18,7 +18,7 @@
   "cpu"
  ],
  "exit": 0,
- "ms": 24102,
+ "ms": 30504,
  "summary": {
   "frames_used": 35,
   "steps": 64,
