@@ -66,9 +66,9 @@ Commands, report, SVG render and the UI model/paper tabs move to the two-space m
 - `sheet.viewport.set` {sheet_id, viewport_id, optional center_um/width_um/height_um/
   model_center_um/scale_denominator/rotation_mdeg/locked} — at least one field; revalidate.
 - `sheet.viewport.delete` {sheet_id, viewport_id}.
-- Catalog updates (27 → 32 entries: parallelogram..., sheet.create, sheet.viewport.create/set/
-  delete; drawing.*.create arg `sheet_id` optional). Aliases: sheet.create alias `SHEET`? keep
-  unique; avoid clashing existing.
+- Catalog updates (27 existing + 4 new = **31** entries: `sheet.create`,
+  `sheet.viewport.create/set/delete`; `drawing.*.create` arg `sheet_id` optional). Aliases
+  `SHEET`, `VPC`, `VPS`, `VPD` (unique, no clashes).
 - Render: `scarpa-loop render PLAN.scarpa OUT.svg [--sheet ID] [--paper WxH]`; default sheet =
   first sheet; `--sheet` selects by id (typed unknown). Compose: viewports first (each model
   entity transformed + clipped to viewport rect; transform handles rotation; layer visibility

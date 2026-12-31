@@ -13,7 +13,7 @@ ingested by `scarpa-loop import-sensed`; it is not a plan file.
 Why binary: `.scarpa` is already Scarpa's canonical, CRC-checked, deterministic, versioned
 format; reuse its envelope and canonical rules instead of inventing a second text format. The
 existing Building reader refuses `schema_version > 7` typed (`Unsupported`), so old tools never
-misread a plan file; the new plan reader accepts only schema 8.
+misread a plan file; the current plan reader accepts schema 10 (and migrates schema 8/9).
 
 ## 1. Header (32 bytes, identical layout to SCMB v1)
 
@@ -28,7 +28,7 @@ Little-endian, packed, no padding. Offsets are from byte 0.
 | 10 | 2 | `header_size` u16 | `32` |
 | 12 | 4 | `payload_length` u32 | bytes after the header |
 | 16 | 4 | `checksum` u32 | CRC-32C (Castagnoli) over payload `[header_size, file_length)` |
-| 20 | 4 | `section_count` u32 | `7` |
+| 20 | 4 | `section_count` u32 | `7` for the schema-8 layout below; **8** for schema 10 (§8, adds `sheets`) |
 | 24 | 8 | `file_length` u64 | `header_size + payload_length`; equals actual file size |
 
 No header field is trusted: magic, versions, flags, header size, section count, file length and
@@ -39,8 +39,9 @@ detection, not authentication.
 
 Immediately after the header (byte 32): `{ id u16, flags u16 = 0, offset u32, length u32 }`.
 Ids `1..7` ascending, first section at `32 + 7*12 = 116`, sections contiguous with no padding,
-last end = `file_length`, every section ≥ 1 byte. Unknown id → typed `Unsupported`; schema > 8 →
-`Unsupported`; schema < 8 → typed refusal (`not a plan file` / `Unsupported`).
+last end = `file_length`, every section ≥ 1 byte. Unknown id → typed `Unsupported`; for the
+schema-8 section 7 layout below, schema > 8 is refused; the current reader accepts schema 10
+(8 sections, §8) and migrates schema 8/9; anything newer is `Unsupported`.
 
 | id | section | encoded value |
 | ---: | --- | --- |
@@ -131,7 +132,7 @@ scarpa-loop export-json PLAN.scarpa OUT.json      (debug export only; re-reads t
 scarpa-loop commands [--json]
 ```
 
-- Plan inputs are read by leading bytes: `SCMB` → plan binary decoder (schema 8 required); anything
+- Plan inputs are read by leading bytes: `SCMB` → plan binary decoder (schema 10; 8/9 migrate); anything
   else (including `{`) → typed refusal `not a plan file (binary .scarpa required)`. No JSON plan
   input in the product path.
 - Outputs are written atomically (sibling temp + rename) only after the encode/validate/re-read
@@ -144,8 +145,8 @@ scarpa-loop commands [--json]
 ## 7. Tests required
 
 - Round-trip: plan → encode → decode == plan; re-encode byte-identical; deterministic.
-- Bad magic → `not a Scarpa model file`; schema 7 (Building) → typed `not a plan file`; schema 9
-  → `Unsupported`; bad CRC, truncated file, trailing bytes, bad section order/offset, overlong
+- Bad magic → `not a Scarpa model file`; schema 7 (Building) → typed `not a plan file`; schema 8/9
+  migrate to 10; schema > 10 → `Unsupported`; bad CRC, truncated file, trailing bytes, bad section order/offset, overlong
   varint, unknown kind/state/provenance tag, non-finite f64, `-0.0`, repeated/unreferenced string
   → typed refusals naming the section/offset where practical.
 - CLI: every authored verb reads `.scarpa` and writes `.scarpa`; a JSON plan path is refused with
