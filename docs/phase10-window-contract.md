@@ -139,7 +139,7 @@ Handler rules (all in Blood, `src/viewer_window.blood`):
   The panel is drawn only when the clamped height can hold its header block (title +
   toggle, 40 px at `ui_scale` 1) plus at least one row; otherwise it is not drawn at
   all — no `legend` region, no `legend.*` text, no `legend-toggle` hit target (e.g.
-  320x200: the clamp is 48 px idle and 32 px with a wrapped selection, below the
+  320x200: the clamp is 48 px idle and <= 32 px with a wrapped selection, below the
   40 px header + 20 px row; `L` still toggles, and the collapsed chip is the compact
   form). `legend.more` is never laid out outside the legend region.
 - **Hover:** while the pointer is inside the viewport (and not over chrome), the hover

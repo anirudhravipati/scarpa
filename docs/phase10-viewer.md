@@ -320,7 +320,8 @@ row reserved for it), and the panel is drawn only when it can hold its header
 block (title + toggle, 40 px at `ui_scale` 1) plus at least one row; otherwise
 it is not drawn at all — no `legend` region, no `legend.*` text, no
 `legend-toggle` hit target (e.g. 320×200: the clamp is `floor8(64 − 16) = 48 px`
-idle and 32 px with a wrapped selection, below the 40 px header + 20 px row —
+idle and <= 32 px with a wrapped selection (16 px for a three-line wrap such as
+an office-archetype id at 320 px), below the 40 px header + 20 px row —
 the collapsed chip is the compact form and `L` toggles).
 It no longer blankets the full 896 px column: at the
 previous head the panel was 896 tall on every open state, hiding 47,042 model
