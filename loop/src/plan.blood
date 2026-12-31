@@ -727,8 +727,11 @@ fn validate_entity_in_page(page: Paper, e: Entity) -> () fails { PlanError } {
             }
         }
     } else if e.kind == "spline" {
-        for p in flatten_entity_points_tol_checked(e, 0.05)? {
-            if !point_in_page_f(page, p.x, p.y, 0.2) {
+        // Page containment uses the declared flatten tolerance (not a 1000x
+        // finer sagitta that would spuriously trip the chord guard) with the
+        // proven flattening bound as the fit slack.
+        for p in flatten_entity_points_tol_checked(e, CURVE_FLATTEN_SAGITTA_UM)? {
+            if !point_in_page_f(page, p.x, p.y, CURVE_FLATTEN_SAGITTA_UM + 0.2) {
                 fail invalid("geometry outside paper: spline ${e.id} lies outside page bounds 0..${page.width_um} x 0..${page.height_um} um")
             }
         }
@@ -2670,68 +2673,361 @@ fn curve_is_closed_shape(e: Entity) -> bool {
     }
 }
 
-/// Adaptive flattening of an ellipse or spline to a polyline whose chord
-/// sagitta is at most `tol` micrometres (default declared
-/// CURVE_FLATTEN_SAGITTA_UM = 50 um). Each interval is split until the
-/// midpoint and quarter points all lie within `tol` of the chord; a closed
-/// curve starts and ends at the exact same point without an extra closing
-/// chord (its final interval endpoint is pinned to the first point after the
-/// interval is accepted within `tol`). Degree-1 splines are exact straight
-/// control-polygon segments. Subdivision is capped deterministically at depth
+struct SplineBezierInsert {
+    ctrl: Vec<scarpa.loop.exact2d.PtF>,
+    knots: Vec<f64>,
+}
+
+/// Boehm knot insertion on a B-spline control polygon (degree p). Used to
+/// convert clamped/periodic uniform B-spline spans into exact Bezier pieces.
+fn spline_insert_knot(ctrl: Vec<scarpa.loop.exact2d.PtF>, knots: Vec<f64>, p: u64, t: f64) -> Option<SplineBezierInsert> {
+    let n = ctrl.len()
+    if p == 0u64 || n < p + 1u64 || knots.len() != n + p + 1u64 {
+        return .None
+    }
+    let found: i64 = -1
+    for k in p..knots.len() - 1u64 {
+        if found < 0 && knots[k] <= t && t < knots[k + 1u64] {
+            found = k.to_i64()
+        }
+    }
+    if found < 0 {
+        return .None
+    }
+    let k = found.to_u64()
+    let new_ctrl: Vec<scarpa.loop.exact2d.PtF> = []
+    for i in 0..n + 1u64 {
+        if i <= k - p {
+            new_ctrl.push(ctrl[i])
+        } else if i >= k + 1u64 {
+            new_ctrl.push(ctrl[i - 1u64])
+        } else {
+            let alpha = if i >= n {
+                0.0
+            } else {
+                let denom = knots[i + p] - knots[i]
+                if std.f64.abs(denom) < 1e-300 {
+                    0.0
+                } else {
+                    (t - knots[i]) / denom
+                }
+            }
+            let ci = if i < n { ctrl[i] } else { ctrl[n - 1u64] }
+            let prev = ctrl[i - 1u64]
+            new_ctrl.push(pt_f(alpha * ci.x + (1.0 - alpha) * prev.x, alpha * ci.y + (1.0 - alpha) * prev.y))
+        }
+    }
+    let new_knots: Vec<f64> = []
+    for i in 0..k + 1u64 {
+        new_knots.push(knots[i])
+    }
+    new_knots.push(t)
+    for i in k + 1u64..knots.len() {
+        new_knots.push(knots[i])
+    }
+    .Some(SplineBezierInsert { ctrl: new_ctrl, knots: new_knots })
+}
+
+fn spline_entity_control_points(e: Entity) -> Vec<scarpa.loop.exact2d.PtF> fails { PlanError } {
+    let out: Vec<scarpa.loop.exact2d.PtF> = []
+    for cp in e.control_points_um {
+        if cp.len() != 2 {
+            fail PlanError.Unsupported { feature: "curve flatten", detail: "cannot flatten spline '${e.id}': malformed control point" }
+        }
+        out.push(pt_f(cp[0].to_f64(), cp[1].to_f64()))
+    }
+    out
+}
+
+/// Exact Bezier pieces of an open clamped uniform B-spline: raise every
+/// interior knot to multiplicity p by knot insertion, splitting the control
+/// polygon into n-p pieces of p+1 controls. Matches spline_open_point.
+fn spline_open_bezier_pieces(e: Entity, p: u64) -> Vec<Vec<scarpa.loop.exact2d.PtF>> fails { PlanError } {
+    let n = e.control_points_um.len()
+    if p == 0u64 || p > 3u64 || n < p + 1u64 {
+        fail PlanError.Unsupported { feature: "curve flatten", detail: "cannot flatten spline '${e.id}': invalid degree ${p} or control point count ${n}" }
+    }
+    let c = spline_entity_control_points(e)?
+    let kn: Vec<f64> = []
+    for i in 0..n + p + 1u64 {
+        kn.push(clamped_knot(i, p, n))
+    }
+    for idx in p + 1u64..n {
+        let t = clamped_knot(idx, p, n)
+        let rep: u64 = 1u64
+        while rep < p {
+            let res = spline_insert_knot(c, kn, p, t)
+            match res {
+                .Some(r) => {
+                    c = r.ctrl
+                    kn = r.knots
+                },
+                .None => fail PlanError.Unsupported { feature: "curve flatten", detail: "cannot flatten spline '${e.id}': converting clamped span to Bezier piece failed" },
+            }
+            rep += 1u64
+        }
+    }
+    let count = n - p
+    if c.len() != count * p + 1u64 {
+        fail PlanError.Unsupported { feature: "curve flatten", detail: "cannot flatten spline '${e.id}': refined control polygon does not match ${count} Bezier pieces" }
+    }
+    let pieces: Vec<Vec<scarpa.loop.exact2d.PtF>> = []
+    for j in 0..count {
+        let piece: Vec<scarpa.loop.exact2d.PtF> = []
+        for k in 0..p + 1u64 {
+            piece.push(c[j * p + k])
+        }
+        pieces.push(piece)
+    }
+    pieces
+}
+
+/// Exact Bezier pieces of a closed periodic uniform B-spline segment on each
+/// span [seg, seg+1]: refine the local wrapped window of p+1 controls at
+/// knots p and p+1 to multiplicity p. Matches spline_closed_point.
+fn spline_closed_bezier_pieces(e: Entity, p: u64) -> Vec<Vec<scarpa.loop.exact2d.PtF>> fails { PlanError } {
+    let n = e.control_points_um.len()
+    if p == 0u64 || p > 3u64 || n < p + 1u64 {
+        fail PlanError.Unsupported { feature: "curve flatten", detail: "cannot flatten closed spline '${e.id}': invalid degree ${p} or control point count ${n}" }
+    }
+    let n_i = n.to_i64()
+    let p_i = p.to_i64()
+    let pieces: Vec<Vec<scarpa.loop.exact2d.PtF>> = []
+    for seg in 0..n {
+        let c0: Vec<scarpa.loop.exact2d.PtF> = []
+        for j in 0..p + 1u64 {
+            let raw = seg.to_i64() - p_i + j.to_i64()
+            let idx = ((raw % n_i) + n_i) % n_i
+            let cp = e.control_points_um[idx.to_u64()]
+            if cp.len() != 2 {
+                fail PlanError.Unsupported { feature: "curve flatten", detail: "cannot flatten closed spline '${e.id}': malformed control point" }
+            }
+            c0.push(pt_f(cp[0].to_f64(), cp[1].to_f64()))
+        }
+        let kn0: Vec<f64> = []
+        for k in 0..2u64 * p + 2u64 {
+            kn0.push(k.to_f64())
+        }
+        let c = c0
+        let kn = kn0
+        let rep: u64 = 1u64
+        while rep < p {
+            let res = spline_insert_knot(c, kn, p, p.to_f64())
+            match res {
+                .Some(r) => {
+                    c = r.ctrl
+                    kn = r.knots
+                },
+                .None => fail PlanError.Unsupported { feature: "curve flatten", detail: "cannot flatten closed spline '${e.id}': periodic Bezier refinement failed" },
+            }
+            rep += 1u64
+        }
+        let rep2: u64 = 1u64
+        while rep2 < p {
+            let res = spline_insert_knot(c, kn, p, (p + 1u64).to_f64())
+            match res {
+                .Some(r) => {
+                    c = r.ctrl
+                    kn = r.knots
+                },
+                .None => fail PlanError.Unsupported { feature: "curve flatten", detail: "cannot flatten closed spline '${e.id}': periodic Bezier refinement failed" },
+            }
+            rep2 += 1u64
+        }
+        let found: i64 = -1
+        for k in p..c.len() {
+            if found < 0 && kn[k] == p.to_f64() && kn[k + 1u64] == (p + 1u64).to_f64() {
+                found = k.to_i64()
+            }
+        }
+        if found < 0 {
+            fail PlanError.Unsupported { feature: "curve flatten", detail: "cannot flatten closed spline '${e.id}': periodic span not found after refinement" }
+        }
+        let kf = found.to_u64()
+        if kf < p {
+            fail PlanError.Unsupported { feature: "curve flatten", detail: "cannot flatten closed spline '${e.id}': periodic Bezier piece index invalid" }
+        }
+        let piece: Vec<scarpa.loop.exact2d.PtF> = []
+        for j in 0..p + 1u64 {
+            piece.push(c[kf - p + j])
+        }
+        pieces.push(piece)
+    }
+    pieces
+}
+
+/// Split a Bezier control polygon at its midpoint with de Casteljau.
+fn bezier_split(q: Vec<scarpa.loop.exact2d.PtF>, p: u64) -> (Vec<scarpa.loop.exact2d.PtF>, Vec<scarpa.loop.exact2d.PtF>) {
+    let left: Vec<scarpa.loop.exact2d.PtF> = []
+    let right: Vec<scarpa.loop.exact2d.PtF> = []
+    for _ in 0..p + 1u64 {
+        left.push(q[0])
+        right.push(q[p])
+    }
+    let tmp = q.clone()
+    for r in 1..p + 1u64 {
+        for i in 0..p - r + 1u64 {
+            let a = tmp[i]
+            let b = tmp[i + 1u64]
+            tmp[i] = pt_f(0.5 * (a.x + b.x), 0.5 * (a.y + b.y))
+        }
+        left[r] = tmp[0]
+        right[p - r] = tmp[p - r]
+    }
+    (left, right)
+}
+
+/// Rigorous Bezier-piece flattening: a piece is accepted only when every
+/// interior Bezier control point lies within `tol` of the chord segment. The
+/// curve lies in the convex hull of the controls and distance to the chord
+/// segment is convex, so every emitted chord satisfies sagitta <= tol. Caps
+/// on depth/chords fail typed Unsupported; closed curves start/end exactly on
+/// the first point with no spurious closing chord.
+fn flatten_bezier_pieces_checked(
+    e: Entity,
+    p: u64,
+    pieces: Vec<Vec<scarpa.loop.exact2d.PtF>>,
+    tol: f64,
+    closed: bool,
+) -> Vec<scarpa.loop.exact2d.PtF> fails { PlanError } {
+    let out: Vec<scarpa.loop.exact2d.PtF> = []
+    if pieces.len() == 0 {
+        return out
+    }
+    let segments: u64 = 0
+    for pi in 0..pieces.len() {
+        let piece = pieces[pi].clone()
+        if out.len() == 0 {
+            out.push(pt_f(piece[0].x, piece[0].y))
+        } else {
+            let prev = out[out.len() - 1u64]
+            if piece[0].x != prev.x || piece[0].y != prev.y {
+                piece[0] = prev
+            }
+        }
+        let stack: Vec<(Vec<scarpa.loop.exact2d.PtF>, u64)> = [(piece.clone(), 0u64)]
+        while stack.len() > 0 {
+            let (q, depth) = stack.pop() ?? (piece.clone(), 0u64)
+            let dev = 0.0
+            for i in 1..p {
+                let d = point_segment_distance_f(q[i], q[0], q[p])
+                if d > dev {
+                    dev = d
+                }
+            }
+            if dev <= tol {
+                if segments >= MAX_FLATTEN_SEGMENTS {
+                    fail PlanError.Unsupported { feature: "curve flatten", detail: "cannot flatten ${e.kind} '${e.id}' within sagitta tolerance ${fmt_fixed(tol, 3)} um: would exceed ${MAX_FLATTEN_SEGMENTS} segments" }
+                }
+                out.push(pt_f(q[p].x, q[p].y))
+                segments += 1u64
+            } else {
+                if depth >= MAX_FLATTEN_DEPTH {
+                    fail PlanError.Unsupported { feature: "curve flatten", detail: "cannot flatten ${e.kind} '${e.id}' within sagitta tolerance ${fmt_fixed(tol, 3)} um: recursion depth ${MAX_FLATTEN_DEPTH} would be exceeded" }
+                }
+                if segments >= MAX_FLATTEN_SEGMENTS {
+                    fail PlanError.Unsupported { feature: "curve flatten", detail: "cannot flatten ${e.kind} '${e.id}' within sagitta tolerance ${fmt_fixed(tol, 3)} um: would exceed ${MAX_FLATTEN_SEGMENTS} segments" }
+                }
+                let (l, r) = bezier_split(q, p)
+                stack.push((r, depth + 1u64))
+                stack.push((l, depth + 1u64))
+            }
+        }
+    }
+    if closed && out.len() >= 1u64 {
+        let first = out[0]
+        out[out.len() - 1u64] = pt_f(first.x, first.y)
+    }
+    out
+}
+
+/// Rigorous ellipse flattening: |E''(t)| <= major_radius, so a chord over a
+/// parameter interval h deviates from the ellipse by at most (1/8) h^2 *
+/// major_radius. Choosing h <= sqrt(8 tol / major_radius) proves every chord
+/// satisfies sagitta <= tol (or h = pi/2 when tol >= major_radius, where the
+/// bound is at most 0.309 * major_radius <= tol). Chord counts above the
+/// deterministic guard fail typed Unsupported; full ellipses start/end on the
+/// exact same first point and add no spurious closing chord.
+fn flatten_ellipse_checked(e: Entity, tol: f64) -> Vec<scarpa.loop.exact2d.PtF> fails { PlanError } {
+    let a = e.major_radius_um.to_f64()
+    let full = ellipse_is_full(e)
+    let sweep_rad = if full {
+        if e.sweep_mdeg < 0 {
+            -2.0 * std.f64.PI
+        } else {
+            2.0 * std.f64.PI
+        }
+    } else {
+        e.sweep_mdeg.to_f64() * std.f64.PI / 180_000.0
+    }
+    let max_step = if tol >= a {
+        std.f64.PI * 0.5
+    } else {
+        std.f64.sqrt(8.0 * tol / a)
+    }
+    let ratio = abs_f64(sweep_rad) / max_step
+    let floored = std.f64.floor(ratio)
+    let ceiled = if floored < ratio { floored + 1.0 } else { floored }
+    let min_chords = if full { 8.0 } else { 2.0 }
+    let n_f = std.f64.max(ceiled, min_chords)
+    if !std.f64.is_finite(n_f) || n_f > MAX_FLATTEN_SEGMENTS.to_f64() {
+        fail PlanError.Unsupported { feature: "curve flatten", detail: "cannot flatten ellipse '${e.id}' within sagitta tolerance ${fmt_fixed(tol, 3)} um: would exceed ${MAX_FLATTEN_SEGMENTS} segments" }
+    }
+    let n = n_f.to_u64()
+    let out: Vec<scarpa.loop.exact2d.PtF> = []
+    let start_norm = min_mdeg(e.start_mdeg).to_f64()
+    let sweep_mdeg = e.sweep_mdeg.to_f64()
+    let first = ellipse_point_at_mdeg(e, start_norm)
+    out.push(pt_f(first.x, first.y))
+    for i in 1..n + 1u64 {
+        if full && i == n {
+            out.push(pt_f(first.x, first.y))
+        } else {
+            let frac = i.to_f64() / n.to_f64()
+            let point = ellipse_point_at_mdeg(e, start_norm + sweep_mdeg * frac)
+            out.push(pt_f(point.x, point.y))
+        }
+    }
+    out
+}
+
+/// Rigorous flattening of an ellipse or spline to a polyline whose chord
+/// sagitta is proved at most `tol` micrometres (default declared
+/// CURVE_FLATTEN_SAGITTA_UM = 50 um): ellipses use the analytic second-
+/// derivative chord bound, splines are converted to exact Bezier pieces and
+/// subdivided until all interior control points lie within `tol` of each chord
+/// (convex hull proof). Closed curves start and end at the exact same point
+/// with no extra closing chord. Degree-1 splines are exact straight control-
+/// polygon segments. Subdivision is capped deterministically at depth
 /// MAX_FLATTEN_DEPTH and MAX_FLATTEN_SEGMENTS chords as a resource guard: if
 /// the tolerance cannot be met within the guard, this fails typed Unsupported
 /// and never emits a chord that violates `tol`.
 fn flatten_entity_points_tol_checked(e: Entity, tol: f64) -> Vec<scarpa.loop.exact2d.PtF> fails { PlanError } {
     let out: Vec<scarpa.loop.exact2d.PtF> = []
-    if !(e.kind == "ellipse" || e.kind == "spline") {
+    if e.kind == "ellipse" {
+        return flatten_ellipse_checked(e, tol)?
+    }
+    if e.kind != "spline" {
         return out
     }
-    if e.kind == "spline" && e.degree == 1 {
+    if e.degree == 1 {
         for cp in e.control_points_um {
             out.push(pt_f(cp[0].to_f64(), cp[1].to_f64()))
         }
-        if e.closed && out.len() >= 1 {
+        if e.closed && out.len() >= 1u64 {
             let first = out[0]
             out.push(pt_f(first.x, first.y))
         }
         return out
     }
-    let closed = curve_is_closed_shape(e)
-    let first = curve_point_u(e, 0.0)
-    out.push(pt_f(first.x, first.y))
-    let stack: Vec<(f64, f64, u64)> = [(0.0, 1.0, 0u64)]
-    let segments: u64 = 0
-    while stack.len() > 0 {
-        let (u0, u1, depth) = stack.pop() ?? (0.0, 1.0, 0u64)
-        let p0 = curve_point_u(e, u0)
-        let p1 = if closed && u1 == 1.0 { first } else { curve_point_u(e, u1) }
-        let q1 = curve_point_u(e, u0 + (u1 - u0) * 0.25)
-        let qm = curve_point_u(e, u0 + (u1 - u0) * 0.5)
-        let q3 = curve_point_u(e, u0 + (u1 - u0) * 0.75)
-        let dev = point_segment_distance_f(qm, p0, p1)
-        let d1 = point_segment_distance_f(q1, p0, p1)
-        let d3 = point_segment_distance_f(q3, p0, p1)
-        if d1 > dev { dev = d1 }
-        if d3 > dev { dev = d3 }
-        if dev <= tol {
-            if segments >= MAX_FLATTEN_SEGMENTS {
-                fail PlanError.Unsupported { feature: "curve flatten", detail: "cannot flatten ${e.kind} '${e.id}' within sagitta tolerance ${fmt_fixed(tol, 3)} um: would exceed ${MAX_FLATTEN_SEGMENTS} segments" }
-            }
-            out.push(pt_f(p1.x, p1.y))
-            segments += 1u64
-        } else {
-            if depth >= MAX_FLATTEN_DEPTH {
-                fail PlanError.Unsupported { feature: "curve flatten", detail: "cannot flatten ${e.kind} '${e.id}' within sagitta tolerance ${fmt_fixed(tol, 3)} um: recursion depth ${MAX_FLATTEN_DEPTH} would be exceeded" }
-            }
-            if segments >= MAX_FLATTEN_SEGMENTS {
-                fail PlanError.Unsupported { feature: "curve flatten", detail: "cannot flatten ${e.kind} '${e.id}' within sagitta tolerance ${fmt_fixed(tol, 3)} um: would exceed ${MAX_FLATTEN_SEGMENTS} segments" }
-            }
-            let mid = (u0 + u1) * 0.5
-            stack.push((mid, u1, depth + 1u64))
-            stack.push((u0, mid, depth + 1u64))
-        }
+    let p = e.degree.to_u64()
+    let closed = e.closed
+    let pieces = if closed {
+        spline_closed_bezier_pieces(e, p)?
+    } else {
+        spline_open_bezier_pieces(e, p)?
     }
-    out
+    flatten_bezier_pieces_checked(e, p, pieces, tol, closed)?
 }
 
 /// Fallible flattening helper: returns f64-micrometre points with chord

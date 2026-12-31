@@ -4148,3 +4148,190 @@ test "intersection hit cap truncation is surfaced deterministically" {
     assert scarpa.loop.plan.report(clean)?.contains("intersections 1\n")
     assert scarpa.loop.plan.report(clean)?.contains("not claimed: semantic labels, material properties, code compliance\n")
 }
+
+// ------------------------------------------- review-002 flatten proof tests ----
+
+fn test_pt_seg_dist(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
+    let dx = bx - ax
+    let dy = by - ay
+    let len2 = dx * dx + dy * dy
+    let t = if len2 <= 0.0 { 0.0 } else { ((px - ax) * dx + (py - ay) * dy) / len2 }
+    let tc = if t < 0.0 { 0.0 } else if t > 1.0 { 1.0 } else { t }
+    let cx = px - (ax + tc * dx)
+    let cy = py - (ay + tc * dy)
+    std.f64.hypot(cx, cy)
+}
+
+fn test_dist_to_chain(px: f64, py: f64, pts: Vec<scarpa.loop.exact2d.PtF>) -> f64 {
+    if pts.len() == 0 {
+        return 1.0e300
+    }
+    let best = std.f64.hypot(px - pts[0].x, py - pts[0].y)
+    for i in 1..pts.len() {
+        let a = pts[i - 1u64]
+        let b = pts[i]
+        let d = test_pt_seg_dist(px, py, a.x, a.y, b.x, b.y)
+        if d < best {
+            best = d
+        }
+    }
+    best
+}
+
+fn test_cubic_bezier_point(q: Vec<scarpa.loop.exact2d.PtF>, u: f64) -> scarpa.loop.exact2d.PtF {
+    let mu = 1.0 - u
+    let b0 = mu * mu * mu
+    let b1 = 3.0 * mu * mu * u
+    let b2 = 3.0 * mu * u * u
+    let b3 = u * u * u
+    scarpa.loop.exact2d.PtF {
+        x: b0 * q[0].x + b1 * q[1].x + b2 * q[2].x + b3 * q[3].x,
+        y: b0 * q[0].y + b1 * q[1].y + b2 * q[2].y + b3 * q[3].y,
+    }
+}
+
+fn test_closed_cubic_point(ctrl: Vec<scarpa.loop.exact2d.PtF>, u: f64) -> scarpa.loop.exact2d.PtF {
+    let n_i = ctrl.len().to_i64()
+    let n_f = ctrl.len().to_f64()
+    let uu = if u >= 1.0 { 0.0 } else { u }
+    let tt = uu * n_f
+    let seg_i = std.f64.floor(tt).to_i64()
+    let s = tt - seg_i.to_f64()
+    let seg = ((seg_i % n_i) + n_i) % n_i
+    let p0 = ctrl[(((seg - 3i64) % n_i + n_i) % n_i).to_u64()]
+    let p1 = ctrl[(((seg - 2i64) % n_i + n_i) % n_i).to_u64()]
+    let p2 = ctrl[(((seg - 1i64) % n_i + n_i) % n_i).to_u64()]
+    let p3 = ctrl[seg.to_u64()]
+    let s2 = s * s
+    let s3 = s2 * s
+    let w0 = (1.0 - s) * (1.0 - s) * (1.0 - s) / 6.0
+    let w1 = (3.0 * s3 - 6.0 * s2 + 4.0) / 6.0
+    let w2 = (-3.0 * s3 + 3.0 * s2 + 3.0 * s + 1.0) / 6.0
+    let w3 = s3 / 6.0
+    scarpa.loop.exact2d.PtF {
+        x: w0 * p0.x + w1 * p1.x + w2 * p2.x + w3 * p3.x,
+        y: w0 * p0.y + w1 * p1.y + w2 * p2.y + w3 * p3.y,
+    }
+}
+
+fn test_closed_quadratic_point(ctrl: Vec<scarpa.loop.exact2d.PtF>, u: f64) -> scarpa.loop.exact2d.PtF {
+    let n_i = ctrl.len().to_i64()
+    let n_f = ctrl.len().to_f64()
+    let uu = if u >= 1.0 { 0.0 } else { u }
+    let tt = uu * n_f
+    let seg_i = std.f64.floor(tt).to_i64()
+    let s = tt - seg_i.to_f64()
+    let seg = ((seg_i % n_i) + n_i) % n_i
+    let p0 = ctrl[(((seg - 2i64) % n_i + n_i) % n_i).to_u64()]
+    let p1 = ctrl[(((seg - 1i64) % n_i + n_i) % n_i).to_u64()]
+    let p2 = ctrl[seg.to_u64()]
+    let w0 = (1.0 - s) * (1.0 - s) * 0.5
+    let w1 = (-2.0 * s * s + 2.0 * s + 1.0) * 0.5
+    let w2 = s * s * 0.5
+    scarpa.loop.exact2d.PtF {
+        x: w0 * p0.x + w1 * p1.x + w2 * p2.x,
+        y: w0 * p0.y + w1 * p1.y + w2 * p2.y,
+    }
+}
+
+test "plan spline flattening proves the sagitta bound on the cubic counterexample" {
+    // Clamped cubic Bezier: (0,0) (0,118) (100,0) (100,0). The old 4-point
+    // sample saw at most 49.781 um (at u=1/4) and accepted one chord, while the
+    // true peak at u=1/3 is 4/9*118 = 52.444 um > 50 um.
+    let spike = geo_spline("s1", [[0, 0], [0, 118], [100, 0], [100, 0]], 3, false)
+    let plan = geo_plan([spike])?
+    let flat = scarpa.loop.plan.flatten_entity_points_um_checked(plan.entities[0])?
+    assert flat.len() > 2u64
+    assert flat[0].x == 0.0 && flat[0].y == 0.0
+    assert flat[flat.len() - 1u64].x == 100.0 && flat[flat.len() - 1u64].y == 0.0
+
+    let q: Vec<scarpa.loop.exact2d.PtF> = [
+        scarpa.loop.exact2d.PtF { x: 0.0, y: 0.0 },
+        scarpa.loop.exact2d.PtF { x: 0.0, y: 118.0 },
+        scarpa.loop.exact2d.PtF { x: 100.0, y: 0.0 },
+        scarpa.loop.exact2d.PtF { x: 100.0, y: 0.0 },
+    ]
+    let max_dist = 0.0
+    for s in 0..501u64 {
+        let u = s.to_f64() / 500.0
+        let p = test_cubic_bezier_point(q.clone(), u)
+        let d = test_dist_to_chain(p.x, p.y, flat.clone())
+        if d > max_dist { max_dist = d }
+    }
+    assert max_dist <= 50.0 + 0.01
+    let peak = test_cubic_bezier_point(q, 1.0 / 3.0)
+    assert std.f64.abs(peak.y - 4.0 * 118.0 / 9.0) < 0.001
+    assert test_dist_to_chain(peak.x, peak.y, flat) <= 50.0 + 0.01
+    let checked_len = scarpa.loop.plan.entity_length_um_checked(plan.entities[0])?
+    assert checked_len.is_some()
+    assert scarpa.loop.plan.report(plan)?.contains("length_um s1 ")
+
+    // A high-curvature closed periodic cubic spline: flattening stays within
+    // the declared bound at every sampled parameter, closes exactly, and adds
+    // no spurious closing shortcut.
+    let closed_ctrl_i: Vec<Vec<i64>> = [[0, 0], [200000, 0], [240000, 180000], [0, 220000], [-30000, 110000]]
+    let closed = geo_spline("c1", closed_ctrl_i.clone(), 3, true)
+    let cplan = geo_plan([closed])?
+    let cflat = scarpa.loop.plan.flatten_entity_points_um_checked(cplan.entities[0])?
+    assert cflat.len() > 8u64
+    assert cflat[0].x == cflat[cflat.len() - 1u64].x
+    assert cflat[0].y == cflat[cflat.len() - 1u64].y
+    let cctrl: Vec<scarpa.loop.exact2d.PtF> = []
+    for cp in closed_ctrl_i {
+        cctrl.push(scarpa.loop.exact2d.PtF { x: cp[0].to_f64(), y: cp[1].to_f64() })
+    }
+    let cmax = 0.0
+    for s in 0..501u64 {
+        let u = s.to_f64() / 500.0
+        let p = test_closed_cubic_point(cctrl.clone(), u)
+        let d = test_dist_to_chain(p.x, p.y, cflat.clone())
+        if d > cmax { cmax = d }
+    }
+    assert cmax <= 50.0 + 0.01
+    let clen = scarpa.loop.plan.entity_length_um_checked(cplan.entities[0])?
+    assert clen.is_some()
+    let carea = scarpa.loop.plan.entity_area_um2_checked(cplan.entities[0])?
+    assert carea.is_some()
+
+    // Closed periodic quadratic spline: same proof/closure/deviation check.
+    let qctrl_i: Vec<Vec<i64>> = [[0, 0], [120000, 0], [160000, 120000], [0, 160000], [-40000, 90000]]
+    let qclosed = geo_spline("q1", qctrl_i.clone(), 2, true)
+    let qplan = geo_plan([qclosed])?
+    let qflat = scarpa.loop.plan.flatten_entity_points_um_checked(qplan.entities[0])?
+    assert qflat.len() > 8u64
+    assert qflat[0].x == qflat[qflat.len() - 1u64].x
+    assert qflat[0].y == qflat[qflat.len() - 1u64].y
+    let qctrl: Vec<scarpa.loop.exact2d.PtF> = []
+    for cp in qctrl_i {
+        qctrl.push(scarpa.loop.exact2d.PtF { x: cp[0].to_f64(), y: cp[1].to_f64() })
+    }
+    let qmax = 0.0
+    for s in 0..501u64 {
+        let u = s.to_f64() / 500.0
+        let p = test_closed_quadratic_point(qctrl.clone(), u)
+        let d = test_dist_to_chain(p.x, p.y, qflat.clone())
+        if d > qmax { qmax = d }
+    }
+    assert qmax <= 50.0 + 0.01
+
+    // High-curvature closed spline beyond the chord guard fails typed and never
+    // emits a coarse bound-violating flattening.
+    let huge_closed = geo_spline("h1", [[0, 0], [1000000000000000, 0], [1000000000000000, 1000000000000000], [0, 1000000000000000]], 3, true)
+    let hplan = geo_plan([huge_closed])?
+    assert scarpa.loop.plan.flatten_entity_points_um(hplan.entities[0]).len() == 0
+    let hres = try { scarpa.loop.plan.flatten_entity_points_um_checked(hplan.entities[0])? }
+    match hres {
+        .Ok(_) => assert false,
+        .Err(e) => {
+            let reason = scarpa.loop.plan.error_reason(e)
+            assert reason.contains("Unsupported (curve flatten)")
+            assert reason.contains("cannot flatten")
+        },
+    }
+    let hrep = try { scarpa.loop.plan.report(hplan)? }
+    match hrep {
+        .Ok(_) => assert false,
+        .Err(e) => assert scarpa.loop.plan.error_reason(e).contains("Unsupported (curve flatten)"),
+    }
+    assert scarpa.loop.plan.not_claimed(hplan).contains("flatten tolerance not achieved")
+}
