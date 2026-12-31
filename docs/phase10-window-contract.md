@@ -492,8 +492,13 @@ cpu:{...}|null, hover_agree}`). The event log always records every step.
   — the canonical state's clip (the view token's cut plane for a cut view, `null`
   for an uncut view; position compared within 1e-3 m)
 - `clip_active`: bool — the last painted frame's measured layout `state.clip_active`
+  (the host's layout observer; an `expect` on an `event` step reads the layout the
+  previous painted frame left — tick after a resize or a state change when the
+  check must see the new frame's layout)
 - `clip_plane`: string or `null` — the measured layout's `clip.plane` text run
-  (e.g. `"clip: x = 6.000 m, keep negative"`), `null` when the run is absent
+  (e.g. `"clip: x = 6.000 m, keep negative"`), `null` when the run is absent (same
+  last-painted-frame rule; when no frame has painted yet the expect fails exit 1
+  naming that)
 - `pick_item`: string or `null`; `hover_agree`: bool
 - `closed`: bool; `frames_used`: integer; `shot_kind`: `"offscreen"`
 
