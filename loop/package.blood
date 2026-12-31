@@ -1,0 +1,5 @@
+Package {
+    name: "scarpa-loop"
+    version: "0.1.0"
+    entry: "scarpa.loop.main"
+}

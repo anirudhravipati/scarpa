@@ -1,0 +1,8 @@
+/// Scarpa paper loop CLI entry (v0 skeleton).
+namespace scarpa.loop.main
+
+pub fn main() fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.Host } {
+        std.sys.Stdio.write_out("scarpa-loop 0.1.0\n")?
+    }
+}

@@ -1,0 +1,158 @@
+# Paper Loop v0 contract (frozen for the build team)
+
+This file fixes the cross-language boundary. Blood package `loop/` (**scarpa-loop**) and the Rust
+crates `loop/sense` (**scarpa-sense**) and `loop/eval` (**scarpa-eval**) must agree on it.
+Coordinates are integer micrometres (`µm`, 1 m = 1 000 000 µm) in **paper coordinates**:
+origin bottom-left of the sheet, +X right, +Y up. Angles are signed millidegrees, CCW positive.
+For v0 the plan is a 1:1 paper-space plan (the sheet is the world); model-space at scale comes later.
+
+## `scarpa.sensed/1` — Rust sensor → Blood import
+
+```json
+{
+  "schema": "scarpa.sensed/1",
+  "source": { "kind": "dxf|image|synthetic", "name": "file-name", "sha256": "" },
+  "paper": { "width_um": 420000, "height_um": 297000, "calibration": "known|unclaimed", "note": "" },
+  "entities": [
+    { "sensed_id": "s1", "kind": "line", "layer": "0", "a_um": [0, 0], "b_um": [100000, 0],
+      "residual_um": 0.0, "confidence": 1.0 },
+    { "sensed_id": "s2", "kind": "polyline", "layer": "0",
+      "points_um": [[0, 0], [100000, 0], [100000, 50000]], "closed": false,
+      "residual_um": 0.0, "confidence": 1.0 },
+    { "sensed_id": "s3", "kind": "arc", "layer": "0", "center_um": [50000, 50000],
+      "radius_um": 20000, "start_mdeg": 0, "sweep_mdeg": 90000,
+      "residual_um": 0.0, "confidence": 1.0 },
+    { "sensed_id": "s4", "kind": "circle", "layer": "0", "center_um": [50000, 50000],
+      "radius_um": 20000, "residual_um": 0.0, "confidence": 1.0 },
+    { "sensed_id": "s5", "kind": "text", "layer": "0", "position_um": [10000, 10000],
+      "height_um": 3500, "rotation_mdeg": 0, "text": "KITCHEN",
+      "residual_um": 0.0, "confidence": 1.0 }
+  ]
+}
+```
+
+Notes:
+- All keys on a struct are present in JSON for its kind; entities use the shared keys above.
+- `residual_um` is the fitted line/arc RMS error in micrometres (0 for vector input); `confidence`
+  is in `[0,1]` (1 for vector input). `calibration` is `"unclaimed"` whenever the paper scale is
+  not established from a declared dimension, grid, sheet size or user calibration;
+  `paper.note` states the basis.
+- Blood import converts every sensed entity into a `proposed` plan entity with
+  `provenance: "sensed"`, keeping `sensed_id`, `residual_um`, `confidence`, and the layer name
+  (creating the layer, default style, if absent).
+- The sensor never emits semantic labels (no `wall`/`door`); it emits geometry only.
+
+## `scarpa.plan/1` — Blood persistence (JSON, deterministic, sorted keys/order)
+
+```json
+{
+  "schema": "scarpa.plan/1",
+  "name": "paper-loop",
+  "paper": { "width_um": 420000, "height_um": 297000 },
+  "layers": [
+    { "name": "0", "color": "#1B222A", "lineweight_mm": 0.25, "linetype": "continuous",
+      "visible": true, "locked": false }
+  ],
+  "entities": [
+    { "id": "e1", "kind": "line", "layer": "0", "state": "proposed", "provenance": "sensed",
+      "sensed_id": "s1", "residual_um": 0.0, "confidence": 1.0,
+      "a_um": [0, 0], "b_um": [100000, 0] },
+    { "id": "e2", "kind": "polyline", "layer": "0", "state": "confirmed", "provenance": "declared",
+      "sensed_id": "", "residual_um": 0.0, "confidence": 1.0,
+      "points_um": [[0, 0], [1, 0]], "closed": false },
+    { "id": "e3", "kind": "arc", "layer": "0", "state": "confirmed", "provenance": "declared",
+      "sensed_id": "", "residual_um": 0.0, "confidence": 1.0,
+      "center_um": [0, 0], "radius_um": 1000, "start_mdeg": 0, "sweep_mdeg": 90000 },
+    { "id": "e4", "kind": "circle", "layer": "0", "state": "confirmed", "provenance": "declared",
+      "sensed_id": "", "residual_um": 0.0, "confidence": 1.0,
+      "center_um": [0, 0], "radius_um": 1000 },
+    { "id": "e5", "kind": "text", "layer": "0", "state": "confirmed", "provenance": "declared",
+      "sensed_id": "", "residual_um": 0.0, "confidence": 1.0,
+      "position_um": [0, 0], "height_um": 3500, "rotation_mdeg": 0, "text": "KITCHEN" }
+  ],
+  "next_id": 6
+}
+```
+
+Flat entity struct: every common field plus the kind-specific fields are materialised in the
+JSON (unused kind fields are zero/empty/default). This keeps Blood's JSON simple. The plan
+always has layer `"0"` unless imported layers exist; `next_id` is the next integer suffix
+(`e<next_id>`).
+
+## Blood CLI (`scarpa-loop`)
+
+Run the binary from `loop/` (`blood build -o ../build/scarpa-loop.exe` from `loop/` or
+`blood run -- …` inside `loop/`). Verbs and exit codes (0 ok, 1 typed failure with
+`scarpa-loop for <path>: <reason>` on stderr and no output file, 2 usage):
+
+```
+scarpa-loop import-sensed SENSED.json OUT.plan.json
+scarpa-loop accept PLAN.json [--all | ID...] OUT.plan.json
+scarpa-loop move PLAN.json ID DX_UM DY_UM OUT.plan.json
+scarpa-loop add-line PLAN.json LAYER X1_UM Y1_UM X2_UM Y2_UM OUT.plan.json
+scarpa-loop trim PLAN.json TARGET_ID CUTTER_ID PICK_X_UM PICK_Y_UM OUT.plan.json   (v0.1, optional)
+scarpa-loop report PLAN.json
+scarpa-loop render PLAN.json OUT.svg [--paper WxH]   (page defaults to the plan's paper)
+```
+
+`accept` with no IDs means `--all`. Moving/adding/trimming never changes another entity's
+`state`; accepting changes `proposed` → `confirmed` (idempotent on already-confirmed ids).
+`move` moves a line (both endpoints), polyline (all points), arc/circle (center), text
+(position); a typed refusal covers unsupported kinds if any.
+
+`report` prints deterministic machine-readable lines:
+
+```
+plan <name>
+paper <width_um> <height_um>
+entities total=<n> confirmed=<n> proposed=<n> lines=<n> polylines=<n> arcs=<n> circles=<n> texts=<n>
+layer <name> entities=<n> visible=<true|false> locked=<true|false>
+length_um <entity_id> <um>
+area_um2 <entity_id> <um2>
+intersections <n>
+intersection <id_a> <id_b> <x_um> <y_um> <kind>
+register FACTS 0 / DERIVED <n> / ESTIMATES 0 / PROPOSED <p> / not claimed: <comma-separated>
+```
+
+Numbers printed with 3 decimals unless integral micrometre coordinates (3 decimals for
+coordinates and lengths, 3 for areas). `kind` ∈ `endpoint|proper|overlap`. Derived count `n`
+is the number of numeric values computed above (lengths + areas + areas/counts, deterministic
+documented rule); `p` is the count of proposed entities. `not claimed` lists what the plan
+cannot sense (e.g. `semantic labels`), never guessed.
+
+`render` writes deterministic SVG: page = plan paper size in mm (1 µm = 0.001 mm), white
+background, entities in layer colour/lineweight/linetype, `confirmed` solid, `proposed` drawn
+dashed in `#7C3AED` with a `PROPOSED` marker and never styled as issued; a title/register block
+with plan name, `FACTS 0 / DERIVED n / ESTIMATES 0 / PROPOSED p`, and `not claimed`; no clock,
+randomness or locale. Same input → byte-identical SVG.
+
+## Blood `exact2d` contract (for `loop/src/exact2d.blood`)
+
+Pure functions; coordinates i64 µm; `Pt { x, y }`, `PtF { x: f64, y: f64 }`.
+
+- `orient(a, b, c) -> i64` returns -1/0/1 from an exact i128 cross product.
+- `segments_intersect(a, b, c, d) -> Option<SegHit>` where `SegHit` is either
+  `.Point { x, y, t, u }` (f64 µm, parameters in [0,1]) or `.Overlap { a: Pt, b: Pt }`.
+  Classification: proper interior crossing, endpoint/touch, collinear overlap; parallel disjoint
+  → None. Coordinates rounded to nearest µm when materialising for the plan; exact sign tests
+  are i128.
+- `line_circle_points(a, b, center, radius_um) -> Vec<PtF>` (0–2 points, f64 µm).
+- `point_in_polygon(p, ring) -> bool`, `polygon_area_um2(ring) -> f64` (absolute area),
+  `polyline_length_um(points) -> f64`, `arc_length_um(radius_um, sweep_mdeg) -> f64`,
+  `circle_area_um2(radius_um) -> f64`, `dist_um(a, b) -> f64`, `circle_intersections(...)`
+  (may be included).
+- `trim(Pt a, Pt b, Pt c, Pt d, Pt pick) -> Option<(Pt, Pt)>` — cut the a–b segment at its
+  intersection with c–d keeping the side of `pick` (for the optional trim verb).
+- Snap candidates and the arrangement builder may be added as long as the above stay stable.
+
+## Rust crates
+
+- `loop/sense` (`scarpa-sense`, bin + lib): `dxf`, `synthetic`, `image` subcommands; output
+  `scarpa.sensed/1` JSON at `OUT` atomically only on success; deterministic; no network.
+  Dependencies limited to crates already pinned in the repo if possible (`serde`, `serde_json`,
+  `png`, `sha2`); no OpenCV. For raster: paper corner detection → homography → binarise →
+  skeleton/trace → line/polyline fit → residual; calibration from declared paper size, if the
+  sheet cannot be calibrated output `calibration: "unclaimed"`.
+- `loop/eval` (`scarpa-eval`, bin): discovers/uses `build/scarpa-loop.exe` and
+  `build/scarpa-sense.exe` (or runs `cargo run`/`blood build` via `--build`), runs scenarios,
+  asserts invariants, measures wall time, writes `build/eval-report.json`. Rust only; no Python.
