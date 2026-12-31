@@ -1,0 +1,25 @@
+﻿{
+  "schema": "scarpa.view.scenario/1",
+  "name": "cut-view-orbit",
+  "description": "Viewer-tester pin #8 (main de97ffc): a cut view token (section:/plan:) loses the model when the camera orbits past the cut direction. Steps: open, collapse the legend, shot; orbit +90 deg (dx 360 px at 0.25 deg/px), shot; orbit +90 deg again, shot; reset, shot.",
+  "frame_ms": 16,
+  "frame_budget": 64,
+  "steps": [
+    { "op": "tick", "frames": 2, "id": "o00-open", "observe": ["state", "layout"] },
+    { "op": "semantic", "action": "toggle_legend", "id": "o01-legend-off" },
+    { "op": "tick", "frames": 1, "id": "o01-legend-off-tick", "observe": ["state"] },
+    { "op": "shot", "id": "o01-home" },
+    { "op": "semantic", "action": "orbit", "dx_px": 360.0, "dy_px": 0.0, "id": "o02-orbit-90" },
+    { "op": "tick", "frames": 1, "id": "o02-yaw180", "observe": ["state"] },
+    { "op": "shot", "id": "o02-yaw180" },
+    { "op": "semantic", "action": "orbit", "dx_px": 360.0, "dy_px": 0.0, "id": "o03-orbit-180" },
+    { "op": "tick", "frames": 1, "id": "o03-yaw270", "observe": ["state"] },
+    { "op": "shot", "id": "o03-yaw270" },
+    { "op": "semantic", "action": "orbit", "dx_px": 360.0, "dy_px": 0.0, "id": "o04-orbit-270" },
+    { "op": "tick", "frames": 1, "id": "o04-yaw360", "observe": ["state"] },
+    { "op": "shot", "id": "o04-yaw360" },
+    { "op": "semantic", "action": "reset", "id": "o05-reset" },
+    { "op": "tick", "frames": 1, "id": "o05-reset-tick", "observe": ["state"] },
+    { "op": "shot", "id": "o05-reset" }
+  ]
+}

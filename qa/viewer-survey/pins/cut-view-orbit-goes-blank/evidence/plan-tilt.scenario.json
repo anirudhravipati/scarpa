@@ -1,0 +1,22 @@
+﻿{
+  "schema": "scarpa.view.scenario/1",
+  "name": "cut-view-plan-tilt",
+  "description": "Viewer-tester pin #8 (main de97ffc): a plan: token is a horizontal cut looking down -Z (home pitch ~89). Tilt the camera toward horizontal (orbit dy) and back to vertical; shots at each pitch.",
+  "frame_ms": 16,
+  "frame_budget": 200,
+  "steps": [
+    { "op": "tick", "frames": 2, "id": "p00-open", "observe": ["state"] },
+    { "op": "semantic", "action": "toggle_legend", "id": "p01-legend-off" },
+    { "op": "tick", "frames": 1, "id": "p01-legend-off-tick" },
+    { "op": "shot", "id": "p01-home" },
+    { "op": "semantic", "action": "orbit", "dx_px": 0.0, "dy_px": -120.0, "id": "p02-tilt-30" },
+    { "op": "tick", "frames": 1, "id": "p02-tilt30-state", "observe": ["state"] },
+    { "op": "shot", "id": "p02-tilt30" },
+    { "op": "semantic", "action": "orbit", "dx_px": 0.0, "dy_px": -120.0, "id": "p03-tilt-60" },
+    { "op": "tick", "frames": 1, "id": "p03-tilt60-state", "observe": ["state"] },
+    { "op": "shot", "id": "p03-tilt60" },
+    { "op": "semantic", "action": "orbit", "dx_px": 0.0, "dy_px": -128.0, "id": "p04-tilt-0" },
+    { "op": "tick", "frames": 1, "id": "p04-tilt0-state", "observe": ["state"] },
+    { "op": "shot", "id": "p04-tilt0" }
+  ]
+}
