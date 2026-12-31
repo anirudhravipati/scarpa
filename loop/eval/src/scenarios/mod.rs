@@ -1,8 +1,11 @@
 //! Scenario engine: shared context, step timing, and the three v0 scenarios.
 
+pub mod calibration;
 pub mod dxf;
 pub mod kernel;
+pub mod perf;
 pub mod synthetic;
+pub mod synthetic_skew;
 
 use crate::eval_report::{ScenarioResult, StepResult};
 use crate::model::{parse_plan_file, parse_plan_str, validate_plan_doc, PlanDoc};
@@ -10,6 +13,8 @@ use crate::report::{
     check_register, parse_report, validate_report_consistency, IntersectionInfo, PlanReport,
 };
 use crate::runner::{run_command, one_line_preview, CmdOutput};
+use serde_json::Value;
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -39,6 +44,7 @@ pub struct ScenarioCtx {
     pub steps: Vec<StepResult>,
     pub failures: Vec<String>,
     pub notes: Vec<String>,
+    pub metrics: BTreeMap<String, Value>,
     failed: bool,
 }
 
@@ -60,8 +66,13 @@ impl ScenarioCtx {
             steps: Vec::new(),
             failures: Vec::new(),
             notes: Vec::new(),
+            metrics: BTreeMap::new(),
             failed: false,
         }
+    }
+
+    pub fn set_metric(&mut self, key: &str, value: Value) {
+        self.metrics.insert(key.to_string(), value);
     }
 
     pub fn is_failed(&self) -> bool {
@@ -486,6 +497,11 @@ pub const SCENARIOS: &[ScenarioDef] = &[
         tools: LOOP_AND_SENSE,
     },
     ScenarioDef {
+        name: "synthetic_skew_noise_loop",
+        run: synthetic_skew::run,
+        tools: LOOP_AND_SENSE,
+    },
+    ScenarioDef {
         name: "dxf_vector_loop",
         run: dxf::run,
         tools: LOOP_AND_SENSE,
@@ -493,6 +509,16 @@ pub const SCENARIOS: &[ScenarioDef] = &[
     ScenarioDef {
         name: "kernel_invariants",
         run: kernel::run,
+        tools: LOOP_ONLY,
+    },
+    ScenarioDef {
+        name: "calibration_and_sensor_edges",
+        run: calibration::run,
+        tools: LOOP_AND_SENSE,
+    },
+    ScenarioDef {
+        name: "perf_budgets",
+        run: perf::run,
         tools: LOOP_ONLY,
     },
 ];
@@ -521,6 +547,7 @@ pub fn finalize_scenario(
         duration_ms,
         steps: ctx.steps.clone(),
         failures: ctx.failures.clone(),
+        metrics: ctx.metrics.clone(),
     }
 }
 

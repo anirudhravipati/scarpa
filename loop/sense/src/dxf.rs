@@ -4,6 +4,8 @@
 //! * `LINE` — codes 10/20, 11/21;
 //! * `LWPOLYLINE` — 90 vertex count, 70 flags (bit 1 = closed), repeated 10/20 pairs;
 //! * `ARC` — 10/20 centre, 40 radius, 50 start angle, 51 end angle (degrees, CCW positive);
+//!   a full-turn arc (start and end equal after normalisation, e.g. `45`/`45` or `450`/`90`)
+//!   is emitted as a `circle`, never as an `arc` with `sweep_mdeg >= 360000`;
 //! * `CIRCLE` — 10/20 centre, 40 radius;
 //! * `TEXT` and `MTEXT` — 10/20 insertion, 40 height, 50 rotation, 1 text (MTEXT also joins
 //!   leading code-3 chunks).
@@ -17,7 +19,11 @@
 //!   declared by the caller and vector input carries no measurement error;
 //! * binary DXF is refused with a typed error;
 //! * `LWPOLYLINE` bulges (code 42 ≠ 0) are refused rather than silently straightened;
-//! * unsupported entity types (e.g. `INSERT`, `HATCH`, `DIMENSION`) are skipped.
+//! * unsupported entity types (e.g. `INSERT`, `HATCH`, `DIMENSION`) are skipped and counted
+//!   per type in [`DxfReport::skipped`] (only entities inside the `ENTITIES` section are
+//!   counted; the JSON schema is unchanged).
+
+use std::collections::BTreeMap;
 
 use crate::schema::{
     Calibration, Entity, Paper, SensedDrawing, Source, SourceKind,
@@ -65,6 +71,39 @@ pub struct DxfOptions {
 impl Default for DxfOptions {
     fn default() -> Self {
         Self { units: DxfUnits::Mm, paper_um: None }
+    }
+}
+
+/// Report of what the DXF parser skipped. `skipped` maps the upper-case entity type to the
+/// number of such entities found in the `ENTITIES` section (sorted by type in stderr output
+/// and the warning line).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DxfReport {
+    pub skipped: BTreeMap<String, usize>,
+}
+
+impl DxfReport {
+    /// Total number of unsupported entities skipped.
+    pub fn total_skipped(&self) -> usize {
+        self.skipped.values().sum()
+    }
+
+    /// Deterministic one-line stderr warning for skipped entities, or `None` when clean:
+    /// `scarpa-sense: skipped N unsupported entities (HATCH=2, INSERT=1)`.
+    pub fn skipped_warning(&self) -> Option<String> {
+        if self.skipped.is_empty() {
+            return None;
+        }
+        let parts: Vec<String> = self
+            .skipped
+            .iter()
+            .map(|(etype, count)| format!("{etype}={count}"))
+            .collect();
+        Some(format!(
+            "scarpa-sense: skipped {} unsupported entities ({})",
+            self.total_skipped(),
+            parts.join(", ")
+        ))
     }
 }
 
@@ -122,6 +161,15 @@ fn parse_pairs(text: &str) -> Result<Vec<Pair>, SenseError> {
 
 /// Parse an ASCII DXF file into a `scarpa.sensed/1` drawing.
 pub fn parse_dxf(bytes: &[u8], source_name: &str, opts: &DxfOptions) -> Result<SensedDrawing, SenseError> {
+    Ok(parse_dxf_with_report(bytes, source_name, opts)?.0)
+}
+
+/// Parse an ASCII DXF file and also report unsupported entities skipped in `ENTITIES`.
+pub fn parse_dxf_with_report(
+    bytes: &[u8],
+    source_name: &str,
+    opts: &DxfOptions,
+) -> Result<(SensedDrawing, DxfReport), SenseError> {
     if bytes.starts_with(b"AutoCAD Binary DXF") {
         return Err(dxf_err("binary DXF is not supported; export an ASCII DXF"));
     }
@@ -135,7 +183,7 @@ pub fn parse_dxf(bytes: &[u8], source_name: &str, opts: &DxfOptions) -> Result<S
         ))
     })?;
     let pairs = parse_pairs(text)?;
-    let entities = collect_entities(&pairs, opts)?;
+    let (entities, report) = collect_entities(&pairs, opts)?;
 
     let (paper_w_um, paper_h_um) = opts.paper_um.unwrap_or(DEFAULT_PAPER_UM);
     if paper_w_um <= 0 || paper_h_um <= 0 {
@@ -168,10 +216,13 @@ pub fn parse_dxf(bytes: &[u8], source_name: &str, opts: &DxfOptions) -> Result<S
         name: source_name.to_string(),
         sha256: sha256_hex(bytes),
     };
-    Ok(SensedDrawing::new(source, paper, entities))
+    Ok((SensedDrawing::new(source, paper, entities), report))
 }
 
-fn collect_entities(pairs: &[Pair], opts: &DxfOptions) -> Result<Vec<Entity>, SenseError> {
+fn collect_entities(
+    pairs: &[Pair],
+    opts: &DxfOptions,
+) -> Result<(Vec<Entity>, DxfReport), SenseError> {
     // First pass over sections: collect the raw entity records of the ENTITIES section.
     let mut raw: Vec<RawEntity> = Vec::new();
     let mut found_entities = false;
@@ -250,12 +301,15 @@ fn collect_entities(pairs: &[Pair], opts: &DxfOptions) -> Result<Vec<Entity>, Se
     }
 
     let mut out = Vec::with_capacity(raw.len());
+    let mut report = DxfReport::default();
     for ent in &raw {
         if let Some(entity) = convert_entity(pairs, ent, opts.units)? {
             out.push(entity);
+        } else {
+            *report.skipped.entry(ent.etype.clone()).or_insert(0) += 1;
         }
     }
-    Ok(out)
+    Ok((out, report))
 }
 
 fn field<'a>(pairs: &'a [Pair], ent: &RawEntity, code: i32) -> Option<&'a str> {
@@ -347,7 +401,8 @@ fn normalize_mdeg(mdeg: i64) -> i64 {
 }
 
 /// Positive CCW sweep for an arc from `start_deg` to `end_deg`: an end before the start is
-/// normalised by +360°; equal angles mean a full turn (360000 mdeg).
+/// normalised by +360°; equal angles after normalisation mean a full turn (360000 mdeg),
+/// which `convert_entity` emits as a `circle`.
 pub fn arc_sweep_mdeg(start_deg: f64, end_deg: f64) -> (i64, i64) {
     let start = normalize_mdeg(degrees_to_mdeg(start_deg));
     let end = normalize_mdeg(degrees_to_mdeg(end_deg));
@@ -467,7 +522,13 @@ fn convert_entity(pairs: &[Pair], ent: &RawEntity, units: DxfUnits) -> Result<Op
             let start_deg = req_num(pairs, ent, 50, "start angle")?;
             let end_deg = req_num(pairs, ent, 51, "end angle")?;
             let (start_mdeg, sweep_mdeg) = arc_sweep_mdeg(start_deg, end_deg);
-            Ok(Some(Entity::arc(&layer, center, radius, start_mdeg, sweep_mdeg)))
+            if sweep_mdeg >= 360_000 {
+                // A full-turn ARC cannot be represented as an arc by the plan contract
+                // (0 < |sweep_mdeg| < 360000); emit the equivalent circle.
+                Ok(Some(Entity::circle(&layer, center, radius)))
+            } else {
+                Ok(Some(Entity::arc(&layer, center, radius, start_mdeg, sweep_mdeg)))
+            }
         }
         "CIRCLE" => {
             let center = point_um(pairs, ent, 10, 20, scale, "centre")?;
@@ -565,6 +626,15 @@ mod tests {
         assert_eq!(arc_sweep_mdeg(450.0, 90.0), (90_000, 360_000));
         assert_eq!(arc_sweep_mdeg(30.0, 60.0), (30_000, 30_000));
         assert_eq!(arc_sweep_mdeg(0.5, 1.25), (500, 750));
+    }
+
+    #[test]
+    fn full_turn_arc_sweep_is_360000() {
+        assert_eq!(arc_sweep_mdeg(0.0, 0.0), (0, 360_000));
+        assert_eq!(arc_sweep_mdeg(45.0, 45.0), (45_000, 360_000));
+        assert_eq!(arc_sweep_mdeg(450.0, 90.0), (90_000, 360_000));
+        assert_eq!(arc_sweep_mdeg(360.0, 0.0), (0, 360_000));
+        assert_eq!(arc_sweep_mdeg(180.0, -180.0), (180_000, 360_000));
     }
 
     #[test]

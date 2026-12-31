@@ -173,7 +173,7 @@ fn dxf_cli_writes_json() {
     let o = run(&["dxf", &in_s, &out_s]);
     assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
     assert!(stdout(&o).is_empty());
-    assert!(stderr(&o).is_empty());
+    assert!(stderr(&o).is_empty(), "clean input must be silent: {}", stderr(&o));
     let bytes1 = fs::read(&output).unwrap();
     let v: Value = serde_json::from_slice(&bytes1).unwrap();
     assert_eq!(v["schema"], "scarpa.sensed/1");
@@ -206,6 +206,76 @@ fn dxf_cli_writes_json() {
     let o = run(&["dxf", &in_s, &out_s, "--paper", "297x210", "--units", "cm"]);
     assert_eq!(o.status.code(), Some(0));
     assert_eq!(fs::read(&output).unwrap(), bytes2);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn dxf_cli_warns_on_unsupported_entities_and_keeps_json() {
+    let dir = temp_dir("dxfskip");
+    let input = dir.join("mixed.dxf");
+    let output = dir.join("mixed.sensed.json");
+    let mixed = "\
+0
+SECTION
+2
+ENTITIES
+0
+INSERT
+8
+BLOCK
+2
+DOOR
+10
+5
+20
+5
+0
+HATCH
+8
+0
+0
+LINE
+8
+0
+10
+0
+20
+0
+11
+10
+21
+0
+0
+HATCH
+8
+0
+0
+ENDSEC
+0
+EOF
+";
+    fs::write(&input, mixed).unwrap();
+    let in_s = input.to_string_lossy().into_owned();
+    let out_s = output.to_string_lossy().into_owned();
+    let o = run(&["dxf", &in_s, &out_s]);
+    assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
+    assert!(stdout(&o).is_empty());
+    assert_eq!(
+        stderr(&o),
+        "scarpa-sense: skipped 3 unsupported entities (HATCH=2, INSERT=1)\n"
+    );
+    let bytes = fs::read(&output).unwrap();
+    let v: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(v["schema"], "scarpa.sensed/1");
+    let ents = v["entities"].as_array().unwrap();
+    assert_eq!(ents.len(), 1);
+    assert_eq!(ents[0]["kind"], "line");
+    // Same input and command: warning and JSON bytes are identical.
+    let o2 = run(&["dxf", &in_s, &out_s]);
+    assert_eq!(o2.status.code(), Some(0));
+    assert_eq!(stderr(&o2), stderr(&o));
+    assert_eq!(fs::read(&output).unwrap(), bytes);
+    assert_eq!(dir_names(&dir), vec!["mixed.dxf", "mixed.sensed.json"]);
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -305,6 +375,47 @@ fn synthetic_cli_writes_png_and_truth() {
     v_norm["source"]["name"] = Value::from("again.png");
     assert_eq!(v2, v_norm);
 
+    // Failure: the truth path is a directory. Nothing new is left behind and a pre-existing
+    // PNG target is restored from its backup; no temp or backup file survives.
+    let blocked_png = dir.join("blocked.png");
+    let truth_dir = dir.join("truth_is_dir");
+    fs::create_dir_all(&truth_dir).unwrap();
+    let blocked_png_s = blocked_png.to_string_lossy().into_owned();
+    let truth_dir_s = truth_dir.to_string_lossy().into_owned();
+    let o = run(&["synthetic", &blocked_png_s, &truth_dir_s]);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    let err = stderr(&o);
+    assert!(err.starts_with(&format!("scarpa-sense for {truth_dir_s}: io: ")), "{err}");
+    assert!(stdout(&o).is_empty());
+    assert!(!blocked_png.exists(), "new PNG must be rolled back");
+    assert!(truth_dir.is_dir());
+    assert_eq!(dir_names(&truth_dir), Vec::<String>::new());
+    assert_eq!(
+        dir_names(&dir),
+        vec!["again.png", "again.truth.json", "sheet.png", "sheet.truth.json", "truth_is_dir"]
+    );
+
+    // Same failure with an existing PNG target: its old bytes are restored.
+    fs::write(&blocked_png, b"OLD_PNG").unwrap();
+    let o = run(&["synthetic", &blocked_png_s, &truth_dir_s]);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    assert_eq!(fs::read(&blocked_png).unwrap(), b"OLD_PNG");
+    assert!(truth_dir.is_dir());
+    assert_eq!(dir_names(&truth_dir), Vec::<String>::new());
+    assert_eq!(
+        dir_names(&dir),
+        vec![
+            "again.png",
+            "again.truth.json",
+            "blocked.png",
+            "sheet.png",
+            "sheet.truth.json",
+            "truth_is_dir"
+        ]
+    );
+    fs::remove_file(&blocked_png).unwrap();
+    fs::remove_dir_all(&truth_dir).unwrap();
+
     // Failure: output directory missing, nothing written, no temp files anywhere.
     let bad_png = dir.join("nope").join("x.png");
     let bad_truth = dir.join("nope").join("x.json");
@@ -353,7 +464,14 @@ fn image_cli_end_to_end() {
         assert_eq!(e["layer"], "0");
     }
 
-    // Byte-identical re-run.
+    // A separate run to a different output path produces byte-identical JSON.
+    let out_other = dir.join("sheet.other.json");
+    let out_other_s = out_other.to_string_lossy().into_owned();
+    let o = run(&["image", &png_s, "--paper", "297x210", "--out", &out_other_s]);
+    assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
+    assert_eq!(fs::read(&out_other).unwrap(), bytes);
+
+    // Re-run over the existing output is byte-identical too.
     let o = run(&["image", &png_s, "--paper", "297x210", "--out", &out_s]);
     assert_eq!(o.status.code(), Some(0));
     assert_eq!(fs::read(&out).unwrap(), bytes);

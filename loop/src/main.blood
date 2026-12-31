@@ -6,7 +6,26 @@
 /// stderr, no output file written); 2 usage.
 namespace scarpa.loop.cli
 
-pub const USAGE: str = "usage: scarpa-loop <import-sensed|accept|move|add-line|trim|report|render|export-json|commands> ..."
+pub const USAGE: str = "usage: scarpa-loop <import-sensed|accept|move|add-line|trim|report|render|export-json|commands|help|version> ..."
+pub const VERSION_TEXT: str = "scarpa-loop 0.1.0"
+pub const HELP_TEXT: str = r#"usage: scarpa-loop <command> [args]
+
+Commands:
+  import-sensed SENSED.json OUT.scarpa
+  accept PLAN.scarpa [--all | ID...] OUT.scarpa
+  move PLAN.scarpa ID DX_UM DY_UM OUT.scarpa
+  add-line PLAN.scarpa LAYER X1_UM Y1_UM X2_UM Y2_UM OUT.scarpa
+  trim PLAN.scarpa TARGET_ID CUTTER_ID PICK_X_UM PICK_Y_UM OUT.scarpa
+  report PLAN.scarpa
+  render PLAN.scarpa OUT.svg [--paper WxH]
+  export-json PLAN.scarpa OUT.json
+  commands [--json]
+  help | --help | -h
+  version | --version
+
+Authored plan files are binary .scarpa (SCMB v1, plan schema 8).
+Exit codes: 0 ok, 1 typed failure (no output file), 2 usage.
+"#
 
 @derive(std.Eq)
 enum CliError {
@@ -20,6 +39,31 @@ fn usage_error(reason: str) -> CliError {
 
 fn failed(path: str, reason: str) -> CliError {
     CliError.Failed { path: path.clone(), reason: reason.clone() }
+}
+
+/// Output slots are positional file paths: an option-like token (leading
+/// `-`, e.g. `--all` or `--paper` accidentally supplied where OUT belongs)
+/// is a usage error and must never be created as a file.
+fn check_output_path(path: str, what: str) -> () fails { CliError } {
+    if path.is_empty() {
+        fail usage_error("${what} must be a nonempty file path")
+    }
+    if path.starts_with("-") {
+        fail usage_error("${what} must be a file path, not option-like token '${path}'")
+    }
+}
+
+fn canonical_verb(verb: str) -> str {
+    if verb == "import" { return "import-sensed".clone() }
+    if verb == "confirm" { return "accept".clone() }
+    if verb == "mv" { return "move".clone() }
+    if verb == "line" { return "add-line".clone() }
+    if verb == "cut" { return "trim".clone() }
+    if verb == "info" { return "report".clone() }
+    if verb == "plot" { return "render".clone() }
+    if verb == "export" { return "export-json".clone() }
+    if verb == "catalog" { return "commands".clone() }
+    verb.clone()
 }
 
 fn read_input(path: str) -> str needs { std.sys.Fs } fails { CliError } {
@@ -117,6 +161,7 @@ fn cmd_import_sensed(args: Vec<str>) -> () needs { std.sys.Fs } fails { CliError
     }
     let in_path = args[1]
     let out_path = args[2]
+    check_output_path(out_path, "OUT.scarpa")?
     let text = read_input(in_path)?
     let sensed = scarpa.loop.plan.sensed_from_json(text) catch {
         std.json.Bad { .. } => { fail failed(in_path, "invalid sensed JSON or invalid field type") },
@@ -134,6 +179,7 @@ fn cmd_accept(args: Vec<str>) -> () needs { std.sys.Fs } fails { CliError } {
     }
     let plan_path = args[1]
     let out_path = args[args.len() - 1]
+    check_output_path(out_path, "OUT.scarpa")?
     let ids: Vec<str> = []
     let selector_count = args.len() - 3
     if selector_count == 1 && args[2] == "--all" {
@@ -166,9 +212,10 @@ fn cmd_move(args: Vec<str>) -> () needs { std.sys.Fs } fails { CliError } {
     }
     let plan_path = args[1]
     let id = args[2]
+    let out_path = args[5]
+    check_output_path(out_path, "OUT.scarpa")?
     let dx = parse_i64_arg(args[3], "DX_UM")?
     let dy = parse_i64_arg(args[4], "DY_UM")?
-    let out_path = args[5]
     let plan = load_plan_file(plan_path)?
     let updated = scarpa.loop.plan.move_entity(plan, id, dx, dy) catch {
         e => { fail failed(plan_path, scarpa.loop.plan.error_reason(e)) },
@@ -182,11 +229,12 @@ fn cmd_add_line(args: Vec<str>) -> () needs { std.sys.Fs } fails { CliError } {
     }
     let plan_path = args[1]
     let layer = args[2]
+    let out_path = args[7]
+    check_output_path(out_path, "OUT.scarpa")?
     let x1 = parse_i64_arg(args[3], "X1_UM")?
     let y1 = parse_i64_arg(args[4], "Y1_UM")?
     let x2 = parse_i64_arg(args[5], "X2_UM")?
     let y2 = parse_i64_arg(args[6], "Y2_UM")?
-    let out_path = args[7]
     let plan = load_plan_file(plan_path)?
     let updated = scarpa.loop.plan.add_line(plan, layer, x1, y1, x2, y2) catch {
         e => { fail failed(plan_path, scarpa.loop.plan.error_reason(e)) },
@@ -201,9 +249,10 @@ fn cmd_trim(args: Vec<str>) -> () needs { std.sys.Fs } fails { CliError } {
     let plan_path = args[1]
     let target_id = args[2]
     let cutter_id = args[3]
+    let out_path = args[6]
+    check_output_path(out_path, "OUT.scarpa")?
     let pick_x = parse_i64_arg(args[4], "PICK_X_UM")?
     let pick_y = parse_i64_arg(args[5], "PICK_Y_UM")?
-    let out_path = args[6]
     let plan = load_plan_file(plan_path)?
     let updated = scarpa.loop.plan.trim_entity(plan, target_id, cutter_id, pick_x, pick_y) catch {
         e => { fail failed(plan_path, scarpa.loop.plan.error_reason(e)) },
@@ -231,16 +280,20 @@ fn cmd_render(args: Vec<str>) -> () needs { std.sys.Fs } fails { CliError } {
     }
     let plan_path = args[1]
     let out_path = args[2]
-    let plan = load_plan_file(plan_path)?
-    let svg_text = if args.len() == 5 {
-        let paper = parse_paper_arg(args[4])?
-        scarpa.loop.svg.render_with_paper(plan, paper) catch {
-            e => { fail failed(plan_path, scarpa.loop.plan.error_reason(e)) },
-        }
+    check_output_path(out_path, "OUT.svg")?
+    let page_override: Option<scarpa.loop.plan.Paper> = if args.len() == 5 {
+        .Some(parse_paper_arg(args[4])?)
     } else {
-        scarpa.loop.svg.render(plan) catch {
+        .None
+    }
+    let plan = load_plan_file(plan_path)?
+    let svg_text = match page_override {
+        .Some(paper) => scarpa.loop.svg.render_with_paper(plan, paper) catch {
             e => { fail failed(plan_path, scarpa.loop.plan.error_reason(e)) },
-        }
+        },
+        .None => scarpa.loop.svg.render(plan) catch {
+            e => { fail failed(plan_path, scarpa.loop.plan.error_reason(e)) },
+        },
     }
     write_output(out_path, svg_text)?
 }
@@ -251,6 +304,7 @@ fn cmd_export_json(args: Vec<str>) -> () needs { std.sys.Fs } fails { CliError }
     }
     let plan_path = args[1]
     let out_path = args[2]
+    check_output_path(out_path, "OUT.json")?
     let plan = load_plan_file(plan_path)?
     let text = scarpa.loop.plan.debug_json(plan) catch {
         e => { fail failed(plan_path, scarpa.loop.plan.error_reason(e)) },
@@ -262,9 +316,31 @@ fn cmd_commands(args: Vec<str>) -> () needs { std.sys.Stdio } fails { CliError }
     if args.len() > 2 || (args.len() == 2 && args[1] != "--json") {
         fail usage_error("commands takes no arguments or --json")
     }
-    let text = scarpa.loop.plan.command_catalog_json()
+    let text = if args.len() == 2 {
+        scarpa.loop.plan.command_catalog_json()
+    } else {
+        scarpa.loop.plan.command_catalog_text()
+    }
     std.sys.Stdio.write_out(text) catch {
         std.sys.IoError { .. } => { fail failed("commands", "cannot write command catalog to stdout") },
+    }
+}
+
+fn cmd_help(args: Vec<str>) -> () needs { std.sys.Stdio } fails { CliError } {
+    if args.len() != 1 {
+        fail usage_error("help takes no arguments")
+    }
+    std.sys.Stdio.write_out(HELP_TEXT) catch {
+        std.sys.IoError { .. } => { fail failed("help", "cannot write usage to stdout") },
+    }
+}
+
+fn cmd_version(args: Vec<str>) -> () needs { std.sys.Stdio } fails { CliError } {
+    if args.len() != 1 {
+        fail usage_error("version takes no arguments")
+    }
+    std.sys.Stdio.write_out("${VERSION_TEXT}\n") catch {
+        std.sys.IoError { .. } => { fail failed("version", "cannot write version to stdout") },
     }
 }
 
@@ -272,7 +348,16 @@ fn run(args: Vec<str>) -> () needs { std.sys.Fs, std.sys.Stdio } fails { CliErro
     if args.len() < 1 {
         fail usage_error("missing command")
     }
-    let verb = args[0]
+    let raw_verb = args[0]
+    if raw_verb == "help" || raw_verb == "--help" || raw_verb == "-h" {
+        cmd_help(args)?
+        return
+    }
+    if raw_verb == "version" || raw_verb == "--version" {
+        cmd_version(args)?
+        return
+    }
+    let verb = canonical_verb(raw_verb)
     if verb == "import-sensed" {
         cmd_import_sensed(args)?
     } else if verb == "accept" {
@@ -292,7 +377,7 @@ fn run(args: Vec<str>) -> () needs { std.sys.Fs, std.sys.Stdio } fails { CliErro
     } else if verb == "commands" {
         cmd_commands(args)?
     } else {
-        fail usage_error("unknown command '${verb}'")
+        fail usage_error("unknown command '${raw_verb}'")
     }
 }
 

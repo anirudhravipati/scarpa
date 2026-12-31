@@ -22,8 +22,8 @@ the sensor → Blood interchange artifact.
 ```powershell
 . .\scripts\env.ps1              # CARGO_TARGET_DIR etc.
 cd loop\eval
-cargo test                       # harness self-tests (40 tests, fake data only)
-cargo build --release
+cargo test --offline             # harness self-tests (50 tests, fake data only)
+cargo build --release --offline
 cd ..\..
 # copy target\release\scarpa-eval.exe to build\, or use scripts\eval.ps1
 .\scripts\eval.ps1               # build if needed, run all scenarios, exit 0/1
@@ -81,18 +81,41 @@ missing binaries), `2` usage error.
   "scenarios": [
     { "name": "…", "ok": true, "duration_ms": 0,
       "steps": [{ "name": "…", "duration_ms": 0, "ok": true }],
-      "failures": [] }
+      "failures": [],
+      "metrics": {} }
   ],
   "totals": {
-    "scenarios": 3, "passed": 3, "failed": 0, "steps": 35,
+    "scenarios": 6, "passed": 6, "failed": 0, "steps": 60,
     "duration_ms": 0, "sanity_ceiling_ms": 30000, "within_sanity_ceiling": true
   }
 }
 ```
 
+**`metrics` map** (per scenario, `BTreeMap<String, Value>` serialised in sorted
+key order; empty `{}` for scenarios without metrics). The `perf_budgets`
+scenario publishes exactly these keys:
+
+| Key | Value |
+| --- | --- |
+| `report_100_ms` | median of 3 process-wall samples of `report` on 100 entities |
+| `render_500_ms` | median of 3 process-wall samples of `render` on 500 entities |
+| `budget_report_ms` | `50` (v0 budget, `team-process.md`) |
+| `budget_render_ms` | `100` (v0 budget) |
+| `within_report` | bool: `report_100_ms <= budget_report_ms` |
+| `within_render` | bool: `render_500_ms <= budget_render_ms` |
+| `within` | bool: `within_report && within_render` |
+| `entities_100` | `100` (confirmed lines in the 100-line plan) |
+| `entities_500` | `500` (confirmed lines in the 500-line plan) |
+
+Key set and ordering are deterministic; the two `*_ms` values are measured
+wall times and therefore differ between runs. Over-budget timing never fails
+the scenario: it sets the corresponding `within*` false and emits a `WARNING`
+note (printed by `scarpa-eval` and recorded in the scenario transcript).
+
 Timing policy: timings are recorded per step and per scenario, never asserted.
 A generous per-scenario sanity ceiling (`30000 ms`) is reported in `totals`
 (`within_sanity_ceiling`); it does not flip `ok` and cannot cause timing flakes.
+The `perf_budgets` budget flags are likewise reported in `metrics`, not gating.
 `duration_ms` of a scenario includes its step wall time; failed scenarios stop
 at the first failing step and list it in `failures`.
 
@@ -132,10 +155,13 @@ Asserts:
   `[0,1]`, residual finite ≥ 0 and ≤ `1000 µm` (clean-sheet bound), no semantic
   labels (kinds restricted to `line|polyline|arc|circle|text`).
 - Ground-truth line comparison (truth JSON parsed as sensed-like `entities`
-  lines, with fallbacks): endpoint tolerance `3000 µm` (3 mm, inclusive),
-  direction angle `< 3°` (strict), one-to-one greedy matching, recall
-  `≥ 0.70`, precision `≥ 0.70` on the clean sheet. Measured recall, precision,
-  max endpoint error, max angle and max residual are printed in the note line.
+  lines, with fallbacks), tightened per gap-audit P1-6: endpoint error
+  `≤ 1500 µm` (inclusive), direction angle `< 1.0°` (strict), one-to-one greedy
+  matching, recall `≥ 0.90`, precision `≥ 0.90`, max residual `≤ 1000 µm`.
+  Measured on this host: max endpoint `362.6 µm` (margin 1137.4 µm), max angle
+  `0.000°` (margin 1.0°), recall/precision `1.000/1.000` (margin 0.10), max
+  residual `377.7 µm` (margin 622.3 µm). Measured recall, precision, max
+  endpoint error, max angle and max residual are printed in the note line.
 - `import-sensed sensed.json plan.scarpa`: `.scarpa` header valid; `export-json`
   (run twice, byte-identical) parsed strictly; every sensed entity becomes a
   `proposed` plan entity with `provenance: "sensed"`, same kind/geometry/layer/
@@ -163,7 +189,37 @@ Asserts:
   consistent.
 - `render moved.scarpa after.svg`: content checks + byte-identical re-render.
 
-### 2. `dxf_vector_loop` (needs loop + sense, 12 steps)
+### 2. `synthetic_skew_noise_loop` (needs loop + sense, 10 steps)
+
+`scarpa-sense synthetic sheet.png truth.json --skew -7 --noise 100 --paper
+297x210` → `scarpa-sense image sheet.png --paper 297x210 --out sensed.json` →
+`import-sensed sensed.json plan.scarpa` (then `export-json plan.scarpa
+plan.json`, re-run byte-identical inside `export_plan_json`) → report proposed →
+`render plan.scarpa before.svg` (+ byte-identical re-render) → `accept
+plan.scarpa --all confirmed.scarpa` (re-run byte-identical `.scarpa`) → report
+confirmed → `render confirmed.scarpa after.svg` (+ byte-identical re-render).
+
+Asserts:
+
+- Sensed JSON valid `scarpa.sensed/1` with calibration `known` for declared
+  `--paper 297x210`, paper `297000×210000 µm`, residual bound `≤ 1000 µm`,
+  confidence in `[0,1]`.
+- Ground-truth line comparison uses the same tightened thresholds as the clean
+  sheet: endpoint `≤ 1500 µm`, angle `< 1.0°`, recall/precision `≥ 0.90`, max
+  residual `≤ 1000 µm`. Measured on this host: max endpoint `569.4 µm` (margin
+  930.6 µm), max angle `0.238°` (margin 0.762°), recall/precision `1.000`,
+  max residual `333.5 µm` (margin 666.5 µm). Measured stats printed in the note.
+- `import-sensed` maps every sensed entity to a proposed plan entity (same
+  geometry/layer/metadata); `export-json` deterministic and header valid.
+- Proposed report: all proposed (`confirmed=0`), register honesty (`FACTS 0`,
+  `DERIVED`, `PROPOSED <n>`, non-empty `not claimed`), DERIVED rule.
+- Proposed render: `<svg>`, `PROPOSED`, plan name, register markers, `#7C3AED`
+  ghost; byte-identical re-render.
+- Accept: `.scarpa` byte-identical re-run, only state changes, all confirmed;
+  `export-json` deterministic; report `confirmed=n`, `proposed=0`.
+- Confirmed render: content/register checks + byte-identical re-render.
+
+### 3. `dxf_vector_loop` (needs loop + sense, 15 steps)
 
 Writes an ASCII DXF fixture (mm; converted to µm by the sensor) with layers
 `0`, `WALLS`, `ARCS`, `COLUMNS`, `TEXT`:
@@ -175,7 +231,7 @@ Writes an ASCII DXF fixture (mm; converted to µm by the sensor) with layers
 | LINE edge | WALLS | (110,10)–(110,40) | length 30000; endpoint touch with rail at (110000,10000) |
 | LWPOLYLINE closed | WALLS | (150,20),(210,20),(210,70),(150,70) | perimeter 220000, area 3 000 000 000 |
 | ARC | ARCS | center (150,120), r=30, 0°→90° | length ≈ 47123.890 |
-| CIRCLE | COLUMNS | center (250,60), r=15 | area ≈ 706858347.057 (circumference checked if printed) |
+| CIRCLE | COLUMNS | center (250,60), r=15 | length `2πr` ≈ 94247.780, area ≈ 706858347.057 |
 | TEXT | TEXT | (150,100), h=3.5, 0°, `KITCHEN` | `KITCHEN` |
 
 Asserts:
@@ -183,19 +239,31 @@ Asserts:
 - Sensed JSON: `source.kind == "dxf"`, exactly 7 entities
   (3/1/1/1/1 by kind), layers preserved, exact geometry values (tolerance
   `1e-6 µm`), residual 0 and confidence 1 for vector input.
+- **Skipped-DXF warning**: a fixture with one supported LINE and one
+  unsupported INSERT exits 0, leaves the LINE in the sensed JSON, and writes
+  the exact deterministic stderr warning `scarpa-sense: skipped 1 unsupported
+  entities (INSERT=1)` (byte-identical stderr and sensed JSON on re-run).
 - `import-sensed dxf.sensed.json plan.scarpa` (re-run byte-identical) → all
   proposed, header valid, `export-json` deterministic.
 - `accept plan.scarpa --all confirmed.scarpa` (re-run byte-identical) → all
   confirmed, only state changes, header valid, `export-json` deterministic.
-- Report on `confirmed.scarpa`: exact counts, line/polyline/arc lengths and
-  polyline/circle areas (tolerance `0.01 µm` / `0.05 µm²`), 2 intersections
-  (1 `proper` rail×riser at `(60000,10000)`, 1 `endpoint` rail×edge at
-  `(110000,10000)`), no text length/area, DERIVED ≥ 7 and exact rule.
+- Report on `confirmed.scarpa`: exact counts, line/polyline/arc lengths,
+  **circle circumference `length_um` required = `2πr`**, polyline/circle areas
+  (tolerance `0.01 µm` / `0.05 µm²`), 2 intersections (1 `proper` rail×riser at
+  `(60000,10000)`, 1 `endpoint` rail×edge at `(110000,10000)`), no text
+  length/area, DERIVED ≥ 8 computed values (3 line lengths + polyline length +
+  arc length + circle circumference + polyline area + circle area) and exact
+  printed-value rule (DERIVED 10 including 2 intersections).
 - `add-line confirmed.scarpa WALLS 10000 50000 110000 50000 added.scarpa`
   (re-run byte-identical): existing entities unchanged, exactly one new
   confirmed `e8` line, `next_id` advances, new length 100000, DERIVED strictly
-  increases (`9 → 11`), intersections become 3 (2 proper: rail×riser and
+  increases (`10 → 12`), intersections become 3 (2 proper: rail×riser and
   new×riser at `(60000,50000)`; 1 endpoint), header valid.
+- **Full-turn ARC → circle**: a fixture with ARC start == end (45°/45°,
+  sweep 360°) senses as exactly one `circle` on ARCS (center 150,120 mm,
+  r=30 mm, residual 0, confidence 1, no arc), imports/accepts as a confirmed
+  circle, and reports circle circumference `2πr` and area `πr²` with DERIVED
+  ≥ 2.
 - `trim` (v0.1 optional): if supported, `trim added.scarpa rail riser 10000
   10000 trimmed.scarpa` (re-run byte-identical) trims rail at riser keeping the
   `(10000,10000)` side → rail `(10000,10000)–(60000,10000)`, length 50000,
@@ -221,10 +289,12 @@ Asserts:
     `confirmed.scarpa` is flipped (`corrupted.scarpa`); `accept` and `report`
     exit 1 typed with no output file.
 
-### 3. `kernel_invariants` (needs loop only, 10 steps)
+### 4. `kernel_invariants` (needs loop only, 10 steps)
 
-All geometry stays inside the A3 paper bounds (out-of-paper lines are refused
-by the CLI). Plans are `.scarpa`; base lines come from a harness sensed doc.
+All geometry stays inside the A3 paper bounds (the kernel fixture exercises
+in-page geometry; the contract allows geometry anywhere in the bounded ±1e15 µm
+domain, with an explicit `render --paper` override validating fit). Plans are
+`.scarpa`; base lines come from a harness sensed doc.
 
 - Base line (20000,100000)–(120000,100000) imported (`k0.plan.scarpa`) and
   accepted (`k1.plan.scarpa`) with byte-identical re-runs and deterministic
@@ -255,6 +325,50 @@ by the CLI). Plans are `.scarpa`; base lines come from a harness sensed doc.
   lines; DERIVED equals printed numeric values.
 - Unknown id `move k7.plan.scarpa e999 ...` exits 1, typed stderr, no output.
 
+### 5. `calibration_and_sensor_edges` (needs loop + sense, 7 steps)
+
+Generates a clean A4 sheet and an A3 sheet with `scarpa-sense synthetic`, then:
+
+- **Sensor determinism**: two `scarpa-sense image sheet.png --paper 297x210
+  --out ...` runs produce byte-identical JSON; parsed `scarpa.sensed/1` has
+  calibration `known` and paper `297000×210000 µm`.
+- **Honest uncalibrated image**: `scarpa-sense image sheet.png --out ...`
+  without `--paper` exits 0 with `paper.calibration == "unclaimed"` and a
+  non-empty `paper.note` stating the basis.
+- **A3 + `--max-res 1600`**: `image a3.png --paper 420x297 --max-res 1600`
+  recovers `6/6` truth lines within the tightened tolerances (endpoint
+  `≤ 1500 µm`, angle `< 1.0°`, recall/precision `≥ 0.90`, residual `≤ 1000 µm`,
+  calibration `known`, paper `420000×297000 µm`).
+- **Corrupt PNG**: `image corrupt.png --out ...` exits 1 with typed stderr
+  `scarpa-sense for corrupt.png: <reason>` and leaves no output file.
+- **Structured catalog**: `scarpa-loop commands --json` is valid JSON,
+  byte-identical on re-run, and contains all 9 expected command names
+  (`import-sensed`, `accept`, `move`, `add-line`, `trim`, `report`, `render`,
+  `export-json`, `commands`) in a JSON array or an object with a `commands`
+  array of objects carrying string `name`.
+- **Help**: `scarpa-loop --help`, `scarpa-loop help` and `scarpa-sense --help`
+  all exit 0 with non-empty help text naming the binary.
+
+### 6. `perf_budgets` (needs loop only, 5 steps)
+
+Generates deterministic harness `scarpa.sensed/1` fixtures (100 and 500
+parallel non-overlapping horizontal lines inside A3), imports and accepts each
+via `import-sensed`/`accept` on binary `.scarpa`, validates every entity via
+`export-json`, then records the median of 3 process-wall samples (ms) for:
+
+- `report` on the confirmed 100-line plan (each sample parsed and checked for
+  100 confirmed lines, DERIVED rule);
+- `render` on the confirmed 500-line plan (three outputs checked non-empty,
+  SVG root, byte-identical).
+
+Publishes `metrics` (`report_100_ms`, `render_500_ms`, `budget_report_ms=50`,
+`budget_render_ms=100`, `within_report`, `within_render`, `within`,
+`entities_100=100`, `entities_500=500`). Measured on this host earlier:
+`report` on 100 lines ≈ 15 ms (budget 50 ms), `render` on 500 lines ≈ 47–53 ms
+(budget 100 ms); actual medians are recorded in each run. Timing never fails
+correctness: over-budget emits `WARNING perf over budget: ...` notes and sets
+the corresponding `within*`/`within` false.
+
 ## Cross-cutting checks
 
 - **Report parser invariants** (`src/report.rs`): required lines present,
@@ -274,28 +388,34 @@ by the CLI). Plans are `.scarpa`; base lines come from a harness sensed doc.
 
 ## Self-tests
 
-`cargo test` runs 40 unit tests with fake data only (no product binaries
-needed): line matching/tolerances (3 mm inclusive, angle `< 3°` strict,
-reversed lines, recall/precision), truth/sensed/plan JSON parsing and
-invariants (`check_shift` for all five kinds, `check_accept_only`,
+`cargo test --offline` runs 50 unit tests (47 lib + 3 CLI) with fake data only
+(no product binaries needed): line matching/tolerances (3 mm inclusive, angle
+`< 3°` strict, reversed lines, recall/precision), truth/sensed/plan JSON
+parsing and invariants (`check_shift` for all five kinds, `check_accept_only`,
 `check_add_line`, import mapping), report and register parsers (including
 malformed/contradictory inputs and DERIVED rule), SVG text/register markers,
-DXF fixture structure, binary discovery precedence/fallbacks, typed-failure
-checks (incl. `not a plan file` reason wording), re-run argument rewriting
-and single-byte corruption helper, process runner, eval-report schema/ordering,
-CLI parsing.
+DXF fixture structure (base fixture, skipped-INSERT fixture, full-turn-ARC
+fixture), tightened synthetic threshold pinning, `commands --json` catalog
+parser (array/object wrapper, malformed/missing/duplicate rejection), perf
+metrics (median of three, inclusive budget boundaries, over-budget WARNING
+flags, required metric keys and deterministic key order, generated 100/500
+plans inside A3), binary discovery precedence/fallbacks, typed-failure checks
+(incl. `not a plan file` reason wording), re-run argument rewriting and
+single-byte corruption helper, process runner, eval-report schema/ordering
+(including deterministic `metrics` map), CLI parsing.
 
 ## Place in the tiered test plan
 
 See `docs/research/testing-harness.md` and `docs/paper-loop/team-process.md`:
 
-- **Unit tier** (`cargo test` in `loop/eval`, Blood tests in `loop/`): seconds,
-  no binaries needed for the harness self-tests.
+- **Unit tier** (`cargo test --offline` in `loop/eval`, Blood tests in `loop/`):
+  seconds, no binaries needed for the harness self-tests.
 - **PR / fast regression gate** (`scripts/eval.ps1` or `build/scarpa-eval.exe`,
-  also invoked by `scripts/loop-test.ps1`): all three scenarios, well under
+  also invoked by `scripts/loop-test.ps1`): all six scenarios, well under
   the 30 s budget, exit 0 + `build/eval-report.json`. This is the fast
   end-to-end regression gate for sense → import → report → accept → move →
-  render on binary `.scarpa` plans.
+  render on binary `.scarpa` plans, plus skew/noise, calibration/sensor edges
+  and reported performance budgets.
 - **Full / nightly tier**: add property sweeps, sensor skew/noise grids,
   flake repeat and benchmarks outside the PR gate; this harness records
   timings so regressions are visible without gating on noisy wall clocks.

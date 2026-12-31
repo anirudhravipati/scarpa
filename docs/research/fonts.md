@@ -1,273 +1,168 @@
-# Font research — type for the drawing, the UI, the command line and the plot
+# Font research — bundled type for the drawing, UI, command line and plot
 
-**Scope.** Picks the bundled typefaces for Scarpa (Blood core, Rust/wgpu viewer, SVG/PDF plot, Windows first) and the rules for substituting AutoCAD SHX fonts. Today the viewer loads Windows' Segoe UI, Microsoft YaHei and Segoe UI Symbol/Emoji through `fontdue` ([`viewer/src/text.rs`](../../viewer/src/text.rs)), and the PDF writer uses unembedded standard-14 Helvetica/WinAnsi ([`docs/render.md`](../render.md)). Neither is redistributable, cross-platform or able to carry CJK.
+**Scope.** Picks open-source fonts for Scarpa (Blood core, Rust/wgpu viewer, SVG/PDF plot, Windows-first). Today [`viewer/src/text.rs`](../../viewer/src/text.rs) loads Windows' Segoe UI, Microsoft YaHei, Segoe UI Symbol and Emoji through `fontdue` 0.9.5 ([phase10-viewer.md](../phase10-viewer.md)); the PDF writer uses unembedded standard-14 Helvetica/WinAnsi ([render.md](../render.md)) — proprietary, Windows-only, no CJK or non-WinAnsi text.
 
-**Method (2026-12-31).** Versions, dates and licences come from official repository and release pages. Candidates were downloaded to a scratch directory outside the repo and inspected with fontTools 4.64.0 (`cmap`, `fvar`, GSUB/GPOS, digit advances). Sizes are upstream files (KB = 1024 B). The coverage suite is 58 symbol code points (`° ± Ø × ÷ → ↑ ← ↓ ′ ″ ² ³ ⌀ ∅ Ω α σ Δ π θ λ ≤ ≥ ≈ ≠ √ − ∞ ⊥ ∠ ∥ ℄ ℓ Å µ § № … — ‘ ’ “ ” • ✓ € £ ¥ © ® ™` and spaces), Greek/Cyrillic probes and twelve CJK characters. "Verified" means measured.
-
----
+**Method (2026-12-31).** Versions and licences were read on official repository, release and licence pages. Official archives were downloaded to a scratch directory outside the repo and measured with fontTools 4.64.0: name-table version, glyph count, `fvar`, `OS/2.fsType`, cap/x-height, digit advances, GSUB features, cmap. "Verified" means measured this way. Coverage is a 52-code-point CAD suite (`° ± Ø × ÷ → ↑ ← ↓ ′ ″ ² ³ ⌀ ∅ Ω α σ Δ π θ λ ≤ ≥ ≈ ≠ √ − ∞ ⊥ ∠ ∥ ℄ ℓ Å µ § № … — ‘ ’ “ ” • ✓ € £ ¥ © ® ™`) plus Latin-extended, Greek, Cyrillic and CJK probes. Legibility notes are assessments; no 11–13 px render test has been run (§7).
 
 ## 1. Recommendation
 
-**Use one superfamily for the application, plus two Noto fallbacks.** All are SIL Open Font License 1.1, all static TTFs at runtime, all unmodified upstream files.
+One superfamily plus two Noto fallbacks, all SIL OFL 1.1, shipped as unmodified upstream static TTFs: **IBM Plex Sans** (drawing, UI, optional Condensed), **IBM Plex Mono** (command line, coordinates), **Noto Sans Math** (symbols) and a lazy **Noto Sans CJK** pack.
 
-- **Drawing and annotation, UI chrome, and monospace:** **IBM Plex Sans 3.006** (Regular 400, Medium 500, SemiBold 600, Bold 700; optional Light 300 and Italic 400) and **IBM Plex Mono 2.005** (Regular, Medium, SemiBold; optional Bold). Optional **IBM Plex Sans Condensed 3.1** (Regular, SemiBold) for dense panels, schedules and titleblocks.
-- **Symbols fallback:** **Noto Sans Math Regular** (992 KB): the only tested OFL font that covers `⌀ ∅ ∠ ⊥ ∥ ≤ ≥ ≈ √` and arrows in one file.
-- **CJK fallback (lazy, optional pack):** **Noto Sans CJK 2.004** regional variable TTFs (`sc`, `tc`, `jp`, `kr`), 47.3 MB, or the single all-region `NotoSansCJK-VF.ttf.ttc` (36.3 MB).
+- **Tabular numerals are the default** in Plex Sans and Plex Mono (verified: ten equal digit advances, no `tnum` needed). Inter, Archivo, Barlow, Public Sans, Manrope, Red Hat and Fira default to proportional digits and need a `tnum` feature `fontdue` cannot apply. Dimension strings, coordinates and schedules align in every renderer today.
+- **One design, four roles.** Sans, Condensed and Mono share proportions and terminals; drawing, titleblock, panels and command line read as one product under one copyright notice and one RFN.
+- **Coverage, measured.** Plex Sans (1,076 glyphs) has Latin, Greek, Cyrillic, arrows, primes, `≤ ≥ ≈ √` and 46/52 suite symbols, missing `⌀ ∅ ⊥ ∠ ∥ ℄`; Noto Sans Math (5,130 glyphs) supplies `⌀ ∅ ⊥ ∠ ∥` and maths. `℄` (U+2104, centreline) has no bundled glyph: show a missing-glyph mark and an `Unsupported` report.
+- **Right shape, maintained.** Statics are 203–205 KB per Sans/Condensed weight and 169–171 KB per Mono weight, `fsType = 0`, TrueType outlines, loadable in `fontdue` 0.9.5 today. Plex Sans 3.6 (2026-11-18), Mono 2.5 (2026-06-11) and Condensed 3.1 (2026-11-18) are 2026 releases.
+- **Price.** RFN **"Plex"** (modified builds must be renamed); no optical-size axis; Plex Mono has no Greek script and lacks `∅ ⌀ ⊥ ∠ ∥ ℄` (Greek falls through to Noto Sans Math or Plex Sans); Noto Sans Math is a per-glyph symbol fallback only — almost no Latin, missing `Ø ² ³ µ № ™`.
 
-Why Plex wins over the more obvious Inter:
+**Table 1 — Recommendation**
 
-1. **Tabular numerals are the default** in Plex Sans 3.006 and Plex Mono 2.005 (verified: ten equal digit advances). Inter's default digits are proportional and need `tnum`; `fontdue` applies no GSUB/GPOS features. Dimension strings, coordinates, schedules and tables stay aligned regardless of text stack.
-2. **One design system, four roles.** Sans, Condensed and Mono share proportions and terminals; drawings, titleblock, panels and command line read as one product, under one copyright notice and one RFN.
-3. **Enough coverage, honestly measured.** Plex Sans 3.006 (1,076 glyphs) has Latin, Greek, Cyrillic, arrows, primes, `≤ ≥ ≈ √` and 51 of the 58 symbol code points; it lacks only `⌀ ∅ Å(212B) ∠ ⊥ ∥ ℄` — exactly what Noto Sans Math supplies. Plex Mono adds the same minus Greek.
-4. **Right file shape.** Official static TTFs are 203–205 KB per Sans/Condensed weight and 169–171 KB per Mono weight; TrueType outlines embed and subset in PDF without variable-font handling, and they already work in `fontdue` 0.9.
-5. **Maintained.** `@ibm/plex-sans@1.3.6` (font version 3.006) published 2026-11-18, `@ibm/plex-mono@2.5.0` (2.005) 2026-06-11, `@ibm/plex-sans-condensed@2.3.1` 2026-11-18; the repo was pushed 2026-12-30.
+| Role | Font (verified version) | Licence | Files / size | Fallback |
+|---|---|---|---|---|
+| Drawing/annotation: dimensions, room names, notes, titleblock | IBM Plex Sans 3.6 (name table 3.006; `@ibm/plex-sans@1.3.6`, 2026-11-18) | OFL 1.1, RFN "Plex" | `IBMPlexSans-{Regular,Medium,SemiBold,Bold}.ttf`; 203 / 205 / 205 / 203 KB | Noto Sans Math → Noto Sans CJK → missing-glyph mark + report |
+| UI chrome at 11–13 px (400/600/700 = the viewer's three faces) | IBM Plex Sans 3.6 — Regular, SemiBold, Bold | OFL 1.1 | reuses row 1; 0 extra | same |
+| Dense panels, schedules (optional) | IBM Plex Sans Condensed 3.1 (3.001; `@ibm/plex-sans-condensed@2.3.1`) | OFL 1.1, RFN "Plex" | `IBMPlexSansCondensed-{Regular,SemiBold}.ttf`; 203 / 205 KB | same |
+| Command line, coordinates, mono tables | IBM Plex Mono 2.5 (2.005; `@ibm/plex-mono@2.5.0`, 2026-06-11) — Regular, Medium, SemiBold | OFL 1.1, RFN "Plex" | `IBMPlexMono-{Regular,Medium,SemiBold}.ttf`; 169 / 170 / 171 KB (Bold 171) | Noto Sans Math → Noto Sans CJK |
+| Symbols fallback (`⌀ ∅ ∠ ⊥ ∥ ≤ ≥ ≈ √`, arrows, primes) | Noto Sans Math 3.000, Regular only | OFL 1.1, no RFN | `NotoSansMath-Regular.ttf`; 992 KB | Plex Sans for `Ø ² ³ µ № ™`; `℄` → report |
+| CJK fallback, lazy optional pack | Noto Sans CJK 2.004, regional variable TTFs | OFL 1.1, no RFN | `NotoSans{sc,tc,jp,kr}-VF.ttf`; 16.9 / 11.4 / 9.1 / 9.9 MiB = 47.4 MiB (TTC 36.3 MiB) | region by language tag; Plex for Latin |
 
-The price: Plex carries Reserved Font Name "Plex" (ship unmodified; any modified build must be renamed), has no optical-size axis (Inter's `opsz 14–32` plus Inter Display is its one real advantage), and Plex Mono has no Greek or `∅` (`Ω` in a coordinate or command-line run falls through to Noto Sans Math).
+Optional Light 300 (205 KB) and Italic 400 (210 KB) cover thin-pen colour and oblique text; emoji is not bundled (optional system emoji only).
 
-**Recommendation table**
-
-| Role | Font / version | Licence | Files | Size | Fallback |
-|---|---|---|---|---|---|
-| Drawing/annotation: dimensions, room names, notes, titleblock | IBM Plex Sans 3.006 — 400/500/600/700 | OFL 1.1, RFN "Plex" | `IBMPlexSans-{Regular,Medium,SemiBold,Bold}.ttf` | 203 / 205 / 205 / 203 KB | Noto Sans Math → Noto Sans CJK → visible missing-glyph + report |
-| UI chrome at 11–13 px | IBM Plex Sans 3.006 — 400/600/700 (matches viewer's three faces) | OFL 1.1 | reuses the files above | 0 KB extra | same chain |
-| Dense panels, schedules, titleblock (optional) | IBM Plex Sans Condensed 3.1 — 400/600 | OFL 1.1, RFN "Plex" | `IBMPlexSansCondensed-{Regular,SemiBold}.ttf` | 203 / 205 KB | same |
-| Light 300 (thin-pen colour) and Italic 400 (optional) | IBM Plex Sans 3.006 | OFL 1.1 | `IBMPlexSans-{Light,Italic}.ttf` | ≈ 203 KB each | same |
-| Command line, coordinates, mono tables | IBM Plex Mono 2.005 — 400/500/600 (optional 700) | OFL 1.1, RFN "Plex" | `IBMPlexMono-{Regular,Medium,SemiBold}.ttf` | 169 / 170 / 171 KB | Noto Sans Math (Greek, math) → Noto Sans CJK |
-| Symbols fallback (`⌀ ∠ ⊥ ∥ ≤ ≥ ≈ √` arrows) | Noto Sans Math Regular (static 400) | OFL 1.1, no RFN | `NotoSansMath-Regular.ttf` | 992 KB | primary Sans for `Ø ² ³ µ № ™`; `℄` unsupported → report |
-| CJK fallback, lazy | Noto Sans CJK 2.004 — regional variable TTFs | OFL 1.1, no RFN | `NotoSansCJK{sc,tc,jp,kr}-VF.ttf` | 16.9 / 11.4 / 9.1 / 9.9 MB = **47.3 MB** (one `NotoSansCJK-VF.ttf.ttc`: 36.3 MB) | region by language tag; Plex covers Latin |
-| Emoji | none bundled | — | — | — | optional system emoji, never required |
-
-**Bundle size.** Core (Sans ×4 + Mono ×3 + Noto Sans Math + licences): **≈ 2.4 MB**; with optional Light, Italic, Condensed ×2 and Mono Bold, **≈ 3.3 MB**; with the four regional CJK VFs, **≈ 50 MB** installed (≈ 39 MB with one 36.3 MB TTC). No smaller honest CJK option exists: one static Noto Sans SC Regular OTF is 7.9 MB (~24 MB for three weights, one language); the SC variable font is 16.9 MB.
-
-**Where things live.**
+**Bundle size.** Core (Sans ×4 + Mono ×3 + Math = 2,371,588 B + ~17 KB licences) ≈ **2.3 MiB (2.4 MB)**; optional Light, Italic, Condensed ×2 and Mono Bold add 1,018,788 B → **3.2 MiB (3.4 MB)**; the lazy CJK pack (SC+TC+JP+KR) is 49,722,084 B ≈ **47.4 MiB (49.7 MB)**, one all-region TTC 36.3 MiB, adding HK +11.4 MiB. A static regional CJK OTF is 15.7 MiB per weight, so the VF is the smaller honest choice.
 
 ```
-assets/fonts/
-  IBM-Plex/Sans/3.006/IBMPlexSans-{Regular,Medium,SemiBold,Bold,Light,Italic}.ttf
-  IBM-Plex/SansCondensed/3.1/IBMPlexSansCondensed-{Regular,SemiBold}.ttf
-  IBM-Plex/Mono/2.005/IBMPlexMono-{Regular,Medium,SemiBold,Bold}.ttf
-  Noto/Math/NotoSansMath-Regular.ttf
-  Noto/CJK/2.004/NotoSansCJK{sc,tc,jp,kr}-VF.ttf        (optional pack, lazy-loaded)
-  LICENSES/OFL-1.1.txt                                  (canonical text, once)
-  IBM-Plex/LICENSE.txt                                   (copyright + RFN "Plex" + OFL)
-  Noto/Math/OFL.txt   Noto/CJK/LICENSE
-  README.md          (source URLs, versions, SHA-256, date, "unmodified")
-  MANIFEST.json      (machine-readable list below)
+assets/fonts/IBM-Plex/{Sans/3.6,SansCondensed/3.1,Mono/2.5}/*.ttf
+assets/fonts/Noto/Math/NotoSansMath-Regular.ttf
+assets/fonts/Noto/CJK/2.004/NotoSans{sc,tc,jp,kr}-VF.ttf      (optional pack, lazy-loaded)
+assets/fonts/LICENSES/OFL-1.1.txt · IBM-Plex/LICENSE.txt · Noto/Math/OFL.txt · Noto/CJK/LICENSE
+assets/fonts/{README.md,MANIFEST.json}   source URL, version, SHA-256, date, "unmodified"
 ```
 
-The same copyright lines, licence notice and OFL text must also be reachable in the app's **About → Licences** panel (OFL FAQ §1: bundling requires the copyright statement, licence notice and licence text; a link alone is only tolerated in font metadata). Pin files by SHA-256, not by "latest"; update deliberately with a visual diff.
+The same copyright lines, licence notice and OFL text must be reachable in **About → Licences**; pin files by SHA-256, not "latest".
 
----
+## 2. Candidates compared
 
-## 2. Candidate comparison
+All measured files report `OS/2.fsType = 0` (installable embedding), and every licence below permits PDF embedding and subsetting; none blocks it. Static TTFs subset most simply; variable axes and `tnum` need parley or cosmic-text, because `fontdue` 0.9.5 renders only a variable font's default instance. At large zoom all are vector outlines; legibility differs mainly at 11–13 px, judged here from design and specimen, not yet measured.
 
-Coverage column lists what is **missing from the 58-symbol suite** unless noted. "Tabular" means digit advances are equal by default.
+**Table 2 — Candidate comparison** (missing symbols are from the 52-symbol suite; metrics = UPM, cap height / x-height)
 
-| Candidate (version, date) | Licence | Verified coverage | Build / size | Activity 2024–26 | Verdict |
+| Candidate (verified version) | Licence | Coverage (verified) | Build, size, metrics | Activity 2024–26 | Verdict / pitfalls |
 |---|---|---|---|---|---|
-| **IBM Plex Sans 3.006** + Condensed 3.1 + Mono 2.005 | OFL 1.1, RFN "Plex" | Sans: `⌀ ∅ Å ∠ ⊥ ∥ ℄`; Latin/Greek/Cyrillic, arrows, math, primes; tabular. Mono: same plus no Greek | Static 203–205 KB (Sans/Cond.); Mono 169–171 KB; Sans VF ≈ 525 KB (GF build) | Very active (Sans 2026-09-30; Mono 2.5 2026-06-11) | **Chosen** (drawing, UI, mono) |
-| **Inter 4.1** (2024-11-16) | OFL 1.1, no RFN | `⌀ ∠ ⊥ ∥ ℄`; has `∅`, Greek/Cyrillic, arrows, math, primes; digits proportional, `tnum` feature | Static 402–411 KB; `InterVariable.ttf` 859 KB (`opsz 14–32`, `wght 100–900`); release zip 32.1 MB | Latest still 4.1; repo quiet since 2024-11 | **Runner-up**; best alternative UI family |
-| **Source Sans 3.052R** (2023-04-04) | OFL 1.1, RFN "Source" | `⌀ ∅ Å ∠ ⊥ ∥ ℄`; Greek/Cyrillic, arrows, math, primes; tabular | VF 631 KB; static TTF zip 2.4 MB | Stable; repo pushed 2026-12 | Runner-up; fine, less distinctive for CAD |
-| **Noto Sans / Noto Sans Mono** (Google Fonts VF) | OFL 1.1, no RFN | Sans: `→ ↑ ← ↓ ✓ ≤ ≥ ≈ √ ≠ ∞ ⌀ ∅ ∠ ⊥ ∥` (4,515 glyphs; has `℄`). Mono: `⌀ ✓ ∥` soft hyphen (has `∅`, `℄`, math, Greek) | 2.0 MB / 1.67 MB VF | Per-script repos active | Good CJK companion; too heavy and still needs math fallback |
-| **Noto Sans CJK 2.004** | OFL 1.1, no RFN | `⌀ ℄`, thin space; CJK complete (SC VF 31,036 glyphs); has Greek/Cyrillic | VF TTF TTC 36.3 MB (OTF 31.2 MB); regional VF TTF SC 16.9, TC 11.4, JP 9.1, KR 9.9 MB; static SC OTF 7.9 MB/weight | Release 2022-01; repo 2025-12 | **Chosen** CJK fallback |
-| **Open Sans** (Google Fonts VF) | OFL 1.1, no RFN | `→ ↑ ← ↓ ✓ ⌀ ∅ Å ∠ ⊥ ∥ ℄` (1,150 glyphs); Greek/Cyrillic, math, primes; tabular | VF 520 KB | Repo pushed 2026-11 | Competent; no advantage over Plex/Inter |
-| **Roboto** (Google Fonts VF) | OFL 1.1 (earlier releases Apache 2.0), no RFN | `→ ↑ ← ↓ ✓ ⌀ ∅ Å ∠ ⊥ ∥ ℄` (1,326 glyphs); Greek/Cyrillic, math, primes; tabular | VF 477 KB | Upstream active | Ubiquitous/Material; adds nothing for CAD |
-| **Barlow 1.422** (2019-07-16) | OFL 1.1, no RFN | Greek, Cyrillic, `→ ↑ ← ↓ ⌀ ∅ ℄ №` (694 glyphs; keeps math/primes); proportional default, `tnum` | Static only: 102–109 KB/weight; Semi Condensed sibling | Repo pushed 2024-08 | Great drafting/DIN flavour; coverage too thin |
-| **Archivo** (Google Fonts VF) | OFL 1.1, no RFN | Greek, Cyrillic, `⌀ ✓ ∠ ⊥ ∥ ℄` (834 glyphs); arrows/math/primes; `tnum` feature | VF 643 KB (`wght 100–900`, `wdth 62–125`) | Repo pushed 2026-09 | Display grotesque; wrong tool for symbols |
-| **Public Sans 2.001** | OFL 1.1 + US-gov public-domain modifications | `→ ↑ ← ↓ ′ ″ Greek ⌀ ∅ ∠ ⊥ ∥ ℄` (648 glyphs); Latin only; proportional default, `tnum` | VF 101 KB (GF subset) | Last release 2022-05; repo 2026-10 | Latin-only, rejected |
-| **Atkinson Hyperlegible Next** | OFL 1.1, no RFN | `→ ↑ ← ↓ ′ ″ Greek ⌀ ∅ Ω(2126) µ ∠ ⊥ ∥ №` (392 glyphs); proportional default, `tnum` | VF 112 KB (`wght 200–800`) | Repo archived 2025-06 | Excellent accessibility; cannot carry drawings |
-| **Fira Sans** (Google Fonts static) | OFL 1.1, no RFN | `′ ″ ⌀ Å ✓ ∠ ⊥ ∥ ℄` (2,708 glyphs; Greek/Cyrillic, arrows, math); proportional default, `tnum` | Static only: Regular 446 KB, SemiBold/Bold 478 KB | Archived 2020-12 | Dormant and 4× heavier |
-| **Manrope** | OFL 1.1, no RFN | `′ ″ ⌀ Ω(2126) Å ✓ ∠ ⊥ ∥ ℄ ℓ` thin spaces (742 glyphs); Greek/Cyrillic, arrows, math; `tnum` | VF 161 KB (`wght 200–800`) | Repo pushed 2026-09 | Geometric UI; incomplete symbols |
-| **Red Hat Text** (5.0.0, 2025-03) | OFL 1.1, RFN "Red Hat" | Greek, `→ ←`, `≤ ≥ ≈ √ ∞`, `⌀ ∅ ∠ ⊥ ∥ ℄ № ℓ` (450 glyphs); Latin only; proportional default, `tnum` | VF 95 KB (`wght 300–700`) | Repo pushed 2026-04 | Too narrow |
-| **JetBrains Mono 2.304** (2023-01-14) | OFL 1.1, no RFN | `⌀ ∅ Ω(2126) Å ✓ ∠ ⊥ ℄` thin spaces (1,179 glyphs in VF; has Greek/Cyrillic, arrows, math, primes, `∥`; tabular) | Static 204–271 KB (Regular 267, NL 204); VF 183 KB | Release 2023; repo 2025-01 | Strong mono runner-up; taller and wider than Plex Mono |
-| **Iosevka v34.10.0** (2026-12-27) | OFL 1.1, no RFN | Configurable; not byte-verified here | Built to order; `PkgTTC` zips 31–140 MB | Very active | Capable, but build/config overhead unjustified |
-| **Noto Sans Math Regular** | OFL 1.1, no RFN | `Ø ² ³ µ № ℄ ™` soft hyphen; **covers `⌀ ∅ ∠ ⊥ ∥ ≤ ≥ ≈ √ →` and Greek** (5,130 glyphs) | Static 992 KB | Maintained with Noto | **Chosen** symbols fallback |
-| **Noto Sans Symbols 2 Regular** | OFL 1.1, no RFN | `±`, arrows, math, `⌀ ∅`, Greek, `≤ ≥ ≈ √`, primes (2,976 glyphs) | Static 1.2 MB, 400 only | Maintained | Wrong tool (symbols/emoji, not math) |
-| **DejaVu Sans 2.37** (2016-07-30) | Bitstream Vera + Arev (not OFL/Apache) | Nothing missing from the suite (6,253 glyphs); no CJK | Static 739 KB Regular, 689 KB Bold | Last release 2016; repo 2024-05 | Outside licence preference; dated |
-
----
+| [IBM Plex Sans 3.6](https://github.com/IBM/plex/releases/tag/@ibm/plex-sans@1.3.6) + [Condensed 3.1](https://github.com/IBM/plex/releases/tag/@ibm/plex-sans-condensed@2.3.1) + [Mono 2.5](https://github.com/IBM/plex/releases/tag/@ibm/plex-mono@2.5.0) | OFL 1.1, RFN "Plex" | Sans 46/52 (miss `⌀ ∅ ⊥ ∠ ∥ ℄`); Latin/Greek/Cyrillic; Mono 40/52, no Greek script | Static 203–205 KB (Mono 169–171 KB); Var 540 + 604 KB (`wght 100–700`, `wdth 85–100`); 1000, 698/516 | Sans 2026-11-18; Mono 2026-06-11; repo 2026-12-30 | **Chosen.** Default tabular digits; sturdy, technical; RFN |
+| [Inter 4.1](https://github.com/rsms/inter/releases/tag/v4.1) (4.001) | OFL 1.1; README asserts RFN "Inter" | 47/52 (miss `⌀ ⊥ ∠ ∥ ℄`; has `∅`); Greek/Cyrillic | 402–411 KB static; VF 859 KB (`opsz 14–32`, `wght 100–900`); 2048, 1490/1118 | v4.1 2024-11-16; repo quiet since | **Runner-up.** Best screen clarity and optical sizing; proportional digits by default (`tnum`); 2× size |
+| [Source Sans 3](https://github.com/adobe-fonts/source-sans/releases/tag/3.052R) 3.052 | OFL 1.1, RFN "Source" | 46/52 (miss `⌀ ∅ ⊥ ∠ ∥ ℄`); Greek/Cyrillic | 418–421 KB static; VF 631 KB (`wght 200–900`); 1000, 660/486 | release 2023-04; repo 2026-12-15 | **Runner-up.** Tabular default; humanist; heavier; no mono sibling |
+| [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono/releases/tag/v2.304) 2.304 | OFL 1.1, no RFN | 49/52 (miss `⌀ ∠ ℄`; has `∅ ⊥ ∥`); Greek 11/12 | 267 KB (NL 204); VF 183 KB; 1000, 730/550; asc/desc 1020/−300 | v2.304 2023-01; repo 2025-01 | **Mono runner-up.** Crisp, tall; 1.32 em line box vs Plex 1.0; 1.6× size |
+| [Noto Sans](https://github.com/google/fonts/tree/main/ofl/notosans) / [Noto Sans Mono](https://github.com/google/fonts/tree/main/ofl/notosansmono) (Google Fonts VF) | OFL 1.1, no RFN | Sans 36/52 (no arrows, `⌀ ∅ ≤ ≥ ≈ ≠ √ ∞ ⊥ ∠ ∥ ✓`); Mono 49/52 | 2.0 MB / 1.67 MB VF; 1000, 714/536 | GF 2.015 / 2.014; upstream 2026-12-17 | CJK companion design; too heavy; Latin build still needs Math |
+| [Noto Sans CJK](https://github.com/notofonts/noto-cjk/releases/tag/Sans2.004) 2.004 | OFL 1.1, no RFN in file | SC 31,036 glyphs; 50/52 (miss `⌀ ℄`); kana; no Hangul in SC | SC 16.9, TC 11.4, JP 9.1, KR 9.9 MiB; TTC 36.3 MiB; 1000, 733/543 | release 2022-01; repo 2025-12 | **Chosen** lazy fallback; large; Regular only under fontdue |
+| [Noto Sans Math](https://github.com/google/fonts/tree/main/ofl/notosansmath) 3.000 | OFL 1.1, no RFN | 45/52 (miss `Ø ² ³ µ № ™ ℄`); Greek; Latin 2/35 | 992 KB static; 1000, 714/536 | GF 3.000; upstream 2026-11-03 | **Chosen** per-glyph fallback only; maths cut looks foreign beside UI |
+| [Noto Sans Symbols 2](https://github.com/google/fonts/tree/main/ofl/notosanssymbols2) 2.008 | OFL 1.1, no RFN | 21/52 (miss `±`, arrows, maths, `⌀ ∅`, Greek) | 1,204 KB static; 1000, 945/536 | GF 2.008; upstream 2026-11-03 | Rejected: wrong tool despite the name |
+| [Open Sans](https://github.com/googlefonts/opensans) 3.003 VF | OFL 1.1, no RFN | 41/52 (miss arrows, `⌀ ∅ ⊥ ∠ ∥ ℄ ✓`) | 520 KB VF; 2048, 1462/1096 | upstream 2026-11-10 | Competent; no advantage over Plex or Inter |
+| [Roboto](https://github.com/google/fonts/tree/main/ofl/roboto) 3.015 VF | OFL 1.1, no RFN | 41/52 (same gaps) | 477 KB VF; 2048, 1456/1082 | upstream 2026-06-17 | Tabular default; adds nothing for CAD |
+| [Barlow](https://github.com/jpt/barlow) 1.408 | OFL 1.1, no RFN | 36/52 (miss arrows, `⌀ ∅ ⊥ ∠ ∥ ℄ ✓ №`); Greek 4/12, no Cyrillic | 101–108 KB static only; 1000, 700/506 | quiet since 2020-07 | Drafting/DIN flavour; too thin on coverage |
+| [Archivo](https://github.com/Omnibus-Type/Archivo) 2.001 VF | OFL 1.1, no RFN | 42/52 (miss `⌀ α σ θ λ ⊥ ∠ ∥ ℄ ✓`); no Cyrillic | 643 KB VF; 1000, 686/526 | upstream 2026-09-02 | Display grotesque; proportional default |
+| [Public Sans](https://github.com/uswds/public-sans) 2.001 | OFL 1.1 + CC0 GSA mods | 34/52 (miss arrows, primes, `⌀ ∅` Greek, `⊥ ∠ ∥ ℄ ✓`); Latin only | 101 KB VF; 2000, 1446/1034 | release 2022-05; repo 2026-10 | Latin-only; rejected |
+| [Atkinson Hyperlegible Next](https://github.com/googlefonts/atkinson-hyperlegible-next) 2.001 | OFL 1.1, no RFN | 33/52 (miss arrows, primes, `⌀ ∅` Greek, `⊥ ∠ ∥ ℄ µ № ✓`) | 112 KB VF; 1000, 668/496 | archived 2026-08 | Outstanding low-vision clarity; cannot carry drawings |
+| [Fira Sans](https://github.com/mozilla/Fira) 4.203 | OFL 1.1, no RFN | 44/52 (miss primes, `⌀ ⊥ ∠ ∥ ℄ ✓`); Greek/Cyrillic | 446 KB static; 1000, 689/527 | dormant since 2019-05 | Dormant; ~2× heavier |
+| [Manrope](https://github.com/googlefonts/manrope) 4.505 | OFL 1.1, no RFN | 43/52 (miss primes, `⌀ ⊥ ∠ ∥ ℄ ℓ ✓`); Greek 11/12; Cyrillic | 161 KB VF; 2000, 1440/1080 | upstream 2026-09-14 | Geometric; incomplete symbols |
+| [Red Hat Text](https://github.com/RedHatOfficial/RedHatFont) (GF 1.030) | OFL 1.1, RFN "Red Hat" (README) | 29/52 (miss arrows, Greek, `≤ ≥ √ ∞ ⌀ ∅ ⊥ ∠ ∥ ℄ ℓ № ✓`); Latin only | 95 KB VF; 1000, 700/488 | upstream 2026-04-28 | Too narrow |
+| [Iosevka](https://github.com/be5invis/Iosevka/releases/tag/v34.10.0) 34.10.0 | OFL 1.1, no RFN | Configurable; not byte-verified | PkgTTC zips 28–137 MiB | 2026-12-27 | Powerful; build/config overhead unjustified |
+| [DejaVu Sans](https://github.com/dejavu-fonts/dejavu-fonts/releases/tag/version_2_37) 2.37 | Bitstream Vera + PD Arev (not OFL/Apache) | 52/52; Greek/Cyrillic; no CJK | 739 KB Regular / 689 KB Bold; 2048 upm | 2016 release; last commit 2017 | Only full-coverage permissive font; licence outside policy; dormant |
 
 ## 3. Licences and obligations
 
-All chosen files are **SIL Open Font License 1.1** ([text](https://openfontlicense.org/documents/OFL.txt), [FAQ 1.1-update8, Nov 2026](https://openfontlicense.org/ofl-faq/)).
+All chosen fonts are **SIL Open Font License 1.1** ([official text](https://openfontlicense.org/documents/OFL.txt); [FAQ 1.1-update8, Nov 2026](https://openfontlicense.org/ofl-faq/); [RFN guidance](https://openfontlicense.org/ofl-reserved-font-names/)).
 
-| Font | Licence (official file) | Copyright / RFN |
+| Font | Official licence file | Copyright / Reserved Font Name |
 |---|---|---|
-| IBM Plex Sans, Sans Condensed, Mono | [OFL 1.1](https://github.com/IBM/plex/blob/master/LICENSE.txt) | © 2017 IBM Corp., RFN **"Plex"** |
-| Noto Sans Math | [OFL 1.1](https://github.com/google/fonts/blob/main/ofl/notosansmath/OFL.txt) | © 2022 The Noto Project Authors, no RFN |
-| Noto Sans CJK | [OFL 1.1](https://github.com/notofonts/noto-cjk/blob/main/Sans/LICENSE) | The Noto Project Authors / Adobe (Source Han Sans), no RFN |
+| IBM Plex Sans, Sans Condensed, Mono | [IBM/plex `LICENSE.txt`](https://github.com/IBM/plex/blob/master/LICENSE.txt) | © 2017 IBM Corp., RFN **"Plex"** |
+| Noto Sans Math | [OFL.txt](https://github.com/google/fonts/blob/main/ofl/notosansmath/OFL.txt) | © 2022 The Noto Project Authors, no RFN |
+| Noto Sans CJK | [Sans/`LICENSE`](https://github.com/notofonts/noto-cjk/blob/main/Sans/LICENSE) | Noto Project Authors / Adobe (Source Han Sans), no RFN in file |
+| Inter | [Inter `LICENSE.txt`](https://github.com/rsms/inter/blob/master/LICENSE.txt) | © 2016 The Inter Project Authors; README asserts RFN "Inter" |
+| Source Sans 3 | [Source Sans `LICENSE.md`](https://github.com/adobe-fonts/source-sans/blob/release/LICENSE.md) | © 2010–2024 Adobe, RFN "Source" |
+| JetBrains Mono | [OFL.txt](https://github.com/JetBrains/JetBrainsMono/blob/master/OFL.txt) | © 2020 The JetBrains Mono Project Authors, no RFN |
+| Noto Sans / Mono | [OFL.txt](https://github.com/google/fonts/blob/main/ofl/notosans/OFL.txt) | © 2022 The Noto Project Authors, no RFN |
 
-What this means in practice:
-
-- **Bundling with the app** is permitted under any app licence (the fonts stay OFL). Each copy must carry the copyright notice, licence notice and OFL text — hence the files beside the binaries and the in-app licences panel. The fonts may not be sold by themselves.
-- **Reserved Font Name.** "Plex" may not appear in the name of a *modified* version (OFL §3). Shipping the unmodified upstream TTFs is not a modification. Do not re-instance the variable fonts with `fontTools varLib.instancer`, merge subsets, rename families or patch metrics — if that is ever needed, the result must be renamed (e.g. "Scarpa Sans") and remain OFL. Use the upstream static files instead.
-- **PDF and SVG embedding** is explicitly allowed, in full or as a subset, and does not put the document under OFL: "The restrictions regarding font modification and redistribution do not apply, as the font is not intended for use outside the document" (FAQ §1.12). PDF/A-2b then only needs the font actually embedded with `ToUnicode`.
-- **Other licences checked.** All other compared families are OFL 1.1 (RFN: "Source", "Red Hat"); older Roboto files were Apache 2.0, current Google Fonts Roboto is OFL 1.1. **DejaVu is *not* OFL or Apache:** permissive Bitstream Vera plus Arev glyphs, with no explicit embedding clause in its current `LICENSE` (the "font exception" belongs to older GPL/Arev ancestry) and no release since 2016. Public Sans adds US-government public-domain modifications to OFL. GitHub reports "NOASSERTION" for Open Sans, Public Sans, Fira and DejaVu; the licence files themselves were read.
-
----
+- **Bundling.** OFL §2 requires each copy to carry the copyright notice and licence; the FAQ (§1.1, §1.10) wants notice and licence text reachable — licence files beside the binaries plus About → Licences. The fonts stay OFL whatever licence Scarpa uses and may not be sold by themselves.
+- **Reserved Font Names.** OFL §3 forbids a *Modified Version* from using an RFN. Shipping unmodified upstream files is not modification. Re-instancing a variable font, merging, subsetting for the bundle or editing metrics or family names makes a Modified Version: rename it (e.g. "Scarpa Sans") and keep it OFL. PDF and SVG embedding — full or subset — is explicitly allowed and places no OFL condition on the drawing (FAQ §1.12); PDF/A-2b only needs the font embedded with `ToUnicode`.
+- **Checked others.** Public Sans is OFL 1.1 plus CC0 US-government modifications of Libre Franklin; DejaVu is Bitstream Vera plus public-domain Arev (no OFL/Apache; no release since 2016); older Roboto was Apache 2.0, Google Fonts Roboto is OFL 1.1. Every measured candidate reports `fsType = 0`.
 
 ## 4. Rust text stack and PDF embedding
 
-- **Replace the system stack.** `viewer/src/text.rs` reads `segoeui.ttf`, `segoeuib.ttf`, `msyh.ttc`, `seguisym.ttf` and `seguiemj.ttf` from Windows' font directory — proprietary, Windows-only, and platform-dependent in metrics and golden captures. Bundled Plex gives identical advances on Windows, Linux, macOS and CI, and its 400/600/700 faces map directly to the viewer's three weights.
-- **Static first; variable later if at all.** `fontdue` 0.9 is a rasteriser and layout helper, not a shaper: no shaping, bidi, fallback or OpenType features (its README points to cosmic-text for those), so `tnum` and variable axes fail there; Plex's default tabular digits and static files sidestep that. When the viewer adopts **[parley](https://github.com/linebender/parley)** (HarfRust + Skrifa + fontique + ICU4X) or **[cosmic-text](https://github.com/pop-os/cosmic-text)** as [`rendering.md`](rendering.md) §3 recommends, shaping, bidi, language fallback, `tnum` and variable axes become available — a Plex Sans variable font can then replace four statics for UI, but there is no need to start there.
-- **One metric source.** Blood's `text_width_em` stays approximate; resolved advances must come from the same files and kerning settings in viewport, SVG and PDF. The display list should carry font id, weight and per-glyph advances so plot and screen cannot disagree. Decide once whether GPOS kerning is applied (roughly 1–2 % on string widths) and use that everywhere.
-- **CJK lazily.** Load the four regional VFs only when a code point outside Plex + Noto Sans Math appears; map language to region (`zh-Hans`→SC, `zh-Hant`/`zh-HK`→TC, `ja`→JP, `ko`→KR) for correct Han variants and tag runs. `rendering.md` notes eager fallback faces cost ~0.9 s of the first frame; index cmap ranges without parsing all 47 MB up front. Regional TTF VFs use TrueType outlines (`glyf`/`gvar`), safer across rasterisers and PDF subsetters than the CFF2 OTF TTC.
-- **PDF.** Move from standard-14 Helvetica/WinAnsi to embedded subset fonts (Type0 / CIDFontType2, Identity-H, `/W` widths, `ToUnicode`) for every run; mandatory for CJK and PDF/A-2b, and it fixes text extraction outside WinAnsi. **[krilla](https://github.com/LaurenzV/krilla)** (PDF/A-1/2/3/4 export with CFF/TTF subsetting) or **[otf-fonts-subset](https://crates.io/crates/otf-fonts-subset)** (Fontations `skera` port of `hb-subset`; glyph map, `ToUnicode`, widths; honours `fsType`) fit the Rust PDF path; `subsetter` is a lighter alternative. Latin subsets cost tens of KB per document; CJK subsets scale with glyphs used. Check `OS/2.fsType` is installable-embedding in CI. SVG print output embeds the same subsets or outlines the same runs; text-as-text stays for DOM/eval checks.
-- **MSDF/SDF** is not needed: paper-defined text heights suit a size-indexed glyph atlas (as `rendering.md` argues).
-
----
+- **Replace the system stack.** `viewer/src/text.rs` reads `segoeui.ttf`, `seguisb.ttf`, `segoeuib.ttf`, `msyh.ttc`, `seguisym.ttf` and `seguiemj.ttf` from `C:\Windows\Fonts` — proprietary, Windows-only, metric-dependent in goldens. Bundled Plex maps onto the viewer's 400/600/700 faces, so advances and ink boxes match on Windows, Linux, macOS and CI.
+- **Static first.** `fontdue` 0.9.5 is a rasteriser and naive line-layout helper with no shaping, kerning, bidi or fallback (its README points to cosmic-text). [`FontSettings`](https://docs.rs/fontdue/latest/fontdue/struct.FontSettings.html) has only `collection_index`, `scale` and `load_substitutions`: no variation coordinate or feature switch, so a variable font renders its default instance and `tnum`/`opsz` never apply. Plex's default tabular digits and static weights sidestep this; `collection_index` can still select a TTC face.
+- **When the stack grows up** ([rendering.md](rendering.md) §3, §6): **[parley 0.14.0](https://github.com/linebender/parley)** (2026-12-02; Fontique fallback, HarfRust shaping, Skrifa, ICU4X; `FontVariation`/`FontFeature`, e.g. `wght`, `opsz`, `tnum`) or **[cosmic-text 0.19.0](https://github.com/pop-os/cosmic-text)** (2026-04-22; HarfRust, swash, fontdb, bidi, hinting, `font_features`, variable fonts matched on `wght`). The Plex Sans Var pair (540 + 604 KB, `wght 100–700`, `wdth 85–100`) could then replace six statics for about the same bytes; no need to start there.
+- **CJK lazily.** Load regional VFs only when a code point outside Plex + Noto Sans Math appears; eager fallback faces already cost ~0.9 s of first frame ([performance.md](../performance.md)). Map `zh-Hans`→SC, `zh-Hant`/`zh-HK`→TC (or HK), `ja`→JP, `ko`→KR so Han variants are correct; tag runs; index cmap ranges instead of parsing 47 MB up front. Expect Regular only until a shaper is present.
+- **PDF.** Move from standard-14 Helvetica/WinAnsi to embedded subsets (Type0 / CIDFontType2, Identity-H, `/W` widths, `ToUnicode`) for every run — mandatory for CJK, extraction outside WinAnsi and PDF/A-2b. **[krilla 0.8.2](https://github.com/LaurenzV/krilla)** (MIT/Apache-2.0; PDF 1.4–2.0, PDF/A-1/2/3/4 and PDF/UA-1; CFF and TTF subsetting; `Font::new_variable`) builds on parley/harfrust; **[otf-fonts-subset 0.12.0](https://crates.io/crates/otf-fonts-subset)** (2026-12-30, hb-subset port) or `subsetter` are alternatives. Assert `OS/2.fsType` in CI; Latin subsets cost tens of KB per sheet, CJK scales with glyphs used. SVG print embeds the same subsets or outlines the same runs.
+- **One metric source.** Blood's `text_width_em` stays approximate; the display list should carry font id, weight and resolved advances from the same files and kerning rule everywhere (GPOS kerning shifts widths ~1–2%; decide once). MSDF/SDF is unnecessary: paper-defined text heights suit a size-indexed glyph atlas ([rendering.md](rendering.md)).
 
 ## 5. SHX → TTF substitution
 
-DXF/DWG files do not embed SHX fonts: the STYLE table stores the primary font filename (group code 3) and the Asian big-font filename (group code 4) ([Autodesk DXF STYLE](https://help.autodesk.com/cloudhelp/2026/ENU/AutoCAD-DXF/files/GUID-EF68AF7C-13EF-45A1-8175-ED6CE66C8FC9.htm)). AutoCAD resolves a missing SHX through its font-mapping table, then the style's font, then `FONTALT` (default `simplex.shx`), then prompts ([About Substitute Fonts](https://help.autodesk.com/view/ACD/2026/ENU?caas=caas%2Fdocumentation%2FACDLT%2F2014%2FENU%2Ffiles%2FGUID-928DF015-1E04-4CC2-AF1B-0037548DFBAE-htm.html)). Scarpa should follow the same order: real file if supplied, else the table below, and record the substitution on the text style and display list.
+DXF/DWG does not embed SHX fonts: the STYLE table stores the primary font filename (group 3) and big-font filename (group 4) ([Autodesk DXF STYLE](https://help.autodesk.com/cloudhelp/2026/ENU/AutoCAD-DXF/files/GUID-EF68AF7C-13EF-45A1-8175-ED6CE66C8FC9.htm)). AutoCAD resolves a missing font through its font map (`FONTMAP`, default `acad.fmp`), then the style font, then `FONTALT` (default `simplex.shx`), then prompts ([About Substitute Fonts](https://help.autodesk.com/cloudhelp/2026/ENU/AutoCAD-Core/files/GUID-928DF015-1E04-4CC2-AF1B-0037548DFBAE.htm); [FONTMAP](https://help.autodesk.com/cloudhelp/2027/ENU/AutoCAD-Core/files/GUID-FC45A5DC-31F5-4725-A482-C95769273C1C.htm)). Scarpa should follow the same order: exact file if supplied, then this table, recording the substitution visibly on the text style and display list.
 
-| SHX file(s) | Substitute | Why / note |
+**Table 3 — SHX substitution**
+
+| SHX file(s) | Substitute | Why / what changes |
 |---|---|---|
-| `txt.shx` | IBM Plex Sans Regular 400 | Simple single-stroke, proportional |
-| `monotxt.shx` | IBM Plex Mono Regular 400 | Monospace intent preserved |
-| `simplex.shx` | IBM Plex Sans Regular 400 (Light 300 for a thinner colour) | AutoCAD's default `FONTALT`; Hershey Roman Simplex lineage |
-| `romans.shx` | IBM Plex Sans Regular 400 | Single-stroke Roman sans |
-| `romand.shx` | IBM Plex Sans Medium 500 | Double-stroke → heavier weight |
-| `romanc.shx` / `romant.shx` | Plex Sans SemiBold 600 / Bold 700 (optional: IBM Plex Serif Regular/Bold if added) | Serifed complex/triple-stroke; no serif is in the core bundle → flagged |
-| `italic.shx`, `italicc.shx`, `italict.shx` | Plex Sans Italic 400 / Italic Medium 500 / Italic SemiBold 600 (or Regular + style oblique 12–15°) | Preserve style oblique/width factor separately |
-| `scripts.shx` / `scriptc.shx` | Plex Sans Italic 400 / Italic Medium 500 | Script lettering not bundled → flagged |
-| `isocp*.shx`, `isoct*.shx`, `iso.shx`, `isocpeur.shx` | IBM Plex Sans Regular 400 | Closest match to ISO 3098 technical lettering |
-| `gbenor.shx` / `gbeitc.shx` | Plex Sans Regular 400 / Italic 400 | GB Latin companion fonts |
-| `greeks.shx` / `greekc.shx` | Plex Sans Regular 400 / Medium 500 | Plex includes Greek |
-| `gothice.shx`, `gothicg.shx`, `gothici.shx` (other `gothic*.shx`) | Plex Sans SemiBold 600 | Latin blackletter/display fonts; no blackletter bundled → flagged. Current AutoCAD's Asian big fonts are not `gothic*` but the list below |
-| `syastro`, `symap`, `symath`, `symeteo`, `symusic`, `amgdt` (`*.shx`) | Noto Sans Math Regular 400 | Map by code point; unresolved symbols stay visible and are reported, never guessed |
-| `bigfont`, `extfont`, `extfont2`, `@extfont2`, `spec_bar`, `spec_sl`, `special` (`*.shx`) | Noto Sans CJK JP | Autodesk's Japanese big fonts |
-| `chineset.shx` / `gbcbig.shx` | Noto Sans CJK TC / SC | Traditional / Simplified Chinese big fonts |
-| `whgdtxt`, `whgtxt`, `whtgtxt`, `whtmtxt` (`*.shx`) | Noto Sans CJK KR | Korean big fonts (list per [Autodesk Asian Big Fonts](https://help.autodesk.com/cloudhelp/2026/ENU/AutoCAD-Core/files/GUID-CBC3F683-06F3-4B9C-8747-D01F3C262956.htm)) |
+| `txt.shx` | Plex Sans Regular | Simple proportional single-stroke |
+| `monotxt.shx` | Plex Mono Regular | Monospace intent preserved |
+| `simplex.shx` | Plex Sans Regular (Light 300 optional for a thinner pen) | AutoCAD's default `FONTALT`; Hershey Roman Simplex lineage |
+| `romans.shx` | Plex Sans Regular | Single-stroke Roman sans; the most common real-world style |
+| `romand.shx` / `romanc.shx` / `romant.shx` | Plex Sans Medium / SemiBold / Bold | Double- to triple-stroke → heavier weight; no serif bundled |
+| `italic.shx` / `italicc.shx` / `italict.shx` | Plex Sans Italic (Medium/SemiBold Italic optional) | Keep width factor and oblique separately |
+| `scripts.shx` / `scriptc.shx` | Plex Sans Italic | Script lettering not bundled → flagged |
+| `isocp*.shx`, `isoct*.shx`, `iso.shx`, `isocpeur.shx` | Plex Sans Regular | Closest to ISO 3098 lettering; the rounded ISOCPEUR shape is lost |
+| `gothic*.shx` (`gothice`, `gothicg`, `gothici`, other `gothic*`) | Plex Sans SemiBold | Blackletter/display not bundled → flagged; largest visual change |
+| `gbenor.shx` / `gbeitc.shx` | Plex Sans Regular / Italic | GB Latin companion fonts |
+| `greeks.shx` / `greekc.shx` | Plex Sans Regular / Medium | Plex Sans has Greek; Plex Mono does not |
+| `syastro`, `symap`, `symath`, `symeteo`, `symusic`, `amgdt` | Noto Sans Math Regular | Map by code point; unresolved symbols → missing-glyph mark + report |
+| `bigfont`, `extfont`, `extfont2`, `@extfont2`, `spec_bar`, `spec_sl`, `special`; `chineset.shx`; `gbcbig.shx`; `whgdtxt`, `whgtxt`, `whtgtxt`, `whtmtxt` | Noto Sans CJK JP; TC; SC; KR | Autodesk Asian big fonts, matched to language ([list](https://help.autodesk.com/cloudhelp/2026/ENU/AutoCAD-Core/files/GUID-CBC3F683-06F3-4B9C-8747-D01F3C262956.htm)) |
 | `ltypeshp.shx` | none — not a text font | Linetype shapes, handled as geometry |
-| any other `*.shx` | IBM Plex Sans Regular 400 | Same default as AutoCAD; mark `substituted` |
+| any other `*.shx` | Plex Sans Regular | Same default as AutoCAD; mark `substituted` |
 
 **What is lost.**
 
-- **Stroke vs outline.** SHX glyphs are open polylines drawn with the entity's lineweight and never filled on plot ([truedxf notes](https://github.com/tth05/truedxf/blob/master/research/notes/04-text-fonts.md) §4.4); Plex glyphs are filled outlines. At small plot sizes or thin pens, Plex looks darker and its stroke weight no longer follows the pen.
-- **Metrics and wrapping.** Advances come from `hmtx` (plus kerning) instead of SHX widths × width factor, so string extents, MTEXT line breaks, table columns, room-name fits and dimension-text gaps shift. Keep text height = cap height (SHX `above`, TTF cap height), width factor and oblique angle; where extents matter, measure with the substituted face and flag reflow.
-- **Encoding and repertoire.** Legacy SHX fonts are code-page indexed; Unicode TTF maps code points directly. Some symbols (`℄`, GD&T signs, music/meteorology glyphs) have no substitute and must show a missing-glyph mark and an `Unsupported` report.
-- **Style semantics.** SHX has no bold or italic; weight is inferred by the mapping, so the same drawing can change apparent emphasis. DBCS big-font lead-byte schemes disappear into Unicode.
-- **Round-trip honesty.** When exporting DXF, write the *original* SHX names and width/oblique values back into STYLE (keep the source font name in the model); never replace `romans.shx` with `IBMPlexSans-Regular.ttf`, or AutoCAD users lose their intended font.
+- **Stroke versus outline.** SHX glyphs are open polylines drawn with the entity's lineweight and never filled on plot; Plex and Noto glyphs are filled outlines. At small plot sizes or thin pens they look darker, and stroke weight no longer follows the pen.
+- **Metrics and wrapping.** Advances come from `hmtx` plus kerning instead of SHX widths × width factor, so string extents, MTEXT breaks, table columns, room-name fits and dimension-text gaps shift. Map text height to cap height (Plex 0.698 em), keep width factor and oblique as affine transforms, measure extents with the substitute and flag reflow.
+- **Encoding and repertoire.** Legacy SHX fonts are code-page indexed. Decode AutoCAD codes per [Autodesk's symbol table](https://help.autodesk.com/cloudhelp/2026/ENU/AutoCAD-Core/files/GUID-518E1A9D-398C-4A8A-AC32-2D85590CDBE1.htm): `%%c` diameter → U+2205 `∅`, `%%d` → `°`, `%%p` → `±`. Plex has `° ±` but neither `∅` nor `⌀`, so diameter runs pass through Noto Sans Math; `℄` (U+2104), some GD&T signs and music/meteorology glyphs have no bundled substitute and must be shown missing and reported.
+- **Style semantics and round-trip.** SHX has no bold or italic files, so weight is inferred and emphasis can change. On DXF export write the original SHX names, width factor and oblique back into STYLE (keep the source font name in the model); never replace `romans.shx` with a TTF filename.
 
-**Is there an open-source SHX-compatible alternative?** Not as a drop-in OFL/Apache set. Autodesk's SHX fonts are proprietary (ship with AutoCAD); third-party "free SHX" collections mostly lack traceable licences. Real open stroke fonts in CAD formats exist but are narrow or licence-mixed:
+**Open-source SHX-compatible alternatives?** Not as a drop-in OFL/Apache set.
 
-- **[cadrender-shx](https://docs.rs/cadrender-shx/latest/cadrender_shx/)** (0.2.0, pure Rust, no deps) parses real SHX — normal, `unifont`, `bigfont` — and embeds two Hershey-derived single-stroke built-ins (Simplex, Duplex; free to use with a shipped acknowledgement), plus an SHX→TTF fallback table. It is young and its own licence needs review.
-- **[ezdxf `fonts/strokefonts/`](https://github.com/mozman/ezdxf/tree/master/fonts/strokefonts)** has genuine Unicode SHX unifonts: `iso3098.shx` (from a public-domain Wikimedia SVG; its LFF twin is GPLv2+), `kst32b.shx` (KST32B freeware, not OFL), `azomix.shx` (licence recorded as "?").
-- **QCAD CXF / LibreCAD LFF** stroke fonts are public domain since 2013 *except* Hershey-derived ones and `osifont`; LibreCAD's ~47 LFFs carry mixed licences ([LibreCAD licences](https://github.com/LibreCAD/LibreCAD/blob/master/licenses/readme.md)). **[osifont](https://github.com/hikikomori82/osifont)** is a TTF (not SHX) ISO 3098-style font under GPLv3+/GPLv2+/LGPLv3+ with font exception — rejected as copyleft-adjacent.
-- **Hershey `.jhf` fonts** (U.S. NBS origin) are the ancestor of `simplex`/`scripts` but not Autodesk's glyphs or metrics. **GNU Unifont** is a bitmap/outline Unicode font, not single-line SHX.
-
-**Plan.** Ship the TTF table as default; add an optional "load SHX from this folder" path (`cadrender-shx` or a port; true polylines, big fonts) for exact Autodesk strokes; mark substituted styles visibly and in exported metadata (`font-substitution: romans.shx → IBM Plex Sans Regular`). Never bundle Autodesk SHX or mix GPL/freeware stroke fonts into the OFL font folder.
-
----
+- **[cadrender-shx](https://github.com/hameddavodi/cadrender/blob/main/crates/cadrender-shx/README.md) 0.2.0** (2026-11-16, MIT OR Apache-2.0, pure Rust, 57 KB crate, ~930 downloads) parses real SHX — normal, unifont, Asian big font — resolves style names, and embeds two Hershey-derived stroke fonts (Roman Simplex, Roman Duplex) as last resort for `romans/simplex/txt/isocp…` and `romand/romanc/romant…`. The closest open thing to real SHX output, but young (0.2.0), its Hershey acknowledgement must ship, and its README says the built-ins *look like* rather than match Autodesk's fonts. Good for an optional "load SHX from this folder" path (true polylines from the user's own files), not as bundled Autodesk replacements.
+- **[ezdxf `fonts/strokefonts/`](https://github.com/mozman/ezdxf/tree/master/fonts/strokefonts)** ships real Unicode `.shx`: `iso3098.shx` (from a Wikimedia ISO 3098 SVG; its `.lff` twin's header says GPL v2 or later), `kst32b.shx` (KST32B v2 licence) and `azomix.shx` (licence recorded as "?"; mixes ISO3098, MPLUS, KST32B). Licence-mixed, not OFL/Apache; ezdxf's own [fonts README](https://github.com/mozman/ezdxf/blob/master/fonts/README.md) notes SHX/SHP are generally copyright-protected and treats GPL `.lff` fonts as a problem for its MIT package.
+- **LibreCAD `.lff` / QCAD `.cxf`.** [LibreCAD's licence file](https://github.com/LibreCAD/LibreCAD/blob/master/licenses/readme.md) records mostly GPLv2+ (some OFL, KST32B for AZOmix) and notes QCAD's CXF fonts other than Hershey became public domain in 2013; [QCAD 3](https://github.com/qcad/qcad/blob/master/LICENSE.txt) is GPLv3. `.lff`/`.cxf` are different formats, not SHX, and GPL data in an OFL bundle is a licence mix to avoid.
+- **Hershey `.jhf`** (U.S. National Bureau of Standards, public domain — [QCAD's `hershey.readme`](https://github.com/qcad/qcad/blob/master/fonts/hershey.readme), [Paul Bourke's compilation](https://paulbourke.net/dataformats/hershey/)) is the ancestor of `simplex`/`scripts` shapes, not Autodesk's glyphs or metrics. **[osifont](https://github.com/hikikomori82/osifont)** is a TTF (not SHX) ISO 3098-style face under GPLv3+/GPLv2+/LGPLv3+ with font exception, updated with CAD symbols in 2025–26 — copyleft-adjacent, so user-installed only. GNU Unifont is not SHX.
+- **Plan.** Ship the TTF table as default; optionally accept user-supplied SHX files (e.g. via `cadrender-shx`) for exact strokes; mark every substituted style in the UI and exported metadata (`font-substitution: romans.shx → IBM Plex Sans Regular`); never bundle Autodesk SHX or GPL/freeware stroke fonts in the OFL font folder.
 
 ## 6. Runner-ups and why not
 
 | Alternative | Why it lost |
 |---|---|
-| **Inter 4.1 + JetBrains Mono 2.304** | Best alternative set: no RFN, optical sizing, excellent screen clarity, active community. Loses on default proportional digits (`tnum` required; `fontdue` cannot), 2× larger static files (402–411 KB), and two unrelated licences/designs; Inter's release cadence is also slower (still 4.1 from Nov 2024). Switch if UI testing at 11 px clearly favours Inter **and** the stack is on parley/cosmic-text with `tnum` on. |
-| Source Sans 3 + Source Code Pro | Strong Adobe UI family, OFL, tabular digits; less technical in character, heavier variable file (631 KB), RFN "Source". |
-| Noto Sans + Noto Sans Mono | Widest glyph counts, but 2.0 MB + 1.67 MB variable files, and the Google Fonts Noto Sans build still lacks arrows and `≤ ≥ ≈ √`; no reason to pay more than Plex. |
-| Barlow | Closest to a drafting/DIN voice and small static files; no Greek, no Cyrillic, no `→`, `⌀`, `∅` and static-only. Good for a future display wordmark only. |
-| Atkinson Hyperlegible Next | Commendable low-vision design; 392 glyphs, no Greek, primes, arrows, math, `⌀` or `∅`; cannot serve drawings. Could be offered later as a user-selectable UI skin. |
-| DejaVu Sans | Only tested font covering everything including `℄` and `⌀`; licence is not OFL/Apache and it has been dormant since 2016. Noto Sans Math + Plex cover the same gaps with cleaner terms. |
-| Archivo, Manrope, Public Sans, Red Hat Text | Modern personalities, but Latin/limited symbol coverage, mostly proportional digits and heavier reliance on features; none beats Plex for a technical drawing app. |
-| Fira Sans / Iosevka | Fira is dormant (2020) and 4× larger per static file. Iosevka is powerful and current but requires a build/config decision per variant and ships large packages; Plex Mono is adequate and already paired. |
-| Noto Sans Symbols 2 | Verified to lack arrows, math operators, `⌀`, `∅` and Greek; Noto Sans Math is the correct fallback. |
-
----
+| Inter 4.1 + JetBrains Mono 2.304 | Best alternative set: excellent screen clarity, optical sizing, `∅`, active community. Loses on default proportional digits (`tnum` required; fontdue cannot), 2× static size, two unrelated designs, Inter's quiet cadence since 2024 and its RFN. Switch if 11 px tests clearly favour Inter *and* the stack is on parley/cosmic-text. |
+| Source Sans 3 (+ Source Code Pro) | Tabular default, solid humanist family, OFL, active. Less technical, ~2× heavier, RFN "Source", separate mono. |
+| Noto Sans + Noto Sans Mono | Widest glyph counts but 2.0 + 1.67 MB VFs, and the Google Fonts Noto Sans build still lacks arrows, `⌀`, `∅` and maths; no reason to pay more than Plex. |
+| Barlow | DIN-like drafting voice, tiny statics; no arrows, `⌀`, `∅`, mostly no Greek; static only, quiet since 2020. Future wordmark only. |
+| Atkinson Hyperlegible Next | Excellent low-vision design; 392 glyphs, no arrows, primes, Greek, `⌀` or `∅`; upstream archived in 2026. Optional UI skin later. |
+| DejaVu Sans | Only tested font covering all 52 symbols; licence is Bitstream Vera + public domain, not OFL/Apache; dormant since 2016. |
+| Archivo, Manrope, Public Sans, Red Hat Text, Open Sans, Roboto | Thinner symbol and Greek coverage, mostly proportional digits; none beats Plex for a technical drawing app. |
+| Fira Sans / Iosevka / Noto Sans Symbols 2 | Fira dormant (2019) and ~2× heavier; Iosevka current but build-to-order (28–137 MiB packages); Symbols 2 verified to miss `±`, arrows, maths, `⌀`, `∅`, Greek (21/52). |
 
 ## 7. Open items before lock-in
 
-- Render Plex Sans 400/600/700 and Plex Mono 400 at 11/12/13 px with `fontdue` at Windows DPI 100–200; check hinted stems, zero and `1/l/I` distinction. Hinting quality at 11 px is measured, not assumed.
-- Confirm `OS/2.fsType` and cap height for every shipped file; record SHA-256 in `MANIFEST.json`.
-- Decide whether Light, Italic, Condensed and Mono Bold join the core bundle now (≈ +1.0 MB) or wait for a screen that needs them.
-- Decide CJK packaging: lazy regional VFs (47.3 MB, robust) versus the 36.3 MB TTC (needs reliable TTC/face-index handling); measure first-CJK-glyph latency.
-- Add a provenance field for SHX substitutions in the display list, and prototype `cadrender-shx` on real `txt/romans/isocp` drawings before promising exact SHX fidelity.
+- Render Plex Sans 400/600/700 and Plex Mono 400 at 11/12/13 px with `fontdue` at Windows DPI 100–200 %; check hinted stems, `0/O`, `1/l/I` and apparent x-height against Inter. Hinting quality at 11 px is measured, not assumed.
+- Record `OS/2.fsType`, cap height and SHA-256 for every shipped file in `MANIFEST.json`, and add a CI check that the bytes are the pinned ones.
+- Decide whether Light, Italic, Condensed and Mono Bold join the core bundle now (+1.0 MB) or wait for a screen that needs them.
+- Decide CJK packaging (regional VFs 47.4 MiB versus one 36.3 MiB TTC needing face-index handling) and measure first-CJK-glyph latency.
+- Prototype `cadrender-shx` on real `txt/romans/isocp` drawings before promising exact SHX fidelity; add a substitution provenance field to the display list.
 
----
+## Sources for the chosen files
 
-## Appendix — machine-readable candidate list
+| Item | Official source / download | Licence |
+|---|---|---|
+| IBM Plex Sans 3.6 | <https://github.com/IBM/plex/releases/tag/@ibm/plex-sans@1.3.6> | <https://github.com/IBM/plex/blob/master/LICENSE.txt> |
+| IBM Plex Sans Condensed 3.1 | <https://github.com/IBM/plex/releases/tag/@ibm/plex-sans-condensed@2.3.1> | same |
+| IBM Plex Mono 2.5 | <https://github.com/IBM/plex/releases/tag/@ibm/plex-mono@2.5.0> | same |
+| Noto Sans Math | <https://github.com/google/fonts/tree/main/ofl/notosansmath> | <https://github.com/google/fonts/blob/main/ofl/notosansmath/OFL.txt> |
+| Noto Sans CJK 2.004 | <https://github.com/notofonts/noto-cjk/releases/tag/Sans2.004> (subset VFs under `/Sans/Variable/TTF/Subset`) | <https://github.com/notofonts/noto-cjk/blob/main/Sans/LICENSE> |
+| OFL 1.1 text, FAQ, RFN | <https://openfontlicense.org/documents/OFL.txt> | <https://openfontlicense.org/ofl-faq/> |
 
-```json
-{
-  "researched": "2026-12-31",
-  "ofl_url": "https://openfontlicense.org/documents/OFL.txt",
-  "chosen": {
-    "drawing_ui": {
-      "family": "IBM Plex Sans", "version": "3.006", "package": "@ibm/plex-sans@1.3.6",
-      "licence": "OFL-1.1", "rfn": "Plex",
-      "licence_url": "https://github.com/IBM/plex/blob/master/LICENSE.txt",
-      "source_url": "https://github.com/IBM/plex/releases/tag/%40ibm%2Fplex-sans%401.3.6",
-      "size_kb": {"Regular": 203, "Medium": 205, "SemiBold": 205, "Bold": 203},
-      "fallback": ["Noto Sans Math", "Noto Sans CJK"]
-    },
-    "ui_condensed_optional": {
-      "family": "IBM Plex Sans Condensed", "version": "3.1", "package": "@ibm/plex-sans-condensed@2.3.1",
-      "licence": "OFL-1.1", "rfn": "Plex",
-      "source_url": "https://github.com/IBM/plex/releases/tag/%40ibm%2Fplex-sans-condensed%402.3.1",
-      "size_kb": {"Regular": 203, "SemiBold": 205}
-    },
-    "mono": {
-      "family": "IBM Plex Mono", "version": "2.005", "package": "@ibm/plex-mono@2.5.0",
-      "licence": "OFL-1.1", "rfn": "Plex",
-      "source_url": "https://github.com/IBM/plex/releases/tag/%40ibm%2Fplex-mono%402.5.0",
-      "size_kb": {"Regular": 169, "Medium": 170, "SemiBold": 171},
-      "fallback": ["Noto Sans Math", "Noto Sans CJK"]
-    },
-    "symbols": {
-      "family": "Noto Sans Math", "version": "Google Fonts static 2026-12-31",
-      "licence": "OFL-1.1", "rfn": null,
-      "licence_url": "https://github.com/google/fonts/blob/main/ofl/notosansmath/OFL.txt",
-      "source_url": "https://github.com/google/fonts/tree/main/ofl/notosansmath",
-      "size_kb": {"Regular": 992},
-      "covers_cad_symbols": ["U+2300", "U+2205", "U+2220", "U+22A5", "U+2225", "U+2264", "U+2265", "U+2248", "U+221A", "U+2192"]
-    },
-    "cjk": {
-      "family": "Noto Sans CJK", "version": "2.004", "licence": "OFL-1.1", "rfn": null,
-      "licence_url": "https://github.com/notofonts/noto-cjk/blob/main/Sans/LICENSE",
-      "source_url": "https://github.com/notofonts/noto-cjk/blob/main/Sans/README.md",
-      "size_mb": {"NotoSansCJKsc-VF.ttf": 16.9, "NotoSansCJKtc-VF.ttf": 11.4, "NotoSansCJKjp-VF.ttf": 9.1, "NotoSansCJKkr-VF.ttf": 9.9},
-      "alternative_single_file": {"NotoSansCJK-VF.ttf.ttc": 36.3},
-      "loading": "lazy", "region_by_language": {"zh-Hans": "sc", "zh-Hant": "tc", "zh-HK": "tc", "ja": "jp", "ko": "kr"}, "fallback": ["Noto Sans Math"]
-    }
-  },
-  "runners_up": [
-    {"id": "inter", "version": "4.1", "date": "2024-11-16", "licence": "OFL-1.1", "rfn": null, "source_url": "https://github.com/rsms/inter/releases/tag/v4.1", "licence_url": "https://github.com/rsms/inter/blob/master/LICENSE.txt", "static_ttf_kb": [402, 408, 410, 411], "variable_kb": 859, "glyphs": 2933, "digits_tabular_default": false, "tnum_feature": true, "missing_from_suite": ["U+2300", "U+2220", "U+22A5", "U+2225", "U+2104"], "status": "latest release 2024-11; repo quiet"},
-    {"id": "jetbrains-mono", "version": "2.304", "date": "2023-01-14", "licence": "OFL-1.1", "rfn": null, "source_url": "https://github.com/JetBrains/JetBrainsMono/releases/tag/v2.304", "static_ttf_kb": {"Regular": 267, "NL-Regular": 204}, "variable_kb": 183, "glyphs": 1179, "digits_tabular_default": true, "missing_from_suite": ["U+2300", "U+2205", "U+2126", "U+212B", "U+2713", "U+2220", "U+22A5", "U+2104"]},
-    {"id": "source-sans-3", "version": "3.052R", "date": "2023-04-04", "licence": "OFL-1.1", "rfn": "Source", "source_url": "https://github.com/adobe-fonts/source-sans/releases/tag/3.052R", "variable_kb": 631, "glyphs": 2478, "digits_tabular_default": true, "missing_from_suite": ["U+2300", "U+2205", "U+212B", "U+2220", "U+22A5", "U+2225", "U+2104"]},
-    {"id": "noto-sans", "version": "Google Fonts variable", "licence": "OFL-1.1", "rfn": null, "variable_kb": 2001, "glyphs": 4515, "digits_tabular_default": true, "missing_from_suite": ["U+2192", "U+2191", "U+2190", "U+2193", "U+2264", "U+2265", "U+2248", "U+221A", "U+2713", "U+2300", "U+2205", "U+2220", "U+22A5", "U+2225"]},
-    {"id": "noto-sans-mono", "version": "Google Fonts variable", "licence": "OFL-1.1", "rfn": null, "variable_kb": 1668, "glyphs": 3920, "digits_tabular_default": true, "missing_from_suite": ["U+2300", "U+2713", "U+2225", "U+00AD"]},
-    {"id": "barlow", "version": "1.422", "date": "2019-07-16", "licence": "OFL-1.1", "rfn": null, "static_only": true, "regular_kb": 102, "glyphs": 694, "digits_tabular_default": false, "tnum_feature": true, "greek": false, "cyrillic": false, "missing_from_suite": ["U+2192", "U+2191", "U+2190", "U+2193", "U+2300", "U+2205", "U+212B", "U+2116", "U+2713", "U+2220", "U+22A5", "U+2225", "U+2104"]},
-    {"id": "atkinson-hyperlegible-next", "version": "next, Google Fonts variable", "licence": "OFL-1.1", "rfn": null, "variable_kb": 112, "glyphs": 392, "digits_tabular_default": false, "tnum_feature": true, "greek": false, "missing_from_suite": ["arrows", "primes", "Greek", "U+2300", "U+2205", "U+2126", "U+00B5", "U+2116", "U+2220", "U+22A5", "U+2225", "U+2104"]},
-    {"id": "dejavu-sans", "version": "2.37", "date": "2016-07-30", "licence": "Bitstream-Vera + Arev (not OFL/Apache)", "source_url": "https://github.com/dejavu-fonts/dejavu-fonts/releases/tag/version_2_37", "regular_kb": 739, "glyphs": 6253, "missing_from_suite": [], "note": "no CJK; last release 2016"},
-    {"id": "noto-sans-symbols-2", "version": "Google Fonts static", "licence": "OFL-1.1", "rfn": null, "regular_kb": 1204, "glyphs": 2976, "missing_from_suite": ["arrows", "math", "U+2300", "U+2205", "Greek"]},
-    {"id": "public-sans", "version": "2.001", "date": "2022-05-11", "licence": "OFL-1.1 + US-gov public-domain modifications", "variable_kb": 101, "glyphs": 648, "digits_tabular_default": false, "tnum_feature": true, "greek": false, "missing_from_suite": ["arrows", "primes", "Greek", "U+2300", "U+2205", "U+2220", "U+22A5", "U+2225", "U+2104"]},
-    {"id": "fira-sans", "version": "Google Fonts static", "licence": "OFL-1.1", "rfn": null, "static_only": true, "regular_kb": 446, "glyphs": 2708, "digits_tabular_default": false, "tnum_feature": true, "missing_from_suite": ["primes", "U+2300", "U+212B", "U+2713", "U+2220", "U+22A5", "U+2225", "U+2104"], "status": "repo archived 2020"},
-    {"id": "roboto", "version": "Google Fonts variable", "licence": "OFL-1.1 (earlier releases Apache-2.0)", "rfn": null, "variable_kb": 477, "glyphs": 1326, "digits_tabular_default": true, "missing_from_suite": ["arrows", "U+2300", "U+2205", "U+212B", "U+2713", "U+2220", "U+22A5", "U+2225", "U+2104"]},
-    {"id": "open-sans", "version": "Google Fonts variable", "licence": "OFL-1.1", "rfn": null, "variable_kb": 520, "glyphs": 1150, "digits_tabular_default": true, "missing_from_suite": ["arrows", "U+2300", "U+2205", "U+212B", "U+2713", "U+2220", "U+22A5", "U+2225", "U+2104"]},
-    {"id": "archivo", "version": "Google Fonts variable", "licence": "OFL-1.1", "rfn": null, "variable_kb": 643, "glyphs": 834, "digits_tabular_default": false, "tnum_feature": true, "greek": false, "missing_from_suite": ["U+2300", "U+2713", "U+2220", "U+22A5", "U+2225", "U+2104"]},
-    {"id": "manrope", "version": "Google Fonts variable", "licence": "OFL-1.1", "rfn": null, "variable_kb": 161, "glyphs": 742, "digits_tabular_default": false, "tnum_feature": true, "missing_from_suite": ["primes", "U+2300", "U+2126", "U+212B", "U+2713", "U+2220", "U+22A5", "U+2225", "U+2104", "U+2113"]},
-    {"id": "red-hat-text", "version": "5.0.0 / 2025-03-06", "licence": "OFL-1.1", "rfn": "Red Hat", "variable_kb": 95, "glyphs": 450, "digits_tabular_default": false, "tnum_feature": true, "greek": false, "missing_from_suite": ["U+2192", "U+2190", "Greek", "U+2264", "U+2265", "U+2248", "U+221A", "U+221E", "U+2300", "U+2205", "U+2220", "U+22A5", "U+2225", "U+2104", "U+2116", "U+2113"]},
-    {"id": "iosevka", "version": "34.10.0", "date": "2026-12-27", "licence": "OFL-1.1", "rfn": null, "source_url": "https://github.com/be5invis/Iosevka/releases/tag/v34.10.0", "built_to_order": true, "note": "not byte-verified here; PkgTTC zips 31-140 MB"}
-  ],
-  "shx_map": {
-    "txt.shx": "PlexSans-Regular", "monotxt.shx": "PlexMono-Regular", "simplex.shx": "PlexSans-Regular",
-    "romans.shx": "PlexSans-Regular", "romand.shx": "PlexSans-Medium",
-    "romanc.shx": "PlexSans-SemiBold", "romant.shx": "PlexSans-Bold",
-    "italic.shx": "PlexSans-Italic", "italicc.shx": "PlexSans-Italic-Medium", "italict.shx": "PlexSans-Italic-SemiBold",
-    "scripts.shx": "PlexSans-Italic", "scriptc.shx": "PlexSans-Italic-Medium",
-    "isocp*.shx": "PlexSans-Regular", "isoct*.shx": "PlexSans-Regular", "iso.shx": "PlexSans-Regular", "isocpeur.shx": "PlexSans-Regular",
-    "gbenor.shx": "PlexSans-Regular", "gbeitc.shx": "PlexSans-Italic",
-    "greeks.shx": "PlexSans-Regular", "greekc.shx": "PlexSans-Medium",
-    "gothic*.shx": "PlexSans-SemiBold",
-    "syastro.shx|symap.shx|symath.shx|symeteo.shx|symusic.shx|amgdt.shx": "NotoSansMath-Regular",
-    "bigfont.shx|extfont*.shx|@extfont2.shx|spec_*.shx|special.shx": "NotoSansCJKjp-VF",
-    "chineset.shx": "NotoSansCJKtc-VF", "gbcbig.shx": "NotoSansCJKsc-VF",
-    "whgdtxt.shx|whgtxt.shx|whtgtxt.shx|whtmtxt.shx": "NotoSansCJKkr-VF",
-    "ltypeshp.shx": null, "*": "PlexSans-Regular"
-  }
-}
-```
-
-*Sizes in the JSON are KB/MB as reported by upstream archives and GitHub (rounded); the manifest must record exact bytes and SHA-256 after download. North-star: not consulted — every choice is forced by legibility, licence, metrics and the task's constraints.*
+*North-star: consulted — visible substitution and missing-glyph honesty (capability boundary, bullet 5); no scope added.*

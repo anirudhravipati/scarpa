@@ -24,15 +24,16 @@ Dependencies (exact pins in `Cargo.toml`, all from the local cargo registry cach
 | `src/dxf.rs` | ASCII DXF parser |
 | `src/synthetic.rs` | built-in A4 test sheet renderer + exact ground truth |
 | `src/image.rs` | PNG → paper quad → homography → rectified ink → skeleton → line/polyline fit |
-| `src/main.rs` | CLI, argument parsing, atomic writes |
-| `tests/dxf_tests.rs` | DXF entity/units/error coverage |
+| `src/main.rs` | CLI and argument parsing |
+| `src/atomic.rs` | all-or-nothing multi-file writes (stage temps, flush+sync, rename with backup rollback) |
+| `tests/dxf_tests.rs` | DXF entity/units/error coverage, full-turn ARC → circle, skipped-entity report |
 | `tests/roundtrip_tests.rs` | synthetic → image round-trip, calibration, determinism, malformed PNG |
-| `tests/cli_tests.rs` | binary exit codes, typed stderr, atomicity, end-to-end subcommands |
+| `tests/cli_tests.rs` | binary exit codes, typed stderr, rollback atomicity, warnings, end-to-end subcommands |
 
 ## Build and test
 
 ```powershell
-. .\scripts\env.ps1          # CARGO_TARGET_DIR etc. (worktree on E:, caches on E:)
+. .\scripts\env.ps1          # CARGO_TARGET_DIR etc. (worktree/caches on C:)
 cd loop\sense
 cargo test --offline
 cargo build --release --offline
@@ -59,10 +60,12 @@ scarpa-sense --help
   rectified height follows the paper aspect ratio.
 * Exit codes: `0` success; `1` typed failure with `scarpa-sense for <path>: <reason>` on
   stderr (no output written); `2` usage error with `scarpa-sense for usage: <reason>`.
-* Outputs are written atomically: bytes go to a temp file next to the target, are flushed and
-  synced, and the target is replaced by rename only after all temp writes succeeded. A failed
-  run never creates or truncates the output (an existing output file is left untouched).
-  `synthetic` stages both files before renaming either.
+* Outputs are written all-or-nothing: bytes go to a sibling temp file, are flushed and synced,
+  and targets are replaced by rename only after all temp writes succeeded. Existing regular-file
+  targets are moved to sibling backups before replacement; if any rename fails, already-placed
+  outputs are removed, pre-existing targets are restored from backups, and all temps/backups
+  are deleted. A failed run never creates, truncates or removes an output that existed before
+  it ran (`synthetic` stages both files before renaming either).
 
 Examples:
 
@@ -105,6 +108,12 @@ Every entity always carries `sensed_id` (`s1..sn`, deterministic order), `kind`,
   (declared sheet size / units). For `image` it is `known` iff `--paper` was given **and** the
   paper quad was detected; otherwise `unclaimed` with the reason in `note`.
 * Sensed entities are geometry only — no semantic labels (`wall`, `door`, …).
+* `residual_um` is 0 for vector input and the fitted RMS error in µm. For the raster sensor it
+  is the RMS distance of the original ink pixels to the fitted segment chain, so it includes
+  the ink stroke half-width (clean sheet ≈200–380 µm, never 0).
+* `confidence` is a bounded heuristic scale in `[0,1]`, not a probability: vector input uses
+  `1.0`; the raster sensor uses `clamp(1 − residual_um / 2000 µm)`. `calibration` is
+  `unclaimed` whenever the paper scale is not established from a declared basis.
 
 ## DXF reader (`src/dxf.rs`)
 
@@ -116,14 +125,19 @@ read until `ENDSEC`/`EOF`.
 |---|---|---|
 | `LINE` | 10/20, 11/21 | zero-length lines are refused |
 | `LWPOLYLINE` | 90 count, 70 flags (bit 1 = closed), repeated 10/20, 42 bulge | nonzero bulge (arc segment) is refused, never straightened; declared count must match; repeated closing vertex of a closed polyline is dropped |
-| `ARC` | 10/20 centre, 40 radius, 50 start°, 51 end° | `start_mdeg` normalised to `[0, 360000)`; `sweep_mdeg` positive CCW: `end ≤ start` adds 360° (equal angles = full 360000 mdeg) |
+| `ARC` | 10/20 centre, 40 radius, 50 start°, 51 end° | `start_mdeg` normalised to `[0, 360000)`; `sweep_mdeg` positive CCW: `end ≤ start` adds 360°. A full-turn ARC (`start == end` after normalisation, e.g. `0/0`, `45/45`, `450/90`, `360/0`, `180/-180`) is emitted as a `circle` `{center_um, radius_um}`, never as an `arc` with `sweep_mdeg ≥ 360000` |
 | `CIRCLE` | 10/20, 40 | radius must be positive |
 | `TEXT` | 10/20, 40 height, 50 rotation (default 0), 1 text | alignment/justification ignored |
 | `MTEXT` | 10/20, 40 height, 50 rotation (default 0), 3 chunks + 1 text | code-3 chunks are concatenated before code 1; formatting codes are kept verbatim; direction vector 11/21 is ignored |
 
 Layer = group code 8 (trimmed, default `"0"`). Coordinates are converted from the declared
 drawing units to integer micrometres (rounded). Unsupported entity types (`INSERT`, `HATCH`,
-`DIMENSION`, `POINT`, …) are skipped, never guessed.
+`DIMENSION`, `POINT`, …) are skipped, never guessed. Only unsupported entities inside the
+`ENTITIES` section are counted (other sections are skipped wholesale). On success the CLI
+prints one deterministic warning line to stderr — sorted by upper-case type with counts, e.g.
+`scarpa-sense: skipped 3 unsupported entities (HATCH=2, INSERT=1)`. Clean input is silent,
+stdout stays empty and the emitted `scarpa.sensed/1` JSON is unchanged (unsupported entities
+simply do not appear).
 
 Assumptions / limits: 2D WCS only (extrusion 210/220/230 and OCS are ignored); `INSERT`/blocks
 are not exploded; binary DXF, UTF-16 DXF and invalid UTF-8 are typed errors; the paper frame
@@ -230,9 +244,9 @@ composited over white; 16..20000 px per side, ≤ 100 MP). Output: `scarpa.sense
   `--paper`, the frame is an assumed A3 420×297 mm and `calibration` is `unclaimed` (note
   says so) — no silent scale assumption.
 * **`residual_um` includes the ink stroke half-width.** It is the RMS distance of *original
-  ink pixels* (not centreline samples) to the fitted chain; for the 0.9 mm synthetic strokes
-  it is ~200–440 µm even on a perfect sheet. `confidence` is a simple bounded scale with a
-  2000 µm nominal, not a probability.
+  ink pixels* (not centreline samples) to the fitted segment chain; for the 0.9 mm synthetic
+  strokes it is ~200–440 µm even on a perfect sheet. `confidence` is the bounded heuristic
+  `clamp(1 − residual_um / 2000 µm)` (2000 µm nominal), not a probability.
 * **Approximation tolerances.** RDP ε = 0.9 mm means corners can be cut by up to ~0.9 mm
   (measured worst point-to-truth deviation ≤ 0.93 mm). Morphological closing can fill
   pinholes ≤ 2 px and bridge gaps of ~1–2 px (≈0.25–0.5 mm at A4/1200 px). Junction merging
@@ -249,7 +263,9 @@ composited over white; 16..20000 px per side, ≤ 100 MP). Output: `scarpa.sense
   sketches. The synthetic plan's 2 mm wall-corner gaps are a deliberate accommodation of the
   v0 loop rule, not a property of real drawings.
 * **DXF is a strict ASCII subset** (see above): no binary DXF, no blocks/INSERT expansion, no
-  bulges, no OCS, no text alignment; the paper frame is assumed A3 unless `--paper` is given.
+  bulges, no OCS, no text alignment; unsupported `ENTITIES` types are skipped with a counted
+  stderr warning; full-turn arcs become circles; the paper frame is assumed A3 unless `--paper`
+  is given.
 * **Determinism** holds for the same binary and platform: no clock, randomness (only the
   fixed-seed synthetic speckle), hash-map iteration order (chains/components are sorted or
   indexed deterministically), locale or network. `f64` transcendental functions
@@ -259,20 +275,20 @@ composited over white; 16..20000 px per side, ≤ 100 MP). Output: `scarpa.sense
 
 ## Measured results
 
-Host: Windows, worktree on E: (USB), cargo target dir on E: (`scripts/env.ps1`), cargo/rustc
+Host: Windows, worktree on C:, cargo target dir on C: (`scripts/env.ps1`), cargo/rustc
 1.101.0, offline build from the local registry cache.
 
-### Tests (debug, `cargo test`)
+### Tests (debug, `cargo test --offline`)
 
-54 tests pass, 0 failed:
+64 tests pass, 0 failed (measured 2026-12-31):
 
 | target | tests | time |
 |---|---|---|
-| unit tests in `src/` (schema, geom, dxf, synthetic, image) | 27 | 0.01 s |
-| `tests/dxf_tests.rs` | 10 | < 0.01 s |
-| `tests/roundtrip_tests.rs` | 11 | 18.96 s |
-| `tests/cli_tests.rs` | 6 | 4.92 s |
-| **test execution total** | **54** | **23.9 s** (budget < 30 s debug); compile 11.8 s |
+| unit tests in `src/` (atomic, schema, geom, dxf, synthetic, image) | 34 | 0.02 s |
+| `tests/dxf_tests.rs` | 12 | < 0.01 s |
+| `tests/roundtrip_tests.rs` | 11 | 18.15 s |
+| `tests/cli_tests.rs` | 7 | 6.86 s |
+| **test execution total** | **64** | **25.0 s** (budget < 30 s debug); incremental recompile 2.2 s (cold build 16.8 s) |
 
 Round-trip thresholds asserted in `tests/roundtrip_tests.rs`: every one of the 6 truth lines
 matched one-to-one with endpoints ≤ 2.0 mm and line angle < 2.0°; precision/recall of all
@@ -296,13 +312,13 @@ recall are both 1.00 in all rows.) In the same manual sweep, noise 150 with skew
 255 with skew 0° also produced 6 lines + 3 polylines (1 closed); those are not separate CI
 scenarios.
 
-### Release timings (`cargo build --release`, 5 runs each, wall clock incl. process start)
+### Release timings (`cargo build --release --offline`, 5 runs each, wall clock incl. process start)
 
 | command | min | avg | max | budget |
 |---|---|---|---|---|
-| `scarpa-sense synthetic clean.png clean.truth.json` | 0.124 s | 0.176 s | 0.301 s | — |
-| `scarpa-sense image clean.png --paper 297x210 --out …` | 0.102 s | 0.137 s | 0.224 s | < 2 s reported, 20 s ceiling |
-| `scarpa-sense image sn.png --paper 297x210 …` (skew +7°, noise 150) | 0.132 s | 0.177 s | 0.244 s | < 2 s reported, 20 s ceiling |
+| `scarpa-sense synthetic clean.png clean.truth.json` | 0.069 s | 0.071 s | 0.073 s | — |
+| `scarpa-sense image clean.png --paper 297x210 --out …` | 0.072 s | 0.078 s | 0.083 s | < 2 s reported, 20 s ceiling |
+| `scarpa-sense image sn.png --paper 297x210 …` (skew +7°, noise 150) | 0.084 s | 0.097 s | 0.110 s | < 2 s reported, 20 s ceiling |
 
 A3 sheet (`--paper 420x297`, skew +5°, noise 80) with `image --max-res 1600` and `2000`:
 9 entities, 6 lines + 3 polylines (1 closed); at `--max-res 1200` the right wall came out as a

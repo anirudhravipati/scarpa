@@ -63,6 +63,19 @@ const TRIMMED_RAIL_LENGTH_UM: f64 = 50_000.0;
 const ADDED_LINE_A: (f64, f64) = (10_000.0, 50_000.0);
 const ADDED_LINE_B: (f64, f64) = (110_000.0, 50_000.0);
 
+/// Exact deterministic stderr warning for the fixture with one INSERT.
+const SKIPPED_WARNING: &str = "scarpa-sense: skipped 1 unsupported entities (INSERT=1)";
+/// Full-turn ARC fixture becomes a circle at the same center/radius on ARCS.
+const FULLTURN_RADIUS_UM: f64 = 30_000.0;
+
+fn fullturn_circumference_um() -> f64 {
+    2.0 * PI * FULLTURN_RADIUS_UM
+}
+
+fn fullturn_area_um2() -> f64 {
+    PI * FULLTURN_RADIUS_UM * FULLTURN_RADIUS_UM
+}
+
 fn pt(p: (f64, f64)) -> PointUm {
     PointUm::new(p.0, p.1)
 }
@@ -323,6 +336,46 @@ fn check_sensed_fixture(sensed: &SensedDoc) -> Result<(), String> {
     Ok(())
 }
 
+/// Validate the sensed output of the full-turn ARC fixture: exactly one
+/// `circle` on ARCS at center (150,120) mm, r=30 mm, residual 0, confidence 1,
+/// no `arc` entity (a full-turn arc must be emitted as a circle).
+fn check_full_turn_sensed(sensed: &SensedDoc) -> Result<(), String> {
+    if sensed.entities.len() != 1 {
+        return Err(format!(
+            "full-turn ARC fixture should sense exactly 1 entity (a circle), got {}",
+            sensed.entities.len()
+        ));
+    }
+    let e = &sensed.entities[0];
+    if e.kind != "circle" {
+        return Err(format!(
+            "full-turn ARC should be emitted as a `circle`, got kind `{}` (sweep_mdeg={:?})",
+            e.kind, e.sweep_mdeg
+        ));
+    }
+    if e.layer != "ARCS" {
+        return Err(format!("full-turn ARC circle layer `{}` != ARCS", e.layer));
+    }
+    if !e
+        .center_um
+        .map(|p| p.close(&pt(ARC_CENTER), EXACT_TOL_UM))
+        .unwrap_or(false)
+        || (e.radius_um.unwrap_or(0.0) - FULLTURN_RADIUS_UM).abs() > EXACT_TOL_UM
+    {
+        return Err(format!(
+            "full-turn ARC circle geometry mismatch: center={:?} radius={:?}, expected ({:.0},{:.0}) r={:.0}",
+            e.center_um, e.radius_um, ARC_CENTER.0, ARC_CENTER.1, FULLTURN_RADIUS_UM
+        ));
+    }
+    if e.residual_um.abs() > 1e-9 || (e.confidence - 1.0).abs() > 1e-9 {
+        return Err(format!(
+            "full-turn ARC circle vector metadata wrong: residual={} confidence={}",
+            e.residual_um, e.confidence
+        ));
+    }
+    Ok(())
+}
+
 fn find_entity<'a>(sensed: &'a SensedDoc, kind: &str) -> Result<(&'a SensedEntity, usize), String> {
     let mut hits = sensed
         .entities
@@ -405,6 +458,84 @@ pub fn run(ctx: &mut ScenarioCtx) {
         Ok(())
     });
 
+    // 3b. Skipped unsupported DXF entity: INSERT is dropped from geometry
+    //     with exit 0 and a deterministic stderr warning; output is
+    //     byte-identical on re-run and the supported LINE survives.
+    ctx.run_step("sense.dxf_skipped_warning", |ctx| {
+        ctx.write_text("skipped.dxf", &crate::dxfgen::fixture_dxf_with_insert())?;
+        let out = ctx.run_cli_ok(
+            Tool::Sense,
+            &["dxf", "skipped.dxf", "skipped.sensed.json"],
+        )?;
+        let warning = out.stderr.replace("\r\n", "\n");
+        ensure(
+            warning.trim() == SKIPPED_WARNING,
+            format!(
+                "expected exact stderr warning `{}` for INSERT fixture, got {:?}",
+                SKIPPED_WARNING, out.stderr
+            ),
+        )?;
+        require_file(ctx, "skipped.sensed.json")?;
+        let rerun = ctx.run_cli_ok(
+            Tool::Sense,
+            &["dxf", "skipped.dxf", "skipped.rerun.sensed.json"],
+        )?;
+        let warning_rerun = rerun.stderr.replace("\r\n", "\n");
+        ensure(
+            warning_rerun == warning,
+            format!(
+                "skipped-DXF stderr warning is not deterministic: {:?} vs {:?}",
+                out.stderr, rerun.stderr
+            ),
+        )?;
+        let first = ctx.read_bytes("skipped.sensed.json")?;
+        let second = ctx.read_bytes("skipped.rerun.sensed.json")?;
+        ensure(
+            first == second,
+            format!(
+                "skipped-DXF sensed JSON is not byte-identical on re-run: {} vs {} bytes",
+                first.len(),
+                second.len()
+            ),
+        )?;
+        let _ = fs::remove_file(ctx.path("skipped.rerun.sensed.json"));
+        let sensed = parse_sensed_file(&ctx.path("skipped.sensed.json"))?;
+        validate_sensed_doc(&sensed)?;
+        ensure(
+            sensed.source_kind == "dxf",
+            format!(
+                "skipped-DXF sensed source.kind `{}` != dxf",
+                sensed.source_kind
+            ),
+        )?;
+        ensure(
+            sensed.entities.len() == 1,
+            format!(
+                "skipped-DXF fixture should sense exactly 1 supported LINE (INSERT skipped), got {} entities",
+                sensed.entities.len()
+            ),
+        )?;
+        let e = &sensed.entities[0];
+        ensure(
+            e.kind == "line"
+                && e.layer == "WALLS"
+                && e.line_seg()
+                    .map(|seg| seg.endpoints_match(pt(RAIL_A), pt(RAIL_B), EXACT_TOL_UM))
+                    .unwrap_or(false)
+                && e.residual_um.abs() <= 1e-9
+                && (e.confidence - 1.0).abs() <= 1e-9,
+            format!(
+                "skipped-DXF fixture LINE mismatch: kind={} layer={} geom={:?}",
+                e.kind, e.layer, e.line_seg()
+            ),
+        )?;
+        ctx.note(format!(
+            "dxf skipped: INSERT dropped (exit 0), stderr `{}` deterministic; 1 LINE sensed",
+            SKIPPED_WARNING
+        ));
+        Ok(())
+    });
+
     // 4. Import sensed -> binary plan.scarpa (all proposed). Re-running the
     //    verb must produce byte-identical .scarpa; export-json is checked for
     //    byte determinism inside export_plan_json.
@@ -479,16 +610,24 @@ pub fn run(ctx: &mut ScenarioCtx) {
             rep.length_of(&ids.text).is_none() && rep.area_of(&ids.text).is_none(),
             format!("text entity {} must not report length_um/area_um2", ids.text),
         )?;
-        if let Some(circ) = rep.length_of(&ids.circle) {
-            ensure(
-                (circ - circle_circumference_um()).abs() <= REPORT_TOL_LENGTH_UM,
-                format!(
-                    "circle length_um = {:.3}, expected circumference {:.3}",
-                    circ,
-                    circle_circumference_um()
-                ),
-            )?;
-        }
+        // Circle circumference must be reported as length_um (2*pi*r) and count
+        // in DERIVED (gap-audit P2).
+        let circ = rep.length_of(&ids.circle).ok_or_else(|| {
+            format!(
+                "report lacks `length_um {}` for circle circumference 2*pi*r = {:.3}",
+                ids.circle,
+                circle_circumference_um()
+            )
+        })?;
+        ensure(
+            (circ - circle_circumference_um()).abs() <= REPORT_TOL_LENGTH_UM,
+            format!(
+                "circle length_um = {:.3}, expected circumference 2*pi*r = {:.3} ± {:.2}",
+                circ,
+                circle_circumference_um(),
+                REPORT_TOL_LENGTH_UM
+            ),
+        )?;
         expect_intersections(
             &rep,
             &[
@@ -508,16 +647,17 @@ pub fn run(ctx: &mut ScenarioCtx) {
         )?;
         check_intersection_kinds(&rep, 1, 1, 0)?;
         ensure(
-            rep.register.derived >= 7,
+            rep.register.derived >= 8,
             format!(
-                "report DERIVED {} < 7 computed values (3 line lengths + polyline length + arc length + polyline area + circle area)",
+                "report DERIVED {} < 8 computed values (3 line lengths + polyline length + arc length + circle circumference + polyline area + circle area)",
                 rep.register.derived
             ),
         )?;
         derived_before = rep.register.derived;
         ctx.note(format!(
-            "dxf report: entities=7 intersections=2 (proper=1 endpoint=1) derived={}",
-            derived_before
+            "dxf report: entities=7 intersections=2 (proper=1 endpoint=1) derived={} (incl. circle circumference {:.3} µm)",
+            derived_before,
+            circ
         ));
         Ok(())
     });
@@ -807,7 +947,136 @@ pub fn run(ctx: &mut ScenarioCtx) {
         Ok(())
     });
 
-    // 12. Bad input rejection: typed exit 1, no output file, stderr diagnostic;
+    // 12. Full-turn DXF ARC (start == end) is sensed as a circle, imported,
+    //     accepted and reported with circle circumference + area.
+    ctx.run_step("sense.full_turn_arc", |ctx| {
+        ctx.write_text(
+            "fullturn.dxf",
+            &crate::dxfgen::fixture_full_turn_arc_dxf(),
+        )?;
+        let out = ctx.run_cli_ok(
+            Tool::Sense,
+            &["dxf", "fullturn.dxf", "fullturn.sensed.json"],
+        )?;
+        ensure(
+            out.stderr.trim().is_empty(),
+            format!(
+                "supported full-turn ARC fixture should not emit stderr warning, got {:?}",
+                out.stderr
+            ),
+        )?;
+        require_file(ctx, "fullturn.sensed.json")?;
+        let sensed = parse_sensed_file(&ctx.path("fullturn.sensed.json"))?;
+        validate_sensed_doc(&sensed)?;
+        ensure(
+            sensed.source_kind == "dxf",
+            format!("full-turn ARC source.kind `{}` != dxf", sensed.source_kind),
+        )?;
+        check_full_turn_sensed(&sensed)?;
+        ctx.note(
+            "dxf full-turn ARC: sensed as circle (layer ARCS, center 150,120 mm, r=30 mm, residual 0, confidence 1)",
+        );
+        Ok(())
+    });
+
+    // 13. Full-turn ARC circle through import/accept/report on binary .scarpa.
+    ctx.run_step("loop.full_turn_arc", |ctx| {
+        run_plan_verb(
+            ctx,
+            &[
+                "import-sensed",
+                "fullturn.sensed.json",
+                "fullturn.plan.scarpa",
+            ],
+            "fullturn.plan.scarpa",
+            "fullturn.plan.rerun.scarpa",
+        )?;
+        let sensed = parse_sensed_file(&ctx.path("fullturn.sensed.json"))?;
+        let plan = export_plan_json(ctx, "fullturn.plan.scarpa", "fullturn.plan.json")?;
+        read_scarpa_checked(ctx, "fullturn.plan.scarpa")?;
+        check_import_matches_sensed(&plan, &sensed)?;
+        ensure(
+            plan.entities.len() == 1
+                && plan.entities[0].kind == "circle"
+                && plan.entities[0].state == "proposed",
+            format!(
+                "full-turn ARC import should produce 1 proposed circle, got {:?}",
+                plan.entities
+                    .iter()
+                    .map(|e| (e.id.as_str(), e.kind.as_str(), e.state.as_str()))
+                    .collect::<Vec<_>>()
+            ),
+        )?;
+        run_plan_verb(
+            ctx,
+            &[
+                "accept",
+                "fullturn.plan.scarpa",
+                "--all",
+                "fullturn.confirmed.scarpa",
+            ],
+            "fullturn.confirmed.scarpa",
+            "fullturn.confirmed.rerun.scarpa",
+        )?;
+        let confirmed = export_plan_json(
+            ctx,
+            "fullturn.confirmed.scarpa",
+            "fullturn.confirmed.json",
+        )?;
+        read_scarpa_checked(ctx, "fullturn.confirmed.scarpa")?;
+        check_accept_only(&plan, &confirmed)?;
+        ensure(
+            confirmed.entities.len() == 1
+                && confirmed.entities[0].kind == "circle"
+                && confirmed.entities[0].state == "confirmed",
+            "full-turn ARC accept did not confirm the single circle entity",
+        )?;
+        let id = confirmed.entities[0].id.clone();
+        let rep = report_of(ctx, "fullturn.confirmed.scarpa")?;
+        crate::report::check_report_matches_plan(&rep, &confirmed)?;
+        check_register_for_plan(&rep, 0)?;
+        let e = &rep.entities;
+        ensure(
+            e.total == 1
+                && e.confirmed == 1
+                && e.proposed == 0
+                && e.circles == 1
+                && e.arcs == 0,
+            format!(
+                "full-turn ARC report counts mismatch: total={} confirmed={} proposed={} circles={} arcs={}",
+                e.total, e.confirmed, e.proposed, e.circles, e.arcs
+            ),
+        )?;
+        ensure_length(
+            &rep,
+            &id,
+            fullturn_circumference_um(),
+            "full-turn ARC as circle circumference",
+        )?;
+        ensure_area(
+            &rep,
+            &id,
+            fullturn_area_um2(),
+            "full-turn ARC as circle area",
+        )?;
+        ensure(
+            rep.register.derived >= 2,
+            format!(
+                "full-turn ARC circle DERIVED {} < 2 (circumference + area)",
+                rep.register.derived
+            ),
+        )?;
+        ctx.note(format!(
+            "dxf full-turn ARC loop: {} circle length={:.3} area={:.3} derived={}",
+            id,
+            fullturn_circumference_um(),
+            fullturn_area_um2(),
+            rep.register.derived
+        ));
+        Ok(())
+    });
+
+    // 14. Bad input rejection: typed exit 1, no output file, stderr diagnostic;
     //     missing arguments exit 2. Covers malformed/missing sensed JSON,
     //     unknown id, JSON plan paths refused by report/render/accept,
     //     garbage file, and a corrupted .scarpa (byte flipped in a copy).

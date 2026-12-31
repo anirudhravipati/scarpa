@@ -92,7 +92,12 @@ pub struct Entity {
     pub rotation_mdeg: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    /// Micrometres. 0 for vector input (`dxf`, `synthetic`). For the raster sensor it is
+    /// the RMS distance of the original ink pixels to the fitted segment chain, so it
+    /// includes the ink stroke half-width (a clean sheet measures a few hundred µm).
     pub residual_um: f64,
+    /// Bounded scale in `[0, 1]`, not a probability. For the raster sensor it is the
+    /// heuristic `clamp(1 - residual_um / 2000 µm)`; 1 for vector input.
     pub confidence: f64,
 }
 

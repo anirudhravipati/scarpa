@@ -1,6 +1,6 @@
 //! Integration tests for the ASCII DXF reader (`scarpa-sense dxf` core).
 
-use scarpa_sense::dxf::{parse_dxf, DxfOptions, DxfUnits};
+use scarpa_sense::dxf::{parse_dxf, parse_dxf_with_report, DxfOptions, DxfUnits};
 use scarpa_sense::schema::{Calibration, EntityKind, SourceKind};
 use scarpa_sense::SenseError;
 use serde_json::{json, Value};
@@ -194,7 +194,7 @@ fn arc_sweeps_are_positive_ccw() {
         ("0", "90", 0, 90_000),
         ("350", "20", 350_000, 30_000),
         ("-90", "0", 270_000, 90_000),
-        ("45", "45", 45_000, 360_000),
+        ("45", "46", 45_000, 1_000),
         ("270", "90", 270_000, 180_000),
     ];
     for (start, end, want_start, want_sweep) in cases {
@@ -205,6 +205,37 @@ fn arc_sweeps_are_positive_ccw() {
         assert_eq!(arc.start_mdeg, Some(want_start), "start {start} end {end}");
         assert_eq!(arc.sweep_mdeg, Some(want_sweep), "start {start} end {end}");
         assert!(arc.sweep_mdeg.unwrap() > 0);
+    }
+}
+
+#[test]
+fn full_turn_arc_emits_circle_never_an_arc() {
+    for (start, end) in [("0", "0"), ("45", "45"), ("450", "90"), ("360", "0"), ("180", "-180")] {
+        let d = parse(&format!(
+            "0\nARC\n8\nDOORS\n10\n10\n20\n20\n40\n15\n50\n{start}\n51\n{end}\n"
+        ));
+        assert_eq!(d.entities.len(), 1, "start {start} end {end}");
+        let e = &d.entities[0];
+        assert_eq!(e.kind, EntityKind::Circle, "start {start} end {end}");
+        assert_eq!(e.layer, "DOORS");
+        assert_eq!(e.center_um, Some([10_000, 20_000]));
+        assert_eq!(e.radius_um, Some(15_000));
+        assert_eq!(e.start_mdeg, None, "start {start} end {end}");
+        assert_eq!(e.sweep_mdeg, None, "start {start} end {end}");
+
+        let v: Value = serde_json::from_str(&d.to_json().unwrap()).unwrap();
+        let ent = &v["entities"][0];
+        assert_eq!(ent["kind"], json!("circle"));
+        assert_eq!(ent["center_um"], json!([10_000, 20_000]));
+        assert_eq!(ent["radius_um"], json!(15_000));
+        assert!(ent.get("start_mdeg").is_none(), "{ent}");
+        assert!(ent.get("sweep_mdeg").is_none(), "{ent}");
+        let mut keys: Vec<&str> = ent.as_object().unwrap().keys().map(|k| k.as_str()).collect();
+        keys.sort();
+        assert_eq!(
+            keys,
+            ["center_um", "confidence", "kind", "layer", "radius_um", "residual_um", "sensed_id"]
+        );
     }
 }
 
@@ -298,6 +329,89 @@ EOF
     let d = parse_dxf(text.as_bytes(), "mixed.dxf", &DxfOptions::default()).unwrap();
     assert_eq!(d.entities.len(), 1);
     assert_eq!(d.entities[0].kind, EntityKind::Line);
+
+    // Only ENTITIES-section unsupported types are counted (INSERT=1, POINT=1).
+    let (d2, report) =
+        parse_dxf_with_report(text.as_bytes(), "mixed.dxf", &DxfOptions::default()).unwrap();
+    assert_eq!(d2, d);
+    assert_eq!(report.skipped.get("INSERT"), Some(&1));
+    assert_eq!(report.skipped.get("POINT"), Some(&1));
+    assert_eq!(report.total_skipped(), 2);
+    assert_eq!(
+        report.skipped_warning().as_deref(),
+        Some("scarpa-sense: skipped 2 unsupported entities (INSERT=1, POINT=1)")
+    );
+}
+
+#[test]
+fn skipped_entity_report_is_sorted_and_ignores_other_sections() {
+    let text = "\
+0
+SECTION
+2
+BLOCKS
+0
+HATCH
+8
+0
+0
+ENDSEC
+0
+SECTION
+2
+ENTITIES
+0
+HATCH
+8
+0
+0
+INSERT
+8
+0
+2
+A
+0
+HATCH
+8
+0
+0
+LINE
+8
+0
+10
+0
+20
+0
+11
+10
+21
+0
+0
+ENDSEC
+0
+EOF
+";
+    let (d, report) =
+        parse_dxf_with_report(text.as_bytes(), "mixed.dxf", &DxfOptions::default()).unwrap();
+    assert_eq!(d.entities.len(), 1);
+    assert_eq!(d.entities[0].kind, EntityKind::Line);
+    assert_eq!(report.skipped.get("HATCH"), Some(&2));
+    assert_eq!(report.skipped.get("INSERT"), Some(&1));
+    assert_eq!(report.total_skipped(), 3);
+    assert_eq!(
+        report.skipped_warning().as_deref(),
+        Some("scarpa-sense: skipped 3 unsupported entities (HATCH=2, INSERT=1)")
+    );
+    // The report does not alter the emitted scarpa.sensed/1 drawing or JSON.
+    let plain = parse_dxf(text.as_bytes(), "mixed.dxf", &DxfOptions::default()).unwrap();
+    assert_eq!(plain.to_json().unwrap(), d.to_json().unwrap());
+
+    let (_, clean) =
+        parse_dxf_with_report(&dxf_bytes(ALL_ENTITIES), "clean.dxf", &DxfOptions::default())
+            .unwrap();
+    assert!(clean.skipped.is_empty());
+    assert_eq!(clean.total_skipped(), 0);
+    assert_eq!(clean.skipped_warning(), None);
 }
 
 #[test]

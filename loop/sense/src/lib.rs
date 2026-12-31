@@ -12,6 +12,7 @@
 //! No clocks, randomness (except the fixed-seed speckle of the synthetic generator),
 //! locale, network or cloud calls exist in the product paths.
 
+pub mod atomic;
 pub mod dxf;
 pub mod geom;
 pub mod image;

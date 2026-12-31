@@ -4,10 +4,10 @@
 //! no output written); 2 usage error.
 
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use scarpa_sense::dxf::{parse_dxf, DxfOptions, DxfUnits};
+use scarpa_sense::atomic::write_atomic_many;
+use scarpa_sense::dxf::{parse_dxf_with_report, DxfOptions, DxfUnits};
 use scarpa_sense::image::{sense_png, ImageOptions, MAX_MAX_RES, MIN_MAX_RES};
 use scarpa_sense::synthetic::{generate, SyntheticOptions, MAX_SKEW_DEG};
 use scarpa_sense::SenseError;
@@ -24,7 +24,8 @@ USAGE:
 
 COMMANDS:
   dxf        Parse an ASCII DXF (LINE, LWPOLYLINE, ARC, CIRCLE, TEXT, MTEXT, layer code 8)
-             into scarpa.sensed/1 JSON. Paper defaults to 420x297 mm (A3 landscape).
+             into scarpa.sensed/1 JSON (full-turn ARC -> circle). Paper defaults to 420x297 mm
+             (A3 landscape). Unsupported entities in ENTITIES are skipped with a stderr warning.
   synthetic  Render the built-in A4 landscape test sheet (297x210 mm) as a PNG and write its
              exact ground truth as scarpa.sensed/1 JSON.
   image      Sense a PNG sheet: paper corner detection -> homography -> rectified paper ->
@@ -45,9 +46,9 @@ OPTIONS:
 OUTPUT:
   JSON follows scarpa.sensed/1: schema, source {kind,name,sha256}, paper {width_um,height_um,
   calibration,note}, entities [{sensed_id,kind,layer,...,residual_um,confidence}].
-  Outputs are written atomically (temp file + rename) only on success. Same input -> byte-
-  identical output. No clocks, randomness (except fixed-seed synthetic speckle), network or
-  cloud calls.
+  Outputs are written all-or-nothing (stage temps, flush+sync, rename with backup rollback)
+  only on success. Same input -> byte-identical output. No clocks, randomness (except
+  fixed-seed synthetic speckle), network or cloud calls.
 
 EXIT CODES:
   0  success
@@ -97,72 +98,6 @@ fn parse_paper(s: &str) -> Result<(f64, f64), String> {
 
 fn paper_um(w_mm: f64, h_mm: f64) -> (i64, i64) {
     ((w_mm * 1000.0).round() as i64, (h_mm * 1000.0).round() as i64)
-}
-
-/// Write all `(path, bytes)` pairs atomically: every byte goes to a temp file next to its
-/// target first; targets are replaced by rename only after all temp writes succeeded.
-fn write_atomic_many(files: &[(PathBuf, Vec<u8>)]) -> Result<(), (PathBuf, SenseError)> {
-    let cleanup = |tmps: &[(PathBuf, PathBuf)]| {
-        for (tmp, _) in tmps {
-            let _ = fs::remove_file(tmp);
-        }
-    };
-    let mut tmps: Vec<(PathBuf, PathBuf)> = Vec::with_capacity(files.len());
-    for (path, data) in files {
-        let Some(file_name) = path.file_name() else {
-            cleanup(&tmps);
-            return Err((
-                path.clone(),
-                SenseError::Io(format!("output path has no file name: {}", path.display())),
-            ));
-        };
-        let parent = path
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."));
-        if !parent.is_dir() {
-            cleanup(&tmps);
-            return Err((
-                path.clone(),
-                SenseError::Io(format!("output directory does not exist: {}", parent.display())),
-            ));
-        }
-        let tmp = parent.join(format!(
-            ".{}.{}.tmp",
-            file_name.to_string_lossy(),
-            std::process::id()
-        ));
-        let write_res = (|| -> std::io::Result<()> {
-            let mut f = fs::File::create(&tmp)?;
-            f.write_all(data)?;
-            f.flush()?;
-            f.sync_all()?;
-            Ok(())
-        })();
-        if let Err(e) = write_res {
-            let _ = fs::remove_file(&tmp);
-            cleanup(&tmps);
-            return Err((
-                path.clone(),
-                SenseError::Io(format!("cannot write {}: {e}", path.display())),
-            ));
-        }
-        tmps.push((tmp, path.clone()));
-    }
-    for i in 0..tmps.len() {
-        let (tmp, path) = &tmps[i];
-        if let Err(e) = fs::rename(tmp, path) {
-            let _ = fs::remove_file(tmp);
-            for (rest, _) in &tmps[i + 1..] {
-                let _ = fs::remove_file(rest);
-            }
-            return Err((
-                path.clone(),
-                SenseError::Io(format!("cannot replace {}: {e}", path.display())),
-            ));
-        }
-    }
-    Ok(())
 }
 
 fn write_one(path: &str, bytes: Vec<u8>) -> Result<(), (PathBuf, SenseError)> {
@@ -249,7 +184,7 @@ fn cmd_dxf(args: &[String]) -> i32 {
         Err(e) => return fail(input, &SenseError::Io(format!("cannot read {input}: {e}"))),
     };
     let opts = DxfOptions { units, paper_um: paper_um_opt };
-    let drawing = match parse_dxf(&bytes, &source_name(input), &opts) {
+    let (drawing, report) = match parse_dxf_with_report(&bytes, &source_name(input), &opts) {
         Ok(d) => d,
         Err(e) => return fail(input, &e),
     };
@@ -259,6 +194,9 @@ fn cmd_dxf(args: &[String]) -> i32 {
     };
     if let Err((path, e)) = write_one(output, json.into_bytes()) {
         return fail(&path.display().to_string(), &e);
+    }
+    if let Some(warning) = report.skipped_warning() {
+        eprintln!("{warning}");
     }
     0
 }

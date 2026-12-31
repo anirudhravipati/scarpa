@@ -11,10 +11,13 @@ namespace scarpa.loop.plan
 pub const PLAN_SCHEMA: str = "scarpa.plan/1"
 pub const SENSED_SCHEMA: str = "scarpa.sensed/1"
 pub const COORDINATE_LIMIT_UM: i64 = 1_000_000_000_000_000
+pub const PLAN_NAME_MAX_LEN: u64 = 128
+pub const NAME_TOKEN_MAX_LEN: u64 = 64
 pub const DEFAULT_LAYER_COLOR: str = "#1B222A"
 pub const DEFAULT_LINEWEIGHT_MM: f64 = 0.25
 pub const DEFAULT_LINETYPE: str = "continuous"
 pub const NOT_CLAIMED: str = "semantic labels, material properties, code compliance"
+pub const NOT_CLAIMED_COINCIDENT_CURVED: str = "coincident curved overlaps"
 pub const STATE_CONFIRMED: str = "confirmed"
 pub const STATE_PROPOSED: str = "proposed"
 
@@ -325,6 +328,38 @@ fn check_sensed_json_keys(text: str) -> () fails { PlanError, std.json.Bad } {
 
 // ------------------------------------------------------- validation ----
 
+/// ASCII token rule for plan/layer/entity/sensed names: letters, digits,
+/// `_`, `-`, `.`, `#` only, with an explicit length cap. No whitespace,
+/// control characters or newlines can enter line-oriented reports.
+fn is_token_char(c: u8) -> bool {
+    (c >= 48u8 && c <= 57u8)
+        || (c >= 65u8 && c <= 90u8)
+        || (c >= 97u8 && c <= 122u8)
+        || c == 95u8 || c == 45u8 || c == 46u8 || c == 35u8
+}
+
+pub fn is_ascii_token(text: str, max_len: u64) -> bool {
+    if text.is_empty() || text.len() > max_len {
+        return false
+    }
+    let i: u64 = 0
+    while i < text.len() {
+        if !is_token_char(text.byte(i)) {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}
+
+pub fn valid_plan_name(name: str) -> bool {
+    is_ascii_token(name, PLAN_NAME_MAX_LEN)
+}
+
+pub fn valid_name_token(name: str) -> bool {
+    is_ascii_token(name, NAME_TOKEN_MAX_LEN)
+}
+
 pub fn validate_paper(paper: Paper) -> () fails { PlanError } {
     if paper.width_um <= 0 || paper.height_um <= 0 {
         fail invalid("paper width and height must be positive micrometres")
@@ -337,6 +372,9 @@ pub fn validate_paper(paper: Paper) -> () fails { PlanError } {
 fn validate_entity_measure_metadata(e: Entity) -> () fails { PlanError } {
     if e.id.is_empty() {
         fail invalid("entity id must be nonempty")
+    }
+    if !valid_name_token(e.id) {
+        fail invalid("entity id '${e.id}' must be an ASCII token (letters, digits, _ - . #) of at most 64 characters with no whitespace or control")
     }
     if e.state != STATE_CONFIRMED && e.state != STATE_PROPOSED {
         fail invalid("entity ${e.id} has invalid state '${e.state}' (expected confirmed|proposed)")
@@ -352,15 +390,21 @@ fn validate_entity_measure_metadata(e: Entity) -> () fails { PlanError } {
     }
 }
 
-fn point_in_paper(paper: Paper, v: Vec<i64>, what: str) -> () fails { PlanError } {
+/// Plan geometry lives in the bounded +/-1e15 um coordinate domain; the paper
+/// is the plot page, not a coordinate jail, so geometry may lie outside it.
+fn point_in_domain(v: Vec<i64>, what: str) -> () fails { PlanError } {
     if v.len() != 2 {
         fail invalid("${what} must be [x, y]")
     }
     let x = v[0]
     let y = v[1]
-    if x < 0 || y < 0 || x > paper.width_um || y > paper.height_um {
-        fail invalid("${what} (${x}, ${y}) lies outside the paper bounds 0..${paper.width_um} x 0..${paper.height_um} um")
+    if x < -COORDINATE_LIMIT_UM || x > COORDINATE_LIMIT_UM || y < -COORDINATE_LIMIT_UM || y > COORDINATE_LIMIT_UM {
+        fail invalid("${what} (${x}, ${y}) lies outside the bounded coordinate domain +/-1e15 um")
     }
+}
+
+fn point_in_page_values(page: Paper, x: i64, y: i64) -> bool {
+    x >= 0 && y >= 0 && x <= page.width_um && y <= page.height_um
 }
 
 fn min_mdeg(v: i64) -> i64 {
@@ -384,7 +428,10 @@ fn arc_includes_angle(start_norm: i64, sweep: i64, angle_mdeg: i64) -> bool {
     delta <= abs_sweep
 }
 
-fn validate_arc_bounds(paper: Paper, cx: i64, cy: i64, radius: i64, start_mdeg: i64, sweep: i64) -> () fails { PlanError } {
+/// True when the full arc extent (endpoints plus included cardinal points)
+/// lies inside the given plot page. This is only used for an explicit page
+/// fit check (e.g. `render --paper`), never for plan validation.
+fn arc_in_page(page: Paper, cx: i64, cy: i64, radius: i64, start_mdeg: i64, sweep: i64) -> bool {
     let start_norm = min_mdeg(start_mdeg)
     let end_unwrapped = start_norm + sweep
     let (sx, sy) = arc_point_f(cx, cy, radius, start_norm)
@@ -407,9 +454,7 @@ fn validate_arc_bounds(paper: Paper, cx: i64, cy: i64, radius: i64, start_mdeg: 
         }
     }
     let tol = 0.000_001
-    if min_x < -tol || min_y < -tol || max_x > paper.width_um.to_f64() + tol || max_y > paper.height_um.to_f64() + tol {
-        fail invalid("arc lies outside the paper bounds 0..${paper.width_um} x 0..${paper.height_um} um")
-    }
+    !(min_x < -tol || min_y < -tol || max_x > page.width_um.to_f64() + tol || max_y > page.height_um.to_f64() + tol)
 }
 
 fn is_hex_digit(c: u8) -> bool {
@@ -455,12 +500,12 @@ fn validate_unused_fields(e: Entity) -> () fails { PlanError } {
     }
 }
 
-fn validate_entity_geometry(paper: Paper, e: Entity) -> () fails { PlanError } {
+fn validate_entity_geometry(e: Entity) -> () fails { PlanError } {
     validate_entity_measure_metadata(e)?
     validate_unused_fields(e)?
     if e.kind == "line" {
-        point_in_paper(paper, e.a_um, "line ${e.id} a_um")?
-        point_in_paper(paper, e.b_um, "line ${e.id} b_um")?
+        point_in_domain(e.a_um, "line ${e.id} a_um")?
+        point_in_domain(e.b_um, "line ${e.id} b_um")?
         if e.a_um[0] == e.b_um[0] && e.a_um[1] == e.b_um[1] {
             fail invalid("line ${e.id} has zero length")
         }
@@ -470,7 +515,7 @@ fn validate_entity_geometry(paper: Paper, e: Entity) -> () fails { PlanError } {
         }
         let any_segment = false
         for i in 0..e.points_um.len() {
-            point_in_paper(paper, e.points_um[i], "polyline ${e.id} point ${i}")?
+            point_in_domain(e.points_um[i], "polyline ${e.id} point ${i}")?
             if i > 0 {
                 let prev = e.points_um[i - 1]
                 let curr = e.points_um[i]
@@ -486,26 +531,20 @@ fn validate_entity_geometry(paper: Paper, e: Entity) -> () fails { PlanError } {
             fail invalid("closed polyline ${e.id} needs at least three points")
         }
     } else if e.kind == "arc" {
-        point_in_paper(paper, e.center_um, "arc ${e.id} center_um")?
+        point_in_domain(e.center_um, "arc ${e.id} center_um")?
         if e.radius_um <= 0 || e.radius_um > COORDINATE_LIMIT_UM {
             fail invalid("arc ${e.id} radius must be positive and within the coordinate domain")
         }
         if e.sweep_mdeg == 0 || e.sweep_mdeg <= -360_000 || e.sweep_mdeg >= 360_000 {
             fail invalid("arc ${e.id} sweep_mdeg must be nonzero and strictly less than a full turn")
         }
-        validate_arc_bounds(paper, e.center_um[0], e.center_um[1], e.radius_um, e.start_mdeg, e.sweep_mdeg)?
     } else if e.kind == "circle" {
-        point_in_paper(paper, e.center_um, "circle ${e.id} center_um")?
+        point_in_domain(e.center_um, "circle ${e.id} center_um")?
         if e.radius_um <= 0 || e.radius_um > COORDINATE_LIMIT_UM {
             fail invalid("circle ${e.id} radius must be positive and within the coordinate domain")
         }
-        let cx = e.center_um[0]
-        let cy = e.center_um[1]
-        if cx - e.radius_um < 0 || cy - e.radius_um < 0 || cx + e.radius_um > paper.width_um || cy + e.radius_um > paper.height_um {
-            fail invalid("circle ${e.id} lies outside the paper bounds 0..${paper.width_um} x 0..${paper.height_um} um")
-        }
     } else if e.kind == "text" {
-        point_in_paper(paper, e.position_um, "text ${e.id} position_um")?
+        point_in_domain(e.position_um, "text ${e.id} position_um")?
         if e.height_um <= 0 || e.height_um > COORDINATE_LIMIT_UM {
             fail invalid("text ${e.id} height_um must be positive and within the coordinate domain")
         }
@@ -514,6 +553,49 @@ fn validate_entity_geometry(paper: Paper, e: Entity) -> () fails { PlanError } {
         }
     } else {
         fail invalid("entity ${e.id} has unknown kind '${e.kind}'")
+    }
+}
+
+/// Explicit page-fit check: every entity (confirmed and proposed) must lie
+/// wholly inside the given plot page. Used by `render --paper WxH` overrides;
+/// the plan model itself allows geometry anywhere in the bounded domain.
+fn validate_entity_in_page(page: Paper, e: Entity) -> () fails { PlanError } {
+    if e.kind == "line" {
+        if !point_in_page_values(page, e.a_um[0], e.a_um[1]) || !point_in_page_values(page, e.b_um[0], e.b_um[1]) {
+            fail invalid("geometry outside paper: line ${e.id} lies outside page bounds 0..${page.width_um} x 0..${page.height_um} um")
+        }
+    } else if e.kind == "polyline" {
+        for i in 0..e.points_um.len() {
+            let p = e.points_um[i]
+            if !point_in_page_values(page, p[0], p[1]) {
+                fail invalid("geometry outside paper: polyline ${e.id} point ${i} lies outside page bounds 0..${page.width_um} x 0..${page.height_um} um")
+            }
+        }
+    } else if e.kind == "arc" {
+        if !arc_in_page(page, e.center_um[0], e.center_um[1], e.radius_um, e.start_mdeg, e.sweep_mdeg) {
+            fail invalid("geometry outside paper: arc ${e.id} lies outside page bounds 0..${page.width_um} x 0..${page.height_um} um")
+        }
+    } else if e.kind == "circle" {
+        let cx = e.center_um[0]
+        let cy = e.center_um[1]
+        if cx - e.radius_um < 0 || cy - e.radius_um < 0 || cx + e.radius_um > page.width_um || cy + e.radius_um > page.height_um {
+            fail invalid("geometry outside paper: circle ${e.id} lies outside page bounds 0..${page.width_um} x 0..${page.height_um} um")
+        }
+    } else if e.kind == "text" {
+        if !point_in_page_values(page, e.position_um[0], e.position_um[1]) {
+            fail invalid("geometry outside paper: text ${e.id} lies outside page bounds 0..${page.width_um} x 0..${page.height_um} um")
+        }
+    }
+}
+
+/// Validate a plan and check that ALL entities (confirmed and proposed) fit
+/// inside an explicit page (the `render --paper WxH` override). Refuses typed
+/// with `geometry outside paper` when any entity extends past the page.
+pub fn validate_page_fit(plan: Plan, page: Paper) -> () fails { PlanError } {
+    validate_plan(plan)?
+    validate_paper(page)?
+    for e in plan.entities {
+        validate_entity_in_page(page, e)?
     }
 }
 
@@ -542,6 +624,9 @@ pub fn validate_plan(plan: Plan) -> () fails { PlanError } {
     if plan.name.is_empty() {
         fail invalid("plan name must be nonempty")
     }
+    if !valid_plan_name(plan.name) {
+        fail invalid("plan name '${plan.name}' must be an ASCII token (letters, digits, _ - . #) of at most 128 characters with no whitespace or control")
+    }
     validate_paper(plan.paper)?
     if plan.next_id < 1 {
         fail invalid("plan next_id must be at least 1")
@@ -553,6 +638,9 @@ pub fn validate_plan(plan: Plan) -> () fails { PlanError } {
     for layer in plan.layers {
         if layer.name.is_empty() {
             fail invalid("layer name must be nonempty")
+        }
+        if !valid_name_token(layer.name) {
+            fail invalid("layer name '${layer.name}' must be an ASCII token (letters, digits, _ - . #) of at most 64 characters with no whitespace or control")
         }
         if !layer_names.insert(layer.name.clone()) {
             fail invalid("layer names must be unique: '${layer.name}' repeats")
@@ -572,13 +660,16 @@ pub fn validate_plan(plan: Plan) -> () fails { PlanError } {
         if e.id.is_empty() {
             fail invalid("entity id must be nonempty")
         }
+        if !valid_name_token(e.id) {
+            fail invalid("entity id '${e.id}' must be an ASCII token (letters, digits, _ - . #) of at most 64 characters with no whitespace or control")
+        }
         if !ids.insert(e.id.clone()) {
             fail invalid("entity ids must be unique: '${e.id}' repeats")
         }
         if e.layer.is_empty() || !layer_exists(plan, e.layer) {
             fail invalid("entity ${e.id} references unknown layer '${e.layer}'")
         }
-        validate_entity_geometry(plan.paper, e)?
+        validate_entity_geometry(e)?
     }
     let next_entity_id = "e${plan.next_id}"
     if ids.contains(next_entity_id) {
@@ -656,17 +747,23 @@ pub fn validate_sensed(doc: SensedDocument) -> () fails { PlanError } {
         if se.sensed_id.is_empty() {
             fail invalid("sensed entities require a nonempty sensed_id")
         }
+        if !valid_name_token(se.sensed_id) {
+            fail invalid("sensed_id '${se.sensed_id}' must be an ASCII token (letters, digits, _ - . #) of at most 64 characters with no whitespace or control")
+        }
         if !ids.insert(se.sensed_id.clone()) {
             fail invalid("sensed_ids must be unique: '${se.sensed_id}' repeats")
         }
         if se.layer.is_empty() {
             fail invalid("sensed entity ${se.sensed_id} requires a nonempty layer")
         }
+        if !valid_name_token(se.layer) {
+            fail invalid("sensed layer '${se.layer}' must be an ASCII token (letters, digits, _ - . #) of at most 64 characters with no whitespace or control")
+        }
         if !(se.kind == "line" || se.kind == "polyline" || se.kind == "arc" || se.kind == "circle" || se.kind == "text") {
             fail invalid("sensed entity ${se.sensed_id} has unknown kind '${se.kind}'")
         }
-        let e = entity_from_sensed(se, se.sensed_id.clone())
-        validate_entity_geometry(Paper { width_um: doc.paper.width_um, height_um: doc.paper.height_um }, e)?
+        let e = entity_from_sensed(se, "e1".clone())
+        validate_entity_geometry(e)?
     }
 }
 
@@ -784,7 +881,7 @@ pub fn import_sensed(doc: SensedDocument) -> Plan fails { PlanError } {
         entities.push(entity)
         next += 1
     }
-    let plan_name = if doc.source.name.trim().is_empty() { "paper-loop".clone() } else { doc.source.name.clone() }
+    let plan_name = if valid_plan_name(doc.source.name) { doc.source.name.clone() } else { "paper-loop".clone() }
     let plan = Plan {
         schema: PLAN_SCHEMA,
         name: plan_name,
@@ -936,8 +1033,8 @@ pub fn trim_entity(plan: Plan, target_id: str, cutter_id: str, pick_x: i64, pick
         fail invalid("trim supports only line cutters; '${cutter_id}' is '${cutter.kind}'")
     }
     require_unlocked_layer(plan, target.layer)?
-    if pick_x < 0 || pick_y < 0 || pick_x > plan.paper.width_um || pick_y > plan.paper.height_um {
-        fail invalid("trim pick point (${pick_x}, ${pick_y}) lies outside the paper bounds")
+    if pick_x < -COORDINATE_LIMIT_UM || pick_x > COORDINATE_LIMIT_UM || pick_y < -COORDINATE_LIMIT_UM || pick_y > COORDINATE_LIMIT_UM {
+        fail invalid("trim pick point (${pick_x}, ${pick_y}) lies outside the bounded coordinate domain +/-1e15 um")
     }
     let a = scarpa.loop.exact2d.Pt { x: target.a_um[0], y: target.a_um[1] }
     let b = scarpa.loop.exact2d.Pt { x: target.b_um[0], y: target.b_um[1] }
@@ -977,8 +1074,8 @@ fn entity_polyline_points(e: Entity) -> Vec<scarpa.loop.exact2d.Pt> {
 }
 
 /// Derived length in micrometres for confirmed-eligible entity kinds:
-/// line, polyline (closed polylines include the closing edge), arc. Circle
-/// and text have no length line; circle has area instead.
+/// line, polyline (closed polylines include the closing edge), arc, and
+/// circle (circumference 2*pi*r). Text has no length line.
 pub fn entity_length_um(e: Entity) -> Option<f64> {
     if e.kind == "line" {
         match (exact_point(e.a_um), exact_point(e.b_um)) {
@@ -1005,6 +1102,11 @@ pub fn entity_length_um(e: Entity) -> Option<f64> {
             return .None
         }
         return .Some(scarpa.loop.exact2d.arc_length_um(e.radius_um, e.sweep_mdeg))
+    } else if e.kind == "circle" {
+        if e.radius_um <= 0 {
+            return .None
+        }
+        return .Some(scarpa.loop.exact2d.arc_length_um(e.radius_um, 360_000))
     }
     .None
 }
@@ -1171,28 +1273,156 @@ fn push_hit(mut hits: Vec<Intersection>, a_index: u64, b_index: u64, x: i64, y: 
     hits.push(Intersection { a_index, b_index, x_um: x, y_um: y, kind: kind.clone() })
 }
 
+const ARC_ANGLE_TOL_MDEG: f64 = 0.01;
+
 fn norm_angle_mdeg(deg: f64) -> f64 {
     let m = deg % 360000.0
     if m < 0.0 { m + 360000.0 } else { m }
 }
 
+fn arc_abs_sweep_f(e: Entity) -> f64 {
+    let s = if e.sweep_mdeg < 0 { -e.sweep_mdeg } else { e.sweep_mdeg }
+    s.to_f64()
+}
+
+fn arc_start_f(e: Entity) -> f64 {
+    min_mdeg(e.start_mdeg).to_f64()
+}
+
+fn arc_end_f(e: Entity) -> f64 {
+    arc_start_f(e) + e.sweep_mdeg.to_f64()
+}
+
+fn arc_mid_f(e: Entity) -> f64 {
+    arc_start_f(e) + e.sweep_mdeg.to_f64() * 0.5
+}
+
+/// `(on_arc, at_endpoint, strictly_inside)` for an angle in millidegrees.
+fn arc_angle_relation(e: Entity, angle_mdeg: f64) -> (bool, bool, bool) {
+    let start_norm = arc_start_f(e)
+    let raw = if e.sweep_mdeg > 0 {
+        angle_mdeg - start_norm
+    } else {
+        start_norm - angle_mdeg
+    }
+    let delta = norm_angle_mdeg(raw)
+    if delta > 360000.0 - ARC_ANGLE_TOL_MDEG {
+        delta = 0.0
+    }
+    let abs_sweep = arc_abs_sweep_f(e)
+    let on = delta <= abs_sweep + ARC_ANGLE_TOL_MDEG
+    let at_endpoint = delta <= ARC_ANGLE_TOL_MDEG || delta >= abs_sweep - ARC_ANGLE_TOL_MDEG
+    let strict = delta > ARC_ANGLE_TOL_MDEG && delta < abs_sweep - ARC_ANGLE_TOL_MDEG
+    (on, at_endpoint, strict)
+}
+
 fn arc_contains_point(e: Entity, px: f64, py: f64) -> (bool, bool) {
     let c = exact_point(e.center_um) ?? scarpa.loop.exact2d.Pt { x: 0, y: 0 }
     let theta = std.f64.atan2(py - c.y.to_f64(), px - c.x.to_f64()) * 180_000.0 / std.f64.PI
-    let start_norm = min_mdeg(e.start_mdeg).to_f64()
-    let abs_sweep = (if e.sweep_mdeg < 0 { -e.sweep_mdeg } else { e.sweep_mdeg }).to_f64()
-    let delta = if e.sweep_mdeg > 0 {
-        norm_angle_mdeg(theta - start_norm)
-    } else {
-        norm_angle_mdeg(start_norm - theta)
-    }
-    let tol = 0.01
-    if delta > 360000.0 - tol {
-        delta = 0.0
-    }
-    let on = delta <= abs_sweep + tol
-    let at_endpoint = delta <= tol || delta >= abs_sweep - tol
+    let (on, at_endpoint, _) = arc_angle_relation(e, theta)
     (on, at_endpoint)
+}
+
+fn arc_strictly_contains_angle(e: Entity, angle_mdeg: f64) -> bool {
+    let (_, _, strict) = arc_angle_relation(e, angle_mdeg)
+    strict
+}
+
+/// Positive-length angular overlap or coincidence between two arcs on the
+/// same support circle. Arcs are connected intervals shorter than a full
+/// turn, so an overlap exists when an endpoint/midpoint is strictly inside
+/// the other arc.
+fn arcs_positive_overlap(a: Entity, b: Entity) -> bool {
+    if arc_strictly_contains_angle(b, arc_start_f(a)) || arc_strictly_contains_angle(b, arc_end_f(a)) {
+        return true
+    }
+    if arc_strictly_contains_angle(a, arc_start_f(b)) || arc_strictly_contains_angle(a, arc_end_f(b)) {
+        return true
+    }
+    if arc_strictly_contains_angle(b, arc_mid_f(a)) || arc_strictly_contains_angle(a, arc_mid_f(b)) {
+        return true
+    }
+    false
+}
+
+/// Single shared endpoint angle when two arcs on the same support circle
+/// touch without a positive-length overlap.
+fn arcs_touch_angle(a: Entity, b: Entity) -> Option<f64> {
+    for candidate in [arc_start_f(a), arc_end_f(a)] {
+        let (on_b, _, _) = arc_angle_relation(b, candidate)
+        if on_b {
+            return .Some(candidate)
+        }
+    }
+    for candidate in [arc_start_f(b), arc_end_f(b)] {
+        let (on_a, _, _) = arc_angle_relation(a, candidate)
+        if on_a {
+            return .Some(candidate)
+        }
+    }
+    .None
+}
+
+fn same_support_circle(ea: Entity, eb: Entity) -> bool {
+    match (exact_point(ea.center_um), exact_point(eb.center_um)) {
+        (.Some(ca), .Some(cb)) => ca == cb && ea.radius_um == eb.radius_um,
+        _ => false,
+    }
+}
+
+/// Two curved entities whose shared support circle gives infinitely many
+/// shared points (identical circles, a circle and an arc on it, or arcs with
+/// a positive angular overlap). These are explicitly `not claimed` rather
+/// than silently treated as having no intersection.
+fn coincident_curved_pair(ea: Entity, eb: Entity) -> bool {
+    let curved_a = ea.kind == "arc" || ea.kind == "circle"
+    let curved_b = eb.kind == "arc" || eb.kind == "circle"
+    if !curved_a || !curved_b {
+        return false
+    }
+    if !same_support_circle(ea, eb) {
+        return false
+    }
+    if ea.kind == "circle" || eb.kind == "circle" {
+        return true
+    }
+    arcs_positive_overlap(ea, eb)
+}
+
+/// True when confirmed curved entities include a coincident curved overlap
+/// (identical circles/arcs or overlapping arcs on one support circle). The
+/// report and register then list `coincident curved overlaps` under
+/// `not claimed` and omit finite intersection rows for those pairs.
+pub fn has_coincident_curved_overlaps(plan: Plan) -> bool {
+    let n = plan.entities.len()
+    for i in 0..n {
+        if plan.entities[i].state != STATE_CONFIRMED {
+            continue
+        }
+        let curved_i = plan.entities[i].kind == "arc" || plan.entities[i].kind == "circle"
+        if !curved_i {
+            continue
+        }
+        for j in i + 1..n {
+            if plan.entities[j].state != STATE_CONFIRMED {
+                continue
+            }
+            if coincident_curved_pair(plan.entities[i], plan.entities[j]) {
+                return true
+            }
+        }
+    }
+    false
+}
+
+/// `not claimed` list for a plan: the base limits plus explicit coincident
+/// curved overlaps when present.
+pub fn not_claimed(plan: Plan) -> str {
+    if has_coincident_curved_overlaps(plan) {
+        "${NOT_CLAIMED}, ${NOT_CLAIMED_COINCIDENT_CURVED}"
+    } else {
+        NOT_CLAIMED.clone()
+    }
 }
 
 fn segment_param(a: scarpa.loop.exact2d.Pt, b: scarpa.loop.exact2d.Pt, px: f64, py: f64) -> f64 {
@@ -1209,6 +1439,10 @@ fn segment_param(a: scarpa.loop.exact2d.Pt, b: scarpa.loop.exact2d.Pt, px: f64, 
     }
 }
 
+/// Linear/curved hits are f64-only (not exact 128-bit tests): line-circle
+/// classification tolerances are local to the circle radius/segment scale in
+/// `exact2d.line_circle_points`; arc inclusion uses a small angular endpoint
+/// tolerance and is not exact at the +/-1e15 um domain edge.
 fn linear_curved_hits(mut hits: Vec<Intersection>, a_index: u64, b_index: u64, linear: Entity, curved: Entity) {
     let c = exact_point(curved.center_um) ?? scarpa.loop.exact2d.Pt { x: 0, y: 0 }
     let segments = entity_segments(linear)
@@ -1217,11 +1451,8 @@ fn linear_curved_hits(mut hits: Vec<Intersection>, a_index: u64, b_index: u64, l
         let tangent = points.len() == 1
         for p in points {
             let t = segment_param(seg.a, seg.b, p.x, p.y)
-            if t < -0.000_000_001 || t > 1.000_000_001 {
-                continue
-            }
-            let on_segment = t >= -0.000_000_001 && t <= 1.000_000_001
-            if !on_segment {
+            let t_tol = 0.000_000_001
+            if t < -t_tol || t > 1.0 + t_tol {
                 continue
             }
             let at_arc_endpoint = false
@@ -1232,53 +1463,41 @@ fn linear_curved_hits(mut hits: Vec<Intersection>, a_index: u64, b_index: u64, l
                 }
                 at_arc_endpoint = at_end
             }
-            let at_line_end = t <= 0.000_000_001 || t >= 0.999_999_999
+            let at_line_end = t <= t_tol || t >= 1.0 - t_tol
             let kind = if tangent || at_line_end || at_arc_endpoint { "endpoint" } else { "proper" }
             push_hit(mut hits, a_index, b_index, round_um(p.x), round_um(p.y), kind)
         }
     }
 }
 
+/// Curved/curved hits are f64-only and not exact at the +/-1e15 um domain
+/// edge. `circle_circle_points` uses a tolerance scaled by the larger local
+/// radius (never by a remote centre separation). Pairs on the same support
+/// circle never claim finite intersections here: identical circles/circles
+/// and arcs, circle-plus-arc, and overlapping arcs are reported by the plan
+/// as `not claimed: coincident curved overlaps`; disjoint same-circle arcs
+/// are empty, and arcs touching at one endpoint yield an endpoint hit.
 fn curved_curved_hits(mut hits: Vec<Intersection>, a_index: u64, b_index: u64, ea: Entity, eb: Entity) {
     let ca = exact_point(ea.center_um) ?? scarpa.loop.exact2d.Pt { x: 0, y: 0 }
     let cb = exact_point(eb.center_um) ?? scarpa.loop.exact2d.Pt { x: 0, y: 0 }
-    let r0 = ea.radius_um
-    let r1 = eb.radius_um
-    let d = scarpa.loop.exact2d.dist_um(ca, cb)
-    if d <= 0.0 {
+    if same_support_circle(ea, eb) {
+        if ea.kind == "circle" || eb.kind == "circle" {
+            return
+        }
+        if arcs_positive_overlap(ea, eb) {
+            return
+        }
+        match arcs_touch_angle(ea, eb) {
+            .Some(angle) => {
+                let angle_i = std.f64.round(angle).to_i64()
+                let (px, py) = arc_point_f(ca.x, ca.y, ea.radius_um, angle_i)
+                push_hit(mut hits, a_index, b_index, round_um(px), round_um(py), "endpoint")
+            },
+            .None => {},
+        }
         return
     }
-    let r0f = r0.to_f64()
-    let r1f = r1.to_f64()
-    let eps = 0.000_000_001 * (1.0 + d + r0f + r1f)
-    if d > r0f + r1f + eps {
-        return
-    }
-    let diff = r0f - r1f
-    let adiff = if diff < 0.0 { -diff } else { diff }
-    if d < adiff - eps {
-        return
-    }
-    let along = (r0f * r0f - r1f * r1f + d * d) / (2.0 * d)
-    let h2 = r0f * r0f - along * along
-    let h2_tol = eps * (1.0 + r0f + r1f)
-    if h2 < -h2_tol {
-        return
-    }
-    let h = if h2 <= 0.0 { 0.0 } else { std.f64.sqrt(h2) }
-    let ux = (cb.x - ca.x).to_f64() / d
-    let uy = (cb.y - ca.y).to_f64() / d
-    let base_x = ca.x.to_f64() + along * ux
-    let base_y = ca.y.to_f64() + along * uy
-    let points: Vec<scarpa.loop.exact2d.PtF> = []
-    if h == 0.0 {
-        points.push(scarpa.loop.exact2d.PtF { x: base_x, y: base_y })
-    } else {
-        let ox = -uy * h
-        let oy = ux * h
-        points.push(scarpa.loop.exact2d.PtF { x: base_x + ox, y: base_y + oy })
-        points.push(scarpa.loop.exact2d.PtF { x: base_x - ox, y: base_y - oy })
-    }
+    let points = scarpa.loop.exact2d.circle_circle_points(ca, ea.radius_um, cb, eb.radius_um)
     let tangent = points.len() == 1
     for p in points {
         let at_endpoint = false
@@ -1437,42 +1656,195 @@ pub fn register_core(plan: Plan) -> str {
 /// Full register line shared by report and title block:
 /// `FACTS 0 / DERIVED n / ESTIMATES 0 / PROPOSED p / not claimed: ...`.
 pub fn register_line(plan: Plan) -> str {
-    "${register_core(plan)} / not claimed: ${NOT_CLAIMED}"
+    "${register_core(plan)} / not claimed: ${not_claimed(plan)}"
 }
 
 // ---------------------------------------------------- command catalog ----
 
 @derive(std.Json, std.Eq)
-pub struct CommandDescriptor {
+pub struct CommandArg {
     pub name: str,
-    pub args: Vec<str>,
-    pub mutates: bool,
-    pub undoable: bool,
-    pub description: str,
+    pub type: str,
+    pub required: bool,
 }
 
-fn command_descriptor(name: str, args: Vec<str>, mutates: bool, undoable: bool, description: str) -> CommandDescriptor {
-    CommandDescriptor { name: name.clone(), args: args.clone(), mutates, undoable, description: description.clone() }
+@derive(std.Json, std.Eq)
+pub struct CommandDescriptor {
+    pub name: str,
+    pub version: i64,
+    pub summary: str,
+    pub description: str,
+    pub args: Vec<CommandArg>,
+    pub mutates: str,
+    pub undoable: bool,
+    pub requires_confirm: bool,
+    pub aliases: Vec<str>,
+}
+
+fn command_arg(name: str, arg_type: str, required: bool) -> CommandArg {
+    CommandArg { name: name.clone(), type: arg_type.clone(), required }
+}
+
+fn command_descriptor(
+    name: str,
+    summary: str,
+    description: str,
+    args: Vec<CommandArg>,
+    mutates: str,
+    undoable: bool,
+    requires_confirm: bool,
+    aliases: Vec<str>,
+) -> CommandDescriptor {
+    CommandDescriptor {
+        name: name.clone(),
+        version: 1,
+        summary: summary.clone(),
+        description: description.clone(),
+        args: args.clone(),
+        mutates: mutates.clone(),
+        undoable,
+        requires_confirm,
+        aliases: aliases.clone(),
+    }
 }
 
 /// Deterministic catalog of the paper-loop operations, emitted by
-/// `scarpa-loop commands`. The plan commands themselves are pure named
-/// functions returning a new plan/result; the CLI is only an adapter. Authored
-/// plan inputs/outputs are binary `.scarpa` (SCMB v1, plan schema 8); JSON is
-/// only the deterministic debug export (`export-json`) and the sensor
-/// interchange format (`scarpa.sensed/1`). No command journal exists in v0,
-/// so `undoable` is honestly false.
+/// `scarpa-loop commands` (text and `--json`). The plan commands themselves
+/// are pure named functions returning a new plan/result; the CLI is only an
+/// adapter. Authored plan inputs/outputs are binary `.scarpa` (SCMB v1, plan
+/// schema 8); JSON is only the deterministic debug export (`export-json`) and
+/// the sensor interchange format (`scarpa.sensed/1`). No command journal
+/// exists in v0, so `undoable` is honestly false. `mutates` is `document` or
+/// `none`; `requires_confirm` marks bulk confirmation (`accept`) and the
+/// destructive cut (`trim`).
 pub fn command_catalog() -> Vec<CommandDescriptor> {
     [
-        command_descriptor("import-sensed", ["SENSED.json", "OUT.scarpa"], true, false, "Import scarpa.sensed/1 JSON primitives as proposed plan entities and write binary .scarpa (SCMB v1 plan schema 8)."),
-        command_descriptor("accept", ["PLAN.scarpa", "--all|ID...", "OUT.scarpa"], true, false, "Confirm proposed entities to confirmed in a binary .scarpa plan; no ids means --all; idempotent on confirmed ids."),
-        command_descriptor("move", ["PLAN.scarpa", "ID", "DX_UM", "DY_UM", "OUT.scarpa"], true, false, "Move one entity of a binary .scarpa plan by an exact micrometre delta without changing any state or other entity."),
-        command_descriptor("add-line", ["PLAN.scarpa", "LAYER", "X1_UM", "Y1_UM", "X2_UM", "Y2_UM", "OUT.scarpa"], true, false, "Add a confirmed declared line on an existing unlocked layer of a binary .scarpa plan with the next entity id."),
-        command_descriptor("trim", ["PLAN.scarpa", "TARGET_ID", "CUTTER_ID", "PICK_X_UM", "PICK_Y_UM", "OUT.scarpa"], true, false, "Trim a line target of a binary .scarpa plan at its single exact intersection with a line cutter, keeping the pick side."),
-        command_descriptor("report", ["PLAN.scarpa"], false, false, "Read a binary .scarpa plan and print deterministic counts, lengths, areas, intersection graph and honesty register."),
-        command_descriptor("render", ["PLAN.scarpa", "OUT.svg", "--paper WxH"], false, false, "Read a binary .scarpa plan and render deterministic SVG at the plan paper size or the optional WxH page override (mm)."),
-        command_descriptor("export-json", ["PLAN.scarpa", "OUT.json"], false, false, "Export a deterministic scarpa.plan/1 JSON debug view of a binary .scarpa plan (not accepted as plan input)."),
-        command_descriptor("commands", ["--json"], false, false, "Print this deterministic JSON command catalog."),
+        command_descriptor(
+            "import-sensed",
+            "Import sensed geometry as proposed entities.",
+            "Import scarpa.sensed/1 JSON primitives as proposed plan entities and write binary .scarpa (SCMB v1 plan schema 8).",
+            [
+                command_arg("SENSED.json", "sensed_json_path", true),
+                command_arg("OUT.scarpa", "plan_path", true),
+            ],
+            "document",
+            false,
+            false,
+            ["import".clone()],
+        ),
+        command_descriptor(
+            "accept",
+            "Confirm proposed entities.",
+            "Confirm proposed entities to confirmed in a binary .scarpa plan; no ids means --all; idempotent on confirmed ids.",
+            [
+                command_arg("PLAN.scarpa", "plan_path", true),
+                command_arg("--all", "flag", false),
+                command_arg("ID...", "entity_id", false),
+                command_arg("OUT.scarpa", "plan_path", true),
+            ],
+            "document",
+            false,
+            true,
+            ["confirm".clone()],
+        ),
+        command_descriptor(
+            "move",
+            "Move one entity by an exact delta.",
+            "Move one entity of a binary .scarpa plan by an exact micrometre delta without changing any state or other entity.",
+            [
+                command_arg("PLAN.scarpa", "plan_path", true),
+                command_arg("ID", "entity_id", true),
+                command_arg("DX_UM", "integer_um", true),
+                command_arg("DY_UM", "integer_um", true),
+                command_arg("OUT.scarpa", "plan_path", true),
+            ],
+            "document",
+            false,
+            false,
+            ["mv".clone()],
+        ),
+        command_descriptor(
+            "add-line",
+            "Add a confirmed declared line.",
+            "Add a confirmed declared line on an existing unlocked layer of a binary .scarpa plan with the next entity id.",
+            [
+                command_arg("PLAN.scarpa", "plan_path", true),
+                command_arg("LAYER", "layer_name", true),
+                command_arg("X1_UM", "integer_um", true),
+                command_arg("Y1_UM", "integer_um", true),
+                command_arg("X2_UM", "integer_um", true),
+                command_arg("Y2_UM", "integer_um", true),
+                command_arg("OUT.scarpa", "plan_path", true),
+            ],
+            "document",
+            false,
+            false,
+            ["line".clone()],
+        ),
+        command_descriptor(
+            "trim",
+            "Trim a line at its intersection.",
+            "Trim a line target of a binary .scarpa plan at its single exact intersection with a line cutter, keeping the pick side.",
+            [
+                command_arg("PLAN.scarpa", "plan_path", true),
+                command_arg("TARGET_ID", "entity_id", true),
+                command_arg("CUTTER_ID", "entity_id", true),
+                command_arg("PICK_X_UM", "integer_um", true),
+                command_arg("PICK_Y_UM", "integer_um", true),
+                command_arg("OUT.scarpa", "plan_path", true),
+            ],
+            "document",
+            false,
+            true,
+            ["cut".clone()],
+        ),
+        command_descriptor(
+            "report",
+            "Print the deterministic plan report.",
+            "Read a binary .scarpa plan and print deterministic counts, lengths, areas, intersection graph and honesty register.",
+            [command_arg("PLAN.scarpa", "plan_path", true)],
+            "none",
+            false,
+            false,
+            ["info".clone()],
+        ),
+        command_descriptor(
+            "render",
+            "Render the plan plot as deterministic SVG.",
+            "Read a binary .scarpa plan and render deterministic SVG at the plan paper size or the optional WxH page override (mm).",
+            [
+                command_arg("PLAN.scarpa", "plan_path", true),
+                command_arg("OUT.svg", "svg_path", true),
+                command_arg("--paper", "paper_mm", false),
+            ],
+            "none",
+            false,
+            false,
+            ["plot".clone()],
+        ),
+        command_descriptor(
+            "export-json",
+            "Export the JSON debug view.",
+            "Export a deterministic scarpa.plan/1 JSON debug view of a binary .scarpa plan (not accepted as plan input).",
+            [
+                command_arg("PLAN.scarpa", "plan_path", true),
+                command_arg("OUT.json", "json_path", true),
+            ],
+            "none",
+            false,
+            false,
+            ["export".clone()],
+        ),
+        command_descriptor(
+            "commands",
+            "List the command catalog.",
+            "Print this deterministic command catalog as readable text or JSON.",
+            [command_arg("--json", "flag", false)],
+            "none",
+            false,
+            false,
+            ["catalog".clone()],
+        ),
     ]
 }
 
@@ -1482,9 +1854,36 @@ pub fn command_catalog_json() -> str {
     "${text}\n"
 }
 
-// ------------------------------------------------------------ report ----
+fn join_aliases(aliases: Vec<str>) -> str {
+    let out: str = ""
+    for i in 0..aliases.len() {
+        if i > 0 { out.push(", ") }
+        out.push(aliases[i])
+    }
+    out
+}
 
-const NOT_CLAIMED_LINE: str = "not claimed: semantic labels, material properties, code compliance"
+/// Deterministic readable text form of the command catalog, emitted by
+/// `scarpa-loop commands` without `--json`.
+pub fn command_catalog_text() -> str {
+    let out: str = "scarpa-loop command catalog (version 1)\n"
+    for cmd in command_catalog() {
+        out.push("${cmd.name} v${cmd.version} — ${cmd.summary}\n")
+        out.push("  ${cmd.description}\n")
+        out.push("  mutates=${cmd.mutates} undoable=${bool_text(cmd.undoable)} requires_confirm=${bool_text(cmd.requires_confirm)} aliases=${join_aliases(cmd.aliases)}\n")
+        out.push("  args: ")
+        for i in 0..cmd.args.len() {
+            if i > 0 { out.push("; ") }
+            let arg = cmd.args[i]
+            let req = if arg.required { "required" } else { "optional" }
+            out.push("${arg.name}:${arg.type} (${req})")
+        }
+        out.push("\n")
+    }
+    out
+}
+
+// ------------------------------------------------------------ report ----
 
 /// Deterministic machine-readable report text (trailing newline included).
 pub fn report(plan: Plan) -> str fails { PlanError } {
@@ -1548,6 +1947,6 @@ pub fn report(plan: Plan) -> str fails { PlanError } {
         push_line(mut out, "intersection ${id_a} ${id_b} ${fmt3(hit.x_um.to_f64())} ${fmt3(hit.y_um.to_f64())} ${hit.kind}")
         derived += 1
     }
-    push_line(mut out, "register FACTS 0 / DERIVED ${derived} / ESTIMATES 0 / PROPOSED ${proposed} / ${NOT_CLAIMED_LINE}")
+    push_line(mut out, "register FACTS 0 / DERIVED ${derived} / ESTIMATES 0 / PROPOSED ${proposed} / not claimed: ${not_claimed(plan)}")
     out
 }

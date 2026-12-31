@@ -23,17 +23,154 @@ use std::fs;
 /// Declared paper passed to `scarpa-sense image --paper 297x210`.
 pub const PAPER_W_UM: f64 = 297_000.0;
 pub const PAPER_H_UM: f64 = 210_000.0;
-/// Ground-truth line matching tolerances (task: 3 mm, angle < 3°).
-pub const ENDPOINT_TOL_UM: f64 = 3_000.0;
-pub const ANGLE_TOL_DEG: f64 = 3.0;
-/// Minimum recall/precision on the clean synthetic sheet.
-pub const MIN_RECALL: f64 = 0.70;
-pub const MIN_PRECISION: f64 = 0.70;
-/// Generous clean-sheet residual bound (rasterisation + tracing, no noise).
+/// Ground-truth line matching tolerances (tightened per gap-audit P1-6):
+/// endpoint error <= 1500 µm (measured clean 362.6 µm, skew+noise 569.4 µm),
+/// angle < 1.0° (measured clean 0.000°, skew+noise 0.238°).
+pub const ENDPOINT_TOL_UM: f64 = 1_500.0;
+pub const ANGLE_TOL_DEG: f64 = 1.0;
+/// Minimum recall/precision on the synthetic sheets (measured 1.000).
+pub const MIN_RECALL: f64 = 0.90;
+pub const MIN_PRECISION: f64 = 0.90;
+/// Residual bound (rasterisation + tracing, clean or skew+noise):
+/// measured clean 377.7 µm, skew+noise 333.5 µm; the contract's residual
+/// includes the ink stroke half-width (0.45 mm = 450 µm).
 pub const MAX_RESIDUAL_UM: f64 = 1_000.0;
 
 const MOVE_DX_UM: i64 = 5_000;
 const MOVE_DY_UM: i64 = -3_000;
+
+/// Summary of a synthetic sensed-vs-truth line check (also reused by the
+/// calibration/A3 edge scenario).
+pub(crate) struct LineCheckSummary {
+    pub truth_lines: usize,
+    pub sensed_lines: usize,
+    pub matched: usize,
+    pub recall: f64,
+    pub precision: f64,
+    pub max_endpoint_um: Option<f64>,
+    pub max_angle_deg: Option<f64>,
+    pub max_residual_um: f64,
+}
+
+/// Validate a sensed synthetic image against its truth document: calibration
+/// `known` for the declared paper, residual bound, and tightened line matching
+/// thresholds (endpoint <= 1500 µm, angle < 1.0°, recall/precision >= 0.90).
+/// Emits the measured-margins note line.
+pub(crate) fn check_synthetic_sensed(
+    ctx: &mut ScenarioCtx,
+    sensed_file: &str,
+    truth_file: &str,
+    paper_w_um: f64,
+    paper_h_um: f64,
+    note_prefix: &str,
+) -> Result<LineCheckSummary, String> {
+    let sensed = parse_sensed_file(&ctx.path(sensed_file))?;
+    validate_sensed_doc(&sensed)?;
+    if sensed.calibration != "known" {
+        return Err(format!(
+            "paper.calibration is `{}`, expected `known` for declared --paper {}x{} mm (note: {})",
+            sensed.calibration,
+            paper_w_um / 1000.0,
+            paper_h_um / 1000.0,
+            sensed.paper_note
+        ));
+    }
+    if (sensed.paper_width_um - paper_w_um).abs() > 1.0
+        || (sensed.paper_height_um - paper_h_um).abs() > 1.0
+    {
+        return Err(format!(
+            "sensed paper is {}x{} µm, expected declared {}x{} mm ({}x{} µm)",
+            sensed.paper_width_um,
+            sensed.paper_height_um,
+            paper_w_um / 1000.0,
+            paper_h_um / 1000.0,
+            paper_w_um,
+            paper_h_um
+        ));
+    }
+    let max_residual = sensed
+        .entities
+        .iter()
+        .map(|e| e.residual_um)
+        .fold(0.0_f64, f64::max);
+    if max_residual > MAX_RESIDUAL_UM {
+        return Err(format!(
+            "max sensed residual {:.3} µm exceeds clean-sheet bound {:.0} µm",
+            max_residual, MAX_RESIDUAL_UM
+        ));
+    }
+    let truth_doc = read_json(&ctx.path(truth_file))?;
+    let truth_lines = crate::model::parse_truth_lines(&truth_doc)?;
+    if truth_lines.is_empty() {
+        return Err(format!(
+            "{} contains no ground-truth line entities",
+            truth_file
+        ));
+    }
+    let sensed_lines: Vec<LineSeg> = sensed
+        .entities
+        .iter()
+        .filter(|e| e.kind == "line")
+        .filter_map(|e| e.line_seg())
+        .collect();
+    let params = MatchParams {
+        endpoint_tol_um: ENDPOINT_TOL_UM,
+        angle_tol_deg: ANGLE_TOL_DEG,
+    };
+    let outcome = match_lines(&truth_lines, &sensed_lines, &params);
+    let stats = format!(
+        "truth_lines={} sensed_lines={} matched={} recall={:.3} precision={:.3} max_endpoint_um={} max_angle_deg={} max_residual_um={:.3}",
+        outcome.truth_count,
+        outcome.sensed_count,
+        outcome.matched,
+        outcome.recall,
+        outcome.precision,
+        outcome
+            .max_endpoint_um
+            .map(|v| format!("{:.1}", v))
+            .unwrap_or_else(|| "n/a".to_string()),
+        outcome
+            .max_angle_deg
+            .map(|v| format!("{:.3}", v))
+            .unwrap_or_else(|| "n/a".to_string()),
+        max_residual
+    );
+    ctx.note(format!("{}: {}", note_prefix, stats));
+    if outcome.recall < MIN_RECALL {
+        return Err(format!(
+            "line recall {:.3} ({}/{}) below minimum {:.2} (endpoint tol {:.0} µm, angle tol {:.1}°) [{}]",
+            outcome.recall,
+            outcome.matched,
+            outcome.truth_count,
+            MIN_RECALL,
+            ENDPOINT_TOL_UM,
+            ANGLE_TOL_DEG,
+            stats
+        ));
+    }
+    if outcome.precision < MIN_PRECISION {
+        return Err(format!(
+            "line precision {:.3} ({}/{}) below minimum {:.2} (endpoint tol {:.0} µm, angle tol {:.1}°) [{}]",
+            outcome.precision,
+            outcome.matched,
+            outcome.sensed_count,
+            MIN_PRECISION,
+            ENDPOINT_TOL_UM,
+            ANGLE_TOL_DEG,
+            stats
+        ));
+    }
+    Ok(LineCheckSummary {
+        truth_lines: outcome.truth_count,
+        sensed_lines: outcome.sensed_count,
+        matched: outcome.matched,
+        recall: outcome.recall,
+        precision: outcome.precision,
+        max_endpoint_um: outcome.max_endpoint_um,
+        max_angle_deg: outcome.max_angle_deg,
+        max_residual_um: max_residual,
+    })
+}
 
 pub fn run(ctx: &mut ScenarioCtx) {
     let mut plan_bytes: Vec<u8> = Vec::new();
@@ -68,94 +205,14 @@ pub fn run(ctx: &mut ScenarioCtx) {
 
     // 3. Sensed JSON vs truth lines + honesty/residual/calibration checks.
     ctx.run_step("check.sensed_vs_truth", |ctx| {
-        let sensed = parse_sensed_file(&ctx.path("sensed.json"))?;
-        validate_sensed_doc(&sensed)?;
-        if sensed.calibration != "known" {
-            return Err(format!(
-                "paper.calibration is `{}`, expected `known` for declared --paper 297x210 (note: {})",
-                sensed.calibration, sensed.paper_note
-            ));
-        }
-        if (sensed.paper_width_um - PAPER_W_UM).abs() > 1.0
-            || (sensed.paper_height_um - PAPER_H_UM).abs() > 1.0
-        {
-            return Err(format!(
-                "sensed paper is {}x{} µm, expected declared 297x210 mm ({}x{} µm)",
-                sensed.paper_width_um,
-                sensed.paper_height_um,
-                PAPER_W_UM,
-                PAPER_H_UM
-            ));
-        }
-        let max_residual = sensed
-            .entities
-            .iter()
-            .map(|e| e.residual_um)
-            .fold(0.0_f64, f64::max);
-        if max_residual > MAX_RESIDUAL_UM {
-            return Err(format!(
-                "max sensed residual {:.3} µm exceeds clean-sheet bound {:.0} µm",
-                max_residual, MAX_RESIDUAL_UM
-            ));
-        }
-        let truth_doc = read_json(&ctx.path("truth.json"))?;
-        let truth_lines = crate::model::parse_truth_lines(&truth_doc)?;
-        if truth_lines.is_empty() {
-            return Err("truth.json contains no ground-truth line entities".to_string());
-        }
-        let sensed_lines: Vec<LineSeg> = sensed
-            .entities
-            .iter()
-            .filter(|e| e.kind == "line")
-            .filter_map(|e| e.line_seg())
-            .collect();
-        let params = MatchParams {
-            endpoint_tol_um: ENDPOINT_TOL_UM,
-            angle_tol_deg: ANGLE_TOL_DEG,
-        };
-        let outcome = match_lines(&truth_lines, &sensed_lines, &params);
-        let stats = format!(
-            "truth_lines={} sensed_lines={} matched={} recall={:.3} precision={:.3} max_endpoint_um={} max_angle_deg={} max_residual_um={:.3}",
-            outcome.truth_count,
-            outcome.sensed_count,
-            outcome.matched,
-            outcome.recall,
-            outcome.precision,
-            outcome
-                .max_endpoint_um
-                .map(|v| format!("{:.1}", v))
-                .unwrap_or_else(|| "n/a".to_string()),
-            outcome
-                .max_angle_deg
-                .map(|v| format!("{:.3}", v))
-                .unwrap_or_else(|| "n/a".to_string()),
-            max_residual
-        );
-        ctx.note(format!("synthetic: {}", stats));
-        if outcome.recall < MIN_RECALL {
-            return Err(format!(
-                "line recall {:.3} ({}/{}) below minimum {:.2} (endpoint tol {:.0} µm, angle tol {:.1}°) [{}]",
-                outcome.recall,
-                outcome.matched,
-                outcome.truth_count,
-                MIN_RECALL,
-                ENDPOINT_TOL_UM,
-                ANGLE_TOL_DEG,
-                stats
-            ));
-        }
-        if outcome.precision < MIN_PRECISION {
-            return Err(format!(
-                "line precision {:.3} ({}/{}) below minimum {:.2} (endpoint tol {:.0} µm, angle tol {:.1}°) [{}]",
-                outcome.precision,
-                outcome.matched,
-                outcome.sensed_count,
-                MIN_PRECISION,
-                ENDPOINT_TOL_UM,
-                ANGLE_TOL_DEG,
-                stats
-            ));
-        }
+        check_synthetic_sensed(
+            ctx,
+            "sensed.json",
+            "truth.json",
+            PAPER_W_UM,
+            PAPER_H_UM,
+            "synthetic",
+        )?;
         Ok(())
     });
 
@@ -407,4 +464,18 @@ pub fn run(ctx: &mut ScenarioCtx) {
         let _ = fs::remove_file(ctx.path("after.rerun.svg"));
         Ok(())
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tightened_clean_thresholds_are_pinned() {
+        assert_eq!(ENDPOINT_TOL_UM, 1_500.0);
+        assert_eq!(ANGLE_TOL_DEG, 1.0);
+        assert_eq!(MIN_RECALL, 0.90);
+        assert_eq!(MIN_PRECISION, 0.90);
+        assert_eq!(MAX_RESIDUAL_UM, 1_000.0);
+    }
 }

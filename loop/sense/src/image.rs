@@ -15,8 +15,10 @@
 //!    drop short pinhole "bubble" chains → merge chains that continue straight (within 25°)
 //!    through a junction (e.g. a partition meeting a wall) → Ramer–Douglas–Peucker (0.9 mm);
 //! 6. classify 2-point chains as lines, longer ones as polylines (closed when the traced chain
-//!    was a cycle); compute the RMS distance of the component's original ink pixels to the
-//!    fitted segment chain (`residual_um`) and `confidence = clamp(1 - residual/2000 µm)`.
+//!    was a cycle); compute `residual_um` = RMS distance of the component's original ink
+//!    pixels to the fitted segment chain (so it includes the stroke half-width), and
+//!    `confidence = clamp(1 - residual/2000 µm)` — a bounded heuristic scale, not a
+//!    probability.
 //!
 //! Honesty notes:
 //! * `calibration` is `"known"` only when the caller declared the paper size **and** the
@@ -25,8 +27,10 @@
 //!   closed polylines, text is sensed as strokes (or missed if small).
 //! * the paper must be roughly upright: the detected top-left image corner is mapped to the
 //!   top-left paper corner; 90°/180° orientations are not resolved.
-//! * `residual_um` measures original ink pixels (stroke half-width included), so a crisp
-//!   0.9 mm stroke sheet has a residual of roughly 0.25–0.4 mm, not zero.
+//! * `residual_um` is the RMS distance of original ink pixels to the fitted segment chain
+//!   (stroke half-width included, so a crisp 0.9 mm stroke sheet measures roughly
+//!   0.25–0.4 mm, not zero); `confidence` is the bounded `clamp(1 - residual/2000 µm)`
+//!   heuristic, not a probability.
 
 use std::collections::{BTreeMap, HashSet};
 

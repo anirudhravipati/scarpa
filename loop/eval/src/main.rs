@@ -171,6 +171,7 @@ fn run(cli: Cli) -> ExitCode {
                 duration_ms: started.elapsed().as_millis() as u64,
                 steps: Vec::new(),
                 failures: missing,
+                metrics: Default::default(),
             });
             notes_per_result.push(Vec::new());
             artifacts_present.push(false);
@@ -185,6 +186,7 @@ fn run(cli: Cli) -> ExitCode {
                     duration_ms: 0,
                     steps: Vec::new(),
                     failures: vec![e],
+                    metrics: Default::default(),
                 });
                 notes_per_result.push(Vec::new());
                 artifacts_present.push(false);
@@ -207,6 +209,7 @@ fn run(cli: Cli) -> ExitCode {
                     dir.display(),
                     e
                 )],
+                metrics: Default::default(),
             });
             notes_per_result.push(Vec::new());
             artifacts_present.push(false);
@@ -377,8 +380,11 @@ mod tests {
             scenario_names(),
             vec![
                 "synthetic_image_loop",
+                "synthetic_skew_noise_loop",
                 "dxf_vector_loop",
-                "kernel_invariants"
+                "kernel_invariants",
+                "calibration_and_sensor_edges",
+                "perf_budgets"
             ]
         );
     }

@@ -194,7 +194,7 @@ fn title_block(plan: scarpa.loop.plan.Plan, page: scarpa.loop.plan.Paper) -> str
     out.push("<line x1=\"0.000\" y1=\"${num(y0)}\" x2=\"${num(w_px)}\" y2=\"${num(y0)}\" stroke=\"#1B222A\" stroke-width=\"1.000\"/>\n")
     out.push("<text x=\"14.000\" y=\"${num(y0 + 20.0)}\" font-size=\"13.000\" font-weight=\"700\" fill=\"#1B222A\" font-family=\"sans-serif\">Plan: ${xml_escape(plan.name)} — paper ${num(width_mm)} x ${num(height_mm)} mm</text>\n")
     out.push("<text id=\"register\" x=\"14.000\" y=\"${num(y0 + 37.0)}\" font-size=\"11.500\" fill=\"#1B222A\" font-family=\"sans-serif\">${xml_escape(core)}</text>\n")
-    out.push("<text x=\"14.000\" y=\"${num(y0 + 53.0)}\" font-size=\"10.500\" fill=\"#1B222A\" font-family=\"sans-serif\">not claimed: ${xml_escape(scarpa.loop.plan.NOT_CLAIMED)}</text>\n")
+    out.push("<text x=\"14.000\" y=\"${num(y0 + 53.0)}\" font-size=\"10.500\" fill=\"#1B222A\" font-family=\"sans-serif\">not claimed: ${xml_escape(scarpa.loop.plan.not_claimed(plan))}</text>\n")
     out.push("<text x=\"14.000\" y=\"${num(y0 + 69.0)}\" font-size=\"10.500\" fill=\"${PROPOSED_COLOR}\" font-family=\"sans-serif\">PROPOSED: dashed ${PROPOSED_COLOR} ghost — not issued</text>\n")
     out.push("</g>\n")
     out
@@ -209,8 +209,9 @@ fn render_valid(plan: scarpa.loop.plan.Plan, page: scarpa.loop.plan.Paper) -> st
     out.push("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
     out.push("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${num(width_mm)}mm\" height=\"${num(height_mm)}mm\" viewBox=\"0 0 ${num(w_px)} ${num(h_px)}\" data-schema=\"${scarpa.loop.plan.PLAN_SCHEMA}\">\n")
     out.push("<title>${xml_escape(plan.name)} — Scarpa paper loop plan</title>\n")
+    out.push("<defs><clipPath id=\"page-clip\"><rect x=\"0.000\" y=\"0.000\" width=\"${num(w_px)}\" height=\"${num(h_px)}\"/></clipPath></defs>\n")
     out.push("<rect x=\"0.000\" y=\"0.000\" width=\"${num(w_px)}\" height=\"${num(h_px)}\" fill=\"#FFFFFF\"/>\n")
-    out.push("<g id=\"layers\">\n")
+    out.push("<g id=\"layers\" clip-path=\"url(#page-clip)\">\n")
     for layer in plan.layers {
         out.push("<g class=\"layer\" data-layer=\"${xml_escape(layer.name)}\" data-visible=\"${bool_text(layer.visible)}\" data-locked=\"${bool_text(layer.locked)}\">\n")
         if layer.visible {
@@ -228,16 +229,20 @@ fn render_valid(plan: scarpa.loop.plan.Plan, page: scarpa.loop.plan.Paper) -> st
     out
 }
 
-/// Render using the plan's own paper size.
+/// Render using the plan's own paper size. The paper is the plot page, not a
+/// coordinate jail: geometry outside the page is allowed in the plan and is
+/// clipped by the SVG viewBox/page clip rather than refused.
 pub fn render(plan: scarpa.loop.plan.Plan) -> str fails { scarpa.loop.plan.PlanError } {
     scarpa.loop.plan.validate_plan(plan)?
     let page = plan.paper
     render_valid(plan, page)
 }
 
-/// Render with an explicit page size (the CLI `--paper WxH` override).
+/// Render with an explicit page size (the CLI `--paper WxH` override). Unlike
+/// the default render, the override explicitly validates that every entity
+/// (confirmed and proposed) lies within the override page and refuses typed
+/// (`geometry outside paper`) when any geometry does not fit.
 pub fn render_with_paper(plan: scarpa.loop.plan.Plan, page: scarpa.loop.plan.Paper) -> str fails { scarpa.loop.plan.PlanError } {
-    scarpa.loop.plan.validate_plan(plan)?
-    scarpa.loop.plan.validate_paper(page)?
+    scarpa.loop.plan.validate_page_fit(plan, page)?
     render_valid(plan, page)
 }

@@ -144,6 +144,92 @@ pub fn fixture_dxf() -> String {
     d.finish()
 }
 
+/// Minimal ASCII DXF with one supported LINE on WALLS and one unsupported
+/// INSERT block reference. The sensor must exit 0, emit its deterministic
+/// skipped-entity warning on stderr, and keep the LINE in the sensed output.
+pub fn fixture_dxf_with_insert() -> String {
+    let mut d = DxfWriter::new();
+    d.g(0, "SECTION");
+    d.g(2, "HEADER");
+    d.g(9, "$ACADVER");
+    d.g(1, "AC1015");
+    d.g(9, "$INSUNITS");
+    d.g(70, "4");
+    d.g(0, "ENDSEC");
+
+    d.g(0, "SECTION");
+    d.g(2, "TABLES");
+    d.g(0, "TABLE");
+    d.g(2, "LAYER");
+    d.g(70, "2");
+    d.layer_table_entry("0", 7);
+    d.layer_table_entry("WALLS", 1);
+    d.g(0, "ENDTAB");
+    d.g(0, "ENDSEC");
+
+    d.g(0, "SECTION");
+    d.g(2, "ENTITIES");
+
+    // Supported LINE rail (10,10)-(110,10) on WALLS.
+    d.g(0, "LINE");
+    d.g(8, "WALLS");
+    d.g(10, "10.0");
+    d.g(20, "10.0");
+    d.g(11, "110.0");
+    d.g(21, "10.0");
+
+    // Unsupported INSERT (block reference) on WALLS: skipped with warning.
+    d.g(0, "INSERT");
+    d.g(8, "WALLS");
+    d.g(2, "DOOR");
+    d.g(10, "50.0");
+    d.g(20, "50.0");
+
+    d.g(0, "ENDSEC");
+    d.g(0, "EOF");
+    d.finish()
+}
+
+/// Minimal ASCII DXF with a single full-turn ARC (start angle == end angle =
+/// 45° after normalisation, sweep 360°). The sensor must emit a `circle`, not
+/// an arc with an invalid full-turn sweep (`0 < |sweep_mdeg| < 360000`).
+pub fn fixture_full_turn_arc_dxf() -> String {
+    let mut d = DxfWriter::new();
+    d.g(0, "SECTION");
+    d.g(2, "HEADER");
+    d.g(9, "$ACADVER");
+    d.g(1, "AC1015");
+    d.g(9, "$INSUNITS");
+    d.g(70, "4");
+    d.g(0, "ENDSEC");
+
+    d.g(0, "SECTION");
+    d.g(2, "TABLES");
+    d.g(0, "TABLE");
+    d.g(2, "LAYER");
+    d.g(70, "2");
+    d.layer_table_entry("0", 7);
+    d.layer_table_entry("ARCS", 3);
+    d.g(0, "ENDTAB");
+    d.g(0, "ENDSEC");
+
+    d.g(0, "SECTION");
+    d.g(2, "ENTITIES");
+
+    // Full-turn ARC on ARCS: center (150,120), r=30, start 45°, end 45°.
+    d.g(0, "ARC");
+    d.g(8, "ARCS");
+    d.g(10, "150.0");
+    d.g(20, "120.0");
+    d.g(40, "30.0");
+    d.g(50, "45.0");
+    d.g(51, "45.0");
+
+    d.g(0, "ENDSEC");
+    d.g(0, "EOF");
+    d.finish()
+}
+
 /// Count occurrences of a complete group-code pair (`code\nvalue\n`).
 pub fn count_group_pair(dxf: &str, code: i32, value: &str) -> usize {
     let needle = format!("{}\n{}\n", code, value);
@@ -179,5 +265,29 @@ mod tests {
         assert!(dxf.contains("1\nKITCHEN\n"));
         assert!(dxf.contains("$ACADVER\n1\nAC1015\n"));
         assert!(dxf.contains("LWPOLYLINE\n8\nWALLS\n90\n4\n70\n1\n"));
+    }
+
+    #[test]
+    fn skipped_insert_fixture_is_deterministic_and_has_one_insert() {
+        let a = fixture_dxf_with_insert();
+        let b = fixture_dxf_with_insert();
+        assert_eq!(a, b);
+        assert!(a.ends_with("0\nEOF\n"));
+        assert_eq!(count_group_pair(&a, 0, "LINE"), 1);
+        assert_eq!(count_group_pair(&a, 0, "INSERT"), 1);
+        assert_eq!(count_group_pair(&a, 0, "ARC"), 0);
+        assert_eq!(count_group_pair(&a, 0, "CIRCLE"), 0);
+        assert!(a.contains("INSERT\n8\nWALLS\n2\nDOOR\n"));
+    }
+
+    #[test]
+    fn full_turn_arc_fixture_has_equal_start_and_end_angles() {
+        let a = fixture_full_turn_arc_dxf();
+        let b = fixture_full_turn_arc_dxf();
+        assert_eq!(a, b);
+        assert!(a.ends_with("0\nEOF\n"));
+        assert_eq!(count_group_pair(&a, 0, "ARC"), 1);
+        assert_eq!(count_group_pair(&a, 0, "CIRCLE"), 0);
+        assert!(a.contains("ARC\n8\nARCS\n10\n150.0\n20\n120.0\n40\n30.0\n50\n45.0\n51\n45.0\n"));
     }
 }

@@ -13,10 +13,22 @@
 /// - Materialised intersection coordinates, parameters and all measurements
 ///   are f64 micrometres (or um^2). Callers that store a materialised point
 ///   in the integer plan round each coordinate to the nearest micrometre.
+/// - Curved intersections (line-circle, circle-circle) are f64-only: unlike
+///   the linear segment predicates they are not exact 128-bit tests. They use
+///   a tolerance local to the circle/segment scale (never the domain-wide
+///   coordinate magnitude or a remote centre separation), and are not exact
+///   at the +/-1e15 um domain edge. Coincident identical circles (and
+///   coplanar arcs/circles on the same support) have infinitely many shared
+///   points and return no finite points here; the plan layer records them
+///   explicitly as `not claimed: coincident curved overlaps`.
 namespace scarpa.loop.exact2d
 
 /// Largest coordinate magnitude in the declared micrometer domain.
 pub const COORDINATE_LIMIT_UM: i64 = 1_000_000_000_000_000
+
+/// Relative f64 classification tolerance for curved intersections, scaled by
+/// the local radius/segment scale (not by domain coordinates or separation).
+const CURVED_REL_TOL: f64 = 0.000_000_000_001
 
 /// An exact integer-micrometre point.
 @derive(std.Eq, Copy, std.Show)
@@ -320,6 +332,8 @@ pub fn segments_intersect(a: Pt, b: Pt, c: Pt, d: Pt) -> Option<SegHit> {
 /// ordered by the line parameter from a toward b. Degenerate line (`a == b`)
 /// and non-positive radius yield no points. Coordinates are f64 micrometres;
 /// the line is infinite (points behind a or beyond b are included).
+/// Classification uses an f64 tolerance scaled by the circle radius (local
+/// scale), not by the coordinate magnitude or line length.
 pub fn line_circle_points(a: Pt, b: Pt, center: Pt, radius_um: i64) -> Vec<PtF> {
     let points: Vec<PtF> = []
     if a == b || radius_um <= 0 { return points }
@@ -335,7 +349,8 @@ pub fn line_circle_points(a: Pt, b: Pt, center: Pt, radius_um: i64) -> Vec<PtF> 
     let dist2 = foot_x * foot_x + foot_y * foot_y
     let r = radius_um.to_f64()
     let r2 = r * r
-    let tol = 0.000_000_000_001 * (1.0 + r2 + dist2)
+    let scale = std.f64.max(1.0, r)
+    let tol = CURVED_REL_TOL * scale * scale
     if dist2 > r2 + tol { return points }
     let remain = r2 - dist2
     if remain <= tol {
@@ -349,6 +364,60 @@ pub fn line_circle_points(a: Pt, b: Pt, center: Pt, radius_um: i64) -> Vec<PtF> 
     let t2 = t0 + dt
     points.push(PtF { x: a.x.to_f64() + t1 * dx, y: a.y.to_f64() + t1 * dy })
     points.push(PtF { x: a.x.to_f64() + t2 * dx, y: a.y.to_f64() + t2 * dy })
+    points
+}
+
+/// Intersections of two circles (centres `ca`/`cb`, radii `r0`/`r1`):
+/// 0 points (disjoint, contained, concentric different radii, or coincident),
+/// 1 point (external or internal tangent) or 2 points (proper crossing).
+/// Classification tolerances scale with the larger local radius only; a
+/// remote centre separation never inflates the tolerance. Coincident
+/// identical circles have infinitely many points and intentionally return
+/// none here; callers detect the same-support pair explicitly (the plan
+/// reports `not claimed: coincident curved overlaps`). Like every curved
+/// intersection this is f64-only and not exact at the +/-1e15 um domain edge.
+pub fn circle_circle_points(ca: Pt, r0: i64, cb: Pt, r1: i64) -> Vec<PtF> {
+    let points: Vec<PtF> = []
+    if r0 <= 0 || r1 <= 0 { return points }
+    let r0f = r0.to_f64()
+    let r1f = r1.to_f64()
+    let dx = (cb.x - ca.x).to_f64()
+    let dy = (cb.y - ca.y).to_f64()
+    let d = std.f64.hypot(dx, dy)
+    if d <= 0.0 { return points }
+    let scale = std.f64.max(1.0, std.f64.max(r0f, r1f))
+    let tol = CURVED_REL_TOL * scale
+    let sum = r0f + r1f
+    let diff = r0f - r1f
+    let adiff = if diff < 0.0 { -diff } else { diff }
+    if d > sum + tol { return points }
+    if d < adiff - tol { return points }
+    let external_tangent = std.f64.abs(d - sum) <= tol
+    let internal_tangent = std.f64.abs(d - adiff) <= tol
+    let ux = dx / d
+    let uy = dy / d
+    if external_tangent || internal_tangent {
+        let along = (r0f * r0f - r1f * r1f + d * d) / (2.0 * d)
+        let px = ca.x.to_f64() + along * ux
+        let py = ca.y.to_f64() + along * uy
+        points.push(PtF { x: px, y: py })
+        return points
+    }
+    let along = (r0f * r0f - r1f * r1f + d * d) / (2.0 * d)
+    let h2 = r0f * r0f - along * along
+    let h2_tol = CURVED_REL_TOL * scale * scale * 4.0
+    if h2 < -h2_tol { return points }
+    let h = if h2 <= 0.0 { 0.0 } else { std.f64.sqrt(h2) }
+    let base_x = ca.x.to_f64() + along * ux
+    let base_y = ca.y.to_f64() + along * uy
+    if h == 0.0 {
+        points.push(PtF { x: base_x, y: base_y })
+        return points
+    }
+    let ox = -uy * h
+    let oy = ux * h
+    points.push(PtF { x: base_x + ox, y: base_y + oy })
+    points.push(PtF { x: base_x - ox, y: base_y - oy })
     points
 }
 

@@ -63,6 +63,91 @@ fn plan_error_detail(result: Result<scarpa.loop.plan.Plan, scarpa.loop.plan.Plan
     }
 }
 
+fn base_entity(id: str, kind: str) -> scarpa.loop.plan.Entity {
+    scarpa.loop.plan.Entity {
+        id: id.clone(),
+        kind: kind.clone(),
+        layer: "0".clone(),
+        state: "confirmed".clone(),
+        provenance: "declared".clone(),
+        sensed_id: "".clone(),
+        residual_um: 0.0,
+        confidence: 1.0,
+        a_um: [],
+        b_um: [],
+        points_um: [],
+        closed: false,
+        center_um: [],
+        radius_um: 0,
+        start_mdeg: 0,
+        sweep_mdeg: 0,
+        position_um: [],
+        height_um: 0,
+        rotation_mdeg: 0,
+        text: "".clone(),
+    }
+}
+
+fn geo_line(id: str, x1: i64, y1: i64, x2: i64, y2: i64) -> scarpa.loop.plan.Entity {
+    let e = base_entity(id, "line")
+    e.a_um = [x1, y1]
+    e.b_um = [x2, y2]
+    e
+}
+
+fn geo_circle(id: str, cx: i64, cy: i64, r: i64) -> scarpa.loop.plan.Entity {
+    let e = base_entity(id, "circle")
+    e.center_um = [cx, cy]
+    e.radius_um = r
+    e
+}
+
+fn geo_arc(id: str, cx: i64, cy: i64, r: i64, start_mdeg: i64, sweep_mdeg: i64) -> scarpa.loop.plan.Entity {
+    let e = base_entity(id, "arc")
+    e.center_um = [cx, cy]
+    e.radius_um = r
+    e.start_mdeg = start_mdeg
+    e.sweep_mdeg = sweep_mdeg
+    e
+}
+
+fn geo_plan(entities: Vec<scarpa.loop.plan.Entity>) -> scarpa.loop.plan.Plan fails { scarpa.loop.plan.PlanError } {
+    let plan = scarpa.loop.plan.Plan {
+        schema: "scarpa.plan/1".clone(),
+        name: "geo".clone(),
+        paper: scarpa.loop.plan.Paper { width_um: 420000, height_um: 297000 },
+        layers: [scarpa.loop.plan.default_layer()],
+        entities: entities.clone(),
+        next_id: 1,
+    }
+    scarpa.loop.plan.validate_plan(plan)?
+    plan
+}
+
+fn has_hit(hits: Vec<scarpa.loop.plan.Intersection>, x: i64, y: i64, kind: str) -> bool {
+    for h in hits {
+        if h.x_um == x && h.y_um == y && h.kind == kind {
+            return true
+        }
+    }
+    false
+}
+
+fn validate_plan_reason(p: scarpa.loop.plan.Plan) -> str {
+    match (try { scarpa.loop.plan.validate_plan(p)? }) {
+        .Ok(_) => "ok".clone(),
+        .Err(e) => scarpa.loop.plan.error_reason(e),
+    }
+}
+
+fn repeat_text(piece: str, count: u64) -> str {
+    let out: str = ""
+    for _ in 0..count {
+        out.push(piece)
+    }
+    out
+}
+
 fn at(text: str, needle: str) -> u64 {
     text.find(needle) ?? 999_999_999
 }
@@ -447,8 +532,13 @@ test "move updates only target geometry and never state" {
 
     let missing = try { scarpa.loop.plan.move_entity(plan, "e999", 1, 1)? }
     assert plan_error_detail(missing).contains("unknown entity id")
-    let outside = try { scarpa.loop.plan.move_entity(plan, "e1", -10000, 0)? }
-    assert plan_error_detail(outside).contains("outside the paper bounds")
+    let outside = try { scarpa.loop.plan.move_entity(plan, "e1", 1_000_000_000_000_000, 0)? }
+    assert plan_error_detail(outside).contains("bounded coordinate domain")
+    // Negative coordinates inside the bounded domain are legal; the paper is
+    // the plot page, not a coordinate jail.
+    let negative = scarpa.loop.plan.move_entity(plan, "e1", -10000, -2000)?
+    assert negative.entities[0].a_um == [-10000, -2000]
+    assert negative.entities[0].b_um == [90000, -2000]
 
     let locked = sample_accepted()?
     locked.layers[1].locked = true
@@ -487,8 +577,10 @@ test "add-line appends a confirmed declared line and validates" {
     assert plan_error_detail(unknown_layer).contains("unknown layer")
     let zero = try { scarpa.loop.plan.add_line(imported, "0", 10, 10, 10, 10)? }
     assert plan_error_detail(zero).contains("zero length")
-    let outside = try { scarpa.loop.plan.add_line(imported, "0", 0, 0, 420001, 10)? }
-    assert plan_error_detail(outside).contains("outside the paper bounds")
+    let outside = try { scarpa.loop.plan.add_line(imported, "0", 0, 0, 1_000_000_000_000_001, 10)? }
+    assert plan_error_detail(outside).contains("bounded coordinate domain")
+    let beyond_paper = scarpa.loop.plan.add_line(imported, "0", 500000, 100000, 600000, 100000)?
+    assert beyond_paper.entities[5].a_um == [500000, 100000]
 
     let locked = sample_imported()?
     locked.layers[0].locked = true
@@ -545,17 +637,19 @@ test "report counts, measurements, intersections and register honesty" {
     assert accepted_report.contains("length_um e1 100000.000\n")
     assert accepted_report.contains("length_um e2 150000.000\n")
     assert accepted_report.contains("length_um e3 31415.927\n")
+    assert accepted_report.contains("length_um e4 125663.706\n")
     assert accepted_report.contains("area_um2 e4 1256637061.436\n")
-    assert !accepted_report.contains("length_um e4 ")
     assert !accepted_report.contains("length_um e5 ")
-    assert count_substring(accepted_report, "length_um ") == 3
+    assert count_substring(accepted_report, "length_um ") == 4
     assert count_substring(accepted_report, "area_um2 ") == 1
     assert accepted_report.contains("intersections 2\n")
     assert accepted_report.contains("intersection e1 e2 50000.000 0.000 overlap\n")
     assert accepted_report.contains("intersection e1 e2 100000.000 0.000 endpoint\n")
-    assert accepted_report.ends_with("register FACTS 0 / DERIVED 6 / ESTIMATES 0 / PROPOSED 0 / not claimed: semantic labels, material properties, code compliance\n")
-    // derived rule: lengths + areas + intersection records
-    assert scarpa.loop.plan.derived_count(accepted) == 6
+    // e3 (arc) and e4 (circle) share a support circle, so the register
+    // explicitly lists coincident curved overlaps under not claimed.
+    assert accepted_report.ends_with("register FACTS 0 / DERIVED 7 / ESTIMATES 0 / PROPOSED 0 / not claimed: semantic labels, material properties, code compliance, coincident curved overlaps\n")
+    // derived rule: lengths + areas + intersection records (circle has both)
+    assert scarpa.loop.plan.derived_count(accepted) == 7
 
     // mixed plan: only confirmed geometry contributes to DERIVED
     let mixed = scarpa.loop.plan.accept(imported, ["e1".clone()])?
@@ -608,10 +702,19 @@ test "JSON validation rejects missing, unknown, duplicate and invalid data" {
         .Err(e) => assert scarpa.loop.plan.error_reason(e).contains("radius must be positive"),
     }
     let bad_bounds = sample_accepted()?
-    bad_bounds.entities[0].a_um = [-1, 0]
+    bad_bounds.entities[0].a_um = [1_000_000_000_000_001, 0]
     match (try { scarpa.loop.plan.validate_plan(bad_bounds)? }) {
         .Ok(_) => assert false,
-        .Err(e) => assert scarpa.loop.plan.error_reason(e).contains("outside the paper bounds"),
+        .Err(e) => assert scarpa.loop.plan.error_reason(e).contains("bounded coordinate domain"),
+    }
+    // Geometry outside the paper page (but inside the bounded coordinate
+    // domain) is valid plan geometry; the page is the plot extent.
+    let out_of_page = sample_accepted()?
+    out_of_page.entities[0].a_um = [500000, 100000]
+    out_of_page.entities[0].b_um = [600000, 100000]
+    match (try { scarpa.loop.plan.validate_plan(out_of_page)? }) {
+        .Ok(_) => {},
+        .Err(e) => assert false,
     }
     let bad_layer_ref = sample_accepted()?
     bad_layer_ref.entities[1].layer = "nope".clone()
@@ -720,8 +823,8 @@ test "SVG render is deterministic, ordered, escaped and keeps ghosts distinct" {
     assert confirmed_svg.contains("stroke=\"#1B222A\" stroke-width=\"0.945\" fill=\"none\"")
     assert !confirmed_svg.contains("stroke-dasharray")
     assert !confirmed_svg.contains("data-state=\"proposed\"")
-    assert confirmed_svg.contains("FACTS 0 / DERIVED 7 / ESTIMATES 0 / PROPOSED 0</text>")
-    assert confirmed_svg.contains("data-derived=\"7\" data-proposed=\"0\"")
+    assert confirmed_svg.contains("FACTS 0 / DERIVED 8 / ESTIMATES 0 / PROPOSED 0</text>")
+    assert confirmed_svg.contains("data-derived=\"8\" data-proposed=\"0\"")
     assert scarpa.loop.svg.render(with_line)? == confirmed_svg
 
     // page override
@@ -733,11 +836,11 @@ test "SVG render is deterministic, ordered, escaped and keeps ghosts distinct" {
 
     // text escaping, dashed layer linetype, hidden layer
     let styled = sample_accepted()?
-    styled.name = "P&1".clone()
+    styled.name = "P1".clone()
     styled.entities[4].text = "<A&B> \"x\"".clone()
     styled.layers[0].linetype = "dashed".clone()
     let styled_svg = scarpa.loop.svg.render(styled)?
-    assert styled_svg.contains("Plan: P&amp;1 — paper 420.000 x 297.000 mm")
+    assert styled_svg.contains("Plan: P1 — paper 420.000 x 297.000 mm")
     assert styled_svg.contains("&lt;A&amp;B&gt; &quot;x&quot;</text>")
     assert styled_svg.contains("stroke=\"#1B222A\" stroke-width=\"0.945\" fill=\"none\" stroke-dasharray=\"6 4\"")
     let hidden = sample_accepted()?
@@ -760,24 +863,64 @@ test "command catalog enumerates the operations deterministically" {
     assert catalog[6].name == "render"
     assert catalog[7].name == "export-json"
     assert catalog[8].name == "commands"
-    assert catalog[0].mutates
-    assert catalog[1].mutates
-    assert catalog[2].mutates
-    assert catalog[3].mutates
-    assert catalog[4].mutates
-    assert !catalog[5].mutates
-    assert !catalog[6].mutates
-    assert !catalog[7].mutates
-    assert !catalog[8].mutates
-    assert !catalog[0].undoable
+    for cmd in catalog {
+        assert cmd.version == 1
+        assert !cmd.summary.is_empty()
+        assert !cmd.description.is_empty()
+        assert !cmd.undoable
+        assert cmd.mutates == "document" || cmd.mutates == "none"
+        assert cmd.aliases.len() >= 1
+        for arg in cmd.args {
+            assert !arg.name.is_empty()
+            assert !arg.type.is_empty()
+        }
+    }
+    assert catalog[0].mutates == "document"
+    assert catalog[1].mutates == "document"
+    assert catalog[2].mutates == "document"
+    assert catalog[3].mutates == "document"
+    assert catalog[4].mutates == "document"
+    assert catalog[5].mutates == "none"
+    assert catalog[6].mutates == "none"
+    assert catalog[7].mutates == "none"
+    assert catalog[8].mutates == "none"
+    // requires_confirm: bulk confirmation (accept) and destructive trim only
+    assert catalog[1].requires_confirm
+    assert catalog[4].requires_confirm
+    assert !catalog[0].requires_confirm
+    assert !catalog[2].requires_confirm
+    assert !catalog[3].requires_confirm
+    assert !catalog[5].requires_confirm
+    assert !catalog[6].requires_confirm
+    assert !catalog[7].requires_confirm
+    assert !catalog[8].requires_confirm
     assert catalog[0].args.len() == 2
-    assert catalog[0].args[1] == "OUT.scarpa"
+    assert catalog[0].args[0].name == "SENSED.json"
+    assert catalog[0].args[0].type == "sensed_json_path"
+    assert catalog[0].args[0].required
+    assert catalog[0].args[1].name == "OUT.scarpa"
+    assert catalog[0].args[1].type == "plan_path"
+    assert catalog[0].args[1].required
+    assert catalog[1].args.len() == 4
+    assert catalog[1].args[0].name == "PLAN.scarpa"
+    assert catalog[1].args[1].name == "--all"
+    assert !catalog[1].args[1].required
     assert catalog[2].args.len() == 5
-    assert catalog[2].args[0] == "PLAN.scarpa"
+    assert catalog[2].args[0].name == "PLAN.scarpa"
+    assert catalog[2].args[2].type == "integer_um"
     assert catalog[3].args.len() == 7
+    assert catalog[3].args[1].type == "layer_name"
     assert catalog[4].args.len() == 6
+    assert catalog[4].args[1].type == "entity_id"
+    assert catalog[6].args.len() == 3
+    assert catalog[6].args[2].name == "--paper"
+    assert catalog[6].args[2].type == "paper_mm"
+    assert !catalog[6].args[2].required
     assert catalog[7].args.len() == 2
-    assert catalog[7].args[1] == "OUT.json"
+    assert catalog[7].args[1].name == "OUT.json"
+    assert catalog[7].args[1].type == "json_path"
+    assert catalog[8].args.len() == 1
+    assert !catalog[8].args[0].required
     assert catalog[8].description.contains("catalog")
     assert catalog[7].description.contains("not accepted as plan input")
     assert catalog[0].description.contains("binary .scarpa")
@@ -785,11 +928,29 @@ test "command catalog enumerates the operations deterministically" {
     let json2 = scarpa.loop.plan.command_catalog_json()
     assert json1 == json2
     assert json1.contains("\"name\": \"import-sensed\"")
+    assert json1.contains("\"version\": 1")
+    assert json1.contains("\"summary\":")
+    assert json1.contains("\"description\":")
+    assert json1.contains("\"type\": \"plan_path\"")
+    assert json1.contains("\"required\": true")
     assert json1.contains("\"name\": \"export-json\"")
     assert json1.contains("\"name\": \"commands\"")
-    assert json1.contains("\"mutates\": true")
+    assert json1.contains("\"mutates\": \"document\"")
+    assert json1.contains("\"mutates\": \"none\"")
     assert json1.contains("\"undoable\": false")
+    assert json1.contains("\"requires_confirm\": true")
+    assert json1.contains("\"requires_confirm\": false")
+    assert json1.contains("\"aliases\": [")
     assert json1.ends_with("]\n")
+    let text1 = scarpa.loop.plan.command_catalog_text()
+    let text2 = scarpa.loop.plan.command_catalog_text()
+    assert text1 == text2
+    assert text1 != json1
+    assert text1.starts_with("scarpa-loop command catalog (version 1)\n")
+    assert text1.contains("accept v1 — Confirm proposed entities.\n")
+    assert text1.contains("mutates=document undoable=false requires_confirm=true aliases=confirm")
+    assert text1.contains("args: PLAN.scarpa:plan_path (required); --all:flag (optional)")
+    assert at(text1, "import-sensed v1") < at(text1, "commands v1")
 }
 
 test "binary .scarpa round-trip is canonical and deterministic" {
@@ -1062,6 +1223,476 @@ test "CLI drives authored .scarpa flows, refuses JSON plan input, exports JSON" 
         assert catalog == scarpa.loop.plan.command_catalog_json()
         std.sys.Stdio.Capture.clear_stdout()
         assert scarpa.loop.cli.dispatch(["commands"]) == 0
-        assert std.sys.Stdio.Capture.stdout_text()? == catalog
+        let catalog_text = std.sys.Stdio.Capture.stdout_text()?
+        assert catalog_text == scarpa.loop.plan.command_catalog_text()
+        assert catalog_text != catalog
+        assert catalog_text.contains("accept v1")
+        assert catalog_text.contains("requires_confirm=true")
+    }
+}
+
+test "plan, layer and entity tokens are validated and sensed source falls back" {
+    let ok_plan = sample_accepted()?
+    assert validate_plan_reason(ok_plan) == "ok"
+    let valid_plan = sample_accepted()?
+    valid_plan.name = "Plan_01-a.#Z".clone()
+    assert validate_plan_reason(valid_plan) == "ok"
+    let max_plan = sample_accepted()?
+    max_plan.name = repeat_text("a", 128)
+    assert validate_plan_reason(max_plan) == "ok"
+    let long_plan = sample_accepted()?
+    long_plan.name = repeat_text("a", 129)
+    let long_plan_reason = validate_plan_reason(long_plan)
+    assert long_plan_reason.contains("plan name")
+    assert long_plan_reason.contains("ASCII token")
+
+    let spaced = sample_accepted()?
+    spaced.name = "bad name".clone()
+    assert validate_plan_reason(spaced).contains("plan name")
+    let newline = sample_accepted()?
+    newline.name = "bad\nname".clone()
+    assert validate_plan_reason(newline).contains("plan name")
+    let symbol = sample_accepted()?
+    symbol.name = "P&1".clone()
+    assert validate_plan_reason(symbol).contains("plan name")
+    let layer_space = sample_accepted()?
+    layer_space.layers[0].name = "0 1".clone()
+    let layer_space_reason = validate_plan_reason(layer_space)
+    assert layer_space_reason.contains("layer name")
+    assert layer_space_reason.contains("ASCII token")
+    let layer_newline = sample_accepted()?
+    layer_newline.layers[0].name = "0\n1".clone()
+    assert validate_plan_reason(layer_newline).contains("layer name")
+    let layer_long = sample_accepted()?
+    layer_long.layers[0].name = repeat_text("l", 65)
+    assert validate_plan_reason(layer_long).contains("layer name")
+    let layer_max = sample_accepted()?
+    let max_layer_name = repeat_text("l", 64)
+    layer_max.layers[0].name = max_layer_name.clone()
+    for i in 0..layer_max.entities.len() {
+        layer_max.entities[i].layer = max_layer_name.clone()
+    }
+    assert validate_plan_reason(layer_max) == "ok"
+
+    let id_space = sample_accepted()?
+    id_space.entities[0].id = "e 1".clone()
+    let id_space_reason = validate_plan_reason(id_space)
+    assert id_space_reason.contains("entity id")
+    assert id_space_reason.contains("ASCII token")
+    let id_newline = sample_accepted()?
+    id_newline.entities[0].id = "e\n1".clone()
+    assert validate_plan_reason(id_newline).contains("entity id")
+    let id_long = sample_accepted()?
+    id_long.entities[0].id = repeat_text("x", 65)
+    assert validate_plan_reason(id_long).contains("entity id")
+    let id_max = sample_accepted()?
+    id_max.entities[0].id = repeat_text("x", 64)
+    assert validate_plan_reason(id_max) == "ok"
+
+    // Sensed ids and layers are tokens too.
+    let raw = sample_sensed_json()
+    let bad_sensed_id = sensed_json_reason(raw.replace("\"sensed_id\": \"s1\"", "\"sensed_id\": \"s 1\""))
+    assert bad_sensed_id.contains("sensed_id")
+    assert bad_sensed_id.contains("ASCII token")
+    let bad_sensed_layer = sensed_json_reason(raw.replace("\"layer\": \"walls\"", "\"layer\": \"wa lls\""))
+    assert bad_sensed_layer.contains("sensed layer")
+    assert bad_sensed_layer.contains("ASCII token")
+    let bad_sensed_newline = sensed_json_reason(raw.replace("\"sensed_id\": \"s1\"", "\"sensed_id\": \"s1\\n\""))
+    assert bad_sensed_newline.contains("sensed_id")
+
+    // An invalid sensed source name falls back to paper-loop; a valid token is kept.
+    let doc_bad_name = scarpa.loop.plan.sensed_from_json(raw.replace("\"name\": \"paper-loop\"", "\"name\": \"scan sheet.dxf\""))?
+    let fallback_plan = scarpa.loop.plan.import_sensed(doc_bad_name)?
+    assert fallback_plan.name == "paper-loop"
+    let doc_good_name = scarpa.loop.plan.sensed_from_json(raw.replace("\"name\": \"paper-loop\"", "\"name\": \"scan-01.dxf#2\""))?
+    let named_plan = scarpa.loop.plan.import_sensed(doc_good_name)?
+    assert named_plan.name == "scan-01.dxf#2"
+}
+
+test "out-of-page geometry imports, reports and renders; override validates page fit" {
+    let raw = sample_sensed_json()
+    let out_raw = raw.replace("\"a_um\": [0, 0], \"b_um\": [100000, 0]", "\"a_um\": [500000, 100000], \"b_um\": [600000, 100000]")
+    assert out_raw != raw
+    let doc = scarpa.loop.plan.sensed_from_json(out_raw)?
+    let imported = scarpa.loop.plan.import_sensed(doc)?
+    assert imported.entities[0].a_um == [500000, 100000]
+    assert imported.entities[0].b_um == [600000, 100000]
+    assert validate_plan_reason(imported) == "ok"
+    // Proposed out-of-page geometry still renders; default plot clips via viewBox.
+    let proposed_svg = scarpa.loop.svg.render(imported)?
+    assert proposed_svg.contains("viewBox=\"0 0 1587.390 1122.512\"")
+    assert proposed_svg.contains("clip-path=\"url(#page-clip)\"")
+    assert proposed_svg.contains("data-entity=\"e1\"")
+    // Imported report is valid too.
+    let proposed_report = scarpa.loop.plan.report(imported)?
+    assert proposed_report.contains("entities total=5 confirmed=0 proposed=5")
+
+    let none: Vec<str> = []
+    let accepted = scarpa.loop.plan.accept(imported, none)?
+    let accepted_report = scarpa.loop.plan.report(accepted)?
+    assert accepted_report.contains("length_um e1 100000.000\n")
+    let accepted_svg = scarpa.loop.svg.render(accepted)?
+    assert accepted_svg.contains("data-entity=\"e1\" data-kind=\"line\" data-state=\"confirmed\"")
+    assert accepted_svg.contains("x1=\"1889.750\"")
+
+    // Explicit page-fit helper refuses both proposed and confirmed out-of-page geometry.
+    let fit_proposed = try { scarpa.loop.plan.validate_page_fit(imported, imported.paper)? }
+    match fit_proposed {
+        .Ok(_) => assert false,
+        .Err(e) => {
+            let reason = scarpa.loop.plan.error_reason(e)
+            assert reason.contains("geometry outside paper")
+            assert reason.contains("line e1")
+        },
+    }
+    let fit_confirmed = try { scarpa.loop.plan.validate_page_fit(accepted, accepted.paper)? }
+    match fit_confirmed {
+        .Ok(_) => assert false,
+        .Err(e) => assert scarpa.loop.plan.error_reason(e).contains("geometry outside paper"),
+    }
+    // A larger explicit page that contains the geometry passes and renders.
+    let large_page = scarpa.loop.plan.Paper { width_um: 600000, height_um: 200000 }
+    scarpa.loop.plan.validate_page_fit(accepted, large_page)?
+    let large_svg = scarpa.loop.svg.render_with_paper(accepted, large_page)?
+    assert large_svg.contains("width=\"600.000mm\" height=\"200.000mm\"")
+    // An explicit smaller override refuses typed and produces no SVG text.
+    let small_page = scarpa.loop.plan.Paper { width_um: 100000, height_um: 100000 }
+    let override_refusal = try { scarpa.loop.svg.render_with_paper(accepted, small_page)? }
+    match override_refusal {
+        .Ok(_) => assert false,
+        .Err(e) => assert scarpa.loop.plan.error_reason(e).contains("geometry outside paper"),
+    }
+}
+
+test "curved intersections: line-circle secant tangent endpoint miss" {
+    let secant = geo_plan([
+        geo_circle("c1", 100000, 100000, 20000),
+        geo_line("l1", 50000, 100000, 150000, 100000),
+    ])?
+    let secant_hits = scarpa.loop.plan.intersections(secant)
+    assert secant_hits.len() == 2
+    assert has_hit(secant_hits, 80000, 100000, "proper")
+    assert has_hit(secant_hits, 120000, 100000, "proper")
+
+    let tangent = geo_plan([
+        geo_circle("c1", 100000, 100000, 20000),
+        geo_line("l1", 60000, 120000, 140000, 120000),
+    ])?
+    let tangent_hits = scarpa.loop.plan.intersections(tangent)
+    assert tangent_hits.len() == 1
+    assert has_hit(tangent_hits, 100000, 120000, "endpoint")
+
+    let endpoint = geo_plan([
+        geo_circle("c1", 100000, 100000, 20000),
+        geo_line("l1", 80000, 100000, 70000, 100000),
+    ])?
+    let endpoint_hits = scarpa.loop.plan.intersections(endpoint)
+    assert endpoint_hits.len() == 1
+    assert has_hit(endpoint_hits, 80000, 100000, "endpoint")
+
+    let miss = geo_plan([
+        geo_circle("c1", 100000, 100000, 20000),
+        geo_line("l1", 50000, 130000, 150000, 130000),
+    ])?
+    assert scarpa.loop.plan.intersections(miss).len() == 0
+
+    // Radius-relative local tolerance: tangent classification at larger scale.
+    let big_tangent = geo_plan([
+        geo_circle("c1", 1000000, 1000000, 500000),
+        geo_line("l1", 400000, 1500000, 1600000, 1500000),
+    ])?
+    let big_hits = scarpa.loop.plan.intersections(big_tangent)
+    assert big_hits.len() == 1
+    assert has_hit(big_hits, 1000000, 1500000, "endpoint")
+}
+
+test "curved intersections: line-arc respects start, sweep and direction" {
+    // Positive sweep 0..90: horizontal diameter meets the arc at angle 0 only.
+    let positive = geo_plan([
+        geo_arc("a1", 100000, 100000, 20000, 0, 90000),
+        geo_line("l1", 50000, 100000, 150000, 100000),
+    ])?
+    let positive_hits = scarpa.loop.plan.intersections(positive)
+    assert positive_hits.len() == 1
+    assert has_hit(positive_hits, 120000, 100000, "endpoint")
+
+    // Negative sweep 0..-90: chord y=90000 crosses the fourth-quadrant arc only.
+    let negative = geo_plan([
+        geo_arc("a1", 100000, 100000, 20000, 0, -90000),
+        geo_line("l1", 50000, 90000, 150000, 90000),
+    ])?
+    let negative_hits = scarpa.loop.plan.intersections(negative)
+    assert negative_hits.len() == 1
+    assert has_hit(negative_hits, 117321, 90000, "proper")
+
+    let negative_axis = geo_plan([
+        geo_arc("a1", 100000, 100000, 20000, 0, -90000),
+        geo_line("l1", 100000, 50000, 100000, 150000),
+    ])?
+    let negative_axis_hits = scarpa.loop.plan.intersections(negative_axis)
+    assert negative_axis_hits.len() == 1
+    assert has_hit(negative_axis_hits, 100000, 80000, "endpoint")
+
+    // Offset start 90..180: vertical line x=90000 meets the upper-left quadrant.
+    let offset = geo_plan([
+        geo_arc("a1", 100000, 100000, 20000, 90000, 90000),
+        geo_line("l1", 90000, 50000, 90000, 150000),
+    ])?
+    let offset_hits = scarpa.loop.plan.intersections(offset)
+    assert offset_hits.len() == 1
+    assert has_hit(offset_hits, 90000, 117321, "proper")
+
+    let offset_axis = geo_plan([
+        geo_arc("a1", 100000, 100000, 20000, 90000, 90000),
+        geo_line("l1", 50000, 100000, 150000, 100000),
+    ])?
+    let offset_axis_hits = scarpa.loop.plan.intersections(offset_axis)
+    assert offset_axis_hits.len() == 1
+    assert has_hit(offset_axis_hits, 80000, 100000, "endpoint")
+}
+
+test "curved intersections: circle-circle crossing tangent disjoint contained identical concentric" {
+    let two_point = geo_plan([
+        geo_circle("c1", 100000, 100000, 50000),
+        geo_circle("c2", 160000, 100000, 50000),
+    ])?
+    let two_hits = scarpa.loop.plan.intersections(two_point)
+    assert two_hits.len() == 2
+    assert has_hit(two_hits, 130000, 140000, "proper")
+    assert has_hit(two_hits, 130000, 60000, "proper")
+
+    let external_tangent = geo_plan([
+        geo_circle("c1", 100000, 100000, 50000),
+        geo_circle("c2", 200000, 100000, 50000),
+    ])?
+    let external_hits = scarpa.loop.plan.intersections(external_tangent)
+    assert external_hits.len() == 1
+    assert has_hit(external_hits, 150000, 100000, "endpoint")
+
+    let internal_tangent = geo_plan([
+        geo_circle("c1", 100000, 100000, 50000),
+        geo_circle("c2", 110000, 100000, 40000),
+    ])?
+    let internal_hits = scarpa.loop.plan.intersections(internal_tangent)
+    assert internal_hits.len() == 1
+    assert has_hit(internal_hits, 150000, 100000, "endpoint")
+
+    let disjoint = geo_plan([
+        geo_circle("c1", 100000, 100000, 50000),
+        geo_circle("c2", 300000, 100000, 50000),
+    ])?
+    assert scarpa.loop.plan.intersections(disjoint).len() == 0
+
+    let contained = geo_plan([
+        geo_circle("c1", 100000, 100000, 50000),
+        geo_circle("c2", 110000, 100000, 10000),
+    ])?
+    assert scarpa.loop.plan.intersections(contained).len() == 0
+
+    let concentric = geo_plan([
+        geo_circle("c1", 100000, 100000, 50000),
+        geo_circle("c2", 100000, 100000, 30000),
+    ])?
+    assert scarpa.loop.plan.intersections(concentric).len() == 0
+    assert !scarpa.loop.plan.has_coincident_curved_overlaps(concentric)
+    let concentric_report = scarpa.loop.plan.report(concentric)?
+    assert !concentric_report.contains("coincident curved overlaps")
+
+    let identical = geo_plan([
+        geo_circle("c1", 100000, 100000, 50000),
+        geo_circle("c2", 100000, 100000, 50000),
+    ])?
+    assert scarpa.loop.plan.intersections(identical).len() == 0
+    assert scarpa.loop.plan.has_coincident_curved_overlaps(identical)
+    let identical_report = scarpa.loop.plan.report(identical)?
+    assert identical_report.contains("intersections 0\n")
+    assert !identical_report.contains("intersection ")
+    assert identical_report.contains("not claimed: semantic labels, material properties, code compliance, coincident curved overlaps\n")
+    assert scarpa.loop.plan.not_claimed(identical).ends_with("coincident curved overlaps")
+}
+
+test "curved intersections: arc-arc crossing tangent overlap and coincidence" {
+    // Crossing: both circle intersections lie inside both 180-degree arcs.
+    let crossing = geo_plan([
+        geo_arc("a1", 100000, 100000, 50000, -90000, 180000),
+        geo_arc("a2", 160000, 100000, 50000, 90000, 180000),
+    ])?
+    let crossing_hits = scarpa.loop.plan.intersections(crossing)
+    assert crossing_hits.len() == 2
+    assert has_hit(crossing_hits, 130000, 140000, "proper")
+    assert has_hit(crossing_hits, 130000, 60000, "proper")
+    assert !scarpa.loop.plan.has_coincident_curved_overlaps(crossing)
+
+    // Tangent: externally tangent circles, arcs contain the tangent point strictly.
+    let tangent = geo_plan([
+        geo_arc("a1", 100000, 100000, 50000, -45000, 90000),
+        geo_arc("a2", 200000, 100000, 50000, 135000, 90000),
+    ])?
+    let tangent_hits = scarpa.loop.plan.intersections(tangent)
+    assert tangent_hits.len() == 1
+    assert has_hit(tangent_hits, 150000, 100000, "endpoint")
+
+    // Overlap: same support circle, overlapping angular ranges -> not claimed.
+    let overlap = geo_plan([
+        geo_arc("a1", 100000, 100000, 50000, 0, 90000),
+        geo_arc("a2", 100000, 100000, 50000, 45000, 90000),
+    ])?
+    assert scarpa.loop.plan.intersections(overlap).len() == 0
+    assert scarpa.loop.plan.has_coincident_curved_overlaps(overlap)
+    assert scarpa.loop.plan.report(overlap)?.contains("coincident curved overlaps")
+
+    // Coincidence: identical arcs and a circle plus an arc on the same support.
+    let identical = geo_plan([
+        geo_arc("a1", 100000, 100000, 50000, 0, 90000),
+        geo_arc("a2", 100000, 100000, 50000, 0, 90000),
+    ])?
+    assert scarpa.loop.plan.intersections(identical).len() == 0
+    assert scarpa.loop.plan.has_coincident_curved_overlaps(identical)
+    assert scarpa.loop.plan.report(identical)?.contains("coincident curved overlaps")
+    let circle_arc = geo_plan([
+        geo_circle("c1", 100000, 100000, 50000),
+        geo_arc("a1", 100000, 100000, 50000, 0, 90000),
+    ])?
+    assert scarpa.loop.plan.intersections(circle_arc).len() == 0
+    assert scarpa.loop.plan.has_coincident_curved_overlaps(circle_arc)
+
+    // Same support circle, disjoint arcs: no hit and not a coincidence claim.
+    let disjoint = geo_plan([
+        geo_arc("a1", 100000, 100000, 50000, 0, 90000),
+        geo_arc("a2", 100000, 100000, 50000, 180000, 90000),
+    ])?
+    assert scarpa.loop.plan.intersections(disjoint).len() == 0
+    assert !scarpa.loop.plan.has_coincident_curved_overlaps(disjoint)
+    let touching = geo_plan([
+        geo_arc("a1", 100000, 100000, 50000, 0, 90000),
+        geo_arc("a2", 100000, 100000, 50000, 90000, 90000),
+    ])?
+    let touching_hits = scarpa.loop.plan.intersections(touching)
+    assert touching_hits.len() == 1
+    assert has_hit(touching_hits, 100000, 150000, "endpoint")
+    assert !scarpa.loop.plan.has_coincident_curved_overlaps(touching)
+}
+
+test "CLI help, version, option-like output slots, override refusal and catalog text" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.write_text("/in.sensed.json", sample_sensed_json())?
+        assert scarpa.loop.cli.dispatch(["import-sensed", "/in.sensed.json", "/p.scarpa"]) == 0
+
+        // help / --help / -h: deterministic usage, exit 0
+        std.sys.Stdio.Capture.clear_stdout()
+        assert scarpa.loop.cli.dispatch(["help"]) == 0
+        let help1 = std.sys.Stdio.Capture.stdout_text()?
+        assert help1 == scarpa.loop.cli.HELP_TEXT
+        assert help1.contains("usage: scarpa-loop")
+        assert help1.contains("accept PLAN.scarpa")
+        assert help1.contains("--version")
+        std.sys.Stdio.Capture.clear_stdout()
+        assert scarpa.loop.cli.dispatch(["--help"]) == 0
+        assert std.sys.Stdio.Capture.stdout_text()? == help1
+        std.sys.Stdio.Capture.clear_stdout()
+        assert scarpa.loop.cli.dispatch(["-h"]) == 0
+        assert std.sys.Stdio.Capture.stdout_text()? == help1
+        std.sys.Stdio.Capture.clear_stderr()
+        assert scarpa.loop.cli.dispatch(["help", "extra"]) == 2
+        assert scarpa.loop.cli.dispatch(["version", "extra"]) == 2
+
+        // version / --version
+        std.sys.Stdio.Capture.clear_stdout()
+        assert scarpa.loop.cli.dispatch(["version"]) == 0
+        let ver = std.sys.Stdio.Capture.stdout_text()?
+        assert ver == "scarpa-loop 0.1.0\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert scarpa.loop.cli.dispatch(["--version"]) == 0
+        assert std.sys.Stdio.Capture.stdout_text()? == ver
+
+        // accept PLAN --all with missing OUT is usage exit 2, never writes --all
+        std.sys.Stdio.Capture.clear_stderr()
+        assert scarpa.loop.cli.dispatch(["accept", "/p.scarpa", "--all"]) == 2
+        let missing_out_err = std.sys.Stdio.Capture.stderr_text()?
+        assert missing_out_err.contains("option-like token '--all'")
+        assert !(std.sys.Fs.exists("/--all")?)
+        assert !(std.sys.Fs.exists("--all")?)
+
+        // Option-like tokens in every positional output slot are usage errors.
+        std.sys.Stdio.Capture.clear_stderr()
+        assert scarpa.loop.cli.dispatch(["import-sensed", "/in.sensed.json", "--out"]) == 2
+        assert !(std.sys.Fs.exists("/--out")?)
+        assert scarpa.loop.cli.dispatch(["accept", "/p.scarpa", "--all", "--out"]) == 2
+        assert !(std.sys.Fs.exists("/--out")?)
+        assert scarpa.loop.cli.dispatch(["move", "/p.scarpa", "e1", "1", "2", "--out"]) == 2
+        assert !(std.sys.Fs.exists("/--out")?)
+        assert scarpa.loop.cli.dispatch(["add-line", "/p.scarpa", "0", "0", "0", "10", "10", "--out"]) == 2
+        assert !(std.sys.Fs.exists("/--out")?)
+        assert scarpa.loop.cli.dispatch(["trim", "/p.scarpa", "e1", "e2", "0", "0", "--out"]) == 2
+        assert !(std.sys.Fs.exists("/--out")?)
+        assert scarpa.loop.cli.dispatch(["render", "/p.scarpa", "--paper"]) == 2
+        assert !(std.sys.Fs.exists("/--paper")?)
+        assert scarpa.loop.cli.dispatch(["render", "/p.scarpa", "--out", "--paper", "420x297"]) == 2
+        assert !(std.sys.Fs.exists("/--out")?)
+        assert scarpa.loop.cli.dispatch(["export-json", "/p.scarpa", "--out"]) == 2
+        assert !(std.sys.Fs.exists("/--out")?)
+        // alias resolution and output guard: import alias also refuses option-like OUT
+        assert scarpa.loop.cli.dispatch(["import", "/in.sensed.json", "--out"]) == 2
+        assert !(std.sys.Fs.exists("/--out")?)
+
+        // JSON plan refusal stays typed, exit 1, no output.
+        assert scarpa.loop.cli.dispatch(["export-json", "/p.scarpa", "/p.json"]) == 0
+        std.sys.Stdio.Capture.clear_stderr()
+        assert scarpa.loop.cli.dispatch(["accept", "/p.json", "--all", "/json-refused.scarpa"]) == 1
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("not a plan file (binary .scarpa required)")
+        assert !(std.sys.Fs.exists("/json-refused.scarpa")?)
+        assert scarpa.loop.cli.dispatch(["move", "/p.json", "e1", "1", "1", "/json-refused.scarpa"]) == 1
+        assert !(std.sys.Fs.exists("/json-refused.scarpa")?)
+        assert scarpa.loop.cli.dispatch(["render", "/p.json", "/json-refused.svg"]) == 1
+        assert !(std.sys.Fs.exists("/json-refused.svg")?)
+
+        // Override refusal: geometry outside the override page, no output file.
+        let raw = sample_sensed_json()
+        let out_raw = raw.replace("\"a_um\": [0, 0], \"b_um\": [100000, 0]", "\"a_um\": [500000, 100000], \"b_um\": [600000, 100000]")
+        std.sys.write_text("/out.sensed.json", out_raw)?
+        assert scarpa.loop.cli.dispatch(["import-sensed", "/out.sensed.json", "/out.scarpa"]) == 0
+        // proposed-only plan is refused too (all entities are validated)
+        std.sys.Stdio.Capture.clear_stderr()
+        assert scarpa.loop.cli.dispatch(["render", "/out.scarpa", "/override-refused.svg", "--paper", "100x100"]) == 1
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("geometry outside paper")
+        assert !(std.sys.Fs.exists("/override-refused.svg")?)
+        // default render succeeds (clips via viewBox)
+        assert scarpa.loop.cli.dispatch(["render", "/out.scarpa", "/out.svg"]) == 0
+        let default_svg = std.sys.Fs.read_text("/out.svg")?
+        assert default_svg.contains("data-entity=\"e1\"")
+        assert default_svg.contains("viewBox=\"0 0 1587.390 1122.512\"")
+        // confirmed plan refused on small override, accepted on fitting override
+        assert scarpa.loop.cli.dispatch(["accept", "/out.scarpa", "--all", "/out-accepted.scarpa"]) == 0
+        std.sys.Stdio.Capture.clear_stderr()
+        assert scarpa.loop.cli.dispatch(["render", "/out-accepted.scarpa", "/override-refused.svg", "--paper", "100x100"]) == 1
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("geometry outside paper")
+        assert !(std.sys.Fs.exists("/override-refused.svg")?)
+        assert scarpa.loop.cli.dispatch(["render", "/out-accepted.scarpa", "/override-ok.svg", "--paper", "600x200"]) == 0
+        assert std.sys.Fs.read_text("/override-ok.svg")?.contains("width=\"600.000mm\" height=\"200.000mm\"")
+
+        // Catalog JSON carries the enriched structured fields; text is readable.
+        std.sys.Stdio.Capture.clear_stdout()
+        assert scarpa.loop.cli.dispatch(["commands", "--json"]) == 0
+        let catalog_json = std.sys.Stdio.Capture.stdout_text()?
+        assert catalog_json == scarpa.loop.plan.command_catalog_json()
+        assert catalog_json.contains("\"name\": \"accept\"")
+        assert catalog_json.contains("\"version\": 1")
+        assert catalog_json.contains("\"summary\":")
+        assert catalog_json.contains("\"args\": [")
+        assert catalog_json.contains("\"type\": \"entity_id\"")
+        assert catalog_json.contains("\"required\": false")
+        assert catalog_json.contains("\"mutates\": \"document\"")
+        assert catalog_json.contains("\"undoable\": false")
+        assert catalog_json.contains("\"requires_confirm\": true")
+        assert catalog_json.contains("\"aliases\": [")
+        std.sys.Stdio.Capture.clear_stdout()
+        assert scarpa.loop.cli.dispatch(["commands"]) == 0
+        let catalog_text = std.sys.Stdio.Capture.stdout_text()?
+        assert catalog_text == scarpa.loop.plan.command_catalog_text()
+        assert catalog_text != catalog_json
+        assert catalog_text.contains("import-sensed v1")
+        assert catalog_text.contains("trim v1")
+        assert catalog_text.contains("requires_confirm=true")
+        assert catalog_text.contains("args: PLAN.scarpa:plan_path (required)")
     }
 }
