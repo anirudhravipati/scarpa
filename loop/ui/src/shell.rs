@@ -17,8 +17,8 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use gpui::{
     AnyElement, App, AsyncApp, BoxShadow, ClickEvent, ClipboardItem, Context, CursorStyle, Entity,
     FontWeight, Hsla, KeyBinding, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent,
-    MouseUpEvent, PathPromptOptions, Pixels, Point, Render, ScrollDelta, ScrollEvent, SharedString,
-    Subscription, Window, actions, canvas, div, point, prelude::*, px,
+    MouseUpEvent, PathPromptOptions, Pixels, Point, Render, ScrollDelta, ScrollEvent, ScrollHandle,
+    SharedString, Subscription, Window, actions, canvas, div, point, prelude::*, px,
 };
 use serde_json::{Value, json};
 
@@ -265,6 +265,8 @@ pub enum UiAction {
     SetSpace(EntitySpace),
     /// Create a new default sheet layout through `sheet.create`.
     NewSheet,
+    /// Scroll the view tab strip horizontally by `dx` pixels (negative = right).
+    ScrollTabs(f32),
     Palette(PaletteKind),
     HistoryToggle,
     RegisterToggle,
@@ -319,6 +321,30 @@ fn fallback_plan() -> PlanModel {
         entities: Vec::new(),
         sheets: vec![Sheet::default_page(420.0, 297.0, "layout1", "Layout1")],
         next_id: 1,
+    }
+}
+
+/// Child index of a space tab in the view-tab scroll strip: Model is 0, sheet `i` is `i + 1`
+/// (the trailing `+` button is at `plan.sheets.len() + 1`).
+fn tab_item_index(space: EntitySpace) -> usize {
+    match space {
+        EntitySpace::Model => 0,
+        EntitySpace::Sheet(i) => i + 1,
+    }
+}
+
+/// Clamp a requested horizontal tab-strip scroll offset. Offsets are ≤ 0 (negative = scrolled
+/// right); `max_x` is the positive maximum scroll distance reported by GPUI.
+fn tab_scroll_target(current_x: f32, max_x: f32, delta: f32) -> f32 {
+    (current_x + delta).clamp(-max_x.max(0.0), 0.0)
+}
+
+/// Stable accessible names for the status Model/Paper toggle buttons: they describe the toggle
+/// itself and must not embed the active sheet's name/size/scale (which changes per tab).
+fn space_toggle_aria(mode: ViewMode) -> &'static str {
+    match mode {
+        ViewMode::Model => "Model tab toggle — true-size model space (View 1:1). Switch to the Model tab.",
+        ViewMode::Paper => "Paper tab toggle — composed sheet page (white paper, viewports at the sheet View scale). Switch to a sheet tab.",
     }
 }
 
@@ -507,6 +533,8 @@ pub struct Shell {
     active_space: EntitySpace,
     /// Last sheet tab shown; the Paper status/ribbon toggle returns to it.
     last_sheet: usize,
+    /// Horizontal scroll state for the `[Model][sheets…][+]` view tab strip.
+    tab_scroll: ScrollHandle,
     ribbon_tab: RibbonTab,
     open_properties: bool,
     open_layers: bool,
@@ -756,6 +784,7 @@ impl Shell {
             clean_screen: false,
             active_space: EntitySpace::Model,
             last_sheet: 0,
+            tab_scroll: ScrollHandle::new(),
             ribbon_tab: RibbonTab::Home,
             open_properties: true,
             open_layers: true,
@@ -936,6 +965,7 @@ impl Shell {
         self.current_layer = "0".into();
         self.active_space = EntitySpace::Model;
         self.last_sheet = 0;
+        self.tab_scroll.scroll_to_item(0);
         self.camera_fitted = false;
         self.fit_camera();
         self.echo("NEW: blank A3 plan created — SAVE path\\plan.scarpa to keep it".to_string(), Tone::Success);
@@ -1002,6 +1032,7 @@ impl Shell {
         };
         self.active_space = EntitySpace::Model;
         self.last_sheet = 0;
+        self.tab_scroll.scroll_to_item(0);
         self.camera_fitted = false;
         self.fit_camera();
         let summary = format!(
@@ -1235,6 +1266,8 @@ impl Shell {
         if let EntitySpace::Sheet(i) = space {
             self.last_sheet = i;
         }
+        // Keep the active tab visible when the strip overflows (wheel + scroll buttons also work).
+        self.tab_scroll.scroll_to_item(tab_item_index(space));
         self.active_tool = None;
         self.marquee = None;
         self.cycle_picker = None;
@@ -3453,7 +3486,7 @@ impl Shell {
                 }
                 let (w_mm, h_mm) = if tokens.len() == 2 {
                     (self.plan.paper_w_mm, self.plan.paper_h_mm)
-                } else if tokens.len() >= 4 {
+                } else if tokens.len() == 4 {
                     match (tokens[2].parse::<f64>(), tokens[3].parse::<f64>()) {
                         (Ok(w), Ok(h)) if w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0 && mm_to_um(w) > 0 && mm_to_um(h) > 0 => (w, h),
                         _ => {
@@ -3462,7 +3495,8 @@ impl Shell {
                         }
                     }
                 } else {
-                    self.report_error("SHEET", "SHEET NEW expects: name [width_mm height_mm]", vec![]);
+                    let detail = if tokens.len() == 3 { "missing height_mm" } else { "unexpected extra arguments" };
+                    self.report_error("SHEET", format!("SHEET NEW expects: name [width_mm height_mm] — {detail}"), vec![]);
                     return;
                 };
                 let args = json!({"id": name, "name": name, "width_um": mm_to_um(w_mm), "height_um": mm_to_um(h_mm)});
@@ -3876,6 +3910,15 @@ impl Shell {
         }
     }
 
+    /// Scroll the view tab strip horizontally by `dx` pixels (negative = right), clamped to
+    /// the overflow range reported by GPUI. Used by the `‹`/`›` overflow buttons.
+    fn scroll_view_tabs(&mut self, dx: f32) {
+        let offset = self.tab_scroll.offset().x.as_f32();
+        let max_x = self.tab_scroll.max_offset().x.as_f32();
+        let next = tab_scroll_target(offset, max_x, dx);
+        self.tab_scroll.set_offset(Point::new(px(next), px(0.0)));
+    }
+
     /// Create a default-paper sheet through `sheet.create` with the next free `layoutN` id.
     fn ui_new_sheet(&mut self, cx: &mut Context<Self>) {
         if !self.core.supports("sheet.create") {
@@ -4088,6 +4131,10 @@ impl Shell {
             UiAction::SetViewMode(mode) => self.set_view_mode(mode, cx),
             UiAction::SetSpace(space) => self.switch_space(space, cx),
             UiAction::NewSheet => self.ui_new_sheet(cx),
+            UiAction::ScrollTabs(dx) => {
+                self.scroll_view_tabs(dx);
+                self.refresh(cx);
+            }
             UiAction::Palette(kind) => {
                 if self.clean_screen {
                     self.clean_screen = false;
@@ -5824,7 +5871,23 @@ fn render_view_tabs(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
         )
         .into_any_element(),
     );
-    div()
+    // With >3 sheets the strip can exceed the available width: put the tabs in a horizontal
+    // scroll container (wheel scrolls horizontally; active tab auto-scrolls into view) and show
+    // explicit ‹ / › scroll affordances so later tabs and the trailing + stay reachable.
+    let show_scroll = shell.plan.sheets.len() > 3;
+    let tab_scroll = div()
+        .id("view-tabs-scroll")
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(2.0))
+        .h_full()
+        .flex_1()
+        .min_w(px(0.0))
+        .overflow_x_scroll()
+        .track_scroll(&shell.tab_scroll)
+        .children(tabs);
+    let mut strip = div()
         .flex()
         .flex_row()
         .items_center()
@@ -5833,13 +5896,36 @@ fn render_view_tabs(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
         .h(px(22.0))
         .px(px(6.0))
         .flex_none()
-        .overflow_hidden()
         .bg(hex(t.chrome))
         .border_t_1()
-        .border_color(hex(t.border))
-        .children(tabs)
-        .child(div().flex_1())
-        .child(div().flex_none().text_size(px(10.5)).text_color(hex(t.ink_muted)).truncate().child(right_text))
+        .border_color(hex(t.border));
+    if show_scroll {
+        strip = strip.child(ui_btn(
+            entity,
+            t,
+            "viewtab-scroll-left",
+            "‹",
+            UiAction::ScrollTabs(160.0),
+            BtnKind::Segment(false),
+            true,
+            Some("Scroll sheet tabs left (wheel over the tab strip also scrolls)".into()),
+        ));
+    }
+    strip = strip.child(tab_scroll).child(div().flex_1().max_w(px(8.0)));
+    if show_scroll {
+        strip = strip.child(ui_btn(
+            entity,
+            t,
+            "viewtab-scroll-right",
+            "›",
+            UiAction::ScrollTabs(-160.0),
+            BtnKind::Segment(false),
+            true,
+            Some("Scroll sheet tabs right (wheel over the tab strip also scrolls)".into()),
+        ));
+    }
+    strip
+        .child(div().flex_none().max_w(px(420.0)).text_size(px(10.5)).text_color(hex(t.ink_muted)).truncate().child(right_text))
         .into_any_element()
 }
 
@@ -6680,21 +6766,6 @@ fn render_status(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
     let view_scale = shell.view_scale_label();
     let on_model = shell.active_space == EntitySpace::Model;
     let on_sheet = !on_model;
-    let active_sheet_desc = match shell.active_space {
-        EntitySpace::Model => "Model space (true size, View 1:1)".to_string(),
-        EntitySpace::Sheet(i) => match shell.plan.sheets.get(i) {
-            Some(s) => format!(
-                "sheet '{}' ({}) — white paper {} × {} mm, {} viewports, View {}",
-                s.name,
-                s.id,
-                fmt_mm(s.paper_w_mm),
-                fmt_mm(s.paper_h_mm),
-                s.viewports.len(),
-                sheet_scale_label(s)
-            ),
-            None => "sheet".to_string(),
-        },
-    };
     let polar_on = shell.polar;
     let polar_label = format!("Polar {:.0}° {}", shell.polar_step, on_word(polar_on));
     let reg = shell.report.register.chip_full();
@@ -6726,8 +6797,8 @@ fn render_status(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
                 .child(coord),
         )
         .child(vsep(t))
-        .child(ui_btn(entity, t, "st-model", "Model", UiAction::SetViewMode(ViewMode::Model), BtnKind::Segment(on_model), true, Some(format!("Model space tab — {}. Click to switch to Model.", active_sheet_desc))))
-        .child(ui_btn(entity, t, "st-paper", "Paper", UiAction::SetViewMode(ViewMode::Paper), BtnKind::Segment(on_sheet), true, Some(format!("Paper tab — {}. Click to switch to the active sheet page.", active_sheet_desc))))
+        .child(ui_btn(entity, t, "st-model", "Model", UiAction::SetViewMode(ViewMode::Model), BtnKind::Segment(on_model), true, Some(space_toggle_aria(ViewMode::Model).into())))
+        .child(ui_btn(entity, t, "st-paper", "Paper", UiAction::SetViewMode(ViewMode::Paper), BtnKind::Segment(on_sheet), true, Some(space_toggle_aria(ViewMode::Paper).into())))
         .child(vsep(t))
         .child(ui_btn(entity, t, "st-grid", format!("Grid {}", on_word(shell.show_grid)), UiAction::Toggle(ToggleKind::Grid), BtnKind::StatusToggle(shell.show_grid), true, Some(toggle_aria("Grid display", shell.show_grid, "F7"))))
         .child(ui_btn(entity, t, "st-snap", format!("Snap {}", on_word(shell.snap)), UiAction::Toggle(ToggleKind::Snap), BtnKind::StatusToggle(shell.snap), true, Some(toggle_aria("Snap to grid", shell.snap, "F9"))))
@@ -8008,6 +8079,18 @@ mod tests {
         assert_eq!(shell.read_with(&vcx, |s, _| s.plan.sheets.len()), before_bad.0);
         type_line(&mut vcx, "SHEET NEW C301 0 210");
         assert_eq!(shell.read_with(&vcx, |s, _| s.plan.sheets.len()), before_bad.0);
+        // Trailing tokens (and a missing height) are rejected with a typed usage message.
+        type_line(&mut vcx, "SHEET NEW D401 297 210 junk");
+        assert_eq!(shell.read_with(&vcx, |s, _| s.plan.sheets.len()), before_bad.0, "SHEET NEW must reject trailing tokens");
+        let trailing_msg = shell.read_with(&vcx, |s, _| s.inbox.last().map(|e| (e.source.clone(), e.message.clone())).unwrap_or_default());
+        assert_eq!(trailing_msg.0, "SHEET");
+        assert!(trailing_msg.1.contains("SHEET NEW expects") && trailing_msg.1.contains("extra arguments"), "{trailing_msg:?}");
+        type_line(&mut vcx, "SHEET NEW D401 297");
+        assert_eq!(shell.read_with(&vcx, |s, _| s.plan.sheets.len()), before_bad.0, "SHEET NEW with 3 tokens rejected");
+        let missing_h_msg = shell.read_with(&vcx, |s, _| s.inbox.last().map(|e| (e.source.clone(), e.message.clone())).unwrap_or_default());
+        assert_eq!(missing_h_msg.0, "SHEET");
+        assert!(missing_h_msg.1.contains("missing height_mm"), "{missing_h_msg:?}");
+        assert!(shell.read_with(&vcx, |s, _| s.plan.sheets.iter().all(|sh| sh.id != "D401")));
 
         // SHEET LIST / USE by id, name and 1-based index; unknown sheet is a typed error.
         type_line(&mut vcx, "SHEET LIST");
@@ -8058,6 +8141,85 @@ mod tests {
         assert_eq!(persisted.sheets[0].entities.len(), 10, "paper entities saved to the working plan");
         assert!(persisted.sheets[0].entities.iter().any(|e| matches!(&e.shape, Shape::Text { text, .. } if text == "PAPER NOTE")));
         assert!(persisted.sheets[1].entities.iter().any(|e| matches!(&e.shape, Shape::Text { text, .. } if text == "A102 - DETAIL SHEET (EMPTY)")));
+    }
+
+    #[test]
+    fn status_space_toggle_accessible_names_are_stable_and_tab_scroll_helpers_clamp() {
+        let model = space_toggle_aria(ViewMode::Model);
+        let paper = space_toggle_aria(ViewMode::Paper);
+        assert!(model.starts_with("Model tab toggle") && model.contains("true-size model space"));
+        assert!(paper.starts_with("Paper tab toggle") && paper.contains("sheet page"));
+        assert_ne!(model, paper);
+        for s in [model, paper] {
+            for forbidden in ["Layout1", "A102", "sheet '", "×", "View 1:100"] {
+                assert!(!s.contains(forbidden), "status accessible name must not embed active-sheet details ({forbidden}): {s}");
+            }
+        }
+        assert_eq!(tab_item_index(EntitySpace::Model), 0);
+        assert_eq!(tab_item_index(EntitySpace::Sheet(0)), 1);
+        assert_eq!(tab_item_index(EntitySpace::Sheet(4)), 5);
+        assert_eq!(tab_scroll_target(0.0, 300.0, -160.0), -160.0);
+        assert_eq!(tab_scroll_target(-200.0, 300.0, -160.0), -300.0);
+        assert_eq!(tab_scroll_target(-300.0, 300.0, 160.0), -140.0);
+        assert_eq!(tab_scroll_target(-20.0, 300.0, 160.0), 0.0);
+        assert_eq!(tab_scroll_target(0.0, 0.0, -160.0), 0.0);
+        assert_eq!(tab_scroll_target(0.0, -5.0, -160.0), 0.0);
+    }
+
+    /// P2-3 tab overflow: many sheet tabs must not become unreachable clipped children; the tab
+    /// strip scrolls horizontally, switching to a far tab scrolls it into view, and the explicit
+    /// ‹ / › scroll actions move and clamp the offset.
+    #[gpui::test]
+    async fn view_tab_strip_scrolls_many_sheet_tabs_so_active_and_plus_stay_reachable(cx: &mut TestAppContext) {
+        let mut sheets_json = String::new();
+        for i in 0..24 {
+            if i > 0 {
+                sheets_json.push(',');
+            }
+            sheets_json.push_str(&format!(
+                r#"{{"id":"S{:02}","name":"VeryLongSheetName{:02}","paper":{{"width_um":420000,"height_um":297000}},"entities":[],"viewports":[]}}"#,
+                i + 1,
+                i + 1
+            ));
+        }
+        let json = format!(
+            r##"{{"schema":"scarpa.plan/1","name":"many","paper":{{"width_um":420000,"height_um":297000}},"layers":[{{"name":"0","color":"#1B222A","lineweight_mm":0.25,"linetype":"continuous","visible":true,"locked":false}}],"entities":[],"sheets":[{sheets_json}],"next_id":1}}"##
+        );
+        let model = PlanModel::from_json(&json).unwrap();
+        let (shell, mut vcx) = open_test_shell(cx, None).await;
+        shell.update(&mut vcx, |s, cx| {
+            s.plan = Arc::new(model);
+            s.active_space = EntitySpace::Model;
+            s.last_sheet = 0;
+            s.selection.clear();
+            s.camera_fitted = false;
+            s.fit_camera();
+            s.tab_scroll.scroll_to_item(0);
+            s.refresh(cx);
+        });
+        vcx.run_until_parked();
+        // With 24 long sheet tabs the strip overflows; switch to the far last sheet and render.
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::SetSpace(EntitySpace::Sheet(23)), cx));
+        vcx.run_until_parked();
+        vcx.run_until_parked();
+        assert_eq!(shell.read_with(&vcx, |s, _| s.active_space), EntitySpace::Sheet(23));
+        let (max_x, offset_x) = shell.read_with(&vcx, |s, _| (s.tab_scroll.max_offset().x.as_f32(), s.tab_scroll.offset().x.as_f32()));
+        assert!(max_x > 0.0, "24 long sheet tabs must overflow the view tab strip (max_x={max_x})");
+        assert!(offset_x < 0.0, "switching to the last sheet must scroll the tab strip so the active tab is visible (offset={offset_x}, max={max_x})");
+        assert!(shell.read_with(&vcx, |s, _| s.inbox.is_empty()), "rendering 24 tab buttons + overflow controls adds no errors");
+
+        // Explicit scroll buttons/actions clamp at both ends.
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::ScrollTabs(100000.0), cx));
+        assert_eq!(shell.read_with(&vcx, |s, _| s.tab_scroll.offset().x.as_f32()), 0.0, "scroll left clamps at the start");
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::ScrollTabs(-100000.0), cx));
+        let at_end = shell.read_with(&vcx, |s, _| s.tab_scroll.offset().x.as_f32());
+        assert!((at_end + max_x).abs() < 0.5, "scroll right clamps at max offset: {at_end} vs -{max_x}");
+        // Switching back to Model returns the strip to the first tab.
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::SetViewMode(ViewMode::Model), cx));
+        vcx.run_until_parked();
+        vcx.run_until_parked();
+        let model_offset = shell.read_with(&vcx, |s, _| s.tab_scroll.offset().x.as_f32());
+        assert!(model_offset > -0.5, "active Model tab is scrolled back into view (offset={model_offset})");
     }
 
     /// Schema-9 plans opened through the schema-10 core keep their 271 model entities and the
@@ -8358,6 +8520,7 @@ mod tests {
             UiAction::SetViewMode(ViewMode::Paper),
             UiAction::SetSpace(EntitySpace::Sheet(0)),
             UiAction::NewSheet,
+            UiAction::ScrollTabs(-120.0),
             UiAction::Undo,
             UiAction::Redo,
             UiAction::Palette(PaletteKind::Properties),

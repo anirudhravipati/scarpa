@@ -129,6 +129,53 @@ fn xf_apply(xf: ViewXf, x: f64, y: f64) -> (f64, f64) {
     (xf.cx + rx, xf.cy + ry)
 }
 
+struct EntityBounds {
+    min_x: f64,
+    max_x: f64,
+    min_y: f64,
+    max_y: f64,
+}
+
+fn model_bounds_of(e: scarpa.loop.plan.Entity) -> Option<EntityBounds> {
+    match scarpa.loop.plan.entity_bounds_um(e) {
+        .Some((min_x, max_x, min_y, max_y)) => .Some(EntityBounds { min_x, max_x, min_y, max_y }),
+        .None => .None,
+    }
+}
+
+/// Transform the four corners of a conservative model-space bounds box and
+/// return the enclosing paper-space AABB (rotation/scale safe, conservative).
+fn transform_bounds(b: EntityBounds, xf: ViewXf) -> EntityBounds {
+    let (x1, y1) = xf_apply(xf, b.min_x, b.min_y)
+    let (x2, y2) = xf_apply(xf, b.max_x, b.min_y)
+    let (x3, y3) = xf_apply(xf, b.max_x, b.max_y)
+    let (x4, y4) = xf_apply(xf, b.min_x, b.max_y)
+    let min_x = std.f64.min(std.f64.min(x1, x2), std.f64.min(x3, x4))
+    let max_x = std.f64.max(std.f64.max(x1, x2), std.f64.max(x3, x4))
+    let min_y = std.f64.min(std.f64.min(y1, y2), std.f64.min(y3, y4))
+    let max_y = std.f64.max(std.f64.max(y1, y2), std.f64.max(y3, y4))
+    EntityBounds { min_x, max_x, min_y, max_y }
+}
+
+/// Cheap AABB viewport cull: keep entities whose conservative transformed
+/// bounds intersect the viewport paper rectangle (touching counts as inside).
+fn bounds_intersect_viewport(b: EntityBounds, xf: ViewXf, vp: scarpa.loop.plan.Viewport) -> bool {
+    let tb = transform_bounds(b, xf)
+    let clip_min_x = vp.center_um[0].to_f64() - vp.width_um.to_f64() / 2.0
+    let clip_max_x = vp.center_um[0].to_f64() + vp.width_um.to_f64() / 2.0
+    let clip_min_y = vp.center_um[1].to_f64() - vp.height_um.to_f64() / 2.0
+    let clip_max_y = vp.center_um[1].to_f64() + vp.height_um.to_f64() / 2.0
+    let slack = 0.000_001
+    !(tb.max_x < clip_min_x - slack || tb.min_x > clip_max_x + slack || tb.max_y < clip_min_y - slack || tb.min_y > clip_max_y + slack)
+}
+
+fn model_entity_in_viewport(bounds: Option<EntityBounds>, xf: ViewXf, vp: scarpa.loop.plan.Viewport) -> bool {
+    match bounds {
+        .Some(b) => bounds_intersect_viewport(b, xf, vp),
+        .None => true,
+    }
+}
+
 fn linetype_dash(linetype: str) -> Option<str> {
     if linetype == "continuous" {
         .None
@@ -191,7 +238,7 @@ fn proposed_marker(e: scarpa.loop.plan.Entity, page_h_um: i64, xf: ViewXf) -> st
     "<text x=\"${num(ax + 4.0)}\" y=\"${num(ay - 4.0)}\" font-size=\"9.000\" font-weight=\"700\" fill=\"${PROPOSED_COLOR}\" font-family=\"sans-serif\" class=\"proposed-marker\" data-marker=\"PROPOSED\">PROPOSED</text>\n"
 }
 
-fn render_entity_xf(e: scarpa.loop.plan.Entity, layer: scarpa.loop.plan.Layer, page_h_um: i64, xf: ViewXf) -> str {
+fn render_entity_xf(e: scarpa.loop.plan.Entity, layer: scarpa.loop.plan.Layer, page_h_um: i64, xf: ViewXf, flat_pts: view Vec<scarpa.loop.exact2d.PtF>) -> str {
     let attrs = "data-entity=\"${xml_escape(e.id)}\" data-kind=\"${xml_escape(e.kind)}\" data-state=\"${xml_escape(e.state)}\""
     let style = shape_style(e, layer)
     let out: str = ""
@@ -327,12 +374,11 @@ fn render_entity_xf(e: scarpa.loop.plan.Entity, layer: scarpa.loop.plan.Layer, p
             out.push("<path ${attrs} d=\"${path}\" ${style}/>\n")
         }
     } else if e.kind == "spline" && e.control_points_um.len() >= 2 {
-        let pts = scarpa.loop.plan.flatten_entity_points_um(e)
-        if pts.len() >= 2u64 {
+        if flat_pts.len() >= 2u64 {
             let d: str = ""
-            let stop = if e.closed { pts.len() - 1u64 } else { pts.len() }
+            let stop = if e.closed { flat_pts.len() - 1u64 } else { flat_pts.len() }
             for i in 0..stop {
-                let (pxp, pyp) = xf_apply(xf, pts[i].x, pts[i].y)
+                let (pxp, pyp) = xf_apply(xf, flat_pts[i].x, flat_pts[i].y)
                 let px = px_xf(pxp)
                 let py = px_yf(pyp, page_h_um)
                 if i == 0u64 {
@@ -401,6 +447,30 @@ fn render_sheet_valid(plan: scarpa.loop.plan.Plan, sheet: scarpa.loop.plan.Sheet
     let h_px = px_y(0, page.height_um)
     let width_mm = page.width_um.to_f64() / 1000.0
     let height_mm = page.height_um.to_f64() / 1000.0
+    // Precompute model bounds and spline flattening once per entity per
+    // render (not per viewport); culling uses the conservative bounds.
+    let model_bounds: Vec<Option<EntityBounds>> = []
+    let flat_model: Vec<Vec<scarpa.loop.exact2d.PtF>> = []
+    for ei in 0..plan.entities.len() {
+        let e = plan.entities[ei]
+        model_bounds.push(model_bounds_of(e))
+        if e.kind == "spline" {
+            flat_model.push(scarpa.loop.plan.flatten_entity_points_um(e))
+        } else {
+            let empty: Vec<scarpa.loop.exact2d.PtF> = []
+            flat_model.push(empty)
+        }
+    }
+    let flat_paper: Vec<Vec<scarpa.loop.exact2d.PtF>> = []
+    for pi in 0..sheet.entities.len() {
+        let e = sheet.entities[pi]
+        if e.kind == "spline" {
+            flat_paper.push(scarpa.loop.plan.flatten_entity_points_um(e))
+        } else {
+            let empty: Vec<scarpa.loop.exact2d.PtF> = []
+            flat_paper.push(empty)
+        }
+    }
     let out: str = ""
     out.push("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
     out.push("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${num(width_mm)}mm\" height=\"${num(height_mm)}mm\" viewBox=\"0 0 ${num(w_px)} ${num(h_px)}\" data-schema=\"${scarpa.loop.plan.PLAN_SCHEMA}\" data-sheet=\"${xml_escape(sheet.id)}\">\n")
@@ -415,17 +485,28 @@ fn render_sheet_valid(plan: scarpa.loop.plan.Plan, sheet: scarpa.loop.plan.Sheet
     out.push("<rect x=\"0.000\" y=\"0.000\" width=\"${num(w_px)}\" height=\"${num(h_px)}\" fill=\"#FFFFFF\"/>\n")
     out.push("<g id=\"layers\" clip-path=\"url(#page-clip)\">\n")
     out.push("<g id=\"viewports\">\n")
+    let identity = identity_xf()
     for vi in 0..sheet.viewports.len() {
         let vp = sheet.viewports[vi]
         let xf = viewport_xf(vp)
+        // Full-page viewports and single-viewport sheets keep the legacy
+        // output exactly (model geometry clipped by the page/viewport clip is
+        // still emitted). Multi-viewport sheets cull model entities whose
+        // transformed AABB misses each partial viewport rect, avoiding
+        // O(viewports x entities) output/work for off-window entities.
+        let full_page = vp.width_um == sheet.paper.width_um && vp.height_um == sheet.paper.height_um
+        let cull_entities = sheet.viewports.len() > 1u64 && !full_page
         out.push("<g class=\"viewport\" data-viewport=\"${xml_escape(vp.id)}\" data-sheet=\"${xml_escape(sheet.id)}\" data-scale=\"${vp.scale_denominator}\" data-rotation-mdeg=\"${vp.rotation_mdeg}\" data-locked=\"${bool_text(vp.locked)}\">\n")
         out.push("<g clip-path=\"url(#vp-clip-${vi})\">\n")
         for layer in plan.layers {
             out.push("<g class=\"layer\" data-layer=\"${xml_escape(layer.name)}\" data-visible=\"${bool_text(layer.visible)}\" data-locked=\"${bool_text(layer.locked)}\">\n")
             if layer.visible {
-                for e in plan.entities {
+                for ei in 0..plan.entities.len() {
+                    let e = plan.entities[ei]
                     if e.layer == layer.name {
-                        out.push(render_entity_xf(e, layer, page.height_um, xf))
+                        if !cull_entities || model_entity_in_viewport(model_bounds[ei], xf, vp) {
+                            out.push(render_entity_xf(e, layer, page.height_um, xf, flat_model[ei]))
+                        }
                     }
                 }
             }
@@ -439,9 +520,10 @@ fn render_sheet_valid(plan: scarpa.loop.plan.Plan, sheet: scarpa.loop.plan.Sheet
     for layer in plan.layers {
         out.push("<g class=\"layer\" data-layer=\"${xml_escape(layer.name)}\" data-visible=\"${bool_text(layer.visible)}\" data-locked=\"${bool_text(layer.locked)}\">\n")
         if layer.visible {
-            for e in sheet.entities {
+            for pi in 0..sheet.entities.len() {
+                let e = sheet.entities[pi]
                 if e.layer == layer.name {
-                    out.push(render_entity_xf(e, layer, page.height_um, identity_xf()))
+                    out.push(render_entity_xf(e, layer, page.height_um, identity, flat_paper[pi]))
                 }
             }
         }

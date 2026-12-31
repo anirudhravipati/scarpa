@@ -2057,7 +2057,412 @@ pub fn run(ctx: &mut ScenarioCtx) {
         Ok(())
     });
 
-    // 14. Invalid render: unknown --sheet and --paper override refusing sheet
+    // 14. Same-space trim/extend still work (model line-line + a4 paper
+    //     line-line); cross-space trim/extend (model target + sheet cutter,
+    //     sheet target + model cutter, two different sheets) are refused
+    //     typed with no output and input bytes untouched.
+    ctx.run_step("verify.trim_extend_space_isolation", |ctx| {
+        let before = parse_plan_checked(ctx, "final.json")?;
+
+        // Same-space model trim: e6 vertical crossing line trimmed at model
+        // wall e1, keeping the top (pick) side: (6m,0)-(6m,2m), length 2 m.
+        let trim_model_args = json!({
+            "target_id": "e6",
+            "cutter_id": "e1",
+            "pick_um": [6_000_000, 2_000_000]
+        });
+        let env = make_envelope(
+            "drawing.trim",
+            1,
+            "agent",
+            "sheets-agent",
+            "commit",
+            trim_model_args.clone(),
+        );
+        write_envelope(ctx, "trim-model.json", &env)?;
+        commit_exec(
+            ctx,
+            "p6.scarpa",
+            "trim-model.json",
+            "trim-model.scarpa",
+            "drawing.trim",
+            "agent",
+            "sheets-agent",
+            &trim_model_args,
+            Some("e6"),
+            0,
+        )?;
+        let after_model = export_plan_json(ctx, "trim-model.scarpa", "trim-model-plan.json")?;
+        validate_plan_doc(&after_model)?;
+        ensure(
+            after_model.name == before.name
+                && after_model.paper_width_um == before.paper_width_um
+                && after_model.paper_height_um == before.paper_height_um
+                && after_model.layers == before.layers
+                && after_model.next_id == before.next_id
+                && after_model.sheets == before.sheets,
+            "same-space model trim changed plan header/layers/sheets/next_id",
+        )?;
+        let mut expected_e6 = before.entity("e6").ok_or("baseline lacks model e6")?.clone();
+        expected_e6.a_um = Some(PointUm::new(6_000_000.0, 0.0));
+        expected_e6.b_um = Some(PointUm::new(6_000_000.0, 2_000_000.0));
+        ensure(
+            after_model.entity("e6") == Some(&expected_e6),
+            format!(
+                "same-space model trim e6 geometry drift: {:?} -> {:?}",
+                after_model.entity("e6").and_then(|e| e.a_um),
+                after_model.entity("e6").and_then(|e| e.b_um)
+            ),
+        )?;
+        for e in &before.entities {
+            if e.id != "e6" {
+                ensure(
+                    after_model.entity(&e.id) == Some(e),
+                    format!("same-space model trim changed non-target model entity {}", e.id),
+                )?;
+            }
+        }
+        let rep_model = report_of(ctx, "trim-model.scarpa")?;
+        check_report_matches_plan(&rep_model, &after_model)?;
+        check_register_for_plan(&rep_model, 0)?;
+        check_length(&rep_model, "e6", 2_000_000.0, "model e6 after same-space trim")?;
+        expect_intersections(
+            &rep_model,
+            &[
+                ExpectIntersection {
+                    a: "e1",
+                    b: "e6",
+                    kind: "endpoint",
+                    at: Some((6_000_000.0, 0.0)),
+                },
+                ExpectIntersection {
+                    a: "e2",
+                    b: "e6",
+                    kind: "proper",
+                    at: Some((6_000_000.0, 1_000_000.0)),
+                },
+                ExpectIntersection {
+                    a: "e11",
+                    b: "e12",
+                    kind: "proper",
+                    at: Some((150_000.0, 120_000.0)),
+                },
+            ],
+        )?;
+        check_intersection_kinds(&rep_model, 2, 1, 0)?;
+        ensure(
+            rep_model.register.derived == 16,
+            format!("same-space model trim DERIVED {} != 16", rep_model.register.derived),
+        )?;
+
+        // Same-space paper trim: a4 paper rule e11 trimmed at a4 paper tick
+        // e12, keeping the left (pick) side: (30000,120000)-(150000,120000),
+        // length 120 mm; e12 unchanged.
+        let trim_paper_args = json!({
+            "target_id": "e11",
+            "cutter_id": "e12",
+            "pick_um": [30_000, 120_000]
+        });
+        let env = make_envelope(
+            "drawing.trim",
+            1,
+            "agent",
+            "sheets-agent",
+            "commit",
+            trim_paper_args.clone(),
+        );
+        write_envelope(ctx, "trim-paper.json", &env)?;
+        commit_exec(
+            ctx,
+            "p6.scarpa",
+            "trim-paper.json",
+            "trim-paper.scarpa",
+            "drawing.trim",
+            "agent",
+            "sheets-agent",
+            &trim_paper_args,
+            Some("e11"),
+            0,
+        )?;
+        let after_paper = export_plan_json(ctx, "trim-paper.scarpa", "trim-paper-plan.json")?;
+        validate_plan_doc(&after_paper)?;
+        ensure(
+            after_paper.name == before.name
+                && after_paper.paper_width_um == before.paper_width_um
+                && after_paper.paper_height_um == before.paper_height_um
+                && after_paper.layers == before.layers
+                && after_paper.next_id == before.next_id
+                && after_paper.entities == before.entities
+                && after_paper.sheets[0] == before.sheets[0],
+            "same-space paper trim changed plan header/model/layout1/next_id",
+        )?;
+        let mut expected_a4 = before.sheets[1].clone();
+        expected_a4.entities[2].b_um = Some(PointUm::new(150_000.0, 120_000.0));
+        ensure(
+            after_paper.sheets[1] == expected_a4,
+            format!(
+                "same-space paper trim e11 drift: expected a4 {:?}, got {:?}",
+                expected_a4.entities[2], after_paper.sheets[1].entities[2]
+            ),
+        )?;
+        let rep_paper = report_of(ctx, "trim-paper.scarpa")?;
+        check_report_matches_plan(&rep_paper, &after_paper)?;
+        check_register_for_plan(&rep_paper, 0)?;
+        check_length(&rep_paper, "e11", 120_000.0, "a4 paper e11 after same-space trim")?;
+        expect_intersections(
+            &rep_paper,
+            &[
+                ExpectIntersection {
+                    a: "e1",
+                    b: "e6",
+                    kind: "proper",
+                    at: Some((6_000_000.0, 0.0)),
+                },
+                ExpectIntersection {
+                    a: "e2",
+                    b: "e6",
+                    kind: "proper",
+                    at: Some((6_000_000.0, 1_000_000.0)),
+                },
+                ExpectIntersection {
+                    a: "e11",
+                    b: "e12",
+                    kind: "endpoint",
+                    at: Some((150_000.0, 120_000.0)),
+                },
+            ],
+        )?;
+        check_intersection_kinds(&rep_paper, 2, 1, 0)?;
+        ensure(
+            rep_paper.register.derived == 16,
+            format!("same-space paper trim DERIVED {} != 16", rep_paper.register.derived),
+        )?;
+        ctx.note("same-space trim works: model e6 trimmed at e1 -> (6000000,0)-(6000000,2000000), length 2 m; a4 paper e11 trimmed at e12 -> (30000,120000)-(150000,120000), length 120 mm; reports/DERIVED consistent");
+
+        // Add temporary lines whose mixed-space coordinates WOULD intersect
+        // or extend if frames were silently mixed (the P1-1 defect):
+        // e13 model vertical x=100000 y=0..200000
+        // e14 layout1 paper horizontal y=100000 x=0..420000
+        // e15 model vertical x=120000 y=0..50000
+        // e16 layout1 paper horizontal y=20000 x=0..50000
+        // e17 model horizontal y=100000 x=0..300000 (same-space extend boundary)
+        let temp: [(&str, &str, Value); 5] = [
+            (
+                "e13",
+                "cross-e13.json",
+                json!({"layer": LAYER, "a_um": [100000, 0], "b_um": [100000, 200000]}),
+            ),
+            (
+                "e14",
+                "cross-e14.json",
+                json!({
+                    "layer": LAYER,
+                    "a_um": [0, 100000],
+                    "b_um": [420000, 100000],
+                    "sheet_id": "layout1"
+                }),
+            ),
+            (
+                "e15",
+                "cross-e15.json",
+                json!({"layer": LAYER, "a_um": [120000, 0], "b_um": [120000, 50000]}),
+            ),
+            (
+                "e16",
+                "cross-e16.json",
+                json!({
+                    "layer": LAYER,
+                    "a_um": [0, 20000],
+                    "b_um": [50000, 20000],
+                    "sheet_id": "layout1"
+                }),
+            ),
+            (
+                "e17",
+                "cross-e17.json",
+                json!({"layer": LAYER, "a_um": [0, 100000], "b_um": [300000, 100000]}),
+            ),
+        ];
+        let mut prev = "p6.scarpa".to_string();
+        for (i, (eid, env_file, args)) in temp.iter().enumerate() {
+            let env = make_envelope(
+                "drawing.line.create",
+                1,
+                "agent",
+                "sheets-agent",
+                "commit",
+                args.clone(),
+            );
+            write_envelope(ctx, env_file, &env)?;
+            let out = format!("cross{}.scarpa", i + 1);
+            commit_exec(
+                ctx,
+                &prev,
+                env_file,
+                &out,
+                "drawing.line.create",
+                "agent",
+                "sheets-agent",
+                args,
+                Some(eid),
+                0,
+            )?;
+            prev = out;
+        }
+        let cross_before = export_plan_json(ctx, "cross5.scarpa", "cross-base.json")?;
+        validate_plan_doc(&cross_before)?;
+        ensure(
+            cross_before.entities.len() == 9 && cross_before.next_id == 18,
+            format!(
+                "cross-space fixture expected 9 model entities/next_id 18, got {}/{}",
+                cross_before.entities.len(),
+                cross_before.next_id
+            ),
+        )?;
+
+        // Same-space model extend still works: e15 (x=120000, y=0..50000)
+        // extended to model boundary e17 (y=100000) -> (120000,0)-(120000,100000).
+        let extend_model_args = json!({
+            "id": "e15",
+            "boundary_id": "e17",
+            "pick_um": [120000, 50000]
+        });
+        let env = make_envelope(
+            "drawing.extend",
+            1,
+            "agent",
+            "sheets-agent",
+            "commit",
+            extend_model_args.clone(),
+        );
+        write_envelope(ctx, "extend-model.json", &env)?;
+        commit_exec(
+            ctx,
+            "cross5.scarpa",
+            "extend-model.json",
+            "extend-model.scarpa",
+            "drawing.extend",
+            "agent",
+            "sheets-agent",
+            &extend_model_args,
+            Some("e15"),
+            0,
+        )?;
+        let extended = export_plan_json(ctx, "extend-model.scarpa", "extend-model.json")?;
+        validate_plan_doc(&extended)?;
+        let mut expected_e15 = cross_before
+            .entity("e15")
+            .ok_or("cross-base lacks e15")?
+            .clone();
+        expected_e15.b_um = Some(PointUm::new(120_000.0, 100_000.0));
+        ensure(
+            extended.entity("e15") == Some(&expected_e15)
+                && extended.sheets == cross_before.sheets
+                && extended.next_id == cross_before.next_id,
+            format!(
+                "same-space model extend e15 drift: {:?} -> {:?}",
+                extended.entity("e15").and_then(|e| e.a_um),
+                extended.entity("e15").and_then(|e| e.b_um)
+            ),
+        )?;
+        for e in &cross_before.entities {
+            if e.id != "e15" {
+                ensure(
+                    extended.entity(&e.id) == Some(e),
+                    format!("same-space model extend changed non-target entity {}", e.id),
+                )?;
+            }
+        }
+        ctx.note("same-space extend works: model e15 extended at boundary e17 -> (120000,0)-(120000,100000)");
+
+        // Cross-space trim/extend combinations must be typed exit 1 with no
+        // output and input untouched. Every pair would geometrically succeed
+        // if one space's coordinates were silently applied in the other.
+        let cross_cases: Vec<(&str, &str, Value, &[&str])> = vec![
+            (
+                "trim-model-target-sheet-cutter",
+                "drawing.trim",
+                json!({
+                    "target_id": "e13",
+                    "cutter_id": "e14",
+                    "pick_um": [100000, 200000]
+                }),
+                &["space"],
+            ),
+            (
+                "trim-sheet-target-model-cutter",
+                "drawing.trim",
+                json!({
+                    "target_id": "e14",
+                    "cutter_id": "e13",
+                    "pick_um": [0, 100000]
+                }),
+                &["space"],
+            ),
+            (
+                "trim-two-sheets",
+                "drawing.trim",
+                json!({
+                    "target_id": "e14",
+                    "cutter_id": "e12",
+                    "pick_um": [0, 100000]
+                }),
+                &["space"],
+            ),
+            (
+                "extend-model-target-sheet-boundary",
+                "drawing.extend",
+                json!({
+                    "id": "e15",
+                    "boundary_id": "e14",
+                    "pick_um": [120000, 50000]
+                }),
+                &["space"],
+            ),
+            (
+                "extend-sheet-target-model-boundary",
+                "drawing.extend",
+                json!({
+                    "id": "e16",
+                    "boundary_id": "e13",
+                    "pick_um": [50000, 20000]
+                }),
+                &["space"],
+            ),
+            (
+                "extend-two-sheets",
+                "drawing.extend",
+                json!({
+                    "id": "e16",
+                    "boundary_id": "e12",
+                    "pick_um": [50000, 20000]
+                }),
+                &["space"],
+            ),
+        ];
+        for (i, (label, name, args, fragments)) in cross_cases.iter().enumerate() {
+            let env = make_envelope(name, 1, "agent", "sheets-agent", "commit", args.clone());
+            let file = format!("err-cross-{:02}-{}.json", i + 1, label);
+            let out = format!("err-cross-{:02}-{}.scarpa", i + 1, label);
+            write_envelope(ctx, &file, &env)?;
+            let reason = expect_exec_typed_failure(
+                ctx,
+                "cross5.scarpa",
+                &file,
+                &out,
+                label,
+                fragments,
+            )?;
+            ctx.note(format!(
+                "cross-space `{}` -> typed exit 1, no output, input untouched ({})",
+                label, reason
+            ));
+        }
+        ctx.note("cross-space trim/extend: model-target/sheet-cutter, sheet-target/model-cutter and two-sheet pairs all refused typed with no output; same-space trim/extend succeed");
+        Ok(())
+    });
+
+    // 15. Invalid render: unknown --sheet and --paper override refusing sheet
     //     content that does not fit: typed exit 1, no output.
     ctx.run_step("invalid.render_errors", |ctx| {
         let reason = expect_render_typed_failure(

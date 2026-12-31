@@ -69,6 +69,14 @@ not drawn (plot-faithful), matching `scarpa-loop render`.*
 `+N more` note) and `+ New sheet`; the note names what is still deferred (viewport edit UI, sheet
 dialogs, PDF/DXF, plot styles).*
 
+![schema-10 tab strip overflow](../../loop/ui/screenshots/ui0-sheet-tabs-overflow.png)
+
+*Tab strip overflow (Review 006 P2-3): `loop/ui/examples/ui0-tabs-overflow.scarpa` (the schema-10
+example plus 5 empty `sheet.create` sheets, 1389 B) with `--sheet S205`. Tabs live in a horizontal
+scroll container with wheel scrolling, explicit `‹` / `›` buttons when >3 sheets, and the active
+`S205` tab auto-scrolled into view so the trailing `[+]` stays visible and reachable; the right
+pointer hint is capped at 420 px.*
+
 ## Run
 
 ```powershell
@@ -77,7 +85,7 @@ dialogs, PDF/DXF, plot styles).*
 # dev
 cargo run --offline --manifest-path loop\ui\Cargo.toml -- examples\architects\scarpa-jointed-threshold.scarpa
 
-# release binary (built here: 14,419,968 bytes)
+# release binary (built here: 14,435,840 bytes)
 & "$env:CARGO_TARGET_DIR\release\scarpa-ui.exe" examples\architects\scarpa-jointed-threshold.scarpa
 
 # curves fixture
@@ -302,9 +310,15 @@ This follow-up follows `docs/paper-loop/schema10-modelspace-sheets.md` (normativ
   model-space only. Schema-9 exports have no `sheets` key and are parsed by synthesising the
   contract default `layout1` / `Layout1` / old `paper` / empty entities / `vp1` full-page 1:1
   viewport at the page centre (`center=model_center=(w/2,h/2)`, `scale_denominator=1`,
-  `rotation_mdeg=0`, `locked=false`). Malformed viewports/sheets (empty or duplicate ids, zero
-  width/height/scale, duplicate entity ids across spaces, missing/invalid paper) fail parse with
-  a typed message that lands in the editor's OPEN validation path.
+  `rotation_mdeg=0`, `locked=false`). Parser validation now mirrors the Blood contract so malformed
+  export-json is a typed parse error (never a silent fallback): root paper and every schema-10
+  sheet's own `paper` must be present, positive and within ±1e15 µm (a missing or nonpositive sheet
+  `paper` is rejected with `sheet '<id>': …`, not replaced by the root paper); viewport ids are
+  nonempty/unique per sheet, `width_um`/`height_um` positive and bounded, `center_um` lies inside
+  `0..sheet paper`, the viewport rect fits inside the page (same odd-paper full-page floor/ceil
+  rounding tolerance as `validate_viewport`), `model_center_um` stays within ±1e15 µm,
+  `scale_denominator` is 1..=1e9, `|rotation_mdeg| <= 360000`, and entity ids stay unique across
+  model + all sheets. Errors land in the editor's OPEN validation path.
 - **Viewport transform math.** `Viewport::model_to_paper(p) = center + R(rotation_deg) · ((p −
   model_center) / N)` with counter-clockwise rotation in the y-up plane; `paper_to_model` is the
   inverse. `transform_entity` maps an entity into paper space with the same similarity: lines/
@@ -329,13 +343,21 @@ This follow-up follows `docs/paper-loop/schema10-modelspace-sheets.md` (normativ
   cancels pan and refits the camera: model extents on Model, page fit on a sheet. `clamp_active_space`
   falls back to Model with a refit if undo/redo removes the active sheet. `--sheet <id|name>`
   opens on a sheet tab for captures; the tab strip is also mirrored by the Output ribbon
-  `SHEETS · SPACES` group (Model + first 3 sheets + `+ New sheet`, `+N more` note).
+  `SHEETS · SPACES` group (Model + first 3 sheets + `+ New sheet`, `+N more` note). The tab strip
+  is a horizontal scroll container (`overflow_x_scroll` with tracked `ScrollHandle`; wheel over
+  the strip scrolls horizontally), not clipped: switching tabs auto-scrolls the active tab into
+  view (`scroll_to_item`), and with more than 3 sheets explicit `‹` / `›` buttons
+  (`UiAction::ScrollTabs(±160)`, clamped to `0..max_offset`) keep later tabs and the trailing `+`
+  reachable. The right-hand pointer hint is capped at 420 px so it never starves the tabs.
 - **Status/scale.** `view_scale_label()` reports `1:1` on Model, the viewport denominator
   (`1:N`) when all viewports of the active sheet share a scale, `1:a (+k)` when they differ, and
   `1:1` for an empty/no-viewport paper sheet; the status bar shows `View {view_scale_label()}`.
   The status and View/Output ribbon Model/Paper segments are active according to `active_space`;
-  the viewport aria names the active space/page, counts and scale. `ZOOM` echoes still report
-  the screen camera zoom (`camera.scale_label`) separately.
+  the viewport aria names the active space/page, counts and scale. The status `st-model` /
+  `st-paper` accessible names are stable toggle descriptions (`Model tab toggle — true-size model
+  space …` / `Paper tab toggle — composed sheet page …`) and never embed the active sheet's
+  name/size/scale. `ZOOM` echoes still report the screen camera zoom (`camera.scale_label`)
+  separately.
 - **Sheet composition paint.** On a Sheet tab the viewport paints the theme surround, the white
   sheet at the sheet's own `paper` size, then `sheet.viewports` in order: model entities are
   transformed to paper coordinates, culled, and clipped to the viewport paper rectangle using
@@ -362,9 +384,11 @@ This follow-up follows `docs/paper-loop/schema10-modelspace-sheets.md` (normativ
   space before centring.
 - **Commands.** `SHEET/SH`: `SHEET LIST` (Model summary + each sheet id/name/paper/entities/
   viewports/View with `[active]`), `SHEET USE id|name|1-based-index`, `SHEET MODEL`, and
-  `SHEET NEW name [w_mm h_mm]` (validates token/duplicate/positive size, calls `sheet.create`
-  through the core with `id`/`name`/`width_um`/`height_um`, then switches to the new sheet;
-  honest missing-command message if the core build lacks `sheet.create`). `VPORT/VP`: `VPORT
+  `SHEET NEW name [w_mm h_mm]` (exactly 2 or 4 tokens; validates token/duplicate/positive size,
+  calls `sheet.create` through the core with `id`/`name`/`width_um`/`height_um`, then switches to
+  the new sheet; a 3-token form says `missing height_mm` and any trailing tokens are rejected typed
+  as `unexpected extra arguments`; honest missing-command message if the core build lacks
+  `sheet.create`). `VPORT/VP`: `VPORT
   LIST` lists the active sheet's viewports (center, size, model center, 1:N, rotation, locked);
   any edit request (`NEW`/`SET`/`DELETE`/other) echoes a plain deferred/not-exposed message and
   changes nothing; on Model tab `VPORT` is a typed Error Inbox row. `PLOT` passes `--sheet
@@ -374,20 +398,24 @@ This follow-up follows `docs/paper-loop/schema10-modelspace-sheets.md` (normativ
 - **Safety preserved.** All Review 003/004 P1/P2 guards remain in place: candidate-validated
   OPEN/NEW, atomic SAVE with SCMB + core validation and untouched destination on failure,
   clean-bytes dirty baseline, unsaved-changes confirm strip blocking every non-confirm action
-  (new `SetSpace`/`NewSheet` actions and `SHEET`/`VPORT` typed commands are blocked too),
-  Save-As-then-continue, atomic PLOT, boot blank fallback, quit guard.
-- **Tests.** Added 5 pure model tests (`schema10_parses_sheets_viewports_and_paper_entities`,
+  (new `SetSpace`/`NewSheet`/`ScrollTabs` actions and `SHEET`/`VPORT` typed commands are blocked
+  too), Save-As-then-continue, atomic PLOT, boot blank fallback, quit guard.
+- **Tests.** Added 6 pure model tests (`schema10_parses_sheets_viewports_and_paper_entities`,
   `schema9_export_without_sheets_synthesises_layout1_vp1_full_page_1to1`,
   `schema10_rejects_bad_viewport_geometry_and_duplicate_ids`,
+  `schema10_rejects_invalid_sheet_paper_and_viewport_bounds`,
   `viewport_transform_maps_1to1_1to100_and_rotation_and_transforms_entities`,
-  `viewport_clip_clips_segments_and_polylines_to_paper_rect`) and 3 simulated-window tests
+  `viewport_clip_clips_segments_and_polylines_to_paper_rect`), 1 pure shell test
+  (`status_space_toggle_accessible_names_are_stable_and_tab_scroll_helpers_clamp`), and 4
+  simulated-window tests
   (`sheet_tabs_switch_spaces_update_scale_and_pick_paper_entities`,
   `sheet_tab_drawing_targets_paper_space_and_sheet_commands_create_sheets`,
+  `view_tab_strip_scrolls_many_sheet_tabs_so_active_and_plus_stay_reachable`,
   `migrated_schema9_example_keeps_model_display_and_default_layout_tab`), plus the new committed
   fixture `loop/ui/examples/ui0-model-sheet.scarpa` (8 model entities; Layout1 with a 1:100
   viewport + titleblock/notes paper entities; empty A102 sheet with a paper note). Existing
   tests were updated for schema 10 (pending-action snapshot records `active_space` and sheet
-  count; 40 blocked on_ui actions include `SetSpace`/`NewSheet`).
+  count; 41 blocked on_ui actions include `SetSpace`/`NewSheet`/`ScrollTabs`).
 
 ## What works in this slice
 
@@ -525,14 +553,14 @@ names, unsaved `UNSAVED` chip + message). No decorative motion.
 
 ## Measured (this machine, same rig as `docs/research/gpui.md`; release
 
-binary in `$env:CARGO_TARGET_DIR\release\scarpa-ui.exe`, 14,419,968 bytes)
+binary in `$env:CARGO_TARGET_DIR\release\scarpa-ui.exe`, 14,435,840 bytes)
 
 | Measure | Result |
 | --- | --- |
-| `cargo test --offline --manifest-path loop\ui\Cargo.toml` | **64 tests, all pass** in ~25 s (49 pure + 15 simulated-window `#[gpui::test]` suites; pure tests run in ~0.01 s) |
-| `cargo build --offline --release` | **64.2 s** first schema-10 follow-up build, **52.8 s** final build (`lto = "thin"`, `codegen-units = 1`, shared target dir); earlier 50.7–55.7 s per one-file edit across review-003/004 follow-ups |
-| Release `--smoke 600`, 3 runs, 271-entity example | boot + catalog + validation/open + report **139–144 ms**; **first frame 311–320 ms** from process start; window-open callback **360–370 ms**; exit 0, no window left |
-| Release `--smoke 600`, 3 runs, `ui0-model-sheet.scarpa` (schema 10, 2 sheets) | boot + catalog + validation/open + report **131–140 ms**; **first frame 302–341 ms**; window-open callback **333–384 ms**; exit 0, no window left |
+| `cargo test --offline --manifest-path loop\ui\Cargo.toml` | **67 tests, all pass** in ~27 s (51 pure + 16 simulated-window `#[gpui::test]` suites; pure tests run in ~0.01 s) |
+| `cargo build --offline --release` | **57.2 s** final Review 006 P2 build (`lto = "thin"`, `codegen-units = 1`, shared target dir); earlier 52.8–64.2 s for the schema-10 follow-up builds and 50.7–55.7 s for review-003/004 |
+| Release `--smoke 600`, 3 runs, 271-entity example | boot + catalog + validation/open + report **119–127 ms**; **first frame 310–315 ms** from process start; window-open callback **378–381 ms**; exit 0, no window left |
+| Release `--smoke 600`, 3 runs, `ui0-model-sheet.scarpa` (schema 10, 2 sheets) | boot + catalog + validation/open + report **122–131 ms**; **first frame 318–330 ms**; window-open callback **355–383 ms**; exit 0, no window left |
 | Font registration | `IBM Plex Mono`, `IBM Plex Sans` reported by `all_font_names()` |
 | Curves fixture | 12 entities rendered, 4× zoom-in rendering frame cycle without errors |
 | Schema-10 fixture | 8 model entities + 9 paper entities across 2 sheets; Model tab and Layout1 1:100 sheet tab render/compose without errors; clip/transform unit tests |
@@ -542,36 +570,39 @@ run (deferred to UI-3), and no GPU timing hooks are claimed.
 
 ## Tests
 
-`cargo test --offline --manifest-path loop\ui\Cargo.toml` → **64 passed, 0 failed** (latest run
-25.4 s).
+`cargo test --offline --manifest-path loop\ui\Cargo.toml` → **67 passed, 0 failed** (latest run
+27.5 s).
 
-Pure logic (49 tests):
+Pure logic (51 tests):
 
 - `theme` (4): committed tokens + contrast floors (light/dark muted ≥4.5:1, focus ≥3:1 on
   canvas/chrome/panel/raised, model PROPOSED ghost ≥3:1 on canvas/panel/raised, **paper PROPOSED
   ghost `#5B21B6` ≥4.5:1 on both sheets and a guard that dark `#A78BFA` on paper would fail <3:1**,
   paper selection/hover ≥3:1 on sheet, high-luminance paper fallback uses fixed dark `PAPER_INK`
   ≥4.5:1 in both themes), hex/theme parsing, ACI-7 adaptation vs true paper ink.
-- `model` (17): export JSON parse/bounds/bad schema/unknown kind, bulge flattening, spline
+- `model` (18): export JSON parse/bounds/bad schema/unknown kind, bulge flattening, spline
   sampling/closure, hit tests incl. hidden layer + arc sweep + text, window-vs-crossing marquee,
   select by kind/layer/id, 3-point arc winding, line-line/line-circle intersections, adaptive
   ellipse tolerance (full + partial), adaptive spline tolerance + 1024-control adaptation **and
   dense accuracy on the 1024-control curve (≤1.25× tol)**, capped `display_grips` vs raw `grips`;
   schema-10 parsing of sheets/viewports/paper entities/ids/counts/space-aware hit+select,
   schema-9 no-`sheets` synthesis of `layout1`/`vp1` 1:1 identity, schema-10 malformed scale/size/
-  duplicate-id refusals, viewport 1:1 identity + 1:100 mapping + rotation + entity similarity
-  transform (circle/text/arc/ellipse/polyline bulges), Liang–Barsky segment + polyline clipping
-  and viewport-rect transformed geometry clip.
+  duplicate-id refusals, **invalid sheet paper (missing/zero/negative/huge, no root-paper
+  fallback), invalid root paper, viewport centre/rect outside page, size-bounds, model_center
+  domain, scale upper bound and rotation ±360000 boundary checks**, viewport 1:1 identity +
+  1:100 mapping + rotation + entity similarity transform (circle/text/arc/ellipse/polyline bulges),
+  Liang–Barsky segment + polyline clipping and viewport-rect transformed geometry clip.
 - `drafting` (8): six snap kinds + hidden-layer exclusion, intersections, ortho, four polar presets,
   cursor pipeline precedence, tracking alignment, dynamic-input point forms, readout/highlight.
 - `core_link` (5): report parse, proposed/empty not-claimed report + full/compact register chips,
   error-prefix stripping + status words (incl. warning), affected-id extraction, core binary lookup.
-- `camera` (6), `commands` (4), `viewport` (2), `command_line` (2), plus shell unit
-  `atomic_write_replaces_whole_file_and_preserves_destination_on_failure` (1).
-- Total pure 49 (theme 4 + model 17 + drafting 8 + core_link 5 + camera 6 + commands 4 + viewport 2 +
-  command_line 2 + shell atomic 1).
+- `camera` (6), `commands` (4), `viewport` (2), `command_line` (2), plus shell units
+  `atomic_write_replaces_whole_file_and_preserves_destination_on_failure` and
+  `status_space_toggle_accessible_names_are_stable_and_tab_scroll_helpers_clamp` (2).
+- Total pure 51 (theme 4 + model 18 + drafting 8 + core_link 5 + camera 6 + commands 4 + viewport 2 +
+  command_line 2 + shell 2).
 
-Simulated-window `#[gpui::test]` suites (15 total, all in `shell::tests`, real `TestAppContext` +
+Simulated-window `#[gpui::test]` suites (16 total, all in `shell::tests`, real `TestAppContext` +
 `VisualTestContext`, no desktop window):
 
 1. `typed_commands_edit_through_blood_and_undo` — full typed-command regression (open 271-entity
@@ -596,11 +627,12 @@ Simulated-window `#[gpui::test]` suites (15 total, all in `shell::tests`, real `
 10. `save_to_refuses_empty_or_invalid_working_plan_and_preserves_destination` — **P1-4 SAVE guard**
     (empty working bytes and SCMB-magic invalid bytes refused; existing destination preserved;
     validation candidate cleaned; valid retry atomically replaces + validates).
-11. `pending_confirm_blocks_ui_actions_shortcuts_and_stray_commands` — **Review 004 P2-1** (40
-    `on_ui` actions incl. `SetSpace`/`NewSheet`, F/Ctrl shortcuts incl. Ctrl+P side-effect check,
-    stray typed commands incl. `SHEET`/`VPORT` all blocked with zero state change; Cancel and
-    ConfirmDiscard still work and reset focus). Viewport click/move/scroll/marquee/pan freeze is
-    implemented in the handlers; only on_ui/shortcut/typed paths are driven by this test.
+11. `pending_confirm_blocks_ui_actions_shortcuts_and_stray_commands` — **Review 004 P2-1** (41
+    `on_ui` actions incl. `SetSpace`/`NewSheet`/`ScrollTabs`, F/Ctrl shortcuts incl. Ctrl+P
+    side-effect check, stray typed commands incl. `SHEET`/`VPORT` all blocked with zero state
+    change; Cancel and ConfirmDiscard still work and reset focus). Viewport click/move/scroll/
+    marquee/pan freeze is implemented in the handlers; only on_ui/shortcut/typed paths are driven
+    by this test.
 12. `save_then_continue_without_doc_path_uses_save_as_and_continues` — **Review 004 P2-2** (Save As,
     then continue button without doc path; typed SAVE without doc path; Ctrl+S with doc path; cancel
     Save As keeps the prompt truthful; saved file validated via core).
@@ -613,14 +645,20 @@ Simulated-window `#[gpui::test]` suites (15 total, all in `shell::tests`, real `
     & commands** (`SHEET USE`; TEXT + LINE on sheet tab create paper entities via `sheet_id` while
     model space stays 8; MOVE/COPY/ERASE of a paper line in paper coordinates; off-page paper text
     refused typed; Model tab TEXT creates model entity; `SHEET NEW B201 297 210` via sheet.create
-    and switches tab; duplicate/invalid names/sizes refused; `SHEET LIST/USE` id/name/index/error;
-    `VPORT LIST` shows vp1 1:100; `VPORT SET` honest deferred message with zero change; `VPORT` on
-    Model typed error; `UiAction::NewSheet` creates `layout4`; persisted paper entities verified via
-    core export-json).
+    and switches tab; duplicate/invalid names/sizes refused; **`SHEET NEW ... 297 210 junk` and
+    3-token form rejected typed (`unexpected extra arguments` / `missing height_mm`) with no sheet
+    created**; `SHEET LIST/USE` id/name/index/error; `VPORT LIST` shows vp1 1:100; `VPORT SET`
+    honest deferred message with zero change; `VPORT` on Model typed error; `UiAction::NewSheet`
+    creates `layout4`; PLOT active sheet; persisted paper entities verified via core export-json).
 15. `migrated_schema9_example_keeps_model_display_and_default_layout_tab` — **schema-9 migration**
     (271 model entities unchanged, default `layout1`/`vp1` full-page 1:1 fields, report counts
     unchanged, transformed entities identical within 1e-6 mm, Layout1 tab composes on white page at
     View 1:1 with no paper entities/inbox errors, switch back to Model/1:1).
+16. `view_tab_strip_scrolls_many_sheet_tabs_so_active_and_plus_stay_reachable` — **P2-3 tab
+    overflow** (injects 24 long-named sheets; 24 tabs overflow the strip; switching to the last
+    sheet auto-scrolls it into view (`offset < 0`, `max_offset > 0`); rendering all tab buttons and
+    `‹`/`›` overflow controls adds no errors; scroll actions clamp at both ends; switching back to
+    Model brings the first tab into view).
 
 Real-message evidence (scripts in `loop/ui/capture/`, plus a temporary quit script): posted
 `WM_CHAR`/`WM_KEYDOWN` sequences created 9 entities through Blood, selected by kind, produced Error
@@ -645,6 +683,8 @@ kept the process alive with the `Discard edits & QUIT` strip; confirming with `Y
   are in place, but real OS focus stays on the command line; Narrator/UIA focus does not follow the
   custom ring. Real Narrator/UIA and IME sessions were not run. The viewport/command-line semantics
   are on wrapper elements (Canvas/TextInput), not separate virtual children per entity/caret.
+  Status `st-model` / `st-paper` accessible names are stable toggle descriptions (they describe
+  Model vs sheet page and never include the active sheet's name/size/scale).
 - **Ribbon depth.** Insert and Annotate remain honest notes (blocks/xrefs/underlays, dimensions/
   leaders/hatches are UI-2). Output has SVG plot + `SHEETS · SPACES`; PDF/DXF export, plot styles
   and a plot dialog are later. Sheet layouts/tabs and 1:N viewports are now real (schema 10); sheet
@@ -660,14 +700,17 @@ kept the process alive with the `Discard edits & QUIT` strip; confirming with `Y
   id` can still select a model entity by id and show it transformed through the viewport). Viewport
   `locked` is parsed/displayed but has no editing UI to lock against. No annotative scaling:
   model-space text/heights scale uniformly by 1/N as geometry (not annotation objects); paper
-  entities are 1:1 on the sheet. No per-tab camera memory (switching tabs refits model extents/page);
-  many sheet tabs overflow the view tab strip horizontally without scrolling and the Output ribbon
-  lists only the first 3 sheets (`+N more` note). Sheet creation from the UI uses default paper and
-  `layoutN` id (`+`/New sheet) or typed `SHEET NEW name [w_mm h_mm]`; there is no sheet-creation
-  dialog, rename/delete UI, or sheet-list palette. Multi-sheet plot batch/plot all sheets is not
-  exposed; PLOT renders the active sheet on a sheet tab and the first sheet on Model tab. Mixed-
-  space selections are allowed through typed `SELECT` across spaces; modify previews ghost only
-  active-space entities and coordinate deltas apply numerically in each entity's own space.
+  entities are 1:1 on the sheet. No per-tab camera memory (switching tabs refits model extents/page).
+  The view tab strip now scrolls horizontally (wheel, auto-scroll active tab, `‹`/`›` buttons when
+  >3 sheets) instead of clipping tabs/`+`; it has no dropdown sheet menu or keyboard focus-ring
+  entries for the tab strip/scroll buttons (tabs switch by click or `SHEET USE`), and the Output
+  ribbon still lists only the first 3 sheets (`+N more` note). Sheet creation from the UI uses
+  default paper and `layoutN` id (`+`/New sheet) or typed `SHEET NEW name [w_mm h_mm]` (rejects
+  missing height/trailing tokens); there is no sheet-creation dialog, rename/delete UI, or
+  sheet-list palette. Multi-sheet plot batch/plot all sheets is not exposed; PLOT renders the
+  active sheet on a sheet tab and the first sheet on Model tab. Mixed-space selections are allowed
+  through typed `SELECT` across spaces; modify previews ghost only active-space entities and
+  coordinate deltas apply numerically in each entity's own space.
 - **Proposals.** Agent proposal cards (actor, command summary, affected ids, diff, register delta,
   ghost toggle, Reject, Edit) are UI-1. This slice lists PROPOSED entities (first 14 + count, body
   scrolls) and offers Accept one / Accept all.

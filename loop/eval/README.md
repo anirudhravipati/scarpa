@@ -97,7 +97,7 @@ missing binaries), `2` usage error.
       "metrics": {} }
   ],
   "totals": {
-    "scenarios": 9, "passed": 9, "failed": 0, "steps": 105,
+    "scenarios": 9, "passed": 9, "failed": 0, "steps": 106,
     "duration_ms": 0, "sanity_ceiling_ms": 30000, "within_sanity_ceiling": true
   }
 }
@@ -557,7 +557,7 @@ Steps:
     major radius, minor > major, ellipse sweep 0 / 360001, spline degree 3
     with 2 control points, spline degree 0, spline with 1 control point.
 
-### 9. `sheets_loop` (needs loop only, 14 steps)
+### 9. `sheets_loop` (needs loop only, 15 steps)
 
 Drives the schema-10 true-size model space + scaled sheets/viewports slice
 on binary `.scarpa` plans: blank import default sheet, `sheet.create`,
@@ -567,8 +567,9 @@ optional `sheet_id` (preview/commit predicted id), report `sheets`/`sheet`
 lines/measurements/space-separated intersections/DERIVED, interactive SVG
 sheet composition (`--sheet`, clipPath, transformed geometry, paper text,
 viewport frame not plotted, deterministic re-render, scale change), catalog
-31 entries, schema-9 fixture migration, and typed invalid sheet/viewport/
-render failures.
+31 entries, schema-9 fixture migration, same-space trim/extend success and
+cross-space trim/extend typed refusal (P1-1 space-frame isolation), and typed
+invalid sheet/viewport/render failures.
 
 Steps:
 
@@ -658,7 +659,26 @@ Steps:
     / negative, rotation `±360001` (create + set), unknown sheet (viewport
     create + entity create), unknown viewport (set/delete), sheet text/line
     outside page.
-14. `invalid.render_errors` — `render --sheet nope` exits 1 typed with no
+14. `verify.trim_extend_space_isolation` — same-space trim still works:
+    model vertical e6 trimmed at model wall e1 keeping the pick side
+    `(6000000,0)–(6000000,2000000)` (length 2 m) and a4 paper rule e11
+    trimmed at a4 paper tick e12 keeping the left side
+    `(30000,120000)–(150000,120000)` (length 120 mm); commit results/headers
+    valid, non-target model/sheet entities unchanged, reports/DERIVED 16
+    consistent (`e1×e6` endpoint, `e2×e6` proper, `e11×e12` endpoint).
+    Temporary mixed-coordinate lines (`e13` model vertical x=100000, `e14`
+    layout1 paper horizontal y=100000, `e15` model vertical x=120000 y=0..50000,
+    `e16` layout1 paper horizontal y=20000 x=0..50000, `e17` model horizontal
+    y=100000) first prove same-space model extend still works (`e15` at `e17`
+    -> `(120000,0)–(120000,100000)`), then 6 cross-space `exec` cases each
+    exit 1 typed with stderr mentioning the space mismatch, stdout empty, no
+    output file and input bytes unchanged: trim target model e13 + sheet
+    cutter e14, trim target sheet e14 + model cutter e13, trim two sheets
+    (e14 layout1 + e12 a4), extend model target e15 + sheet boundary e14,
+    extend sheet target e16 + model boundary e13, extend two sheets (e16
+    layout1 + e12 a4). Every pair would geometrically succeed if one space's
+    coordinates were silently applied in the other.
+15. `invalid.render_errors` — `render --sheet nope` exits 1 typed with no
     output; `render --sheet layout1 --paper 100x100` refuses the override
     because sheet entities/viewport do not fit (`geometry outside paper`),
     exit 1 typed, no output; `--paper 420x297` succeeds; refusal leaves no

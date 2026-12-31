@@ -81,6 +81,12 @@ fn norm_mdeg(v: i64) -> f64 {
     (((v as f64 % 360_000.0) + 360_000.0) % 360_000.0) / 1000.0
 }
 
+/// Contract bounds mirrored from `loop/src/plan.blood` so malformed export-json is a typed
+/// parse error in the UI rather than silently falling back to the root paper size.
+const COORDINATE_LIMIT_UM: i64 = 1_000_000_000_000_000;
+const MAX_SCALE_DENOMINATOR: i64 = 1_000_000_000;
+const VIEWPORT_ROTATION_LIMIT_MDEG: i64 = 360_000;
+
 // ------------------------------------------------------------ raw export ----
 
 #[derive(Clone, Debug, Deserialize)]
@@ -402,6 +408,12 @@ impl PlanModel {
                 locked: l.locked,
             });
         }
+        if raw.paper.width_um <= 0 || raw.paper.height_um <= 0 {
+            return Err("plan paper width and height must be positive micrometres".into());
+        }
+        if raw.paper.width_um > COORDINATE_LIMIT_UM || raw.paper.height_um > COORDINATE_LIMIT_UM {
+            return Err("plan paper dimensions exceed the +/-1e15 um coordinate domain".into());
+        }
         let paper_w_mm = um_to_mm(raw.paper.width_um);
         let paper_h_mm = um_to_mm(raw.paper.height_um);
         let mut seen_ids: Vec<String> = Vec::new();
@@ -414,29 +426,84 @@ impl PlanModel {
             if sheets.iter().any(|s: &Sheet| s.id == rs.id) {
                 return Err(format!("duplicate sheet id '{}'", rs.id));
             }
-            let (sw, sh) = match &rs.paper {
-                Some(p) if p.width_um > 0 && p.height_um > 0 => (um_to_mm(p.width_um), um_to_mm(p.height_um)),
-                _ if paper_w_mm > 0.0 && paper_h_mm > 0.0 => (paper_w_mm, paper_h_mm),
-                _ => return Err(format!("sheet '{}': paper size must be positive", rs.id)),
+            // Schema-10 sheets must carry their own valid paper; never silently fall back to
+            // the root paper (the schema-9 no-sheets export is handled after this loop).
+            let (sw_um, sh_um) = match &rs.paper {
+                Some(p) => {
+                    if p.width_um <= 0 || p.height_um <= 0 {
+                        return Err(format!("sheet '{}': paper width and height must be positive micrometres", rs.id));
+                    }
+                    if p.width_um > COORDINATE_LIMIT_UM || p.height_um > COORDINATE_LIMIT_UM {
+                        return Err(format!("sheet '{}': paper dimensions exceed the +/-1e15 um coordinate domain", rs.id));
+                    }
+                    (p.width_um, p.height_um)
+                }
+                None => return Err(format!("sheet '{}': missing paper (schema-10 sheets require paper)", rs.id)),
             };
+            let (sw, sh) = (um_to_mm(sw_um), um_to_mm(sh_um));
             let sheet_entities = parse_entity_list(&rs.entities, &mut seen_ids)?;
             let mut viewports = Vec::with_capacity(rs.viewports.len());
             for rv in &rs.viewports {
-                let center = pair(&rv.center_um).map_err(|m| format!("viewport {}: {m}", rv.id))?;
-                let model_center = pair(&rv.model_center_um).map_err(|m| format!("viewport {}: {m}", rv.id))?;
-                let width = um_to_mm(rv.width_um);
-                let height = um_to_mm(rv.height_um);
                 if rv.id.trim().is_empty() {
                     return Err(format!("sheet '{}': empty viewport id", rs.id));
                 }
-                if width <= 0.0 || height <= 0.0 {
+                if viewports.iter().any(|v: &Viewport| v.id == rv.id) {
+                    return Err(format!("sheet '{}': duplicate viewport id '{}'", rs.id, rv.id));
+                }
+                let center = pair(&rv.center_um).map_err(|m| format!("viewport {}: {m}", rv.id))?;
+                let model_center = pair(&rv.model_center_um).map_err(|m| format!("viewport {}: {m}", rv.id))?;
+                let (cx_um, cy_um) = (rv.center_um[0], rv.center_um[1]);
+                let width = um_to_mm(rv.width_um);
+                let height = um_to_mm(rv.height_um);
+                if rv.width_um <= 0 || rv.height_um <= 0 {
                     return Err(format!("viewport '{}': width and height must be positive", rv.id));
+                }
+                if rv.width_um > COORDINATE_LIMIT_UM || rv.height_um > COORDINATE_LIMIT_UM {
+                    return Err(format!("viewport '{}': width and height exceed the +/-1e15 um coordinate domain", rv.id));
+                }
+                if cx_um < 0 || cy_um < 0 || cx_um > sw_um || cy_um > sh_um {
+                    return Err(format!(
+                        "viewport '{}': geometry outside paper — centre ({cx_um}, {cy_um}) lies outside page bounds 0..{sw_um} x 0..{sh_um} um",
+                        rv.id
+                    ));
+                }
+                let cx2 = cx_um as i128 * 2;
+                let cy2 = cy_um as i128 * 2;
+                let w2 = rv.width_um as i128;
+                let h2 = rv.height_um as i128;
+                let x_exact = cx2 - w2 >= 0 && cx2 + w2 <= sw_um as i128 * 2;
+                let x_full_odd = rv.width_um == sw_um && (cx_um == sw_um / 2 || cx_um == (sw_um + 1) / 2);
+                if !(x_exact || x_full_odd) {
+                    return Err(format!(
+                        "viewport '{}': geometry outside paper — rect lies outside page bounds 0..{sw_um} x 0..{sh_um} um",
+                        rv.id
+                    ));
+                }
+                let y_exact = cy2 - h2 >= 0 && cy2 + h2 <= sh_um as i128 * 2;
+                let y_full_odd = rv.height_um == sh_um && (cy_um == sh_um / 2 || cy_um == (sh_um + 1) / 2);
+                if !(y_exact || y_full_odd) {
+                    return Err(format!(
+                        "viewport '{}': geometry outside paper — rect lies outside page bounds 0..{sw_um} x 0..{sh_um} um",
+                        rv.id
+                    ));
+                }
+                if rv.model_center_um[0].abs() > COORDINATE_LIMIT_UM || rv.model_center_um[1].abs() > COORDINATE_LIMIT_UM {
+                    return Err(format!("viewport '{}': model_center lies outside the bounded +/-1e15 um coordinate domain", rv.id));
                 }
                 if rv.scale_denominator <= 0 {
                     return Err(format!("viewport '{}': scale_denominator must be positive", rv.id));
                 }
-                if viewports.iter().any(|v: &Viewport| v.id == rv.id) {
-                    return Err(format!("sheet '{}': duplicate viewport id '{}'", rs.id, rv.id));
+                if rv.scale_denominator > MAX_SCALE_DENOMINATOR {
+                    return Err(format!(
+                        "viewport '{}': scale_denominator {} exceeds the maximum {MAX_SCALE_DENOMINATOR}",
+                        rv.id, rv.scale_denominator
+                    ));
+                }
+                if rv.rotation_mdeg < -VIEWPORT_ROTATION_LIMIT_MDEG || rv.rotation_mdeg > VIEWPORT_ROTATION_LIMIT_MDEG {
+                    return Err(format!(
+                        "viewport '{}': rotation_mdeg {} must satisfy |rotation| <= {VIEWPORT_ROTATION_LIMIT_MDEG}",
+                        rv.id, rv.rotation_mdeg
+                    ));
                 }
                 viewports.push(Viewport {
                     id: rv.id.clone(),
@@ -1750,6 +1817,63 @@ mod tests {
         assert!(PlanModel::from_json(&dup_entity).unwrap_err().contains("duplicate entity id"));
         let dup_sheet = SCHEMA10.replace("\"id\":\"A101\"", "\"id\":\"layout1\"");
         assert!(PlanModel::from_json(&dup_sheet).unwrap_err().contains("duplicate sheet id"));
+    }
+
+    #[test]
+    fn schema10_rejects_invalid_sheet_paper_and_viewport_bounds() {
+        let err = |json: String| PlanModel::from_json(&json).unwrap_err();
+
+        // Sheet paper is required and validated; never silently falls back to the root paper.
+        let missing = SCHEMA10.replace("\"paper\":{\"width_um\":594000,\"height_um\":420000},", "");
+        let e = err(missing);
+        assert!(e.contains("sheet 'A101'") && e.contains("missing paper"), "{e}");
+        let zero_w = SCHEMA10.replace("\"width_um\":594000", "\"width_um\":0");
+        let e = err(zero_w);
+        assert!(e.contains("sheet 'A101'") && e.contains("paper width and height must be positive"), "{e}");
+        let neg_h = SCHEMA10.replace("\"height_um\":420000", "\"height_um\":-1");
+        let e = err(neg_h);
+        assert!(e.contains("sheet 'A101'") && e.contains("paper width and height must be positive"), "{e}");
+        let huge_paper = SCHEMA10.replace("\"width_um\":594000", "\"width_um\":1000000000000001");
+        let e = err(huge_paper);
+        assert!(e.contains("sheet 'A101'") && e.contains("coordinate domain"), "{e}");
+        let bad_root = SCHEMA10.replacen(
+            "\"paper\":{\"width_um\":420000,\"height_um\":297000}",
+            "\"paper\":{\"width_um\":0,\"height_um\":297000}",
+            1,
+        );
+        let e = err(bad_root);
+        assert!(e.contains("plan paper") && e.contains("positive"), "{e}");
+
+        // Viewport bounds: centre inside page, rect inside page, size bounds, model_center domain.
+        let center_out = SCHEMA10.replace("\"center_um\":[210000,148500]", "\"center_um\":[500000,148500]");
+        let e = err(center_out);
+        assert!(e.contains("viewport 'vp1'") && e.contains("centre (500000, 148500)") && e.contains("outside page"), "{e}");
+        let rect_out = SCHEMA10.replace("\"center_um\":[210000,148500]", "\"center_um\":[10000,148500]");
+        let e = err(rect_out);
+        assert!(e.contains("viewport 'vp1'") && e.contains("rect lies outside page"), "{e}");
+        let vp_huge_w = SCHEMA10.replace("\"width_um\":380000", "\"width_um\":1000000000000001");
+        let e = err(vp_huge_w);
+        assert!(e.contains("viewport 'vp1'") && e.contains("coordinate domain"), "{e}");
+        let vp_zero_h = SCHEMA10.replace("\"height_um\":250000", "\"height_um\":0");
+        let e = err(vp_zero_h);
+        assert!(e.contains("viewport 'vp1'") && e.contains("width and height must be positive"), "{e}");
+        let mc_out = SCHEMA10.replace("\"model_center_um\":[0,0]", "\"model_center_um\":[1000000000000001,0]");
+        let e = err(mc_out);
+        assert!(e.contains("viewport 'vp1'") && e.contains("model_center"), "{e}");
+
+        // Scale upper bound and rotation limit are validated; valid boundary rotation parses.
+        let scale_high = SCHEMA10.replace("\"scale_denominator\":100", "\"scale_denominator\":1000000001");
+        let e = err(scale_high);
+        assert!(e.contains("viewport 'vp1'") && e.contains("exceeds the maximum 1000000000"), "{e}");
+        let rot_high = SCHEMA10.replace("\"rotation_mdeg\":90000", "\"rotation_mdeg\":360001");
+        let e = err(rot_high);
+        assert!(e.contains("viewport 'vp1'") && e.contains("rotation_mdeg 360001") && e.contains("|rotation| <= 360000"), "{e}");
+        let rot_neg_high = SCHEMA10.replace("\"rotation_mdeg\":90000", "\"rotation_mdeg\":-360001");
+        let e = err(rot_neg_high);
+        assert!(e.contains("|rotation| <= 360000"), "{e}");
+        let rot_ok = SCHEMA10.replace("\"rotation_mdeg\":90000", "\"rotation_mdeg\":-360000");
+        let m = PlanModel::from_json(&rot_ok).expect("boundary rotation -360000 is valid");
+        assert_eq!(m.sheets[1].viewports[0].rotation_deg, -360.0);
     }
 
     #[test]

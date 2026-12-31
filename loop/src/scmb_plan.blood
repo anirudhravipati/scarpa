@@ -1,23 +1,31 @@
-/// SCMB v1 binary plan file (`.scarpa`, plan schema 9) per
-/// docs/paper-loop/plan-file-format.md and docs/paper-loop/curves-slice.md.
-/// Schema 8 files are accepted and migrated on read (polyline bulges default
-/// empty, schema-8 text tag 4 maps to text); encoding always writes schema 9.
+/// SCMB v1 binary plan file (`.scarpa`, plan schema 10) per
+/// docs/paper-loop/schema10-modelspace-sheets.md. Schema 8 and schema 9 files
+/// are accepted and migrated on read (schema 8: polyline bulges default empty
+/// and text tag 4 maps to text; schema 9: full curve tags, still paper-space);
+/// both gain the default `layout1`/`vp1` full-page 1:1 sheet. Encoding always
+/// writes schema 10 with 8 sections.
 ///
 /// Layout (little-endian, packed, no padding):
 ///   header   32 bytes: magic "SCMB" | format_version u16 = 1 |
-///            schema_version u16 = 8|9 | flags u16 = 0 | header_size u16 = 32 |
+///            schema_version u16 = 10 (8|9 accepted on legacy read) |
+///            flags u16 = 0 | header_size u16 = 32 |
 ///            payload_length u32 | CRC-32C checksum u32 over [32, file_length) |
-///            section_count u32 = 7 | file_length u64;
-///   table    7 x 12 bytes: { id u16, flags u16, offset u32, length u32 },
-///            ids 1..7 ascending, contiguous from byte 116, all lengths >= 1;
+///            section_count u32 = 8 (7 on legacy read) | file_length u64;
+///   table    8 x 12 bytes for schema 10 (7 x 12 for legacy 8/9):
+///            { id u16, flags u16, offset u32, length u32 }, ids 1..8 ascending
+///            (legacy 1..7), contiguous, all lengths >= 1;
 ///   payload  section 1 string table (count u32 >= 1, n+1 u32 offsets,
 ///            UTF-8 blob; index 0 = "", first-use order, deduplicated,
-///            every listed string referenced), then sections 2..7:
-///            2 schema_version u64 = 9 (8 on legacy read), 3 name str,
+///            every listed string referenced), then sections 2..8:
+///            2 schema_version u64 = 10 (8|9 on legacy read), 3 name str,
 ///            4 paper (width_um i64, height_um i64), 5 layers Vec<Layer>,
-///            6 entities Vec<Entity>, 7 next_id u64.
+///            6 entities Vec<Entity>, 7 next_id u64, 8 sheets Vec<Sheet>
+///            (id str, name str, paper w/h i64, entities Vec<Entity> using
+///            the section-6 encoding, viewports Vec<Viewport>: id str,
+///            center x/y i64, width/height i64, model_center x/y i64,
+///            scale_denominator i64, rotation_mdeg i64, locked bool).
 ///
-/// Schema 9 entity kind tags: 0=line, 1=polyline (points, closed, then
+/// Schema 9/10 entity kind tags: 0=line, 1=polyline (points, closed, then
 /// bulges_mdeg vector), 2=arc, 3=circle, 4=ellipse (center x,y, major, minor,
 /// rotation, start, sweep), 5=spline (count + control points x,y, degree,
 /// closed), 6=text. Schema 8 tags: 0=line, 1=polyline (no bulges), 2=arc,
@@ -28,15 +36,14 @@
 /// refused on read); str minimal-LEB128 string-table index; Vec<T> count then
 /// items. Every section is consumed exactly. The decoder checks header,
 /// section table, string-table canonicality and re-encode equality for
-/// schema-9 inputs; schema-8 inputs are checked by re-encoding the migrated
-/// plan to schema 9 and re-reading it. Refusals are typed and name the section
-/// and byte offset where practical.
+/// schema-10 inputs; schema-8/9 inputs are migrated and checked by re-encoding
+/// the migrated plan to schema 10 and re-reading it. Refusals are typed and
+/// name the section and byte offset where practical.
 namespace scarpa.loop.scmb_plan
 
 pub const FORMAT_VERSION: u16 = 1
 pub const SCHEMA_VERSION: u16 = 10
 pub const LEGACY_SCHEMA_VERSION: u16 = 8
-pub const LEGACY_V9_SCHEMA_VERSION: u16 = 9
 pub const HEADER_BYTES: u16 = 32
 pub const SECTION_ENTRY_BYTES: u32 = 12
 pub const SECTION_COUNT: u32 = 8
@@ -334,7 +341,7 @@ fn bytes_equal(a: [u8], b: [u8]) -> bool {
     true
 }
 
-/// Encode a validated plan as canonical SCMB v1 schema-9 `.scarpa` bytes.
+/// Encode a validated plan as canonical SCMB v1 schema-10 `.scarpa` bytes.
 /// The plan is validated first; invalid models are refused typed. The same
 /// plan always produces the same bytes.
 pub fn encode_plan(plan: scarpa.loop.plan.Plan) -> Vec<u8> fails { scarpa.loop.plan.PlanError } {
@@ -777,11 +784,12 @@ fn dec_entity(mut d: Dec, legacy_v8: bool) -> scarpa.loop.plan.Entity fails { sc
     }
 }
 
-/// Decode SCMB v1 plan schema-9 bytes (or a legacy schema-8 file, migrated on
-/// read: polyline bulges default empty and schema-8 text tag 4 maps to text)
-/// into a validated Plan. Refusals are typed: bad magic is `not a Scarpa model
+/// Decode SCMB v1 plan schema-10 bytes (or a legacy schema-8/9 file, migrated
+/// on read: schema 8 defaults polyline bulges empty and maps text tag 4 to
+/// text; both legacy schemas add the default full-page 1:1 sheet) into a
+/// validated Plan. Refusals are typed: bad magic is `not a Scarpa model
 /// file`; schema < 8 (including a schema-7 Building model) is `not a plan
-/// file`; schema > 9, an unknown section id, a too-new format version or
+/// file`; schema > 10, an unknown section id, a too-new format version or
 /// unknown flags are `Unsupported`; malformed headers, CRC mismatch,
 /// truncation/trailing bytes, section table errors, string table errors,
 /// overlong varints, unknown tags and non-finite or -0.0 floats are `Invalid`

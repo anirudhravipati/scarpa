@@ -512,10 +512,24 @@ pub fn validate_paper(paper: Paper) -> () fails { PlanError } {
     }
 }
 
+/// True when a viewport axis `[center - size/2, center + size/2]` lies inside
+/// `0..paper_len` in integer micrometres. The one explicit exception is the
+/// migration default sheet's full-page axis on odd-micrometre paper:
+/// `default_sheet` stores the centre at floor(W/2), so that exact floor
+/// centre is accepted for a full-width/height rectangle of size W (rect
+/// `[-0.5, W-0.5]`). The ceil centre and every other half-micrometre overflow
+/// are rejected typed as outside paper.
+fn viewport_axis_inside_page(paper_len: i64, size: i64, center: i64) -> bool {
+    if center * 2 - size >= 0 && center * 2 + size <= paper_len * 2 {
+        return true
+    }
+    paper_len % 2 == 1 && size == paper_len && center == paper_len / 2
+}
+
 /// A viewport must have an id token, a positive 1:N scale bounded by 1e9, a
 /// bounded model centre, |rotation| <= 360000 mdeg and a paper rectangle
-/// inside `paper` (centre +/- half size; odd full-page dimensions allow the
-/// half-micrometre integer-centre rounding of the migration default sheet).
+/// inside `paper` (centre +/- half size, with the explicit odd full-page
+/// floor-centre migration rule in viewport_axis_inside_page).
 fn validate_viewport(paper: Paper, vp: Viewport) -> () fails { PlanError } {
     if vp.id.is_empty() {
         fail invalid("viewport id must be nonempty")
@@ -540,14 +554,7 @@ fn validate_viewport(paper: Paper, vp: Viewport) -> () fails { PlanError } {
     if cx < 0 || cy < 0 || cx > paper.width_um || cy > paper.height_um {
         fail invalid("geometry outside paper: viewport ${vp.id} centre (${cx}, ${cy}) lies outside page bounds 0..${paper.width_um} x 0..${paper.height_um} um")
     }
-    let x_exact = cx * 2 - vp.width_um >= 0 && cx * 2 + vp.width_um <= paper.width_um * 2
-    let x_full_odd = vp.width_um == paper.width_um && (cx == paper.width_um / 2 || cx == (paper.width_um + 1) / 2)
-    if !(x_exact || x_full_odd) {
-        fail invalid("geometry outside paper: viewport ${vp.id} rect lies outside page bounds 0..${paper.width_um} x 0..${paper.height_um} um")
-    }
-    let y_exact = cy * 2 - vp.height_um >= 0 && cy * 2 + vp.height_um <= paper.height_um * 2
-    let y_full_odd = vp.height_um == paper.height_um && (cy == paper.height_um / 2 || cy == (paper.height_um + 1) / 2)
-    if !(y_exact || y_full_odd) {
+    if !viewport_axis_inside_page(paper.width_um, vp.width_um, cx) || !viewport_axis_inside_page(paper.height_um, vp.height_um, cy) {
         fail invalid("geometry outside paper: viewport ${vp.id} rect lies outside page bounds 0..${paper.width_um} x 0..${paper.height_um} um")
     }
     if vp.model_center_um.len() != 2 {
@@ -567,6 +574,8 @@ fn validate_viewport(paper: Paper, vp: Viewport) -> () fails { PlanError } {
 
 /// Default sheet created by migration, `import-sensed` and `new_plan`: a
 /// full-page 1:1 viewport reproducing the old paper-space drawing exactly.
+/// The centre is integer floor `paper / 2`; on odd-micrometre paper this is
+/// the single floor-centred full-page axis accepted by validate_viewport.
 pub fn default_sheet(paper: Paper) -> Sheet {
     let cx = paper.width_um / 2
     let cy = paper.height_um / 2
@@ -1049,15 +1058,15 @@ pub fn plan_to_json(plan: Plan) -> str fails { PlanError } {
     "${text}\n"
 }
 
-/// Encode a validated plan as canonical SCMB v1 schema-9 `.scarpa` bytes
+/// Encode a validated plan as canonical SCMB v1 schema-10 `.scarpa` bytes
 /// (the authored binary plan file; the wrapper lives here so callers use one
 /// plan API).
 pub fn encode_scmb(plan: Plan) -> Vec<u8> fails { PlanError } {
     scarpa.loop.scmb_plan.encode_plan(plan)?
 }
 
-/// Decode SCMB v1 schema-9 `.scarpa` bytes (or migrate a schema-8 file) into
-/// a validated Plan.
+/// Decode SCMB v1 schema-10 `.scarpa` bytes (or migrate a schema-8/schema-9
+/// file) into a validated Plan.
 pub fn decode_scmb(bytes: [u8]) -> Plan fails { PlanError } {
     scarpa.loop.scmb_plan.decode_plan(bytes)?
 }
@@ -1489,6 +1498,9 @@ pub fn trim_entity(plan: Plan, target_id: str, cutter_id: str, pick_x: i64, pick
     }
     let target = entity_at(plan, target_loc)
     let cutter = entity_at(plan, cutter_loc)
+    if target_loc.space != cutter_loc.space {
+        fail invalid("trim across spaces is unsupported: target '${target_id}' and cutter '${cutter_id}' are in different spaces (model or the same sheet)")
+    }
     if target.kind != "line" {
         fail PlanError.Unsupported { feature: "drawing.trim", detail: "trim supports only line targets; curved trim is unsupported for now and '${target_id}' is '${target.kind}'" }
     }
@@ -2702,6 +2714,9 @@ pub fn drawing_extend(plan: Plan, args: view std.json.Value) -> CommandOutcome f
     }
     let target = entity_at(plan, target_loc)
     let boundary = entity_at(plan, boundary_loc)
+    if target_loc.space != boundary_loc.space {
+        fail invalid("extend across spaces is unsupported: target '${id}' and boundary '${boundary_id}' are in different spaces (model or the same sheet)")
+    }
     if target.kind != "line" {
         fail PlanError.Unsupported { feature: "drawing.extend", detail: "extend supports only line targets; '${id}' is '${target.kind}'" }
     }
@@ -4129,6 +4144,25 @@ fn entity_bbox(e: Entity) -> Option<BBox> {
     .None
 }
 
+/// Conservative axis-aligned bounds of an entity in its own coordinate space
+/// as `(min_x, max_x, min_y, max_y)` um, used by renderers for cheap viewport
+/// culling. Curves use a containing box (spline control-point hull, full
+/// circle for arcs/circles, full extent points for ellipses/bulged polylines);
+/// text uses a square around its anchor sized to its height and UTF-8 length.
+pub fn entity_bounds_um(e: Entity) -> Option<(f64, f64, f64, f64)> {
+    if e.kind == "text" && e.position_um.len() == 2 {
+        let x = e.position_um[0].to_f64()
+        let y = e.position_um[1].to_f64()
+        let h = std.f64.abs(e.height_um.to_f64())
+        let extent = h * (e.text.len().to_f64() + 2.0)
+        return .Some((x - extent, x + extent, y - extent, y + extent))
+    }
+    match entity_bbox(e) {
+        .Some(b) => .Some((b.min_x, b.max_x, b.min_y, b.max_y)),
+        .None => .None,
+    }
+}
+
 fn bboxes_overlap(a: BBox, b: BBox) -> bool {
     let slack = 1.0
     !(a.max_x + slack < b.min_x || b.max_x + slack < a.min_x || a.max_y + slack < b.min_y || b.max_y + slack < a.min_y)
@@ -5313,7 +5347,7 @@ fn command_descriptor(
 /// `scarpa-loop commands` (text and `--json`). The plan commands themselves
 /// are pure named functions returning a new plan/result; the CLI is only an
 /// adapter. Authored plan inputs/outputs are binary `.scarpa` (SCMB v1, plan
-/// schema 9, with schema-8 files migrated on read); JSON is only the deterministic debug export (`export-json`) and
+/// schema 10, with schema-8 and schema-9 files migrated on read); JSON is only the deterministic debug export (`export-json`) and
 /// the sensor interchange format (`scarpa.sensed/1`). No command journal
 /// exists in v0, so `undoable` is honestly false. `mutates` is `document` or
 /// `none`; `requires_confirm` marks bulk confirmation (`accept`) and the
@@ -5385,7 +5419,7 @@ pub fn command_catalog() -> Vec<CommandDescriptor> {
         command_descriptor(
             "trim",
             "Trim a line at its intersection.",
-            "Trim a line target of a binary .scarpa plan at its single exact intersection with a line cutter, keeping the pick side.",
+            "Trim a line target of a binary .scarpa plan at its single exact intersection with a line cutter, keeping the pick side; target and cutter must be in the same space (model or the same sheet).",
             [
                 command_arg("PLAN.scarpa", "plan_path", true),
                 command_arg("TARGET_ID", "entity_id", true),
@@ -5582,7 +5616,7 @@ pub fn command_catalog() -> Vec<CommandDescriptor> {
         command_descriptor(
             "drawing.trim",
             "Trim a line at its intersection.",
-            "Trim a line target at its single exact intersection with a line cutter, keeping the pick side; locked target layers refuse the trim and curved targets/cutters are typed Unsupported.",
+            "Trim a line target at its single exact intersection with a line cutter, keeping the pick side; locked target layers refuse the trim, curved targets/cutters are typed Unsupported, and target and cutter must be in the same space (model or the same sheet; cross-space trim is refused typed).",
             [
                 command_arg("target_id", "entity_id", true),
                 command_arg("cutter_id", "entity_id", true),
@@ -5676,7 +5710,7 @@ pub fn command_catalog() -> Vec<CommandDescriptor> {
         command_descriptor(
             "drawing.extend",
             "Extend a line to a boundary line.",
-            "Extend a line target to its single intersection with an infinite boundary line, moving the endpoint nearer pick_um to the first intersection beyond it; non-line targets/boundaries are typed Unsupported and locked target layers refuse the edit.",
+            "Extend a line target to its single intersection with an infinite boundary line, moving the endpoint nearer pick_um to the first intersection beyond it; non-line targets/boundaries are typed Unsupported, locked target layers refuse the edit, and target and boundary must be in the same space (model or the same sheet; cross-space extend is refused typed).",
             [
                 command_arg("id", "entity_id", true),
                 command_arg("boundary_id", "entity_id", true),

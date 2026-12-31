@@ -2918,12 +2918,14 @@ test "property viewport transform invariants scale identity translation rotation
     }
     for i in 0..8u64 {
         let seed = 109_000u64 + i
-        let ax = rng_signed(seed, 0, 400000)
-        let ay = rng_signed(seed, 1, 250000)
-        let bx = ax + rng_range(seed, 2, 1, 50000)
-        let by = ay + rng_signed(seed, 3, 50000)
-        let svg = render_model_line(identity.clone(), paper.clone(), ax, ay, bx, by)?
-        check_svg_line(svg, page_h, ptf(ax.to_f64(), ay.to_f64()), ptf(bx.to_f64(), by.to_f64()))
+        let ax = rng_range(seed, 0, 10000, 370000)
+        let ay = rng_range(seed, 1, 10000, 270000)
+        let bx = ax + rng_range(seed, 2, 1, 30000)
+        let by = rng_range(seed, 3, 10000, 270000)
+        // Ensure line nondegenerate and both endpoints inside the full-page viewport.
+        let fby = if bx == ax && by == ay { ay + 1 } else { by }
+        let svg = render_model_line(identity.clone(), paper.clone(), ax, ay, bx, fby)?
+        check_svg_line(svg, page_h, ptf(ax.to_f64(), ay.to_f64()), ptf(bx.to_f64(), fby.to_f64()))
     }
     // Translate viewport centre: paper shifts by exactly the centre delta at N=1 rot=0.
     let vp_a = scarpa.loop.plan.Viewport {
@@ -2990,12 +2992,19 @@ test "property viewport transform invariants scale identity translation rotation
             rotation_mdeg: rng_signed(seed, 4, 360000),
             locked: rng_bool(seed, 5),
         }
-        let ax = rng_signed(seed, 6, 2_000_000)
-        let ay = rng_signed(seed, 7, 2_000_000)
-        let bx = ax + rng_range(seed, 8, 1, 200_000)
-        let by = ay - rng_range(seed, 9, 0, 200_000)
-        // Ensure line nondegenerate.
-        let fby = if bx == ax && by == ay { ay + 1 } else { by }
+        // Keep the model segment near the model centre so the transformed
+        // endpoints stay inside the viewport rectangle (visible, not culled).
+        let mcx = vp.model_center_um[0]
+        let mcy = vp.model_center_um[1]
+        let oax = rng_signed(seed, 6, 30000)
+        let oay = rng_signed(seed, 7, 30000)
+        let obx = oax + rng_range(seed, 8, 1, 5000)
+        let oby = oay - rng_range(seed, 9, 0, 5000)
+        let ax = mcx + oax
+        let ay = mcy + oay
+        let bx = mcx + obx
+        let by = mcy + oby
+        let fby = by
         let svg = render_model_line(vp.clone(), paper.clone(), ax, ay, bx, fby)?
         check_svg_line(svg, page_h, vp_expected(vp, ax, ay), vp_expected(vp, bx, fby))
 
@@ -3029,5 +3038,97 @@ test "property viewport transform invariants scale identity translation rotation
         let inv_y = vp_plus.model_center_um[1].to_f64() + rx * std.f64.sin(rad_neg) + ry * std.f64.cos(rad_neg)
         assert closef(inv_x, ax.to_f64(), 1.0)
         assert closef(inv_y, ay.to_f64(), 1.0)
+    }
+}
+
+test "property cross-space trim and extend rejected same-space succeeds" {
+    let paper = scarpa.loop.plan.Paper { width_um: 420000, height_um: 297000 }
+    for i in 0..6u64 {
+        let seed = 115_000u64 + i
+        let cx = rng_range(seed, 0, 80000, 250000)
+        let cy = rng_range(seed, 1, 80000, 210000)
+        let dx = rng_range(seed, 2, 15000, 40000)
+        let dy = rng_range(seed, 3, 10000, 40000)
+        let m1 = prop_line("m1", "0", cx - dx, cy, cx + dx, cy)
+        let m2 = prop_line("m2", "0", cx, cy - dy, cx, cy + dy)
+        let m3 = prop_line("m3", "0", cx + 2 * dx, cy - dy, cx + 2 * dx, cy + dy)
+        let p1 = prop_line("p1", "0", cx - dx, cy, cx + dx, cy)
+        let p2 = prop_line("p2", "0", cx, cy - dy, cx, cy + dy)
+        let p3 = prop_line("p3", "0", cx + 2 * dx, cy - dy, cx + 2 * dx, cy + dy)
+        let sheet = scarpa.loop.plan.Sheet {
+            id: "layout1".clone(),
+            name: "Layout1".clone(),
+            paper: paper.clone(),
+            entities: [p1, p2, p3],
+            viewports: [prop_default_viewport(paper)],
+        }
+        let plan = scarpa.loop.plan.Plan {
+            schema: scarpa.loop.plan.PLAN_SCHEMA,
+            name: "crossop".clone(),
+            paper: paper.clone(),
+            layers: [scarpa.loop.plan.default_layer()],
+            entities: [m1, m2, m3],
+            sheets: [sheet],
+            next_id: 1000,
+        }
+        scarpa.loop.plan.validate_plan(plan)?
+        let bytes = scarpa.loop.plan.encode_scmb(plan)?
+        let pick_left = "{\"target_id\":\"m1\",\"cutter_id\":\"m2\",\"pick_um\":[${cx - dx + 100},${cy}]}"
+        let trim_model_args = "{\"target_id\":\"m1\",\"cutter_id\":\"p2\",\"pick_um\":[${cx - dx + 100},${cy}]}"
+        let trim_sheet_args = "{\"target_id\":\"p1\",\"cutter_id\":\"m2\",\"pick_um\":[${cx - dx + 100},${cy}]}"
+        let trim_sheet_same_args = "{\"target_id\":\"p1\",\"cutter_id\":\"p2\",\"pick_um\":[${cx - dx + 100},${cy}]}"
+        let ext_model_args = "{\"id\":\"m1\",\"boundary_id\":\"p3\",\"pick_um\":[${cx + dx - 100},${cy}]}"
+        let ext_sheet_args = "{\"id\":\"p1\",\"boundary_id\":\"m3\",\"pick_um\":[${cx + dx - 100},${cy}]}"
+        let ext_sheet_same_args = "{\"id\":\"p1\",\"boundary_id\":\"p3\",\"pick_um\":[${cx + dx - 100},${cy}]}"
+        // Cross-space trim: both directions, commit and preview, refused typed.
+        let tm = exec_named_reason(plan, "drawing.trim", trim_model_args.clone(), "commit")
+        assert tm != "ok" && tm != "bad-json"
+        assert tm.contains("space") || tm.contains("sheet")
+        let tm_prev = exec_named_reason(plan, "drawing.trim", trim_model_args, "preview")
+        assert tm_prev != "ok" && tm_prev != "bad-json"
+        let ts = exec_named_reason(plan, "drawing.trim", trim_sheet_args, "commit")
+        assert ts != "ok" && ts != "bad-json"
+        assert ts.contains("space") || ts.contains("sheet")
+        // Cross-space extend: both directions, commit and preview, refused typed.
+        let em = exec_named_reason(plan, "drawing.extend", ext_model_args.clone(), "commit")
+        assert em != "ok" && em != "bad-json"
+        assert em.contains("space") || em.contains("sheet")
+        let em_prev = exec_named_reason(plan, "drawing.extend", ext_model_args, "preview")
+        assert em_prev != "ok" && em_prev != "bad-json"
+        let es = exec_named_reason(plan, "drawing.extend", ext_sheet_args, "commit")
+        assert es != "ok" && es != "bad-json"
+        assert es.contains("space") || es.contains("sheet")
+        assert bytes_same(scarpa.loop.plan.encode_scmb(plan)?.view_of(), bytes.view_of())
+        // Same-space model-model trim/extend still succeed.
+        let mt_reason = exec_named_reason(plan, "drawing.trim", pick_left.clone(), "commit")
+        assert mt_reason == "ok"
+        let mt = exec_named(plan, "drawing.trim", pick_left, "commit")?
+        assert mt.plan.entities[0].a_um == [cx - dx, cy]
+        assert mt.plan.entities[0].b_um == [cx, cy]
+        assert mt.plan.sheets[0].entities == plan.sheets[0].entities
+        assert validate_reason(mt.plan) == "ok"
+        let me_args = "{\"id\":\"m1\",\"boundary_id\":\"m3\",\"pick_um\":[${cx + dx - 100},${cy}]}"
+        let me_reason = exec_named_reason(plan, "drawing.extend", me_args.clone(), "commit")
+        assert me_reason == "ok"
+        let me = exec_named(plan, "drawing.extend", me_args, "commit")?
+        assert me.plan.entities[0].a_um == [cx - dx, cy]
+        assert me.plan.entities[0].b_um == [cx + 2 * dx, cy]
+        assert me.plan.sheets[0].entities == plan.sheets[0].entities
+        assert validate_reason(me.plan) == "ok"
+        // Same-space sheet-sheet trim/extend still succeed.
+        let st_reason = exec_named_reason(plan, "drawing.trim", trim_sheet_same_args.clone(), "commit")
+        assert st_reason == "ok"
+        let st = exec_named(plan, "drawing.trim", trim_sheet_same_args, "commit")?
+        assert st.plan.sheets[0].entities[0].a_um == [cx - dx, cy]
+        assert st.plan.sheets[0].entities[0].b_um == [cx, cy]
+        assert st.plan.entities == plan.entities
+        assert validate_reason(st.plan) == "ok"
+        let se_reason = exec_named_reason(plan, "drawing.extend", ext_sheet_same_args.clone(), "commit")
+        assert se_reason == "ok"
+        let se = exec_named(plan, "drawing.extend", ext_sheet_same_args, "commit")?
+        assert se.plan.sheets[0].entities[0].a_um == [cx - dx, cy]
+        assert se.plan.sheets[0].entities[0].b_um == [cx + 2 * dx, cy]
+        assert se.plan.entities == plan.entities
+        assert validate_reason(se.plan) == "ok"
     }
 }

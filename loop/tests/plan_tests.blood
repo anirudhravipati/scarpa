@@ -5521,3 +5521,139 @@ test "exec-batch applies sheet commands and cross-space drawing atomically" {
         assert !(std.sys.Fs.exists("/bad-out.scarpa")?)
     }
 }
+
+test "cross-space trim and extend are refused typed while same-space operations succeed" {
+    let base = sample_accepted()?
+    // Model space e1 line, e6 cutter (x=25000), e7 extend boundary (x=150000).
+    let p = created_plan(base, "drawing.line.create", r#"{"layer":"0","a_um":[25000,-5000],"b_um":[25000,5000]}"#)?
+    let p = created_plan(p, "drawing.line.create", r#"{"layer":"0","a_um":[150000,-5000],"b_um":[150000,5000]}"#)?
+    // Sheet layout1 paper e8 target, e9 cutter (x=30000), e10 extend boundary (x=60000).
+    let p = created_plan(p, "drawing.line.create", r#"{"layer":"0","a_um":[10000,10000],"b_um":[50000,10000],"sheet_id":"layout1"}"#)?
+    let p = created_plan(p, "drawing.line.create", r#"{"layer":"0","a_um":[30000,0],"b_um":[30000,20000],"sheet_id":"layout1"}"#)?
+    let p = created_plan(p, "drawing.line.create", r#"{"layer":"0","a_um":[60000,0],"b_um":[60000,20000],"sheet_id":"layout1"}"#)?
+    assert p.entities.len() == 7u64 && p.sheets[0].entities.len() == 3u64
+    assert p.entities[5].id == "e6" && p.entities[6].id == "e7"
+    assert p.sheets[0].entities[0].id == "e8"
+    assert p.sheets[0].entities[1].id == "e9"
+    assert p.sheets[0].entities[2].id == "e10"
+    assert validate_plan_reason(p) == "ok"
+    let p_bytes = scarpa.loop.plan.encode_scmb(p)?
+
+    // trim target model / cutter sheet is refused typed, preview and commit.
+    let cross_trim_model = r#"{"target_id":"e1","cutter_id":"e9","pick_um":[5000,0]}"#
+    let r1 = run_cmd_reason(p, "drawing.trim", cross_trim_model, "commit")
+    assert r1 != "ok"
+    assert r1 != "bad-json"
+    let r1p = run_cmd_reason(p, "drawing.trim", cross_trim_model, "preview")
+    assert r1p != "ok" && r1p != "bad-json"
+    let pure_r1 = try { scarpa.loop.plan.trim_entity(p, "e1", "e9", 5000, 0)? }
+    match pure_r1 {
+        .Ok(_) => assert false,
+        .Err(e) => {
+            let reason = scarpa.loop.plan.error_reason(e)
+            assert reason.contains("space") || reason.contains("sheet")
+        },
+    }
+    // trim target sheet / cutter model is refused typed.
+    let cross_trim_sheet = r#"{"target_id":"e8","cutter_id":"e6","pick_um":[15000,10000]}"#
+    let r2 = run_cmd_reason(p, "drawing.trim", cross_trim_sheet, "commit")
+    assert r2 != "ok" && r2 != "bad-json"
+    let pure_r2 = try { scarpa.loop.plan.trim_entity(p, "e8", "e6", 15000, 10000)? }
+    match pure_r2 {
+        .Ok(_) => assert false,
+        .Err(e) => {
+            let reason = scarpa.loop.plan.error_reason(e)
+            assert reason.contains("space") || reason.contains("sheet")
+        },
+    }
+    // extend target model / boundary sheet and target sheet / boundary model refused typed.
+    let cross_ext_model = r#"{"id":"e1","boundary_id":"e10","pick_um":[90000,0]}"#
+    let r3 = run_cmd_reason(p, "drawing.extend", cross_ext_model, "commit")
+    assert r3 != "ok" && r3 != "bad-json"
+    let r3p = run_cmd_reason(p, "drawing.extend", cross_ext_model, "preview")
+    assert r3p != "ok" && r3p != "bad-json"
+    let cross_ext_sheet = r#"{"id":"e8","boundary_id":"e7","pick_um":[45000,10000]}"#
+    let r4 = run_cmd_reason(p, "drawing.extend", cross_ext_sheet, "commit")
+    assert r4 != "ok" && r4 != "bad-json"
+    let pure_ext = try { scarpa.loop.plan.drawing_extend(p, cmd_args(cross_ext_sheet)?)? }
+    match pure_ext {
+        .Ok(_) => assert false,
+        .Err(e) => {
+            let reason = scarpa.loop.plan.error_reason(e)
+            assert reason.contains("space") || reason.contains("sheet")
+        },
+    }
+    // Failures leave the plan bytes untouched.
+    assert bytes_same(scarpa.loop.plan.encode_scmb(p)?.view_of(), p_bytes.view_of())
+
+    // Same-space model-model trim and extend succeed.
+    let model_trim = run_cmd(p, "drawing.trim", r#"{"target_id":"e1","cutter_id":"e6","pick_um":[5000,0]}"#, "commit")?
+    assert model_trim.plan.entities[0].a_um == [0, 0] && model_trim.plan.entities[0].b_um == [25000, 0]
+    assert model_trim.plan.sheets[0].entities == p.sheets[0].entities
+    assert validate_plan_reason(model_trim.plan) == "ok"
+    let model_ext = run_cmd(p, "drawing.extend", r#"{"id":"e1","boundary_id":"e7","pick_um":[90000,0]}"#, "commit")?
+    assert model_ext.plan.entities[0].a_um == [0, 0] && model_ext.plan.entities[0].b_um == [150000, 0]
+    assert model_ext.plan.sheets[0].entities == p.sheets[0].entities
+    assert validate_plan_reason(model_ext.plan) == "ok"
+    // Same-space sheet-sheet trim and extend succeed.
+    let sheet_trim = run_cmd(p, "drawing.trim", r#"{"target_id":"e8","cutter_id":"e9","pick_um":[15000,10000]}"#, "commit")?
+    assert sheet_trim.plan.sheets[0].entities[0].a_um == [10000, 10000]
+    assert sheet_trim.plan.sheets[0].entities[0].b_um == [30000, 10000]
+    assert sheet_trim.plan.entities == p.entities
+    assert validate_plan_reason(sheet_trim.plan) == "ok"
+    let sheet_ext = run_cmd(p, "drawing.extend", r#"{"id":"e8","boundary_id":"e10","pick_um":[45000,10000]}"#, "commit")?
+    assert sheet_ext.plan.sheets[0].entities[0].a_um == [10000, 10000]
+    assert sheet_ext.plan.sheets[0].entities[0].b_um == [60000, 10000]
+    assert sheet_ext.plan.entities == p.entities
+    assert validate_plan_reason(sheet_ext.plan) == "ok"
+
+    // Batch and CLI exec/preview cross-space trim errors abort cleanly with no output.
+    let ok_step = batch_cmd("agent", "a1", "layer.create", r#"{"name":"temp"}"#)
+    let bad_trim = batch_cmd("agent", "a1", "drawing.trim", cross_trim_model)
+    let batch_text = make_batch_json("${ok_step},${bad_trim}")
+    let batch = scarpa.loop.plan.parse_command_batch(batch_text)?
+    let batch_res = try { scarpa.loop.plan.execute_batch(p, p_bytes.view_of(), batch, "commit")? }
+    match batch_res {
+        .Ok(_) => assert false,
+        .Err(e) => {
+            let reason = scarpa.loop.plan.error_reason(e)
+            assert reason.contains("command index 1")
+            assert reason.contains("drawing.trim")
+            assert reason.contains("space") || reason.contains("sheet")
+        },
+    }
+    assert bytes_same(scarpa.loop.plan.encode_scmb(p)?.view_of(), p_bytes.view_of())
+
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        let plan_bytes = scarpa.loop.plan.encode_scmb(p)?
+        std.sys.Fs.write_atomic("/cross.scarpa", plan_bytes.view_of())?
+        let trim_env = make_envelope("agent", "tester", "commit", "drawing.trim", cross_trim_model)
+        std.sys.write_text("/cross-trim.json", trim_env)?
+        // exec --out refuses typed and writes nothing.
+        std.sys.Stdio.Capture.clear_stdout()
+        std.sys.Stdio.Capture.clear_stderr()
+        assert scarpa.loop.cli.dispatch(["exec", "/cross.scarpa", "/cross-trim.json", "--out", "/cross-out.scarpa"]) == 1
+        let exec_err = std.sys.Stdio.Capture.stderr_text()?
+        assert exec_err.contains("space") || exec_err.contains("sheet")
+        assert !(std.sys.Fs.exists("/cross-out.scarpa")?)
+        // exec --preview refuses typed, writes nothing.
+        std.sys.Stdio.Capture.clear_stderr()
+        assert scarpa.loop.cli.dispatch(["exec", "/cross.scarpa", "/cross-trim.json", "--preview"]) == 1
+        assert !(std.sys.Fs.exists("/cross-out.scarpa")?)
+        let after_exec = std.sys.Fs.read("/cross.scarpa")?
+        assert bytes_same(plan_bytes.view_of(), after_exec.view_of())
+        // exec-batch cross-space trim aborts at command index 1, no output.
+        std.sys.write_text("/cross-batch.json", batch_text)?
+        std.sys.Stdio.Capture.clear_stderr()
+        assert scarpa.loop.cli.dispatch(["exec-batch", "/cross.scarpa", "/cross-batch.json", "--out", "/cross-batch-out.scarpa"]) == 1
+        let batch_err = std.sys.Stdio.Capture.stderr_text()?
+        assert batch_err.contains("command index 1")
+        assert batch_err.contains("drawing.trim")
+        assert !(std.sys.Fs.exists("/cross-batch-out.scarpa")?)
+        std.sys.Stdio.Capture.clear_stderr()
+        assert scarpa.loop.cli.dispatch(["exec-batch", "/cross.scarpa", "/cross-batch.json", "--preview"]) == 1
+        assert !(std.sys.Fs.exists("/cross-batch-out.scarpa")?)
+        let after_batch = std.sys.Fs.read("/cross.scarpa")?
+        assert bytes_same(plan_bytes.view_of(), after_batch.view_of())
+    }
+}
