@@ -242,13 +242,21 @@ Handler rules (all in Blood, `src/viewer_window.blood`):
   keeps the negative z side: `clip: z = 1.200 m, keep negative`) with `clip_active`
   true and the `clip-control` region in the layout; an uncut view has no clip and no
   clip text. The
-  bar's **shape depends only on the window width**, never on the state: a wide window
+  bar's **shape depends only on the window width and whether the view shows a clip**
+  (a cut view token, fixed at session open), never on the selection or the pointer: a wide window
   (single-row selection slot `>= 400 px * ui_scale`) lays out one row
   `units | cursor | selection`; a narrow window always uses two rows — row 1
   `units | cursor`, row 2 the selection summary across `w - 2*p16` — so the bar is
-  two lines tall with or without a selection. The selection wrap reserves the widest
-  cursor readout, so the viewport rect is constant for a given window size whatever
-  is selected and whatever the pointer says (the pass-1 layout and the final layout
+  two lines tall with or without a selection. When the view has a clip, the
+  `clip-control` region sits at the right of the bar across its full height and its
+  width is reserved out of the single-row selection slot, so a cut view reaches the
+  two-row layout at a wider window than an uncut one (at 800 px wide: uncut `[0, 208,
+  800, 32]`, cut `[0, 192, 800, 48]`); at and below 320 px wide (and with a real
+  hover readout below about 412 px) the cut view's clip text overprints the cursor
+  readout (a known limit, named in docs/phase10-viewer.md §10.3).
+  The selection wrap reserves the widest
+  cursor readout, so the viewport rect is constant for a given window size and view
+  whatever is selected and whatever the pointer says (the pass-1 layout and the final layout
   agree, and the pick is computed against the same viewport the frame is drawn in:
   before any pick ray is cast the session's viewport is refreshed from that frame's
   layout). A multi-item selection long enough to wrap on row 2 still adds lines (the

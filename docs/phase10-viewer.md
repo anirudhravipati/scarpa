@@ -995,10 +995,15 @@ opening `section:x:6000:-x` shows `clip: x = 6.000 m, keep negative` and
 `clip_active: true` and the `clip-control` region in the measured layout —
 the same clip description the capture path gives a state `clip`. The
 capture layout is unchanged; in the window and scripted modes the bar's
-shape depends on the window width only (contract §3: two rows at narrow
-widths, so the viewport rect is constant for a given window size whatever
-is selected, and the session viewport is refreshed from the frame's layout
-before any pick is cast).
+shape depends on the window width and whether the view shows a clip (a cut
+view token; contract §3: two rows at narrow
+widths, so the viewport rect is constant for a given window size and view
+whatever is selected, and the session viewport is refreshed from the frame's layout
+before any pick is cast). With a clip the `clip-control` region takes the right
+of the bar and its width is reserved out of the single-row selection slot (at
+800 px wide a cut view is two rows `[0, 192, 800, 48]` where an uncut view is one
+row `[0, 208, 800, 32]`); at and below 320 px wide the clip text overprints the
+cursor readout — a known narrow-window limit (§10.3).
 
 ### 10.2 Scripted mode (`--script FILE --out DIR`)
 
@@ -1156,19 +1161,28 @@ selection (`escape_clear_selection`); a second Esc (with nothing selected)
 closes. The window's close button (`close`) always closes. A scripted
 scenario can therefore drive the clear-then-close sequence with two `key`
 steps, as the smoke scenario does.
-- **The status bar's shape depends on the window width only.** A wide window
+- **The status bar's shape depends on the window width and on whether the view
+shows a clip** (a cut view token, fixed at session open) — never on the
+selection or the pointer. A wide window
 single row `units | cursor | selection`; a narrow window (the single-row
-selection slot under 400 × ui_scale px) always uses two rows — row 1 units
+selection slot under 400 × ui_scale px, with the `clip-control` width reserved
+when the view has a clip) always uses two rows — row 1 units
 and cursor, row 2 the selection summary across the window — so the bar is
 two lines tall with or without a selection and the viewport rect is constant
-for a given window size whatever is selected. The 1600 × 1000 goldens keep
+for a given window size and view whatever is selected. The 1600 × 1000 goldens keep
 the single-row layout (unchanged). A multi-item selection long enough to
 wrap on row 2 still adds lines — the declared escape hatch (one selection id
 fits row 2 at any width down to 320 px). Before any pick ray is cast the
 session's viewport is refreshed from the frame's layout, so the CPU ray, the
 hover sampling and the cursor readout use the viewport the frame is drawn
 in (the window's `hover_agree` holds after a selection changes the layout,
-P10-15).
+P10-15). Known limit: at and below 320 px wide a cut view's clip text
+overprints the cursor readout on row 1 (cursor `[76, 203, 93, 10]` against
+clip `[128, 203, 153, 12]` at 320 × 240; clear at 640 × 400). It is a
+pre-existing status-bar layout behaviour, also seen in the capture path's S4
+state at 320 × 240 on main `a4b36fcc`; the layout does not reserve the clip
+region when placing units and cursor. Not fixed in this pass — follow-up in
+`viewer_layout.blood`.
 - **Not a presented frame.** The scripted pixels are the offscreen target;
 the sidecar says so. No swapchain, no window manager, no OS input queue:
 a scripted `resize` event is a size the window was never asked to have, and

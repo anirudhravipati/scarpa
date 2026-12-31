@@ -87,6 +87,29 @@ evidence bytes); after section `2d6fe13f…`, plan `ce3813c3…`.
   expect key`, the fields did not exist); a scenario written against the old
   build shows the defect directly, as the `before/` observers do.
 
+## Known limit (pre-existing layout behaviour, now reachable from a cut view token)
+
+At 320 px wide (the contract's minimum window width) the status bar's row 1
+holds `units: m` and the cursor readout at fixed x positions and the
+`clip-control` region overlays the right of the bar; the layout does not
+reserve the clip region when placing the cursor, so the clip text overprints
+the cursor readout: at 320 × 240 cursor `[76, 203, 93, 10]` against clip
+`[128, 203, 153, 12]` (41 px overlap). Measured clear at 640 × 400 (cursor
+ends at 169, clip starts at 448). With a real hover readout the overlap begins
+below about 412 px wide. It is not caused by this change — the capture path's
+S4 state at 320 × 240 on main `a4b36fcc` shows the identical overlap — and
+fixing it is a status-bar layout decision in `src/viewer_layout.blood`
+(reserve the clip region when placing units/cursor, or give the clip line its
+own row), which the chrome-overlap PR owns; recorded as a follow-up, not
+changed here.
+
+The bar's row count also depends on the view's clip at widths between about
+740 and 946 px: at 800 × 240 the uncut view is one status row
+`[0, 208, 800, 32]` (viewport `[0, 56, 800, 152]`) while a cut view is two
+rows `[0, 192, 800, 48]` (viewport `[0, 56, 800, 136]`) because the
+`clip-control` width (192 px) is reserved out of the single-row selection
+slot. Contract §3 and viewer §10.1/§10.3 carry the corrected wording.
+
 ## Unchanged
 
 - All 17 viewer capture goldens and the capture path: `state.clip` there is
