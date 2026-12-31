@@ -1,0 +1,24 @@
+{
+  "schema": "scarpa.view.scenario/1",
+  "name": "min-window-320x200-chrome-overlap",
+  "description": "Viewer-tester pin (qa/viewer-survey, main a4b36fcc): at the smallest legal window (320x200, an event resize here, the same as `--size 320x200`) the chrome breaks down. (1) legend.more '… 9 more not shown (9 materials)' is drawn outside the legend panel's own rect, over its bottom keyline. (2) with an item selected the pinned 'selected: …' label (the tooltip region, 128x80) is placed over the top-strip header: it covers the top.line1 / top.register text. The viewport between the strips is only 64 px tall and the open legend panel hides most of it. Run: build/scarpa-phase10.exe view examples/ordinary-house.scarpa axonometric --script min-window-320x200-chrome-overlap.scenario.json --out DIR --size 640x400 --dpr 1 --adapter cpu . Then: tools/layout-invariants.ps1 on the *.layout.json files.",
+  "frame_ms": 16,
+  "frame_budget": 32,
+  "steps": [
+    { "op": "tick", "frames": 2, "id": "m01-open", "observe": ["state", "layout"] },
+    { "op": "event", "kind": "pointer_move", "x_px": 280.0, "y_px": 190.0, "id": "m02-hover" },
+    { "op": "tick", "frames": 2, "id": "m02-hover-resolved", "observe": ["state", "layout", "pick"] },
+    { "op": "event", "kind": "pointer_down", "button": "left", "x_px": 280.0, "y_px": 190.0, "id": "m03-down" },
+    { "op": "event", "kind": "pointer_up", "button": "left", "x_px": 280.0, "y_px": 190.0, "id": "m03-up" },
+    { "op": "tick", "frames": 2, "id": "m03-selected", "observe": ["state", "layout"] },
+    { "op": "event", "kind": "resize", "width": 320, "height": 200, "dpr": 1, "id": "m04-resize-320x200" },
+    { "op": "tick", "frames": 1, "id": "m04-tiny-selected", "observe": ["state", "layout"] },
+    { "op": "shot", "id": "m04-tiny-selected-shot" },
+    { "op": "event", "kind": "pointer_move", "x_px": 30.0, "y_px": 120.0, "id": "m05-hover-sliver" },
+    { "op": "tick", "frames": 2, "id": "m05-tiny-hover", "observe": ["state", "layout", "pick"] },
+    { "op": "shot", "id": "m05-tiny-hover-shot" },
+    { "op": "event", "kind": "key", "key": "L", "pressed": true, "repeat": false, "id": "m06-legend-collapsed" },
+    { "op": "tick", "frames": 1, "id": "m06-tiny-collapsed", "observe": ["state", "layout"] },
+    { "op": "shot", "id": "m06-tiny-collapsed-shot" }
+  ]
+}

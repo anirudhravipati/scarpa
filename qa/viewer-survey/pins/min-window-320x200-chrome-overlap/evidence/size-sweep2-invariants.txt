@@ -1,0 +1,23 @@
+﻿### s00-open.layout.json
+CLEAN s00-open.layout.json
+### s01-hover.layout.json
+CLEAN s01-hover.layout.json
+### s02-selected.layout.json
+CLEAN s02-selected.layout.json
+### s03-320x260.layout.json
+CLEAN s03-320x260.layout.json
+### s04-320x400.layout.json
+CLEAN s04-320x400.layout.json
+### s05-360x200.layout.json
+FINDINGS s05-360x200.layout.json (2)
+  - text outside its region: legend.more '… 9 more not shown (9 materials)' rect=96.0,139.0,162.0,11.0 region legend=88,96,264,32
+  - regions overlap: tooltip 184,8,128,80 x top-strip 0,0,360,88 by 128x80 px
+### s06-400x200.layout.json
+FINDINGS s06-400x200.layout.json (2)
+  - text outside its region: legend.more '… 9 more not shown (9 materials)' rect=136.0,139.0,162.0,11.0 region legend=128,96,264,48
+  - regions overlap: tooltip 200,16,128,80 x top-strip 0,0,400,88 by 128x72 px
+### s07-320x300.layout.json
+CLEAN s07-320x300.layout.json
+### s08-640x200.layout.json
+FINDINGS s08-640x200.layout.json (1)
+  - regions overlap: tooltip 232,104,128,80 x status-bar 0,152,640,48 by 128x32 px

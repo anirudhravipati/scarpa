@@ -1,0 +1,21 @@
+{
+  "schema": "scarpa.view.script/1",
+  "name": "min-window-320x200-chrome-overlap",
+  "building": "examples\\ordinary-house.scarpa",
+  "view": "axonometric",
+  "size": [640, 400],
+  "dpr": 1,
+  "adapter": "cpu",
+  "frame_ms": 16,
+  "frame_budget": 32,
+  "frames_used": 13,
+  "steps": 15,
+  "expects_checked": 0,
+  "sync_waits": 0,
+  "fence_waits": 12,
+  "picks_requested": 3,
+  "picks_resolved": 3,
+  "design_hash": "13be9e55ca699da7ea4f1b3ec6d7d0f9e429d7ed0fb6ffc405905629a41d144a",
+  "final_state_hash": "d19c0f3a69cf114876c29df042760da3cfd2e33aeca08b0f686f670d35c6f8c0",
+  "closed": false
+}
