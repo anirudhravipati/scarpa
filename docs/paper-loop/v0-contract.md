@@ -79,6 +79,15 @@ JSON (unused kind fields are zero/empty/default). This keeps Blood's JSON simple
 always has layer `"0"` unless imported layers exist; `next_id` is the next integer suffix
 (`e<next_id>`).
 
+**Agent command parity (binding principle, `docs/paper-loop/agent-command-parity.md`).** Every
+operation the app offers — drawing, view, selection, history, file lifecycle (save/open/quit),
+preferences, plot/export, sensors, agent control — is a registered command with a typed schema.
+The UI, CLI, scripts and the agent call the same registry; nothing the human can do may be
+unavailable to the agent, and vice versa. In v0 the Blood plan commands are pure named functions
+(`import_sensed`, `accept`, `move`, `add_line`, `trim`); add `scarpa-loop commands` (optional,
+cheap) listing the catalog as JSON so the next slice can wrap it in the `scarpa.command/1`
+envelope (`actor`, `mode: preview|commit`, change record).
+
 ## Blood CLI (`scarpa-loop`)
 
 Run the binary from `loop/` (`blood build -o ../build/scarpa-loop.exe` from `loop/` or
