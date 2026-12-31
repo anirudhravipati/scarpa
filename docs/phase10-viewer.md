@@ -296,7 +296,7 @@ things**:
 | --- | --- |
 | **The picture** | the evaluated Scene's per-view `ViewDraw` (the same truth the sheets draw from): flat material colours + feature edges, depth-tested; field `#F1EEE7`, edge ink `#20262C` |
 | **The eye** | orbit / pan / zoom / ortho↔perspective / fit / reset — the camera math and input map (`src/viewer_camera.blood`, `src/viewer_session.blood`) are implemented and unit-tested; a capture state sets the pose |
-| **The finger** | the 4-line label — `<prefix>: <entity_id>` / `face: <FaceGroup>` / `material: <material_id or not claimed>` / `level: <declared level or not claimed>` — anchored at the cursor (+16 px, snapped to 8 px, never off-screen). The prefix names its source: **`hover:`** only when the state hovers (`hover` set), **`selected:`** when the label is the selection pin (no hover, a selected item): the same 4 lines are then pinned at the first selected item's face centre. Inspection only |
+| **The finger** | the 4-line label — `<prefix>: <entity_id>` / `face: <FaceGroup>` / `material: <material_id or not claimed>` / `level: <declared level or not claimed>` — anchored at the cursor (+16 px, snapped to 8 px, never off-screen and never over another piece of chrome: a position the window clamp lands inside the viewport is kept, one that would land on the top strip or the status bar is re-clamped inside the viewport inset (8 px), and the label is hidden when the viewport cannot hold it). The prefix names its source: **`hover:`** only when the state hovers (`hover` set), **`selected:`** when the label is the selection pin (no hover, a selected item): the same 4 lines are then pinned at the first selected item's face centre. Inspection only |
 | **The knife** | one clip plane (the state's `clip`, or a `section:`/`plan:` view token); the cut cap is drawn from the Scene's cut data with the clip indicator outline `#7C3AED`; `clip: x = 6.000 m, keep negative` in the status bar; beyond-cut geometry keeps the Scene's 55 % fade role colour |
 | **The register line** | top strip line 2, 11 px muted, never truncated: `<register clause verbatim> · a view, not the issued drawing` — e.g. `nominal — not a surveyed building · a view, not the issued drawing`; the long documented-reconstruction clause wraps inside the strip |
 
@@ -316,7 +316,16 @@ the viewport's right edge (264 px wide, 8 px from the right edge, top 64),
 sized to its **content** — header + one row per shown material + 8 px bottom
 pad, snapped up to the 8 px grid and clamped to the viewport inset (max
 896 px): 7 materials → 264×192 (S1), 18 → 264×408 (S8), 18 with a wrapped
-label → 264×696 (S14). It no longer blankets the full 896 px column: at the
+label → 264×696 (S14). It never draws over the status bar or the top strip: the
+clamped height holds as many rows as fit (`legend.more` names the rest, one
+row reserved for it), and the panel is drawn only when it can hold its header
+block (title + toggle, 40 px at `ui_scale` 1) plus at least one row; otherwise
+it is not drawn at all — no `legend` region, no `legend.*` text, no
+`legend-toggle` hit target (e.g. 320×200: the clamp is `floor8(64 − 16) = 48 px`
+idle and <= 32 px with a wrapped selection (16 px for a three-line wrap such as
+an office-archetype id at 320 px), below the 40 px header + 20 px row —
+the collapsed chip is the compact form and `L` toggles).
+It no longer blankets the full 896 px column: at the
 previous head the panel was 896 tall on every open state, hiding 47,042 model
 pixels of the V0 S1 golden (2.9 % of the frame) behind empty panel. White
 panel + keyline `#857F72`, header `legend.title` `Materials (18)`, a
@@ -1147,13 +1156,14 @@ scenario can therefore drive the clear-then-close sequence with two `key`
 steps, as the smoke scenario does.
 - **The status bar's shape depends on the window width only.** A wide window
 single row `units | cursor | selection`; a narrow window (the single-row
-selection slot under 400 × ui_scale px) always uses two rows — row 1 units
-and cursor, row 2 the selection summary across the window — so the bar is
-two lines tall with or without a selection and the viewport rect is constant
-for a given window size whatever is selected. The 1600 × 1000 goldens keep
-the single-row layout (unchanged). A multi-item selection long enough to
-wrap on row 2 still adds lines — the declared escape hatch (one selection id
-fits row 2 at any width down to 320 px). Before any pick ray is cast the
+selection slot under 400 × ui_scale px) always uses at least two rows — row 1
+units and cursor, row 2 the selection summary across the window. A summary
+that fits row 2 keeps the bar two lines tall and the viewport rect constant
+for a given window size. The 1600 × 1000 goldens keep the single-row layout
+(unchanged). A summary that wraps adds a line per wrapped row — the declared
+escape hatch: at 320 px wide a single office-archetype item id already takes
+three rows (status 80 px, viewport 32 px, against 64 px idle), so a selection
+can shorten the viewport. Before any pick ray is cast the
 session's viewport is refreshed from the frame's layout, so the CPU ray, the
 hover sampling and the cursor readout use the viewport the frame is drawn
 in (the window's `hover_agree` holds after a selection changes the layout,
@@ -1445,17 +1455,29 @@ Layout rules (all in `src/viewer_layout.blood`, deterministic, logical px,
   Scene material in canonical `Scene.palette` order (14×14 swatch with fill,
   hatch signature and ink keyline 1 px; `legend.name.<material_id>` verbatim,
   wrapped to ≤ 2 lines or more). Collapsed: `legend.chip` `Materials (18)`
-  and the chip is the hit target. If a window is too small for every row the
-  panel stops at the status bar and an explicit `legend.more` run counts the
-  omitted rows (never triggered at 1600×1000; the 18-material fixture shows
-  all 18).
+  and the chip is the hit target. The open panel is clamped to the viewport
+  inset and never draws over the status bar or the top strip: when the clamped
+  height cannot hold every row it holds as many rows as fit and an explicit
+  `legend.more` run inside the panel counts the omitted rows (never triggered
+  at 1600×1000; the 18-material fixture shows all 18); when it cannot hold the
+  header block (title + toggle, 40 px at `ui_scale` 1) plus at least one row
+  (20 px at `ui_scale` 1, or 36 px when a label wraps) the panel is not drawn
+  at all — no `legend` region, no `legend.*` text, no `legend-toggle` hit
+  target (e.g. 320×200, clamp 48 px idle / 32 px with a wrapped selection;
+  `L` still toggles and the collapsed chip is the compact form).
 - **tooltip** (only when the hover hit exists): `tooltip.entity` (`hover:
   <entity_id>`), `tooltip.face` (`face: Datum|Opposite|Cut|Top|Bottom|End`),
   `tooltip.material` (`material: <id>` or `material: not claimed`),
   `tooltip.level` (`level: <declared level>` from the model's declared
   level references or `level: not claimed`). Anchored 16 px right/below the
   cursor, flipped left/above when it would leave the window and snapped to
-  the 8 px grid — never off-screen.
+  the 8 px grid — never off-screen, and never over another piece of chrome:
+  a position the window clamp lands inside the viewport is kept; one that
+  would land on the top strip or the status bar is re-clamped inside the
+  viewport inset (8 px); when the viewport is too short to hold the 4-line
+  label plus that inset the label is hidden (no `tooltip` region, no
+  `tooltip.*` text). The `L` key (the collapsed `Materials (n)` chip is the
+  compact form) still toggles the legend at such sizes.
 - **viewport** (content region between the strips): `viewport.error` lines
   (`phase: error`, the state's `error_message`), `viewport.loading`
   (`Loading model… 40 %`), or the empty state: `viewport.empty-title` (model
@@ -1479,6 +1501,15 @@ Layout rules (all in `src/viewer_layout.blood`, deterministic, logical px,
   type, 11 px secondary; no gradients, shadows, glass or ambient motion.
 - text ids are namespaced by region: `top.*`, `status.*`, `clip.*`,
   `legend.*`, `tooltip.*`, `viewport.*`.
+- **layout invariants** (`tests/viewer_contract_tests.blood`, the two `layout
+  (chrome overlap)` tests): no tooltip region overlaps the top strip, the
+  status bar, the open legend or the clip control; the open legend never
+  overlaps the status bar; no two text runs overlap; every text lies inside
+  its own region. The recorded scenario
+  `examples/design-eval/viewer/scripts/min-window-chrome.scenario.json`
+  (640×400 → 320×200 → 640×200) replays the same states with the layout
+  observers; it is evidence and a recorded scenario in this pass — the
+  harness focused-check entry is a follow-up in `scripts/design-eval.py`.
 - `[P10-N2]` **no capture state sets `focus`**: a state JSON has no focus
   field, so `focus` is `null` in every fixture state. The focus-ring code
   path (`LayoutInput.focus_id` → `focus {id, rect_px, ring_px: 2, colour}`)
