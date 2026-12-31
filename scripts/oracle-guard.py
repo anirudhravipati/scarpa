@@ -48,6 +48,11 @@ Oracle files (one line each: why it is frozen):
         manifest.json).
     tests/**/*.blood and tests/**/fixtures/**
         the native test expectations and their fixtures.
+    Frozen testing tooling: scripts/oracle-guard.py,
+    scripts/mutation-catalogue.py, scripts/envelope_sweep.py, scripts/canary.py
+        frozen testing tooling: a check runner the rule itself depends on.
+        The last three do not exist yet: adding one is an addition like any
+        new oracle file; once it exists, any change to it is a CHANGE.
 
 Everything else is product or docs.  Product: any changed path outside the
 oracle set that is not documentation (src/**, viewer/**, examples/ product
@@ -120,6 +125,13 @@ ORACLE_FILES = {
     'scripts/eval-report-compare.py':
         'the report comparator and its list of masked timing fields',
 }
+FROZEN_TOOLING_REASON = 'frozen testing tooling: a check runner the rule itself depends on'
+FROZEN_TOOLING = (
+    'scripts/oracle-guard.py',
+    'scripts/mutation-catalogue.py',
+    'scripts/envelope_sweep.py',
+    'scripts/canary.py',
+)
 GOLDEN_ROOT = 'docs/design-eval/goldens/'
 REPORT_ROOT = 'docs/design-eval/'
 SCENARIO_RE = re.compile(r'^examples/design-eval/viewer/scripts/[^/]+\.scenario\.json$')
@@ -130,6 +142,8 @@ def static_oracle_reason(path):
     """One-line reason why this path is in the oracle set (None if it is not)."""
     if path in ORACLE_FILES:
         return ORACLE_FILES[path]
+    if path in FROZEN_TOOLING:
+        return FROZEN_TOOLING_REASON
     if path.startswith(GOLDEN_ROOT):
         return ('a golden PNG, manifest, layout or legend crop under docs/design-eval/goldens/ '
                 '(and the goldens README that states the comparison budget)')
@@ -933,10 +947,27 @@ REPORT_MD = '''# Scarpa design eval report (fake, for the oracle-guard self-test
 | ordinary-house-sheet-a101 | docs/renders/ordinary-house-sheet-a101.svg | 2245x1587 | 1 | captures/ordinary-house-sheet-a101.png | `24ea51b4d694501b` | 163192 | 2648 |
 '''
 
+GUARD_STUB = '''"""fake oracle-guard used by the oracle-guard self-test (a stand-in file)"""
+
+LINE_WIDTH = 160
+
+
+def main():
+    return 0
+'''
+
+ENVELOPE_SWEEP = '''"""fake envelope sweep used by the oracle-guard self-test"""
+
+
+def main():
+    return 0
+'''
+
 BASE_FILES = {
     'scripts/design-eval.py': DESIGN_EVAL_PY,
     'scripts/design-eval.ps1': DESIGN_EVAL_PS1,
     'scripts/eval-report-compare.py': COMPARE_PY,
+    'scripts/oracle-guard.py': GUARD_STUB,
     'docs/design-eval/goldens/viewer/S1-idle-ortho-office.png': GOLDEN_PNG,
     'docs/design-eval/goldens/viewer/S1-idle-ortho-office.manifest.json': GOLDEN_MANIFEST,
     'docs/design-eval/goldens/viewer/README.md': GOLDEN_README,
@@ -1102,6 +1133,17 @@ def mut_mixed_src_and_test(root):
     mut_remove_test_expectation(root)
 
 
+def mut_edit_guard(root):
+    path = 'scripts/oracle-guard.py'
+    text = _read(root, path)
+    text = text.replace('LINE_WIDTH = 160', 'LINE_WIDTH = 200')
+    _write(root, path, text)
+
+
+def mut_add_envelope_sweep(root):
+    _write(root, 'scripts/envelope_sweep.py', ENVELOPE_SWEEP)
+
+
 SELF_TEST_CASES = [
     {
         'name': 'positive: a new test file added (tests/phase11_tests.blood)',
@@ -1133,6 +1175,17 @@ SELF_TEST_CASES = [
     {
         'name': 'positive: a new scenario file added',
         'mutate': mut_add_scenario, 'message': 'Add a new scenario',
+        'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
+    },
+    {
+        'name': 'positive: scripts/oracle-guard.py modified alone with an Oracle-change: marker',
+        'mutate': mut_edit_guard,
+        'message': 'Widen the guard line width\n\nOracle-change: oracle-guard output width 160 -> 200 chars for the reviewer\n',
+        'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
+    },
+    {
+        'name': 'positive: scripts/envelope_sweep.py added as a new file',
+        'mutate': mut_add_envelope_sweep, 'message': 'Add the envelope sweep tool',
         'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
     },
     {
@@ -1173,6 +1226,11 @@ SELF_TEST_CASES = [
     {
         'name': 'negative: a scenario expect edited alone without a declaration',
         'mutate': mut_scenario_expect_alone, 'message': 'Tune orbit drag',
+        'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': 'negative: scripts/oracle-guard.py modified alone without a declaration',
+        'mutate': mut_edit_guard, 'message': 'Widen the guard line width',
         'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
     },
     {

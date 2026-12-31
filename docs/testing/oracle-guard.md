@@ -27,6 +27,7 @@ git diff and says whether the diff touched the oracle.
 | `examples/design-eval/viewer/scripts/*.scenario.json` | the viewer scenarios: their steps and `expect` blocks |
 | `examples/design-eval/viewer/*.json` | the viewer state fixtures S1..S14, E1, E2, B1, B2, L1 and `manifest.json` |
 | `tests/**/*.blood`, `tests/**/fixtures/**` | the native test expectations and their fixtures |
+| `scripts/oracle-guard.py`, `scripts/mutation-catalogue.py`, `scripts/envelope_sweep.py`, `scripts/canary.py` | frozen testing tooling: a check runner the rule itself depends on |
 
 Everything else is product or docs. Product is any changed path outside the
 oracle set that is not documentation: `src/**`, `viewer/**`, the `examples/`
@@ -147,7 +148,7 @@ python scripts/oracle-guard.py --base $mb --head $sha --pr-body pr-body.md
 
 `python scripts/oracle-guard.py --self-test` builds throwaway git
 repositories under the system temp directory (never inside this checkout) and
-runs the same classifier on synthetic commits: 19 cases, positive and
+runs the same classifier on synthetic commits: 22 cases, positive and
 negative, and it exits 0 only when every case agrees. The captured output of
 the last run is in [oracle-guard-selftest.txt](oracle-guard-selftest.txt).
 
@@ -163,9 +164,13 @@ the last run is in [oracle-guard-selftest.txt](oracle-guard-selftest.txt).
 - **Edits made outside git.** Uncommitted working-tree edits, generated files
   that were never committed, and anything changed after the commit under review
   are not in the diff. Run it on the exact head that will merge.
-- **Edits to the guard itself.** `scripts/oracle-guard.py` is not in the oracle
-  set, and this file is docs. A change to the guard is reviewed by eye, not by
-  the guard.
+- **Edits to the guard itself.** `scripts/oracle-guard.py` and the other frozen
+  testing tools (`scripts/mutation-catalogue.py`, `scripts/envelope_sweep.py`,
+  `scripts/canary.py`) are oracle files too, so an undeclared modification of
+  the guard is flagged like any other oracle change. But a declared change to
+  the guard can still weaken it: the reviewer reads that diff by eye, and the
+  guard never proves its own strength. A new frozen tool path that does not
+  exist yet is an addition when first added.
 - **A re-written history.** Two diffs of the same branch can hide what was
   there before. Do not force-push a branch under review; compare the recorded
   head.
