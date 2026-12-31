@@ -1,4 +1,4 @@
-oracle-guard self-test: throwaway git repositories under C:\Users\ravip\AppData\Local\Temp\river-pilot-0bb64bbe\cbab78a4-0639\oracle-guard-selftest-35jr4b5r
+oracle-guard self-test: throwaway git repositories under C:\Users\ravip\AppData\Local\Temp\river-pilot-0bb64bbe\4de172a4-e0d5\oracle-guard-selftest-laebv3i1
   PASS  positive: a new test file added (tests/phase11_tests.blood) - exit 0, CLEAN
   PASS  positive: a new check row appended to scripts/design-eval.py - exit 0, CLEAN
   PASS  positive: docs-only commit (docs/plan.md edited) - exit 0, CLEAN
@@ -27,8 +27,11 @@ oracle-guard self-test: throwaway git repositories under C:\Users\ravip\AppData\
   PASS  positive: COUNT: int = 3 (annotated fresh constant) appended to scripts/design-eval.py - exit 0, CLEAN
   PASS  positive: TOTAL = NEW_LIMIT + 1 (plain names) appended after a fresh NEW_LIMIT - exit 0, CLEAN
   PASS  positive: NAME = 'text' (a plain string literal) appended to scripts/design-eval.py - exit 0, CLEAN
-  PASS  positive: report.json/report.md P10-16 observed differs only in the volatile run counters (real 60782a6 -> c829821 pair) - exit 0, CLEAN
+  PASS  positive: report.json/report.md P10-16 observed differs only in the volatile run counters (orbit-branch row, re-run counters) - exit 0, CLEAN
   PASS  positive: report.json/report.md P10-17 observed with different distinct_colours/saturated_pct and elapsed ms - exit 0, CLEAN
+  PASS  positive: report.json/report.md P10-16 observed with only the PNG band percentages moved (band_building_pct 96.8871 -> 97.5012, band_hollow_pct 3.1307 -> 2.4998) - exit 0, CLEAN
+  PASS  positive: report.json/report.md P10-17 observed with only the PNG band percentages moved (both PNG dicts) - exit 0, CLEAN
+  PASS  positive: report.json/report.md P10-18 observed with only the nonfield/hollow percentages and the control numbers moved - exit 0, CLEAN
   PASS  positive: report.json changed only in header.commit, timings and capture ms - exit 0, CLEAN
   PASS  positive: report.json with a new check row appended - exit 0, CLEAN
   PASS  negative: threshold loosened 16.7 -> 25 in scripts/design-eval.py - exit 1, FLAGGED
@@ -78,5 +81,12 @@ oracle-guard self-test: throwaway git repositories under C:\Users\ravip\AppData\
   PASS  negative: P10-16 volatile counters AND result flipped to FAIL - exit 1, FLAGGED
   PASS  negative: P10-16 observed with a non-volatile change (readback_ok False) - exit 1, FLAGGED
   PASS  negative: P10-16 observed with a non-volatile change (blank=False) - exit 1, FLAGGED
+  PASS  negative: P10-16 band percentages AND expected changed - exit 1, FLAGGED
+  PASS  negative: P10-16 band percentages AND tolerance changed - exit 1, FLAGGED
+  PASS  negative: P10-16 band percentages AND result flipped to FAIL - exit 1, FLAGGED
+  PASS  negative: P10-16 band percentages moved AND band_rows changed ([75, 425] -> [75, 400]) - exit 1, FLAGGED
+  PASS  negative: P10-16 band percentages moved AND holes=True -> holes=False - exit 1, FLAGGED
+  PASS  negative: P10-18 pose percentages moved AND families 3 -> 2 - exit 1, FLAGGED
+  PASS  negative: P10-18 pose percentages moved AND the control flag hollow=True -> hollow=False - exit 1, FLAGGED
   PASS  negative: report.md Checks row expected cell changed for an existing id - exit 1, FLAGGED
-oracle-guard self-test: 80 of 80 cases agree
+oracle-guard self-test: 90 of 90 cases agree
