@@ -386,7 +386,8 @@ mod tests {
                 "calibration_and_sensor_edges",
                 "perf_budgets",
                 "command_envelope_loop",
-                "curves_loop"
+                "curves_loop",
+                "sheets_loop"
             ]
         );
     }

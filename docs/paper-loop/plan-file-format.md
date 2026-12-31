@@ -1,6 +1,9 @@
-# SCMB v1 — the Plan document file (`.scarpa`, plan schema 8)
+# SCMB v1 — the Plan document file (`.scarpa`, plan schema 10)
 
-**Status:** normative for the authored plan file in this worktree. The authored file is
+**Status:** normative for the authored plan file in this worktree. The current schema is **10**
+(model space + sheets/viewports; see §8 below and `docs/paper-loop/schema10-modelspace-sheets.md`).
+Schema 8 and 9 files still load and migrate to 10; writes always emit schema 10. Sections below
+§1–§7 describe the schema-8 envelope/records that schema 10 extends. The authored file is
 **binary `.scarpa` only** — the same SCMB v1 envelope as the existing Building model
 (`docs/scmb-format.md`), with a new schema number and plan-specific sections. JSON is a debug
 export only (`scarpa-loop export-json`); no command reads or writes a JSON plan as its authored
@@ -151,3 +154,29 @@ scarpa-loop commands [--json]
 
 North-star: consulted — versioned binary authored file with strict canonical decode and typed
 refusals; JSON only as debug/interchange, never the authored artifact.
+
+## 8. Schema 10 — model space + scaled sheets/viewports
+
+Normative contract: `docs/paper-loop/schema10-modelspace-sheets.md`. Deltas from the schema-8
+layout above:
+
+- Header `schema_version = 10`, `section_count = 8`. Sections 1..7 are unchanged except that
+  section 6 `entities` is now **model space** (true building size).
+- New section 8 `sheets`: `Vec<Sheet>` — for each sheet: `id: str`, `name: str`,
+  `paper: { width_um: i64, height_um: i64 }`, `entities: Vec<Entity>` (paper-space entities,
+  same record encoding as section 6), `viewports: Vec<Viewport>` where each viewport is
+  `id: str`, `center_x: i64`, `center_y: i64`, `width_um: i64`, `height_um: i64`,
+  `model_center_x: i64`, `model_center_y: i64`, `scale_denominator: i64`, `rotation_mdeg: i64`,
+  `locked: bool`.
+- Entity ids are unique across model + all sheets; validation requires at least one sheet and
+  the viewport rectangle inside its sheet paper; paper entities inside their sheet page; model
+  entities anywhere in the bounded ±1e15 µm domain.
+- Migration: schema 8/9 files decode with entities unchanged and a default sheet `layout1` /
+  `Layout1` / paper = old paper / paper entities empty / one viewport `vp1` spanning the page
+  with `model_center = page centre`, `scale_denominator = 1`, `rotation_mdeg = 0`,
+  `locked = false` (reproduces the former paper-space drawing). Encoding always writes schema
+  10; schema > 10 is `Unsupported`.
+- Debug JSON `scarpa.plan/1` adds top-level `sheets` (with paper entities using the same flat
+  entity keys and viewports); existing fields unchanged.
+- Rules above (string table, minimal varints/zigzag/f64, canonical order, CRC, section table,
+  typed refusals) are unchanged.

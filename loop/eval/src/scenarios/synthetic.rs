@@ -4,7 +4,7 @@
 //! export-json → proposed render → accept → move e1 → report/geometry →
 //! moved render (deterministic).
 //!
-//! Authored plan files are binary SCMB v1 `.scarpa` (plan schema 8). Debug
+//! Authored plan files are binary SCMB v1 `.scarpa` (plan schema 10). Debug
 //! JSON (`scarpa.plan/1`) is obtained only through `scarpa-loop export-json`
 //! and is never passed back as a plan input.
 

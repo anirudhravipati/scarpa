@@ -6,6 +6,7 @@ pub mod curves;
 pub mod dxf;
 pub mod kernel;
 pub mod perf;
+pub mod sheets;
 pub mod synthetic;
 pub mod synthetic_skew;
 
@@ -334,9 +335,9 @@ pub(crate) fn scmb_schema_version(bytes: &[u8]) -> Option<u16> {
 }
 
 /// Read a `.scarpa` file and check the normative SCMB v1 plan header
-/// (`docs/paper-loop/plan-file-format.md`, curves slice): magic `SCMB`,
-/// format_version 1, schema_version 9, flags 0, header_size 32, 7 sections,
-/// file_length equals the actual byte length. Returns the file bytes.
+/// (`docs/paper-loop/schema10-modelspace-sheets.md`, schema slice 10): magic
+/// `SCMB`, format_version 1, schema_version 10, flags 0, header_size 32,
+/// 8 sections, file_length equals the actual byte length. Returns the bytes.
 pub(crate) fn read_scarpa_checked(ctx: &ScenarioCtx, name: &str) -> Result<Vec<u8>, String> {
     let bytes = ctx.read_bytes(name)?;
     if bytes.len() < 32 || !bytes.starts_with(b"SCMB") {
@@ -357,10 +358,10 @@ pub(crate) fn read_scarpa_checked(ctx: &ScenarioCtx, name: &str) -> Result<Vec<u
     ]);
     ensure(
         format_version == 1
-            && schema_version == 9
+            && schema_version == 10
             && flags == 0
             && header_size == 32
-            && section_count == 7
+            && section_count == 8
             && file_length == bytes.len() as u64,
         format!(
             "{} has invalid SCMB plan header: format_version={} schema_version={} flags={} header_size={} section_count={} file_length={} actual_len={}",
@@ -539,6 +540,11 @@ pub const SCENARIOS: &[ScenarioDef] = &[
     ScenarioDef {
         name: "curves_loop",
         run: curves::run,
+        tools: LOOP_ONLY,
+    },
+    ScenarioDef {
+        name: "sheets_loop",
+        run: sheets::run,
         tools: LOOP_ONLY,
     },
 ];

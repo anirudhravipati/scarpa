@@ -370,6 +370,29 @@ fn rand_linetype(k: i64) -> str {
     }
 }
 
+fn prop_default_viewport(paper: scarpa.loop.plan.Paper) -> scarpa.loop.plan.Viewport {
+    scarpa.loop.plan.Viewport {
+        id: "vp1".clone(),
+        center_um: [paper.width_um / 2, paper.height_um / 2],
+        width_um: paper.width_um,
+        height_um: paper.height_um,
+        model_center_um: [paper.width_um / 2, paper.height_um / 2],
+        scale_denominator: 1,
+        rotation_mdeg: 0,
+        locked: false,
+    }
+}
+
+fn prop_default_sheet(paper: scarpa.loop.plan.Paper) -> scarpa.loop.plan.Sheet {
+    scarpa.loop.plan.Sheet {
+        id: "layout1".clone(),
+        name: "Layout1".clone(),
+        paper: paper.clone(),
+        entities: [],
+        viewports: [prop_default_viewport(paper)],
+    }
+}
+
 fn rand_plan(seed: u64) -> scarpa.loop.plan.Plan fails { scarpa.loop.plan.PlanError } {
     let layers: Vec<scarpa.loop.plan.Layer> = [scarpa.loop.plan.default_layer()]
     let walls = scarpa.loop.plan.Layer {
@@ -390,15 +413,17 @@ fn rand_plan(seed: u64) -> scarpa.loop.plan.Plan fails { scarpa.loop.plan.PlanEr
         let layer = if v % 2u64 == 0u64 { "0".clone() } else { "walls".clone() }
         entities.push(rand_entity(seed, 100u64 + v * 64u64, v, id, layer))
     }
+    let paper = scarpa.loop.plan.Paper {
+        width_um: rng_range(seed, 950, 10000, 420000),
+        height_um: rng_range(seed, 951, 10000, 297000),
+    }
     let plan = scarpa.loop.plan.Plan {
         schema: scarpa.loop.plan.PLAN_SCHEMA,
         name: num_token("prop", seed.to_i64()),
-        paper: scarpa.loop.plan.Paper {
-            width_um: rng_range(seed, 950, 10000, 420000),
-            height_um: rng_range(seed, 951, 10000, 297000),
-        },
+        paper: paper,
         layers: layers,
         entities: entities,
+        sheets: [prop_default_sheet(paper)],
         next_id: 12,
     }
     scarpa.loop.plan.validate_plan(plan)?
@@ -406,12 +431,14 @@ fn rand_plan(seed: u64) -> scarpa.loop.plan.Plan fails { scarpa.loop.plan.PlanEr
 }
 
 fn plan_of(entities: Vec<scarpa.loop.plan.Entity>) -> scarpa.loop.plan.Plan fails { scarpa.loop.plan.PlanError } {
+    let paper = scarpa.loop.plan.Paper { width_um: 420000, height_um: 297000 }
     let plan = scarpa.loop.plan.Plan {
         schema: scarpa.loop.plan.PLAN_SCHEMA,
         name: "prop".clone(),
-        paper: scarpa.loop.plan.Paper { width_um: 420000, height_um: 297000 },
+        paper: paper,
         layers: [scarpa.loop.plan.default_layer()],
         entities: entities.clone(),
+        sheets: [prop_default_sheet(paper)],
         next_id: entities.len().to_i64() + 1,
     }
     scarpa.loop.plan.validate_plan(plan)?
@@ -419,12 +446,14 @@ fn plan_of(entities: Vec<scarpa.loop.plan.Entity>) -> scarpa.loop.plan.Plan fail
 }
 
 fn raw_plan(entities: Vec<scarpa.loop.plan.Entity>) -> scarpa.loop.plan.Plan {
+    let paper = scarpa.loop.plan.Paper { width_um: 420000, height_um: 297000 }
     scarpa.loop.plan.Plan {
         schema: scarpa.loop.plan.PLAN_SCHEMA,
         name: "prop".clone(),
-        paper: scarpa.loop.plan.Paper { width_um: 420000, height_um: 297000 },
+        paper: paper,
         layers: [scarpa.loop.plan.default_layer()],
         entities: entities.clone(),
+        sheets: [prop_default_sheet(paper)],
         next_id: 1000,
     }
 }
@@ -2277,5 +2306,728 @@ test "property ellipse and arc flattening true sagitta bound" {
             check_flattened_chain(flat, ref, true)
         },
         .Err(err) => flatten_typed_refusal(err),
+    }
+}
+
+// ------------------------------------------- schema 10 property tests ----
+
+fn prop_line(id: str, layer: str, x1: i64, y1: i64, x2: i64, y2: i64) -> scarpa.loop.plan.Entity {
+    let e = empty_entity(id, "line", layer)
+    e.a_um = [x1, y1]
+    e.b_um = [x2, y2]
+    e
+}
+
+fn shift_entity(e: scarpa.loop.plan.Entity, dx: i64, dy: i64) -> scarpa.loop.plan.Entity {
+    let out = e.clone()
+    if out.kind == "line" {
+        out.a_um = [out.a_um[0] + dx, out.a_um[1] + dy]
+        out.b_um = [out.b_um[0] + dx, out.b_um[1] + dy]
+    } else if out.kind == "polyline" {
+        let moved: Vec<Vec<i64>> = []
+        for p in out.points_um {
+            moved.push([p[0] + dx, p[1] + dy])
+        }
+        out.points_um = moved
+    } else if out.kind == "arc" || out.kind == "circle" || out.kind == "ellipse" {
+        out.center_um = [out.center_um[0] + dx, out.center_um[1] + dy]
+    } else if out.kind == "spline" {
+        let moved: Vec<Vec<i64>> = []
+        for p in out.control_points_um {
+            moved.push([p[0] + dx, p[1] + dy])
+        }
+        out.control_points_um = moved
+    } else if out.kind == "text" {
+        out.position_um = [out.position_um[0] + dx, out.position_um[1] + dy]
+    }
+    out
+}
+
+fn normalize_entity_angles(e: scarpa.loop.plan.Entity) -> scarpa.loop.plan.Entity {
+    let out = e.clone()
+    if out.kind == "arc" {
+        out.start_mdeg = norm_angle_mdeg(out.start_mdeg)
+    } else if out.kind == "ellipse" || out.kind == "text" {
+        out.rotation_mdeg = norm_angle_mdeg(out.rotation_mdeg)
+    }
+    out
+}
+
+fn exec_named_reason(
+    plan: scarpa.loop.plan.Plan,
+    name: str,
+    args_json: str,
+    mode: str,
+) -> str {
+    let outcome = exec_named(plan, name, args_json, mode) catch {
+        std.json.Bad { .. } => { return "bad-json".clone() },
+        e => { return scarpa.loop.plan.error_reason(e) },
+    }
+    let n = outcome.affected_ids.len()
+    if n >= 0 { "ok".clone() } else { "ok".clone() }
+}
+
+fn rand_paper_entity(
+    seed: u64,
+    s0: u64,
+    variant: u64,
+    id: str,
+    layer: str,
+    paper: scarpa.loop.plan.Paper,
+) -> scarpa.loop.plan.Entity {
+    let e = rand_entity(seed, s0, variant, id, layer)
+    shift_entity(normalize_entity_angles(e), paper.width_um / 2, paper.height_um / 2)
+}
+
+fn rand_viewport(seed: u64, s0: u64, id: str, paper: scarpa.loop.plan.Paper) -> scarpa.loop.plan.Viewport {
+    let full = rng_bool(seed, s0)
+    let width = if full { paper.width_um } else { rng_range(seed, s0 + 1, 10000, paper.width_um) }
+    let height = if full { paper.height_um } else { rng_range(seed, s0 + 2, 10000, paper.height_um) }
+    let cx = if full {
+        paper.width_um / 2
+    } else {
+        width / 2 + rng_range(seed, s0 + 3, 0, paper.width_um - width)
+    }
+    let cy = if full {
+        paper.height_um / 2
+    } else {
+        height / 2 + rng_range(seed, s0 + 4, 0, paper.height_um - height)
+    }
+    let scale_pick = rng_range(seed, s0 + 5, 0, 3)
+    let scale = if scale_pick == 0 {
+        1
+    } else if scale_pick == 1 {
+        100
+    } else if scale_pick == 2 {
+        rng_range(seed, s0 + 6, 2, 5000)
+    } else {
+        rng_range(seed, s0 + 7, 2, 100000)
+    }
+    let rot_pick = rng_range(seed, s0 + 8, 0, 4)
+    let rot = if rot_pick == 0 {
+        0
+    } else if rot_pick == 1 {
+        90000
+    } else if rot_pick == 2 {
+        -90000
+    } else if rot_pick == 3 {
+        360000
+    } else {
+        rng_signed(seed, s0 + 9, 360000)
+    }
+    scarpa.loop.plan.Viewport {
+        id: id.clone(),
+        center_um: [cx, cy],
+        width_um: width,
+        height_um: height,
+        model_center_um: [rng_signed(seed, s0 + 10, 2000000), rng_signed(seed, s0 + 11, 2000000)],
+        scale_denominator: scale,
+        rotation_mdeg: rot,
+        locked: rng_bool(seed, s0 + 12),
+    }
+}
+
+fn rand_plan10(seed: u64) -> scarpa.loop.plan.Plan fails { scarpa.loop.plan.PlanError } {
+    let layers: Vec<scarpa.loop.plan.Layer> = [scarpa.loop.plan.default_layer()]
+    let walls = scarpa.loop.plan.Layer {
+        name: "walls".clone(),
+        color: "#3366CC".clone(),
+        lineweight_mm: rng_range(seed, 900, 0, 40).to_f64() * 0.25,
+        linetype: rand_linetype(rng_range(seed, 901, 0, 4)),
+        visible: rng_bool(seed, 902),
+        locked: rng_bool(seed, 903),
+    }
+    layers.push(walls)
+    let entities: Vec<scarpa.loop.plan.Entity> = []
+    for v in 0..11u64 {
+        let id = num_token("e", (v + 1u64).to_i64())
+        let layer = if v % 2u64 == 0u64 { "0".clone() } else { "walls".clone() }
+        entities.push(rand_entity(seed, 100u64 + v * 64u64, v, id, layer))
+    }
+    let sheet_count = 1u64 + rng_range(seed, 955, 0, 2).to_u64()
+    let sheets: Vec<scarpa.loop.plan.Sheet> = []
+    for si in 0..sheet_count {
+        let paper = scarpa.loop.plan.Paper {
+            width_um: rng_range(seed, 970 + si * 3u64, 480000, 600000),
+            height_um: rng_range(seed, 971 + si * 3u64, 380000, 500000),
+        }
+        let sheet_entities: Vec<scarpa.loop.plan.Entity> = []
+        for variant in 0..11u64 {
+            if variant % sheet_count == si {
+                let id = num_token("p", (si * 100u64 + variant).to_i64())
+                let layer = if variant % 2u64 == 0u64 { "0".clone() } else { "walls".clone() }
+                let pe = rand_paper_entity(
+                    seed,
+                    10000u64 + si * 1000u64 + variant * 64u64,
+                    variant,
+                    id,
+                    layer,
+                    paper,
+                )
+                sheet_entities.push(pe)
+            }
+        }
+        let viewports: Vec<scarpa.loop.plan.Viewport> = []
+        let vp_count = 1u64 + rng_range(seed, 975 + si, 0, 1).to_u64()
+        for vi in 0..vp_count {
+            let vid = num_token("vp", (vi + 1u64).to_i64())
+            viewports.push(rand_viewport(seed, 12000u64 + si * 100u64 + vi * 32u64, vid, paper))
+        }
+        sheets.push(scarpa.loop.plan.Sheet {
+            id: num_token("sheet", (si + 1u64).to_i64()),
+            name: num_token("Sheet", (si + 1u64).to_i64()),
+            paper: paper,
+            entities: sheet_entities,
+            viewports: viewports,
+        })
+    }
+    let plan = scarpa.loop.plan.Plan {
+        schema: scarpa.loop.plan.PLAN_SCHEMA,
+        name: num_token("prop10", seed.to_i64()),
+        paper: scarpa.loop.plan.Paper {
+            width_um: rng_range(seed, 950, 300000, 420000),
+            height_um: rng_range(seed, 951, 200000, 297000),
+        },
+        layers: layers,
+        entities: entities,
+        sheets: sheets,
+        next_id: 12,
+    }
+    scarpa.loop.plan.validate_plan(plan)?
+    plan
+}
+
+test "property schema 10 plan round trip seeded every kind in both spaces" {
+    for i in 0..8u64 {
+        let seed = 101_000u64 + i
+        let plan = rand_plan10(seed)?
+        assert plan.entities.len() == 11u64
+        assert plan.sheets.len() >= 1u64 && plan.sheets.len() <= 3u64
+        let model_kinds = Set.new<str>()
+        for e in plan.entities {
+            let inserted = model_kinds.insert(e.kind.clone())
+            if inserted == false { }
+        }
+        assert model_kinds.len() == 7u64
+        let paper_kinds = Set.new<str>()
+        let paper_count = 0u64
+        let vp_total = 0u64
+        for s in plan.sheets {
+            vp_total += s.viewports.len()
+            for e in s.entities {
+                let inserted = paper_kinds.insert(e.kind.clone())
+                if inserted == false { }
+                paper_count += 1u64
+            }
+        }
+        assert paper_count == 11u64
+        assert paper_kinds.len() == 7u64
+        assert vp_total >= plan.sheets.len()
+        let bytes = scarpa.loop.plan.encode_scmb(plan)?
+        let v = bytes.view_of()
+        assert std.bytes.load_u16_le(v, 6u64) == 10u16
+        assert std.bytes.load_u32_le(v, 20u64) == 8u32
+        let decoded = scarpa.loop.plan.decode_scmb(v)?
+        assert decoded == plan
+        let bytes2 = scarpa.loop.plan.encode_scmb(decoded)?
+        assert bytes_same(v, bytes2.view_of())
+        let checked = scarpa.loop.plan.encode_scmb_checked(plan)?
+        assert bytes_same(v, checked.view_of())
+        let json = scarpa.loop.plan.debug_json(plan)?
+        let from_json = scarpa.loop.plan.plan_from_json(json)?
+        assert from_json == plan
+        assert bytes_same(scarpa.loop.plan.encode_scmb(from_json)?.view_of(), v)
+    }
+}
+
+test "property invalid schema 10 shapes are refused seeded" {
+    for i in 0..15u64 {
+        let seed = 103_000u64 + i
+        let base = plan_of([prop_line("e1", "0", 1000, 1000, 5000, 1000)])?
+        let bad = base.clone()
+        let pick = i.to_i64()
+        if pick == 0 {
+            bad.sheets = []
+        } else if pick == 1 {
+            let extra = bad.sheets[0].clone()
+            bad.sheets.push(extra)
+        } else if pick == 2 {
+            bad.sheets[0].id = "bad id".clone()
+        } else if pick == 3 {
+            bad.sheets[0].name = "".clone()
+        } else if pick == 4 {
+            if rng_bool(seed, 1) {
+                bad.sheets[0].paper.width_um = 0
+            } else {
+                bad.sheets[0].paper.height_um = -rng_range(seed, 2, 1, 1000)
+            }
+        } else if pick == 5 {
+            let extra_vp = bad.sheets[0].viewports[0].clone()
+            bad.sheets[0].viewports.push(extra_vp)
+        } else if pick == 6 {
+            let vp_out = bad.sheets[0].viewports[0].clone()
+            vp_out.center_um = [0, 100000]
+            vp_out.width_um = rng_range(seed, 3, 1000, 100000)
+            bad.sheets[0].viewports[0] = vp_out
+        } else if pick == 7 {
+            let vp_bad = bad.sheets[0].viewports[0].clone()
+            if rng_bool(seed, 4) {
+                vp_bad.width_um = 0
+            } else {
+                vp_bad.height_um = -rng_range(seed, 5, 1, 1000)
+            }
+            bad.sheets[0].viewports[0] = vp_bad
+        } else if pick == 8 {
+            let vp_bad = bad.sheets[0].viewports[0].clone()
+            let mode = rng_range(seed, 6, 0, 2)
+            vp_bad.scale_denominator = if mode == 0 { 0 } else if mode == 1 { -5 } else { 1000000001 }
+            bad.sheets[0].viewports[0] = vp_bad
+        } else if pick == 9 {
+            let vp_bad = bad.sheets[0].viewports[0].clone()
+            vp_bad.rotation_mdeg = if rng_bool(seed, 7) { 360001 } else { -360001 }
+            bad.sheets[0].viewports[0] = vp_bad
+        } else if pick == 10 {
+            bad.sheets[0].entities.push(prop_line("p1", "0", 500000, 100000, 600000, 100000))
+        } else if pick == 11 {
+            bad.sheets[0].entities.push(prop_line("e1", "0", 1000, 1000, 5000, 1000))
+        } else if pick == 12 {
+            bad.sheets[0].entities.push(prop_line("p1", "0", 1000, 1000, 5000, 1000))
+            let second = scarpa.loop.plan.Sheet {
+                id: "s2".clone(),
+                name: "S2".clone(),
+                paper: bad.paper.clone(),
+                entities: [prop_line("p1", "0", 1000, 2000, 5000, 2000)],
+                viewports: [],
+            }
+            bad.sheets.push(second)
+        } else if pick == 13 {
+            bad.sheets[0].entities.push(prop_line("p1", "nope", 1000, 1000, 5000, 1000))
+        } else {
+            let vp_bad = bad.sheets[0].viewports[0].clone()
+            vp_bad.id = "bad id".clone()
+            bad.sheets[0].viewports[0] = vp_bad
+        }
+        let reason = validate_reason(bad)
+        assert reason != "ok"
+        let enc = try { scarpa.loop.plan.encode_scmb(bad)? }
+        match enc {
+            .Ok(_) => assert false,
+            .Err(_) => {},
+        }
+    }
+}
+
+test "property schema 9 fixture migration is deterministic" {
+    provide { std.sys.Host } {
+        let raw = std.sys.Fs.read("tests/fixtures/plan-schema9.scarpa")?
+        let v = raw.view_of()
+        // Committed fixture is schema 9, 7 sections.
+        assert std.bytes.load_u16_le(v, 6u64) == 9u16
+        assert std.bytes.load_u32_le(v, 20u64) == 7u32
+        let plan0 = scarpa.loop.plan.decode_scmb(v)?
+        assert plan0.sheets.len() == 1u64
+        assert plan0.sheets[0].id == "layout1" && plan0.sheets[0].name == "Layout1"
+        assert plan0.sheets[0].paper.width_um == 420000 && plan0.sheets[0].paper.height_um == 297000
+        assert plan0.sheets[0].entities.len() == 0u64
+        assert plan0.sheets[0].viewports.len() == 1u64
+        let vp = plan0.sheets[0].viewports[0]
+        assert vp.id == "vp1" && vp.center_um == [210000, 148500]
+        assert vp.width_um == 420000 && vp.height_um == 297000
+        assert vp.model_center_um == [210000, 148500]
+        assert vp.scale_denominator == 1 && vp.rotation_mdeg == 0 && !vp.locked
+        assert plan0.entities.len() == 12u64 && plan0.next_id == 13
+        let b0 = scarpa.loop.plan.encode_scmb(plan0)?
+        let b0v = b0.view_of()
+        assert std.bytes.load_u16_le(b0v, 6u64) == 10u16
+        assert std.bytes.load_u32_le(b0v, 20u64) == 8u32
+        assert scarpa.loop.plan.report(plan0)?.starts_with("plan ui0-curves-demo\npaper 420000 297000\nsheets 1\n")
+        assert scarpa.loop.svg.render(plan0)? == scarpa.loop.svg.render(plan0)?
+        for _ in 0..4 {
+            let p = scarpa.loop.plan.decode_scmb(v)?
+            assert p == plan0
+            let b = scarpa.loop.plan.encode_scmb(p)?
+            assert bytes_same(b0v, b.view_of())
+        }
+        let reread = scarpa.loop.plan.decode_scmb(b0v)?
+        assert reread == plan0
+        assert bytes_same(scarpa.loop.plan.encode_scmb(reread)?.view_of(), b0v)
+    }
+}
+
+test "property intersections never cross model paper or sheets" {
+    for i in 0..6u64 {
+        let seed = 105_000u64 + i
+        let paper = scarpa.loop.plan.Paper { width_um: 420000, height_um: 297000 }
+        let cx = rng_range(seed, 0, 80000, 340000)
+        let cy = rng_range(seed, 1, 60000, 240000)
+        let dx = rng_range(seed, 2, 10000, 40000)
+        let dy = rng_range(seed, 3, 10000, 30000)
+        let m1 = prop_line("m1", "0", cx - dx, cy, cx + dx, cy)
+        let m2 = prop_line("m2", "0", cx, cy - dy, cx, cy + dy)
+        let p1 = prop_line("p1", "0", cx - dx, cy, cx + dx, cy)
+        let p2 = prop_line("p2", "0", cx, cy - dy, cx, cy + dy)
+        let q1 = prop_line("q1", "0", cx - dx, cy, cx + dx, cy)
+        let q2 = prop_line("q2", "0", cx, cy - dy, cx, cy + dy)
+        let s1 = scarpa.loop.plan.Sheet {
+            id: "s1".clone(),
+            name: "S1".clone(),
+            paper: paper.clone(),
+            entities: [p1, p2],
+            viewports: [prop_default_viewport(paper)],
+        }
+        let s2 = scarpa.loop.plan.Sheet {
+            id: "s2".clone(),
+            name: "S2".clone(),
+            paper: paper.clone(),
+            entities: [q1, q2],
+            viewports: [],
+        }
+        let plan = scarpa.loop.plan.Plan {
+            schema: scarpa.loop.plan.PLAN_SCHEMA,
+            name: "crossspace".clone(),
+            paper: paper.clone(),
+            layers: [scarpa.loop.plan.default_layer()],
+            entities: [m1, m2],
+            sheets: [s1, s2],
+            next_id: 1000,
+        }
+        scarpa.loop.plan.validate_plan(plan)?
+        let hits = scarpa.loop.plan.intersections(plan)
+        assert hits.len() == 3u64
+        let rep = scarpa.loop.plan.report(plan)?
+        assert rep.contains("intersections 3\n")
+        assert rep.contains("intersection m1 m2 ")
+        assert rep.contains("intersection p1 p2 ")
+        assert rep.contains("intersection q1 q2 ")
+        for a in ["m1", "m2"] {
+            for b in ["p1", "p2", "q1", "q2"] {
+                assert !rep.contains("intersection ${a} ${b}")
+                assert !rep.contains("intersection ${b} ${a}")
+            }
+        }
+        for a in ["p1", "p2"] {
+            for b in ["q1", "q2"] {
+                assert !rep.contains("intersection ${a} ${b}")
+                assert !rep.contains("intersection ${b} ${a}")
+            }
+        }
+        assert scarpa.loop.plan.derived_count(plan) == 9u64
+    }
+}
+
+test "property move and rotate invariants on paper entities every kind" {
+    let paper = scarpa.loop.plan.Paper { width_um: 500000, height_um: 400000 }
+    for variant in 0..11u64 {
+        let seed = 107_000u64 + variant
+        let paper_ent = rand_paper_entity(seed, 300u64 + variant * 64u64, variant, "p1", "0", paper)
+        let model_ent = prop_line("e1", "0", 0, 0, 100000, 0)
+        let sheet = scarpa.loop.plan.Sheet {
+            id: "layout1".clone(),
+            name: "Layout1".clone(),
+            paper: paper.clone(),
+            entities: [paper_ent],
+            viewports: [prop_default_viewport(paper)],
+        }
+        let plan = scarpa.loop.plan.Plan {
+            schema: scarpa.loop.plan.PLAN_SCHEMA,
+            name: "paperprop".clone(),
+            paper: paper.clone(),
+            layers: [scarpa.loop.plan.default_layer()],
+            entities: [model_ent],
+            sheets: [sheet],
+            next_id: 3,
+        }
+        scarpa.loop.plan.validate_plan(plan)?
+        let old = plan.sheets[0].entities[0]
+        let bounds0 = entity_bounds(old)
+        let dx = rng_signed(seed, 400, 2000)
+        let dy = rng_signed(seed, 401, 2000)
+        let move_args = "{\"id\":\"p1\",\"dx_um\":${dx},\"dy_um\":${dy}}"
+        let move_preview = exec_named(plan, "drawing.move", move_args.clone(), "preview")?
+        let move_commit = exec_named(plan, "drawing.move", move_args.clone(), "commit")?
+        assert move_preview.plan == move_commit.plan
+        assert bytes_same(move_preview.bytes.view_of(), move_commit.bytes.view_of())
+        assert move_preview.affected_ids == ["p1".clone()]
+        let moved = move_commit.plan
+        let moved_ent = moved.sheets[0].entities[0]
+        let bounds1 = entity_bounds(moved_ent)
+        assert closef(bounds1.0, bounds0.0 + dx.to_f64(), 0.000001)
+        assert closef(bounds1.1, bounds0.1 + dx.to_f64(), 0.000001)
+        assert closef(bounds1.2, bounds0.2 + dy.to_f64(), 0.000001)
+        assert closef(bounds1.3, bounds0.3 + dy.to_f64(), 0.000001)
+        assert opt_close(scarpa.loop.plan.entity_length_um(old), scarpa.loop.plan.entity_length_um(moved_ent), 0.000001, 0.02)
+        assert opt_close(scarpa.loop.plan.entity_area_um2(old), scarpa.loop.plan.entity_area_um2(moved_ent), 0.000001, 0.02)
+        assert moved.entities == plan.entities
+        assert moved.sheets[0].viewports == plan.sheets[0].viewports
+        assert moved.sheets[0].paper == plan.paper
+        assert moved.next_id == plan.next_id
+        let ndx = -dx
+        let ndy = -dy
+        let back_args = "{\"id\":\"p1\",\"dx_um\":${ndx},\"dy_um\":${ndy}}"
+        let back = exec_named(moved, "drawing.move", back_args, "commit")?
+        assert back.plan == plan
+        // Moving a paper entity out of the sheet page is refused typed.
+        assert exec_named_reason(plan, "drawing.move", "{\"id\":\"p1\",\"dx_um\":10000000,\"dy_um\":0}", "commit").contains("outside paper")
+
+        // Rotate a quarter turn about the sheet centre.
+        let angle: i64 = if rng_bool(seed, 402) { 90000 } else { -90000 }
+        let cx: i64 = 250000
+        let cy: i64 = 200000
+        let rot_args = "{\"id\":\"p1\",\"center_um\":[${cx},${cy}],\"angle_mdeg\":${angle}}"
+        let rot_preview = exec_named(plan, "drawing.rotate", rot_args.clone(), "preview")?
+        let rot_commit = exec_named(plan, "drawing.rotate", rot_args.clone(), "commit")?
+        assert rot_preview.plan == rot_commit.plan
+        assert bytes_same(rot_preview.bytes.view_of(), rot_commit.bytes.view_of())
+        assert rot_preview.affected_ids == ["p1".clone()]
+        let rotated = rot_commit.plan
+        let fresh = rotated.sheets[0].entities[0]
+        assert fresh.id == old.id && fresh.kind == old.kind && fresh.layer == old.layer
+        assert opt_close(scarpa.loop.plan.entity_length_um(old), scarpa.loop.plan.entity_length_um(fresh), 0.000001, 0.02)
+        assert opt_close(scarpa.loop.plan.entity_area_um2(old), scarpa.loop.plan.entity_area_um2(fresh), 0.000001, 0.02)
+        assert rotated.entities == plan.entities
+        assert rotated.sheets[0].viewports == plan.sheets[0].viewports
+        assert rotated.next_id == plan.next_id
+        if old.kind == "line" {
+            assert fresh.a_um == rot_vec_about(old.a_um, cx, cy, angle)
+            assert fresh.b_um == rot_vec_about(old.b_um, cx, cy, angle)
+        } else if old.kind == "polyline" {
+            assert fresh.bulges_mdeg == old.bulges_mdeg
+            assert fresh.closed == old.closed
+            for k in 0..old.points_um.len() {
+                assert fresh.points_um[k] == rot_vec_about(old.points_um[k], cx, cy, angle)
+            }
+        } else if old.kind == "arc" {
+            assert fresh.center_um == rot_vec_about(old.center_um, cx, cy, angle)
+            assert fresh.radius_um == old.radius_um && fresh.sweep_mdeg == old.sweep_mdeg
+            assert fresh.start_mdeg == norm_angle_mdeg(old.start_mdeg + angle)
+        } else if old.kind == "circle" {
+            assert fresh.center_um == rot_vec_about(old.center_um, cx, cy, angle)
+            assert fresh.radius_um == old.radius_um
+        } else if old.kind == "ellipse" {
+            assert fresh.center_um == rot_vec_about(old.center_um, cx, cy, angle)
+            assert fresh.major_radius_um == old.major_radius_um
+            assert fresh.minor_radius_um == old.minor_radius_um
+            assert fresh.start_mdeg == old.start_mdeg && fresh.sweep_mdeg == old.sweep_mdeg
+            assert fresh.rotation_mdeg == norm_angle_mdeg(old.rotation_mdeg + angle)
+        } else if old.kind == "spline" {
+            assert fresh.degree == old.degree && fresh.closed == old.closed
+            for k in 0..old.control_points_um.len() {
+                assert fresh.control_points_um[k] == rot_vec_about(old.control_points_um[k], cx, cy, angle)
+            }
+        } else if old.kind == "text" {
+            assert fresh.position_um == rot_vec_about(old.position_um, cx, cy, angle)
+            assert fresh.height_um == old.height_um && fresh.text == old.text
+            assert fresh.rotation_mdeg == norm_angle_mdeg(old.rotation_mdeg + angle)
+        }
+        // Quarter turn back restores the normalized original exactly.
+        let nangle = -angle
+        let back_rot_args = "{\"id\":\"p1\",\"center_um\":[${cx},${cy}],\"angle_mdeg\":${nangle}}"
+        let back_rot = exec_named(rotated, "drawing.rotate", back_rot_args, "commit")?
+        assert back_rot.plan == plan
+        // Rotating a paper entity off the sheet page is refused typed.
+        assert exec_named_reason(plan, "drawing.rotate", "{\"id\":\"p1\",\"center_um\":[0,0],\"angle_mdeg\":90000}", "commit").contains("outside paper")
+    }
+}
+
+// -------------------------------------------- schema 10 viewport transform ----
+
+fn vp_expected(vp: scarpa.loop.plan.Viewport, x: i64, y: i64) -> scarpa.loop.exact2d.PtF {
+    let n = vp.scale_denominator.to_f64()
+    let dx = (x.to_f64() - vp.model_center_um[0].to_f64()) / n
+    let dy = (y.to_f64() - vp.model_center_um[1].to_f64()) / n
+    let r = vp.rotation_mdeg % 360_000
+    let rad = r.to_f64() * std.f64.PI / 180_000.0
+    let c = std.f64.cos(rad)
+    let s = std.f64.sin(rad)
+    ptf(
+        vp.center_um[0].to_f64() + dx * c - dy * s,
+        vp.center_um[1].to_f64() + dx * s + dy * c,
+    )
+}
+
+fn render_model_line(
+    vp: scarpa.loop.plan.Viewport,
+    paper: scarpa.loop.plan.Paper,
+    ax: i64,
+    ay: i64,
+    bx: i64,
+    by: i64,
+) -> str fails { scarpa.loop.plan.PlanError } {
+    let sheet = scarpa.loop.plan.Sheet {
+        id: "layout1".clone(),
+        name: "Layout1".clone(),
+        paper: paper.clone(),
+        entities: [],
+        viewports: [vp.clone()],
+    }
+    let plan = scarpa.loop.plan.Plan {
+        schema: scarpa.loop.plan.PLAN_SCHEMA,
+        name: "xform".clone(),
+        paper: paper.clone(),
+        layers: [scarpa.loop.plan.default_layer()],
+        entities: [prop_line("m1", "0", ax, ay, bx, by)],
+        sheets: [sheet],
+        next_id: 2,
+    }
+    scarpa.loop.plan.validate_plan(plan)?
+    scarpa.loop.svg.render(plan)?
+}
+
+fn svg_entity_attr(svg: str, entity_id: str, attr: str) -> f64 {
+    let marker = "data-entity=\"${entity_id}\""
+    let at = svg.find(marker) ?? 999_999_999
+    assert at < svg.len()
+    let needle = " ${attr}=\""
+    let rel = svg[at..svg.len()].find(needle) ?? 999_999_999
+    assert rel < svg.len()
+    let start = at + rel + needle.len()
+    let rest = svg[start..svg.len()].clone()
+    let end = rest.find("\"") ?? 999_999_999
+    assert end < rest.len()
+    let token = rest[0..end].clone()
+    std.num.parse_f64(token) catch {
+        std.Malformed { .. } => { assert false; 0.0 },
+    }
+}
+
+fn check_svg_line(svg: str, page_h: i64, a: scarpa.loop.exact2d.PtF, b: scarpa.loop.exact2d.PtF) {
+    let px_scale = 0.001 * 3.7795
+    let x1 = svg_entity_attr(svg, "m1", "x1")
+    let y1 = svg_entity_attr(svg, "m1", "y1")
+    let x2 = svg_entity_attr(svg, "m1", "x2")
+    let y2 = svg_entity_attr(svg, "m1", "y2")
+    assert closef(x1, a.x * px_scale, 0.01)
+    assert closef(y1, (page_h.to_f64() - a.y) * px_scale, 0.01)
+    assert closef(x2, b.x * px_scale, 0.01)
+    assert closef(y2, (page_h.to_f64() - b.y) * px_scale, 0.01)
+}
+
+test "property viewport transform invariants scale identity translation rotation" {
+    let paper = scarpa.loop.plan.Paper { width_um: 420000, height_um: 297000 }
+    let page_h: i64 = 297000
+    // Scale 1:1 identity full-page viewport: paper = model.
+    let identity = scarpa.loop.plan.Viewport {
+        id: "vp1".clone(),
+        center_um: [210000, 148500],
+        width_um: 420000,
+        height_um: 297000,
+        model_center_um: [210000, 148500],
+        scale_denominator: 1,
+        rotation_mdeg: 0,
+        locked: false,
+    }
+    for i in 0..8u64 {
+        let seed = 109_000u64 + i
+        let ax = rng_signed(seed, 0, 400000)
+        let ay = rng_signed(seed, 1, 250000)
+        let bx = ax + rng_range(seed, 2, 1, 50000)
+        let by = ay + rng_signed(seed, 3, 50000)
+        let svg = render_model_line(identity.clone(), paper.clone(), ax, ay, bx, by)?
+        check_svg_line(svg, page_h, ptf(ax.to_f64(), ay.to_f64()), ptf(bx.to_f64(), by.to_f64()))
+    }
+    // Translate viewport centre: paper shifts by exactly the centre delta at N=1 rot=0.
+    let vp_a = scarpa.loop.plan.Viewport {
+        id: "vp1".clone(),
+        center_um: [100000, 100000],
+        width_um: 100000,
+        height_um: 80000,
+        model_center_um: [0, 0],
+        scale_denominator: 1,
+        rotation_mdeg: 0,
+        locked: false,
+    }
+    let vp_b = scarpa.loop.plan.Viewport {
+        id: "vp1".clone(),
+        center_um: [120000, 90000],
+        width_um: 100000,
+        height_um: 80000,
+        model_center_um: [0, 0],
+        scale_denominator: 1,
+        rotation_mdeg: 0,
+        locked: false,
+    }
+    let translate_seed = 111_000u64
+    let ax = rng_signed(translate_seed, 0, 40000)
+    let ay = rng_signed(translate_seed, 1, 30000)
+    let bx = ax + 12345
+    let by = ay - 6789
+    let svg_a = render_model_line(vp_a.clone(), paper.clone(), ax, ay, bx, by)?
+    let svg_b = render_model_line(vp_b.clone(), paper.clone(), ax, ay, bx, by)?
+    check_svg_line(svg_a, page_h, vp_expected(vp_a, ax, ay), vp_expected(vp_a, bx, by))
+    check_svg_line(svg_b, page_h, vp_expected(vp_b, ax, ay), vp_expected(vp_b, bx, by))
+    assert closef(svg_entity_attr(svg_b, "m1", "x1") - svg_entity_attr(svg_a, "m1", "x1"), 20000.0 * 0.001 * 3.7795, 0.01)
+    assert closef(svg_entity_attr(svg_b, "m1", "y1") - svg_entity_attr(svg_a, "m1", "y1"), 10000.0 * 0.001 * 3.7795, 0.01)
+    // Transform of the model centre is always the viewport paper centre.
+    let center_vp = scarpa.loop.plan.Viewport {
+        id: "vp1".clone(),
+        center_um: [150000, 120000],
+        width_um: 200000,
+        height_um: 100000,
+        model_center_um: [777777, -333333],
+        scale_denominator: 50,
+        rotation_mdeg: 123000,
+        locked: false,
+    }
+    let c_svg = render_model_line(center_vp.clone(), paper.clone(), 777777, -333333, 1777777, -333333)?
+    let center_px_x = 150000.0 * 0.001 * 3.7795
+    let center_px_y = (297000.0 - 120000.0) * 0.001 * 3.7795
+    assert closef(svg_entity_attr(c_svg, "m1", "x1"), center_px_x, 0.01)
+    assert closef(svg_entity_attr(c_svg, "m1", "y1"), center_px_y, 0.01)
+    check_svg_line(c_svg, page_h, vp_expected(center_vp, 777777, -333333), vp_expected(center_vp, 1777777, -333333))
+
+    // Random scale/rotation/centre transformations match the contract formula,
+    // and rotation theta followed by rotation -theta recovers the model point.
+    for i in 0..12u64 {
+        let seed = 113_000u64 + i
+        let full = i % 3u64 == 0u64
+        let vp = scarpa.loop.plan.Viewport {
+            id: "vp1".clone(),
+            center_um: [210000, 148500],
+            width_um: if full { 420000 } else { 200000 },
+            height_um: if full { 297000 } else { 140000 },
+            model_center_um: [rng_signed(seed, 0, 1_000_000), rng_signed(seed, 1, 1_000_000)],
+            scale_denominator: if rng_bool(seed, 2) { 100 } else { rng_range(seed, 3, 1, 50000) },
+            rotation_mdeg: rng_signed(seed, 4, 360000),
+            locked: rng_bool(seed, 5),
+        }
+        let ax = rng_signed(seed, 6, 2_000_000)
+        let ay = rng_signed(seed, 7, 2_000_000)
+        let bx = ax + rng_range(seed, 8, 1, 200_000)
+        let by = ay - rng_range(seed, 9, 0, 200_000)
+        // Ensure line nondegenerate.
+        let fby = if bx == ax && by == ay { ay + 1 } else { by }
+        let svg = render_model_line(vp.clone(), paper.clone(), ax, ay, bx, fby)?
+        check_svg_line(svg, page_h, vp_expected(vp, ax, ay), vp_expected(vp, bx, fby))
+
+        // Rotation at 0 is identity rotation: paper = centre + (p - model_centre)/N.
+        let vp0 = vp.clone()
+        vp0.rotation_mdeg = 0
+        let svg0 = render_model_line(vp0.clone(), paper.clone(), ax, ay, bx, fby)?
+        let ex0 = vp0.center_um[0].to_f64() + (ax - vp0.model_center_um[0]).to_f64() / vp0.scale_denominator.to_f64()
+        let ey0 = vp0.center_um[1].to_f64() + (ay - vp0.model_center_um[1]).to_f64() / vp0.scale_denominator.to_f64()
+        check_svg_line(svg0, page_h, ptf(ex0, ey0), vp_expected(vp0, bx, fby))
+
+        // Rotation inverse: theta then -theta recovers the model point (N=1).
+        let theta = if i % 2u64 == 0u64 { 90000 } else { rng_signed(seed, 10, 360000) }
+        let vp_inv = vp.clone()
+        vp_inv.scale_denominator = 1
+        let vp_plus = vp_inv.clone()
+        vp_plus.rotation_mdeg = theta
+        let vp_minus = vp_inv.clone()
+        vp_minus.rotation_mdeg = -theta
+        let svg_plus = render_model_line(vp_plus.clone(), paper.clone(), ax, ay, bx, fby)?
+        let svg_minus = render_model_line(vp_minus.clone(), paper.clone(), ax, ay, bx, fby)?
+        check_svg_line(svg_plus, page_h, vp_expected(vp_plus, ax, ay), vp_expected(vp_plus, bx, fby))
+        check_svg_line(svg_minus, page_h, vp_expected(vp_minus, ax, ay), vp_expected(vp_minus, bx, fby))
+        let px_scale = 0.001 * 3.7795
+        let paper_x = svg_entity_attr(svg_plus, "m1", "x1") / px_scale
+        let paper_y = page_h.to_f64() - svg_entity_attr(svg_plus, "m1", "y1") / px_scale
+        let rx = (paper_x - vp_plus.center_um[0].to_f64()) * vp_plus.scale_denominator.to_f64()
+        let ry = (paper_y - vp_plus.center_um[1].to_f64()) * vp_plus.scale_denominator.to_f64()
+        let rad_neg = (-(theta % 360_000)).to_f64() * std.f64.PI / 180_000.0
+        let inv_x = vp_plus.model_center_um[0].to_f64() + rx * std.f64.cos(rad_neg) - ry * std.f64.sin(rad_neg)
+        let inv_y = vp_plus.model_center_um[1].to_f64() + rx * std.f64.sin(rad_neg) + ry * std.f64.cos(rad_neg)
+        assert closef(inv_x, ax.to_f64(), 1.0)
+        assert closef(inv_y, ay.to_f64(), 1.0)
     }
 }

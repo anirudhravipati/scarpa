@@ -149,6 +149,40 @@ pub struct RawEntity {
     pub degree: i64,
 }
 
+#[derive(Clone, Debug, Deserialize, Default)]
+pub struct RawViewport {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub center_um: Vec<i64>,
+    #[serde(default)]
+    pub width_um: i64,
+    #[serde(default)]
+    pub height_um: i64,
+    #[serde(default)]
+    pub model_center_um: Vec<i64>,
+    #[serde(default)]
+    pub scale_denominator: i64,
+    #[serde(default)]
+    pub rotation_mdeg: i64,
+    #[serde(default)]
+    pub locked: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Default)]
+pub struct RawSheet {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub paper: Option<RawPaper>,
+    #[serde(default)]
+    pub entities: Vec<RawEntity>,
+    #[serde(default)]
+    pub viewports: Vec<RawViewport>,
+}
+
 #[derive(Clone, Debug, Deserialize)]
 pub struct RawPlan {
     pub schema: String,
@@ -156,6 +190,9 @@ pub struct RawPlan {
     pub paper: RawPaper,
     pub layers: Vec<RawLayer>,
     pub entities: Vec<RawEntity>,
+    /// Schema 10 `sheets`; absent on schema-9 exports (a default layout1/vp1 is synthesised).
+    #[serde(default)]
+    pub sheets: Vec<RawSheet>,
     #[serde(default)]
     pub next_id: i64,
 }
@@ -206,13 +243,59 @@ pub struct Layer {
     pub locked: bool,
 }
 
+/// Schema 10 paper-space viewport: a window on sheet paper that shows model space at
+/// 1:`scale_denominator`, optionally rotated CCW about `model_center` (all mm / degrees).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Viewport {
+    pub id: String,
+    pub center: Pt,
+    pub width: f64,
+    pub height: f64,
+    pub model_center: Pt,
+    pub scale_denominator: i64,
+    pub rotation_deg: f64,
+    pub locked: bool,
+}
+
+/// Schema 10 sheet (layout): paper size, paper-space entities and scaled viewports.
 #[derive(Clone, Debug)]
-pub struct PlanModel {
+pub struct Sheet {
+    pub id: String,
     pub name: String,
     pub paper_w_mm: f64,
     pub paper_h_mm: f64,
-    pub layers: Vec<Layer>,
     pub entities: Vec<Entity>,
+    pub viewports: Vec<Viewport>,
+}
+
+impl Sheet {
+    pub fn paper_bounds(&self) -> (Pt, Pt) {
+        (Pt::new(0.0, 0.0), Pt::new(self.paper_w_mm, self.paper_h_mm))
+    }
+
+    pub fn viewport(&self, id: &str) -> Option<&Viewport> {
+        self.viewports.iter().find(|v| v.id == id)
+    }
+}
+
+/// Which space an entity id lives in. Ids are unique across model and all sheets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EntitySpace {
+    Model,
+    Sheet(usize),
+}
+
+#[derive(Clone, Debug)]
+pub struct PlanModel {
+    pub name: String,
+    /// Root `paper` (default sheet page size; legacy schema-9 page for migrators).
+    pub paper_w_mm: f64,
+    pub paper_h_mm: f64,
+    pub layers: Vec<Layer>,
+    /// Model-space entities (true building size, schema 10).
+    pub entities: Vec<Entity>,
+    /// Sheets/layouts in tab order (schema 10; synthesised layout1/vp1 for schema-9 exports).
+    pub sheets: Vec<Sheet>,
     pub next_id: i64,
 }
 
@@ -251,6 +334,56 @@ impl Entity {
     }
 }
 
+impl Sheet {
+    /// Default single full-page 1:1 viewport sheet (schema-9 migration / blank plans).
+    pub fn default_page(paper_w_mm: f64, paper_h_mm: f64, id: &str, name: &str) -> Sheet {
+        let centre = Pt::new(paper_w_mm * 0.5, paper_h_mm * 0.5);
+        Sheet {
+            id: id.to_string(),
+            name: name.to_string(),
+            paper_w_mm,
+            paper_h_mm,
+            entities: Vec::new(),
+            viewports: vec![Viewport {
+                id: "vp1".into(),
+                center: centre,
+                width: paper_w_mm,
+                height: paper_h_mm,
+                model_center: centre,
+                scale_denominator: 1,
+                rotation_deg: 0.0,
+                locked: false,
+            }],
+        }
+    }
+}
+
+fn parse_entity_list(raw_list: &[RawEntity], seen: &mut Vec<String>) -> Result<Vec<Entity>, String> {
+    let mut out = Vec::with_capacity(raw_list.len());
+    for e in raw_list {
+        if seen.iter().any(|id| id == &e.id) {
+            return Err(format!("duplicate entity id '{}' across model and sheets", e.id));
+        }
+        seen.push(e.id.clone());
+        let shape = shape_from_raw(e).map_err(|m| format!("entity {}: {m}", e.id))?;
+        let state = match e.state.as_str() {
+            "proposed" => EntityState::Proposed,
+            "confirmed" => EntityState::Confirmed,
+            other => return Err(format!("entity {}: unknown state '{other}'", e.id)),
+        };
+        out.push(Entity {
+            id: e.id.clone(),
+            layer: e.layer.clone(),
+            kind: e.kind.clone(),
+            state,
+            provenance: e.provenance.clone(),
+            shape,
+            raw: e.clone(),
+        });
+    }
+    Ok(out)
+}
+
 impl PlanModel {
     pub fn from_json(text: &str) -> Result<Self, String> {
         let raw: RawPlan = serde_json::from_str(text).map_err(|e| format!("plan JSON parse failed: {e}"))?;
@@ -269,30 +402,78 @@ impl PlanModel {
                 locked: l.locked,
             });
         }
-        let mut entities = Vec::with_capacity(raw.entities.len());
-        for e in &raw.entities {
-            let shape = shape_from_raw(e).map_err(|m| format!("entity {}: {m}", e.id))?;
-            let state = match e.state.as_str() {
-                "proposed" => EntityState::Proposed,
-                "confirmed" => EntityState::Confirmed,
-                other => return Err(format!("entity {}: unknown state '{other}'", e.id)),
+        let paper_w_mm = um_to_mm(raw.paper.width_um);
+        let paper_h_mm = um_to_mm(raw.paper.height_um);
+        let mut seen_ids: Vec<String> = Vec::new();
+        let entities = parse_entity_list(&raw.entities, &mut seen_ids)?;
+        let mut sheets = Vec::with_capacity(raw.sheets.len());
+        for (si, rs) in raw.sheets.iter().enumerate() {
+            if rs.id.trim().is_empty() {
+                return Err(format!("sheet #{si}: empty sheet id"));
+            }
+            if sheets.iter().any(|s: &Sheet| s.id == rs.id) {
+                return Err(format!("duplicate sheet id '{}'", rs.id));
+            }
+            let (sw, sh) = match &rs.paper {
+                Some(p) if p.width_um > 0 && p.height_um > 0 => (um_to_mm(p.width_um), um_to_mm(p.height_um)),
+                _ if paper_w_mm > 0.0 && paper_h_mm > 0.0 => (paper_w_mm, paper_h_mm),
+                _ => return Err(format!("sheet '{}': paper size must be positive", rs.id)),
             };
-            entities.push(Entity {
-                id: e.id.clone(),
-                layer: e.layer.clone(),
-                kind: e.kind.clone(),
-                state,
-                provenance: e.provenance.clone(),
-                shape,
-                raw: e.clone(),
+            let sheet_entities = parse_entity_list(&rs.entities, &mut seen_ids)?;
+            let mut viewports = Vec::with_capacity(rs.viewports.len());
+            for rv in &rs.viewports {
+                let center = pair(&rv.center_um).map_err(|m| format!("viewport {}: {m}", rv.id))?;
+                let model_center = pair(&rv.model_center_um).map_err(|m| format!("viewport {}: {m}", rv.id))?;
+                let width = um_to_mm(rv.width_um);
+                let height = um_to_mm(rv.height_um);
+                if rv.id.trim().is_empty() {
+                    return Err(format!("sheet '{}': empty viewport id", rs.id));
+                }
+                if width <= 0.0 || height <= 0.0 {
+                    return Err(format!("viewport '{}': width and height must be positive", rv.id));
+                }
+                if rv.scale_denominator <= 0 {
+                    return Err(format!("viewport '{}': scale_denominator must be positive", rv.id));
+                }
+                if viewports.iter().any(|v: &Viewport| v.id == rv.id) {
+                    return Err(format!("sheet '{}': duplicate viewport id '{}'", rs.id, rv.id));
+                }
+                viewports.push(Viewport {
+                    id: rv.id.clone(),
+                    center,
+                    width,
+                    height,
+                    model_center,
+                    scale_denominator: rv.scale_denominator,
+                    rotation_deg: rv.rotation_mdeg as f64 / 1000.0,
+                    locked: rv.locked,
+                });
+            }
+            let name = if rs.name.trim().is_empty() { rs.id.clone() } else { rs.name.clone() };
+            sheets.push(Sheet {
+                id: rs.id.clone(),
+                name,
+                paper_w_mm: sw,
+                paper_h_mm: sh,
+                entities: sheet_entities,
+                viewports,
             });
+        }
+        if sheets.is_empty() {
+            // Schema 9 export (no `sheets` key): the old paper-space drawing is now model
+            // space and gets the default layout1/vp1 full-page 1:1 sheet.
+            if paper_w_mm <= 0.0 || paper_h_mm <= 0.0 {
+                return Err("plan paper size must be positive".into());
+            }
+            sheets.push(Sheet::default_page(paper_w_mm, paper_h_mm, "layout1", "Layout1"));
         }
         Ok(PlanModel {
             name: raw.name,
-            paper_w_mm: um_to_mm(raw.paper.width_um),
-            paper_h_mm: um_to_mm(raw.paper.height_um),
+            paper_w_mm,
+            paper_h_mm,
             layers,
             entities,
+            sheets,
             next_id: raw.next_id,
         })
     }
@@ -305,46 +486,73 @@ impl PlanModel {
         self.layer(name).map(|l| l.color).unwrap_or(fallback)
     }
 
+    pub fn sheet_index(&self, id: &str) -> Option<usize> {
+        self.sheets.iter().position(|s| s.id == id)
+    }
+
+    /// Entities of one space in declaration/draw order.
+    pub fn space_entities(&self, space: EntitySpace) -> &[Entity] {
+        match space {
+            EntitySpace::Model => &self.entities,
+            EntitySpace::Sheet(i) => self.sheets.get(i).map(|s| s.entities.as_slice()).unwrap_or(&[]),
+        }
+    }
+
+    /// All entities across model space and every sheet (ids are unique document-wide).
+    pub fn all_entities(&self) -> impl Iterator<Item = &Entity> {
+        self.entities.iter().chain(self.sheets.iter().flat_map(|s| s.entities.iter()))
+    }
+
+    pub fn entity_location(&self, id: &str) -> Option<(EntitySpace, &Entity)> {
+        if let Some(e) = self.entities.iter().find(|e| e.id == id) {
+            return Some((EntitySpace::Model, e));
+        }
+        for (i, s) in self.sheets.iter().enumerate() {
+            if let Some(e) = s.entities.iter().find(|e| e.id == id) {
+                return Some((EntitySpace::Sheet(i), e));
+            }
+        }
+        None
+    }
+
+    pub fn entity_space(&self, id: &str) -> Option<EntitySpace> {
+        self.entity_location(id).map(|(sp, _)| sp)
+    }
+
     pub fn entity(&self, id: &str) -> Option<&Entity> {
-        self.entities.iter().find(|e| e.id == id)
+        self.entity_location(id).map(|(_, e)| e)
     }
 
     pub fn layer_entity_count(&self, layer: &str) -> usize {
-        self.entities.iter().filter(|e| e.layer == layer).count()
+        self.all_entities().filter(|e| e.layer == layer).count()
     }
 
     pub fn proposed_entities(&self) -> Vec<&Entity> {
-        self.entities.iter().filter(|e| e.is_proposed()).collect()
+        self.all_entities().filter(|e| e.is_proposed()).collect()
     }
 
     pub fn confirmed_count(&self) -> usize {
-        self.entities.iter().filter(|e| !e.is_proposed()).count()
+        self.all_entities().filter(|e| !e.is_proposed()).count()
     }
 
     pub fn proposed_count(&self) -> usize {
-        self.entities.iter().filter(|e| e.is_proposed()).count()
+        self.all_entities().filter(|e| e.is_proposed()).count()
     }
 
     pub fn paper_bounds(&self) -> (Pt, Pt) {
         (Pt::new(0.0, 0.0), Pt::new(self.paper_w_mm, self.paper_h_mm))
     }
 
+    /// Model-space extents (true building size).
     pub fn bounds(&self) -> Option<(Pt, Pt)> {
-        let mut out: Option<(Pt, Pt)> = None;
-        for e in &self.entities {
-            let (a, b) = entity_aabb(e);
-            out = Some(match out {
-                None => (a, b),
-                Some((mn, mx)) => (Pt::new(mn.x.min(a.x), mn.y.min(a.y)), Pt::new(mx.x.max(b.x), mx.y.max(b.y))),
-            });
-        }
-        out
+        bounds_of(&self.entities)
     }
 
-    pub fn selection_bounds(&self, ids: &[String]) -> Option<(Pt, Pt)> {
+    pub fn selection_bounds_in(&self, space: EntitySpace, ids: &[String]) -> Option<(Pt, Pt)> {
+        let ents = self.space_entities(space);
         let mut out: Option<(Pt, Pt)> = None;
         for id in ids {
-            if let Some(e) = self.entity(id) {
+            if let Some(e) = ents.iter().find(|e| &e.id == id) {
                 let (a, b) = entity_aabb(e);
                 out = Some(match out {
                     None => (a, b),
@@ -355,9 +563,13 @@ impl PlanModel {
         out
     }
 
-    /// Entities whose stroke is within `tol_world` of `p`, topmost (last drawn) first.
-    pub fn hit_candidates(&self, p: Pt, tol_world: f64) -> Vec<&Entity> {
-        self.entities
+    pub fn selection_bounds(&self, ids: &[String]) -> Option<(Pt, Pt)> {
+        self.selection_bounds_in(EntitySpace::Model, ids)
+    }
+
+    /// Entities of `space` whose stroke is within `tol_world` of `p`, topmost first.
+    pub fn hit_candidates_in(&self, space: EntitySpace, p: Pt, tol_world: f64) -> Vec<&Entity> {
+        self.space_entities(space)
             .iter()
             .rev()
             .filter(|e| self.layer(&e.layer).map(|l| l.visible).unwrap_or(true))
@@ -365,16 +577,25 @@ impl PlanModel {
             .collect()
     }
 
-    pub fn hit_test(&self, p: Pt, tol_world: f64) -> Option<&str> {
-        self.hit_candidates(p, tol_world).first().map(|e| e.id.as_str())
+    pub fn hit_test_in(&self, space: EntitySpace, p: Pt, tol_world: f64) -> Option<&str> {
+        self.hit_candidates_in(space, p, tol_world).first().map(|e| e.id.as_str())
     }
 
-    /// Window (encloses, left→right) or crossing (touches, right→left) selection.
-    pub fn marquee_select(&self, a: Pt, b: Pt, crossing: bool) -> Vec<String> {
+    /// Entities in model space (legacy default used by model-only edits/tests).
+    pub fn hit_candidates(&self, p: Pt, tol_world: f64) -> Vec<&Entity> {
+        self.hit_candidates_in(EntitySpace::Model, p, tol_world)
+    }
+
+    pub fn hit_test(&self, p: Pt, tol_world: f64) -> Option<&str> {
+        self.hit_test_in(EntitySpace::Model, p, tol_world)
+    }
+
+    /// Window (encloses, left→right) or crossing (touches, right→left) selection in `space`.
+    pub fn marquee_select_in(&self, space: EntitySpace, a: Pt, b: Pt, crossing: bool) -> Vec<String> {
         let min = Pt::new(a.x.min(b.x), a.y.min(b.y));
         let max = Pt::new(a.x.max(b.x), a.y.max(b.y));
         let mut ids = Vec::new();
-        for e in &self.entities {
+        for e in self.space_entities(space) {
             if !self.layer(&e.layer).map(|l| l.visible).unwrap_or(true) {
                 continue;
             }
@@ -385,23 +606,27 @@ impl PlanModel {
         ids
     }
 
+    pub fn marquee_select(&self, a: Pt, b: Pt, crossing: bool) -> Vec<String> {
+        self.marquee_select_in(EntitySpace::Model, a, b, crossing)
+    }
+
     pub fn select_by(&self, spec: &str) -> Result<Vec<String>, String> {
         let s = spec.trim();
         if s.is_empty() {
             return Ok(Vec::new());
         }
         if s.eq_ignore_ascii_case("all") {
-            return Ok(self.entities.iter().map(|e| e.id.clone()).collect());
+            return Ok(self.all_entities().map(|e| e.id.clone()).collect());
         }
         if let Some(kind) = s.strip_prefix("kind:") {
-            let ids: Vec<String> = self.entities.iter().filter(|e| e.kind().eq_ignore_ascii_case(kind.trim())).map(|e| e.id.clone()).collect();
+            let ids: Vec<String> = self.all_entities().filter(|e| e.kind().eq_ignore_ascii_case(kind.trim())).map(|e| e.id.clone()).collect();
             if ids.is_empty() {
                 return Err(format!("no entities of kind '{}'", kind.trim()));
             }
             return Ok(ids);
         }
         if let Some(layer) = s.strip_prefix("layer:") {
-            let ids: Vec<String> = self.entities.iter().filter(|e| e.layer.eq_ignore_ascii_case(layer.trim())).map(|e| e.id.clone()).collect();
+            let ids: Vec<String> = self.all_entities().filter(|e| e.layer.eq_ignore_ascii_case(layer.trim())).map(|e| e.id.clone()).collect();
             if ids.is_empty() {
                 return Err(format!("no entities on layer '{}'", layer.trim()));
             }
@@ -416,6 +641,172 @@ impl PlanModel {
         }
         Ok(ids)
     }
+}
+
+fn bounds_of(entities: &[Entity]) -> Option<(Pt, Pt)> {
+    let mut out: Option<(Pt, Pt)> = None;
+    for e in entities {
+        let (a, b) = entity_aabb(e);
+        out = Some(match out {
+            None => (a, b),
+            Some((mn, mx)) => (Pt::new(mn.x.min(a.x), mn.y.min(a.y)), Pt::new(mx.x.max(b.x), mx.y.max(b.y))),
+        });
+    }
+    out
+}
+
+impl Viewport {
+    /// Paper-space rectangle `(min, max)` of the viewport window on the sheet.
+    pub fn paper_rect(&self) -> (Pt, Pt) {
+        let hw = self.width * 0.5;
+        let hh = self.height * 0.5;
+        (
+            Pt::new(self.center.x - hw, self.center.y - hh),
+            Pt::new(self.center.x + hw, self.center.y + hh),
+        )
+    }
+
+    /// Model mm → paper mm: `paper = center + R(rotation) · ((p − model_center) / N)`.
+    /// Rotation is counter-clockwise in the y-up model/paper plane.
+    pub fn model_to_paper(&self, p: Pt) -> Pt {
+        let n = self.scale_denominator.max(1) as f64;
+        let q = Pt::new((p.x - self.model_center.x) / n, (p.y - self.model_center.y) / n);
+        let r = self.rotation_deg.to_radians();
+        let (s, c) = (r.sin(), r.cos());
+        let rot = Pt::new(q.x * c - q.y * s, q.x * s + q.y * c);
+        self.center.add(rot)
+    }
+
+    /// Inverse of `model_to_paper`: paper mm → model mm.
+    pub fn paper_to_model(&self, p: Pt) -> Pt {
+        let q = p.sub(self.center);
+        let r = (-self.rotation_deg).to_radians();
+        let (s, c) = (r.sin(), r.cos());
+        let unrot = Pt::new(q.x * c - q.y * s, q.x * s + q.y * c);
+        let n = self.scale_denominator.max(1) as f64;
+        Pt::new(self.model_center.x + unrot.x * n, self.model_center.y + unrot.y * n)
+    }
+
+    /// Similarity-transform a model-space entity into paper-space coordinates for display.
+    /// Uniform scale/rotation/translation preserves bulge arcs, arc sweeps and spline degree;
+    /// radii/heights scale by 1/N and rotations add the viewport rotation.
+    pub fn transform_entity(&self, e: &Entity) -> Entity {
+        let k = 1.0 / self.scale_denominator.max(1) as f64;
+        let t = |p: Pt| self.model_to_paper(p);
+        let shape = match &e.shape {
+            Shape::Line { a, b } => Shape::Line { a: t(*a), b: t(*b) },
+            Shape::Polyline { pts, bulges_mdeg, closed } => Shape::Polyline {
+                pts: pts.iter().map(|p| t(*p)).collect(),
+                bulges_mdeg: bulges_mdeg.clone(),
+                closed: *closed,
+            },
+            Shape::Arc { center, radius, start_deg, sweep_deg } => Shape::Arc {
+                center: t(*center),
+                radius: radius * k,
+                start_deg: start_deg + self.rotation_deg,
+                sweep_deg: *sweep_deg,
+            },
+            Shape::Circle { center, radius } => Shape::Circle { center: t(*center), radius: radius * k },
+            Shape::Ellipse { center, major, minor, rotation_deg, start_deg, sweep_deg } => Shape::Ellipse {
+                center: t(*center),
+                major: major * k,
+                minor: minor * k,
+                rotation_deg: rotation_deg + self.rotation_deg,
+                start_deg: *start_deg,
+                sweep_deg: *sweep_deg,
+            },
+            Shape::Spline { control_points, degree, closed } => Shape::Spline {
+                control_points: control_points.iter().map(|p| t(*p)).collect(),
+                degree: *degree,
+                closed: *closed,
+            },
+            Shape::Text { position, height, rotation_deg, text } => Shape::Text {
+                position: t(*position),
+                height: height * k,
+                rotation_deg: rotation_deg + self.rotation_deg,
+                text: text.clone(),
+            },
+        };
+        Entity { shape, ..e.clone() }
+    }
+}
+
+/// Liang–Barsky segment clip against an axis-aligned rectangle `[min, max]`.
+/// Returns the clipped endpoints, or `None` when the segment misses the rectangle.
+pub fn clip_segment_to_rect(a: Pt, b: Pt, min: Pt, max: Pt) -> Option<(Pt, Pt)> {
+    if min.x > max.x || min.y > max.y {
+        return None;
+    }
+    let dx = b.x - a.x;
+    let dy = b.y - a.y;
+    let mut t0 = 0.0_f64;
+    let mut t1 = 1.0_f64;
+    let checks = [(a.x - min.x, -dx), (max.x - a.x, dx), (a.y - min.y, -dy), (max.y - a.y, dy)];
+    for (q, p) in checks {
+        if p.abs() < 1e-18 {
+            if q < 0.0 {
+                return None;
+            }
+            continue;
+        }
+        let r = q / p;
+        if p < 0.0 {
+            if r > t1 {
+                return None;
+            }
+            if r > t0 {
+                t0 = r;
+            }
+        } else {
+            if r < t0 {
+                return None;
+            }
+            if r < t1 {
+                t1 = r;
+            }
+        }
+    }
+    Some((
+        Pt::new(a.x + t0 * dx, a.y + t0 * dy),
+        Pt::new(a.x + t1 * dx, a.y + t1 * dy),
+    ))
+}
+
+/// Clip an open polyline to a rectangle, returning the visible runs (each with ≥2 points).
+pub fn clip_polyline_to_rect(pts: &[Pt], min: Pt, max: Pt) -> Vec<Vec<Pt>> {
+    let mut runs: Vec<Vec<Pt>> = Vec::new();
+    let mut cur: Vec<Pt> = Vec::new();
+    let mut last_end: Option<Pt> = None;
+    let mut flush = |cur: &mut Vec<Pt>, runs: &mut Vec<Vec<Pt>>| {
+        if cur.len() >= 2 {
+            runs.push(std::mem::take(cur));
+        } else {
+            cur.clear();
+        }
+    };
+    for w in pts.windows(2) {
+        match clip_segment_to_rect(w[0], w[1], min, max) {
+            Some((p0, p1)) => {
+                let continues = last_end.map(|e| e.distance(p0) < 1e-9).unwrap_or(false) && !cur.is_empty();
+                if !continues {
+                    flush(&mut cur, &mut runs);
+                    cur.push(p0);
+                }
+                if cur.last().map(|p| p.distance(p1) > 1e-9).unwrap_or(true) {
+                    cur.push(p1);
+                } else {
+                    // Zero-length visible sliver: keep the point only if the run continues later.
+                }
+                last_end = Some(p1);
+            }
+            None => {
+                flush(&mut cur, &mut runs);
+                last_end = None;
+            }
+        }
+    }
+    flush(&mut cur, &mut runs);
+    runs
 }
 
 fn shape_from_raw(e: &RawEntity) -> Result<Shape, String> {
@@ -1239,6 +1630,295 @@ mod tests {
         let bad = SAMPLE.replace("\"kind\":\"text\"", "\"kind\":\"hatch\"");
         let err = PlanModel::from_json(&bad).unwrap_err();
         assert!(err.contains("hatch"), "{err}");
+    }
+
+    const SCHEMA10: &str = r##"{
+      "schema":"scarpa.plan/1","name":"s10",
+      "paper":{"width_um":420000,"height_um":297000},
+      "layers":[
+        {"name":"0","color":"#1B222A","lineweight_mm":0.25,"linetype":"continuous","visible":true,"locked":false},
+        {"name":"sheet","color":"#1B222A","lineweight_mm":0.25,"linetype":"continuous","visible":true,"locked":false}
+      ],
+      "entities":[
+        {"id":"e1","kind":"line","layer":"0","state":"confirmed","a_um":[0,0],"b_um":[1000000,0]},
+        {"id":"e2","kind":"circle","layer":"0","state":"proposed","center_um":[500000,0],"radius_um":100000}
+      ],
+      "sheets":[
+        {"id":"layout1","name":"Layout1","paper":{"width_um":420000,"height_um":297000},
+         "entities":[
+           {"id":"e3","kind":"text","layer":"sheet","state":"confirmed","position_um":[10000,10000],"height_um":3500,"rotation_mdeg":0,"text":"TITLE"},
+           {"id":"e4","kind":"line","layer":"sheet","state":"proposed","a_um":[0,0],"b_um":[420000,0]}
+         ],
+         "viewports":[
+           {"id":"vp1","center_um":[210000,148500],"width_um":380000,"height_um":250000,"model_center_um":[500000,0],"scale_denominator":100,"rotation_mdeg":0,"locked":false}
+         ]},
+        {"id":"A101","name":"Plan","paper":{"width_um":594000,"height_um":420000},"entities":[],"viewports":[
+           {"id":"vp1","center_um":[297000,210000],"width_um":500000,"height_um":380000,"model_center_um":[0,0],"scale_denominator":1,"rotation_mdeg":90000,"locked":true}
+         ]}
+      ],
+      "next_id":5
+    }"##;
+
+    #[test]
+    fn schema10_parses_sheets_viewports_and_paper_entities() {
+        let m = PlanModel::from_json(SCHEMA10).unwrap();
+        assert_eq!(m.entities.len(), 2, "model space entities");
+        assert_eq!(m.sheets.len(), 2, "sheets in declaration order");
+        assert_eq!(m.sheets[0].id, "layout1");
+        assert_eq!(m.sheets[0].name, "Layout1");
+        assert!((m.sheets[0].paper_w_mm - 420.0).abs() < 1e-9);
+        assert!((m.sheets[0].paper_h_mm - 297.0).abs() < 1e-9);
+        assert_eq!(m.sheets[0].entities.len(), 2);
+        assert_eq!(m.sheets[0].viewports.len(), 1);
+        let vp = &m.sheets[0].viewports[0];
+        assert_eq!(vp.id, "vp1");
+        assert_eq!(vp.center, Pt::new(210.0, 148.5));
+        assert_eq!((vp.width, vp.height), (380.0, 250.0));
+        assert_eq!(vp.model_center, Pt::new(500.0, 0.0));
+        assert_eq!(vp.scale_denominator, 100);
+        assert_eq!(vp.rotation_deg, 0.0);
+        assert!(!vp.locked);
+        assert_eq!(m.sheets[1].id, "A101");
+        assert_eq!(m.sheets[1].name, "Plan");
+        assert!((m.sheets[1].paper_w_mm - 594.0).abs() < 1e-9);
+        assert!((m.sheets[1].paper_h_mm - 420.0).abs() < 1e-9);
+        let vp2 = &m.sheets[1].viewports[0];
+        assert_eq!(vp2.scale_denominator, 1);
+        assert_eq!(vp2.rotation_deg, 90.0);
+        assert!(vp2.locked);
+
+        // Document-wide id lookup and space classification.
+        assert_eq!(m.entity_space("e1"), Some(EntitySpace::Model));
+        assert_eq!(m.entity_space("e3"), Some(EntitySpace::Sheet(0)));
+        assert_eq!(m.entity("e3").map(|e| e.id.as_str()), Some("e3"));
+        assert!(matches!(m.entity("e3").unwrap().shape, Shape::Text { .. }));
+        assert_eq!(m.entity_space("nope"), None);
+        // Aggregate counts and layer counts include model + any sheet paper entities.
+        assert_eq!((m.confirmed_count(), m.proposed_count()), (2, 2));
+        assert_eq!(m.proposed_entities().len(), 2);
+        assert_eq!(m.layer_entity_count("0"), 2);
+        assert_eq!(m.layer_entity_count("sheet"), 2);
+        assert_eq!(m.space_entities(EntitySpace::Sheet(0)).len(), 2);
+
+        // Selecting/picking is space-aware; SELECT by kind/id spans all spaces.
+        assert_eq!(m.hit_test_in(EntitySpace::Model, Pt::new(500.0, 0.5), 1.0).as_deref(), Some("e1"));
+        assert_eq!(m.hit_test_in(EntitySpace::Sheet(0), Pt::new(100.0, 0.2), 0.5).as_deref(), Some("e4"));
+        assert_ne!(m.hit_test_in(EntitySpace::Sheet(0), Pt::new(500.0, 0.5), 1.0), Some("e1"));
+        let lines = m.select_by("kind:line").unwrap();
+        assert_eq!(lines, vec!["e1".to_string(), "e4".to_string()]);
+        assert_eq!(m.select_by("all").unwrap().len(), 4);
+        assert_eq!(m.selection_bounds_in(EntitySpace::Sheet(0), &["e4".to_string()]).map(|(a, b)| (a.x, b.x)), Some((0.0, 420.0)));
+        assert_eq!(m.bounds().unwrap().1, Pt::new(1000.0, 100.0), "model bounds stay true-size");
+    }
+
+    #[test]
+    fn schema9_export_without_sheets_synthesises_layout1_vp1_full_page_1to1() {
+        let m = model();
+        assert_eq!(m.entities.len(), 8, "model entities are the old paper-space drawing");
+        assert_eq!(m.sheets.len(), 1, "legacy exports get a default sheet");
+        let s = &m.sheets[0];
+        assert_eq!((s.id.as_str(), s.name.as_str()), ("layout1", "Layout1"));
+        assert!((s.paper_w_mm - 420.0).abs() < 1e-9 && (s.paper_h_mm - 297.0).abs() < 1e-9);
+        assert!(s.entities.is_empty());
+        assert_eq!(s.viewports.len(), 1);
+        let vp = &s.viewports[0];
+        assert_eq!(vp.id, "vp1");
+        assert_eq!(vp.center, Pt::new(210.0, 148.5));
+        assert_eq!((vp.width, vp.height), (420.0, 297.0));
+        assert_eq!(vp.model_center, Pt::new(210.0, 148.5));
+        assert_eq!(vp.scale_denominator, 1);
+        assert_eq!(vp.rotation_deg, 0.0);
+        assert!(!vp.locked);
+        // Full-page 1:1 at the page centre is the identity map.
+        for p in [Pt::new(0.0, 0.0), Pt::new(210.0, 148.5), Pt::new(110.0, 10.0), Pt::new(420.0, 297.0)] {
+            let paper = vp.model_to_paper(p);
+            assert!(paper.distance(p) < 1e-9, "identity failed for {p:?} -> {paper:?}");
+            assert!(vp.paper_to_model(paper).distance(p) < 1e-9);
+        }
+        assert_eq!(m.entity_space("e1"), Some(EntitySpace::Model));
+        assert_eq!(m.hit_test(Pt::new(105.0, 10.5), 2.0).as_deref(), Some("e1"), "model picking unchanged");
+        assert_eq!(m.proposed_count(), 1, "counts unchanged for migrated plan");
+    }
+
+    #[test]
+    fn schema10_rejects_bad_viewport_geometry_and_duplicate_ids() {
+        let bad_scale = SCHEMA10.replace("\"scale_denominator\":100", "\"scale_denominator\":0");
+        assert!(PlanModel::from_json(&bad_scale).unwrap_err().contains("scale_denominator"));
+        let bad_size = SCHEMA10.replace("\"width_um\":380000", "\"width_um\":0");
+        assert!(PlanModel::from_json(&bad_size).unwrap_err().contains("width and height"));
+        let dup_entity = SCHEMA10.replace("\"id\":\"e4\"", "\"id\":\"e1\"");
+        assert!(PlanModel::from_json(&dup_entity).unwrap_err().contains("duplicate entity id"));
+        let dup_sheet = SCHEMA10.replace("\"id\":\"A101\"", "\"id\":\"layout1\"");
+        assert!(PlanModel::from_json(&dup_sheet).unwrap_err().contains("duplicate sheet id"));
+    }
+
+    #[test]
+    fn viewport_transform_maps_1to1_1to100_and_rotation_and_transforms_entities() {
+        // 1:100 mapping: model point at model_center lands at paper center; 1000 mm model = 10 mm paper.
+        let vp = Viewport {
+            id: "vp1".into(),
+            center: Pt::new(210.0, 148.5),
+            width: 380.0,
+            height: 250.0,
+            model_center: Pt::new(0.0, 0.0),
+            scale_denominator: 100,
+            rotation_deg: 0.0,
+            locked: false,
+        };
+        assert_eq!(vp.paper_rect(), (Pt::new(20.0, 23.5), Pt::new(400.0, 273.5)));
+        assert!(vp.model_to_paper(Pt::new(0.0, 0.0)).distance(Pt::new(210.0, 148.5)) < 1e-9);
+        assert!(vp.model_to_paper(Pt::new(1000.0, 0.0)).distance(Pt::new(220.0, 148.5)) < 1e-9);
+        assert!(vp.model_to_paper(Pt::new(0.0, 2000.0)).distance(Pt::new(210.0, 168.5)) < 1e-9);
+        let d_model = Pt::new(1000.0, 0.0).distance(Pt::new(0.0, 0.0));
+        let d_paper = vp.model_to_paper(Pt::new(1000.0, 0.0)).distance(vp.model_to_paper(Pt::new(0.0, 0.0)));
+        assert!((d_paper - d_model / 100.0).abs() < 1e-9, "1:100 scale: {d_paper} vs {}", d_model / 100.0);
+        for p in [Pt::new(1234.0, -567.0), Pt::new(-2500.0, 3100.0), Pt::new(0.0, 0.0)] {
+            assert!(vp.paper_to_model(vp.model_to_paper(p)).distance(p) < 1e-6, "round trip {p:?}");
+        }
+
+        // Rotation: +90° CCW maps model +x to paper +y around model_center.
+        let rot = Viewport {
+            id: "vp2".into(),
+            center: Pt::new(10.0, 20.0),
+            width: 100.0,
+            height: 100.0,
+            model_center: Pt::new(0.0, 0.0),
+            scale_denominator: 1,
+            rotation_deg: 90.0,
+            locked: false,
+        };
+        assert!(rot.model_to_paper(Pt::new(100.0, 0.0)).distance(Pt::new(10.0, 120.0)) < 1e-9);
+        assert!(rot.model_to_paper(Pt::new(0.0, 100.0)).distance(Pt::new(-90.0, 20.0)) < 1e-9);
+        assert!(rot.paper_to_model(Pt::new(10.0, 120.0)).distance(Pt::new(100.0, 0.0)) < 1e-9);
+
+        // Entity transform: similarity scale/rotation carries radii, heights, angles and bulges.
+        let circle = Entity {
+            id: "c1".into(),
+            layer: "0".into(),
+            kind: "circle".into(),
+            state: EntityState::Confirmed,
+            provenance: "declared".into(),
+            shape: Shape::Circle { center: Pt::new(5000.0, 2000.0), radius: 500.0 },
+            raw: RawEntity::default(),
+        };
+        let tc = vp.transform_entity(&circle);
+        match tc.shape {
+            Shape::Circle { center, radius } => {
+                assert!(center.distance(Pt::new(260.0, 168.5)) < 1e-9, "center {center:?}");
+                assert!((radius - 5.0).abs() < 1e-9, "radius {radius} (1:100)");
+            }
+            _ => panic!("circle transform changed kind"),
+        }
+        let arc = Entity {
+            id: "a1".into(),
+            layer: "0".into(),
+            kind: "arc".into(),
+            state: EntityState::Confirmed,
+            provenance: "declared".into(),
+            shape: Shape::Arc { center: Pt::new(0.0, 0.0), radius: 200.0, start_deg: 10.0, sweep_deg: 90.0 },
+            raw: RawEntity::default(),
+        };
+        match rot.transform_entity(&arc).shape {
+            Shape::Arc { radius, start_deg, sweep_deg, .. } => {
+                assert!((radius - 200.0).abs() < 1e-9);
+                assert!((start_deg - 100.0).abs() < 1e-9, "start {start_deg}");
+                assert!((sweep_deg - 90.0).abs() < 1e-9);
+            }
+            _ => panic!("arc transform changed kind"),
+        }
+        let text = Entity {
+            id: "t1".into(),
+            layer: "0".into(),
+            kind: "text".into(),
+            state: EntityState::Confirmed,
+            provenance: "declared".into(),
+            shape: Shape::Text { position: Pt::new(0.0, 0.0), height: 350.0, rotation_deg: 0.0, text: "TITLE".into() },
+            raw: RawEntity::default(),
+        };
+        match vp.transform_entity(&text).shape {
+            Shape::Text { height, position, text, .. } => {
+                assert!((height - 3.5).abs() < 1e-9, "text height scaled by 1/N");
+                assert!(position.distance(Pt::new(210.0, 148.5)) < 1e-9);
+                assert_eq!(text, "TITLE");
+            }
+            _ => panic!("text transform changed kind"),
+        }
+        match rot.transform_entity(&text).shape {
+            Shape::Text { rotation_deg, .. } => assert!((rotation_deg - 90.0).abs() < 1e-9),
+            _ => panic!("text transform changed kind"),
+        }
+        let poly = Entity {
+            id: "p1".into(),
+            layer: "0".into(),
+            kind: "polyline".into(),
+            state: EntityState::Confirmed,
+            provenance: "declared".into(),
+            shape: Shape::Polyline { pts: vec![Pt::new(0.0, 0.0), Pt::new(100.0, 0.0)], bulges_mdeg: vec![90_000, 0], closed: false },
+            raw: RawEntity::default(),
+        };
+        match rot.transform_entity(&poly).shape {
+            Shape::Polyline { pts, bulges_mdeg, .. } => {
+                assert!(pts[0].distance(Pt::new(10.0, 20.0)) < 1e-9);
+                assert!(pts[1].distance(Pt::new(10.0, 120.0)) < 1e-9);
+                assert_eq!(bulges_mdeg, vec![90_000, 0], "uniform similarity preserves bulge angles");
+            }
+            _ => panic!("polyline transform changed kind"),
+        }
+    }
+
+    #[test]
+    fn viewport_clip_clips_segments_and_polylines_to_paper_rect() {
+        let min = Pt::new(0.0, 0.0);
+        let max = Pt::new(100.0, 100.0);
+        let inside = clip_segment_to_rect(Pt::new(10.0, 10.0), Pt::new(90.0, 90.0), min, max).unwrap();
+        assert!(inside.0.distance(Pt::new(10.0, 10.0)) < 1e-9 && inside.1.distance(Pt::new(90.0, 90.0)) < 1e-9);
+        let cross = clip_segment_to_rect(Pt::new(-50.0, 50.0), Pt::new(150.0, 50.0), min, max).unwrap();
+        assert!(cross.0.distance(Pt::new(0.0, 50.0)) < 1e-9 && cross.1.distance(Pt::new(100.0, 50.0)) < 1e-9);
+        assert!(clip_segment_to_rect(Pt::new(-50.0, -50.0), Pt::new(150.0, -50.0), min, max).is_none());
+        assert!(clip_segment_to_rect(Pt::new(150.0, 20.0), Pt::new(200.0, 80.0), min, max).is_none());
+        let vertical = clip_segment_to_rect(Pt::new(50.0, 150.0), Pt::new(50.0, 50.0), min, max).unwrap();
+        assert!(vertical.0.distance(Pt::new(50.0, 100.0)) < 1e-9 && vertical.1.distance(Pt::new(50.0, 50.0)) < 1e-9);
+
+        let poly = [Pt::new(-20.0, 50.0), Pt::new(50.0, 50.0), Pt::new(120.0, 50.0)];
+        let runs = clip_polyline_to_rect(&poly, min, max);
+        assert_eq!(runs.len(), 1);
+        assert!(runs[0].first().unwrap().distance(Pt::new(0.0, 50.0)) < 1e-9);
+        assert!(runs[0].last().unwrap().distance(Pt::new(100.0, 50.0)) < 1e-9);
+        assert!(runs[0].iter().any(|p| p.distance(Pt::new(50.0, 50.0)) < 1e-9));
+
+        let exit_reenter = [
+            Pt::new(-20.0, 50.0),
+            Pt::new(50.0, 50.0),
+            Pt::new(50.0, 150.0),
+            Pt::new(60.0, 50.0),
+            Pt::new(120.0, 50.0),
+        ];
+        let runs2 = clip_polyline_to_rect(&exit_reenter, min, max);
+        assert_eq!(runs2.len(), 2, "exiting and re-entering the viewport yields two visible runs: {runs2:?}");
+        assert!(runs2[0].iter().all(|p| p.x >= -1e-9 && p.x <= 100.0 + 1e-9 && p.y >= -1e-9 && p.y <= 100.0 + 1e-9));
+        assert!(runs2[1].iter().all(|p| p.x >= -1e-9 && p.x <= 100.0 + 1e-9 && p.y >= -1e-9 && p.y <= 100.0 + 1e-9));
+        assert!(clip_polyline_to_rect(&[Pt::new(-10.0, -10.0), Pt::new(-1.0, -2.0)], min, max).is_empty());
+
+        // Viewport rect + transformed entity geometry: a model line clipped to paper rect.
+        let vp = Viewport {
+            id: "vp1".into(),
+            center: Pt::new(50.0, 50.0),
+            width: 40.0,
+            height: 20.0,
+            model_center: Pt::new(0.0, 0.0),
+            scale_denominator: 10,
+            rotation_deg: 0.0,
+            locked: false,
+        };
+        let (rmin, rmax) = vp.paper_rect();
+        assert_eq!((rmin, rmax), (Pt::new(30.0, 40.0), Pt::new(70.0, 60.0)));
+        // Model x from -1000..3000 mm at 1:10 maps to paper x 0..? relative center 50:
+        // paper = 50 + model/10 -> -1000 => -50, 3000 => 350; visible paper segment is 30..70.
+        let clipped = clip_segment_to_rect(vp.model_to_paper(Pt::new(-1000.0, 0.0)), vp.model_to_paper(Pt::new(3000.0, 0.0)), rmin, rmax).unwrap();
+        assert!(clipped.0.distance(Pt::new(30.0, 50.0)) < 1e-9, "left clip {:?}", clipped.0);
+        assert!(clipped.1.distance(Pt::new(70.0, 50.0)) < 1e-9, "right clip {:?}", clipped.1);
+        // A model entity completely outside the viewport paper rect has no visible geometry.
+        assert!(clip_segment_to_rect(vp.model_to_paper(Pt::new(0.0, 1000.0)), vp.model_to_paper(Pt::new(1000.0, 1000.0)), rmin, rmax).is_none());
     }
 
     #[test]

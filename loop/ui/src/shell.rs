@@ -1,8 +1,8 @@
 //! Root view of the Scarpa UI-0 drafting shell.
 //!
-//! Layout: QAT/document strip · ribbon tabs + panel · plan viewport with Model/Paper tabs ·
-//! docked Properties/Layers/Proposals/Error Inbox palettes · fixed bottom-left command
-//! line (echo + history + suggestions) · status bar in AutoCAD order.
+//! Layout: QAT/document strip · ribbon tabs + panel · plan viewport with real
+//! `[Model][Layout1]…[+]` space tabs · docked Properties/Layers/Proposals/Error Inbox palettes
+//! · fixed bottom-left command line (echo + history + suggestions) · status bar in AutoCAD order.
 //!
 //! Blood owns the plan. This shell keeps only display state, drafts, selection, camera,
 //! undo snapshots and the Error Inbox; every committed edit is a `scarpa.command/1`
@@ -32,8 +32,9 @@ use crate::drafting::{
     self, CursorOpts, CursorState, Guide, PolarGuide, SnapResult, parse_point_input,
 };
 use crate::model::{
-    Layer, PlanModel, Pt, Shape, ViewMode, arc_from_three_points, flatten_ellipse_tol, flatten_entity,
-    flatten_spline_tol, fmt_mm, mm_to_um, norm_deg, sample_arc, text_bbox,
+    EntitySpace, Layer, PlanModel, Pt, Shape, Sheet, ViewMode, arc_from_three_points,
+    flatten_ellipse_tol, flatten_entity, flatten_spline_tol, fmt_mm, mm_to_um, norm_deg, sample_arc,
+    text_bbox,
 };
 use crate::theme::{Theme, ThemeMode, hex, hex_a, hex_string, parse_hex};
 use crate::viewport::{MarqueePaint, PaintInput, PreviewStroke, paint_plan};
@@ -260,6 +261,10 @@ pub enum UiAction {
     Toggle(ToggleKind),
     PolarStep(f64),
     SetViewMode(ViewMode),
+    /// Switch to a concrete space tab (Model or a sheet index).
+    SetSpace(EntitySpace),
+    /// Create a new default sheet layout through `sheet.create`.
+    NewSheet,
     Palette(PaletteKind),
     HistoryToggle,
     RegisterToggle,
@@ -291,6 +296,8 @@ pub struct ShellOptions {
     pub app_start: Option<Instant>,
     /// Initial ribbon tab (screenshot/demo helper; defaults to Home).
     pub tab: Option<String>,
+    /// Open on this sheet tab (sheet id or name) instead of the Model tab (capture helper).
+    pub open_sheet: Option<String>,
     /// Non-interactive smoke/capture mode: the timed auto-close skips the unsaved-changes guard.
     pub smoke: bool,
 }
@@ -310,7 +317,21 @@ fn fallback_plan() -> PlanModel {
             locked: false,
         }],
         entities: Vec::new(),
+        sheets: vec![Sheet::default_page(420.0, 297.0, "layout1", "Layout1")],
         next_id: 1,
+    }
+}
+
+/// View scale label for a sheet page: `1:1` when it has no viewports or one 1:1 viewport,
+/// `1:N` when all its viewports share a scale, else `1:<first> (+<other scales>)`.
+fn sheet_scale_label(sheet: &Sheet) -> String {
+    let mut ds: Vec<i64> = sheet.viewports.iter().map(|v| v.scale_denominator).collect();
+    ds.sort_unstable();
+    ds.dedup();
+    match ds.as_slice() {
+        [] => "1:1".into(),
+        [n] => format!("1:{n}"),
+        [a, ..] => format!("1:{a} (+{})", ds.len() - 1),
     }
 }
 
@@ -346,10 +367,6 @@ fn sanitize_stem(name: &str) -> String {
         .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
         .collect();
     if s.is_empty() { "plan".into() } else { s }
-}
-
-fn axis_select_candidates(model: &PlanModel, p: Pt, tol_world: f64) -> Vec<String> {
-    model.hit_candidates(p, tol_world).into_iter().map(|e| e.id.clone()).collect()
 }
 
 fn split_tokens(s: &str) -> Vec<&str> {
@@ -486,7 +503,10 @@ pub struct Shell {
     sel_cycle: bool,
     isolate_proposed: bool,
     clean_screen: bool,
-    view_mode: ViewMode,
+    /// Active space tab: Model (true-size model space) or Sheet(i) (composed sheet page).
+    active_space: EntitySpace,
+    /// Last sheet tab shown; the Paper status/ribbon toggle returns to it.
+    last_sheet: usize,
     ribbon_tab: RibbonTab,
     open_properties: bool,
     open_layers: bool,
@@ -734,7 +754,8 @@ impl Shell {
             sel_cycle: true,
             isolate_proposed: false,
             clean_screen: false,
-            view_mode: ViewMode::Model,
+            active_space: EntitySpace::Model,
+            last_sheet: 0,
             ribbon_tab: RibbonTab::Home,
             open_properties: true,
             open_layers: true,
@@ -771,7 +792,16 @@ impl Shell {
                 _ => RibbonTab::Home,
             };
         }
+        let open_sheet = opts.open_sheet.clone();
         shell.boot(opts, cx);
+        if let Some(want) = open_sheet {
+            if let Some(idx) = shell.find_sheet(&want) {
+                shell.switch_space(EntitySpace::Sheet(idx), cx);
+            } else {
+                shell.report_error("SHEET", format!("--sheet '{want}': no such sheet id or name — showing Model space"), vec![]);
+                shell.refresh(cx);
+            }
+        }
         shell
     }
 
@@ -904,7 +934,8 @@ impl Shell {
         self.redo_stack.clear();
         self.inbox.clear();
         self.current_layer = "0".into();
-        self.view_mode = ViewMode::Model;
+        self.active_space = EntitySpace::Model;
+        self.last_sheet = 0;
         self.camera_fitted = false;
         self.fit_camera();
         self.echo("NEW: blank A3 plan created — SAVE path\\plan.scarpa to keep it".to_string(), Tone::Success);
@@ -969,7 +1000,8 @@ impl Shell {
         } else {
             self.plan.layers.first().map(|l| l.name.clone()).unwrap_or_else(|| "0".into())
         };
-        self.view_mode = ViewMode::Model;
+        self.active_space = EntitySpace::Model;
+        self.last_sheet = 0;
         self.camera_fitted = false;
         self.fit_camera();
         let summary = format!(
@@ -1095,10 +1127,9 @@ impl Shell {
             self.camera_fitted = false;
             return false;
         };
-        let bounds = if self.view_mode == ViewMode::Paper {
-            Some(self.plan.paper_bounds())
-        } else {
-            self.plan.bounds().or_else(|| Some(self.plan.paper_bounds()))
+        let bounds = match self.active_space {
+            EntitySpace::Model => self.plan.bounds().or_else(|| Some(self.plan.paper_bounds())),
+            EntitySpace::Sheet(i) => self.plan.sheets.get(i).map(|s| s.paper_bounds()),
         };
         if let Some((min, max)) = bounds {
             self.camera = Camera::fit(min, max, v, FIT_MARGIN_PX);
@@ -1106,6 +1137,139 @@ impl Shell {
             return true;
         }
         false
+    }
+
+    // ------------------------------------------------------------ spaces ----
+
+    fn active_sheet(&self) -> Option<&Sheet> {
+        match self.active_space {
+            EntitySpace::Sheet(i) => self.plan.sheets.get(i),
+            EntitySpace::Model => None,
+        }
+    }
+
+    /// Status/ribbon Model vs Paper mode derived from the active space tab.
+    fn view_mode(&self) -> ViewMode {
+        match self.active_space {
+            EntitySpace::Model => ViewMode::Model,
+            EntitySpace::Sheet(_) => ViewMode::Paper,
+        }
+    }
+
+    fn active_sheet_id(&self) -> Option<String> {
+        self.active_sheet().map(|s| s.id.clone())
+    }
+
+    /// Attach `sheet_id` when drawing on a sheet tab (paper-space entity); absent on Model.
+    fn draw_args(&self, mut args: Value) -> Value {
+        if let Some(id) = self.active_sheet_id() {
+            args["sheet_id"] = json!(id);
+        }
+        args
+    }
+
+    fn find_sheet(&self, needle: &str) -> Option<usize> {
+        let n = needle.trim();
+        if n.is_empty() {
+            return None;
+        }
+        if let Ok(idx) = n.parse::<usize>() {
+            if idx >= 1 && idx <= self.plan.sheets.len() {
+                return Some(idx - 1);
+            }
+        }
+        self.plan
+            .sheets
+            .iter()
+            .position(|s| s.id.eq_ignore_ascii_case(n) || s.name.eq_ignore_ascii_case(n))
+    }
+
+    /// Status-bar View scale: 1:N of the active sheet's viewport(s), 1:1 on Model.
+    fn view_scale_label(&self) -> String {
+        match self.active_space {
+            EntitySpace::Model => "1:1".into(),
+            EntitySpace::Sheet(i) => self.plan.sheets.get(i).map(sheet_scale_label).unwrap_or_else(|| "1:1".into()),
+        }
+    }
+
+    /// If an edit/undo removed the active sheet, fall back to Model space cleanly.
+    fn clamp_active_space(&mut self) {
+        if let EntitySpace::Sheet(i) = self.active_space {
+            if i >= self.plan.sheets.len() {
+                self.active_space = EntitySpace::Model;
+                self.active_tool = None;
+                self.marquee = None;
+                self.cycle_picker = None;
+                self.pan_drag = None;
+                self.hover = None;
+                self.selection.clear();
+                self.camera_fitted = false;
+                self.fit_camera();
+            }
+        }
+    }
+
+    /// Keep only selected ids that live in the active space (used after undo/redo/plan swaps).
+    fn filter_selection_to_active(&mut self) {
+        let space = self.active_space;
+        self.selection.retain(|id| self.plan.entity_space(id) == Some(space));
+        if let Some(h) = &self.hover {
+            if self.plan.entity_space(h) != Some(space) {
+                self.hover = None;
+            }
+        }
+    }
+
+    /// Switch space tabs: keep plan/undo/redo/layers/path untouched, clear space-local
+    /// selection/tool/marquee/hover, and refit the camera to model extents or the page.
+    fn switch_space(&mut self, space: EntitySpace, cx: &mut Context<Self>) {
+        let space = match space {
+            EntitySpace::Model => EntitySpace::Model,
+            EntitySpace::Sheet(i) if i < self.plan.sheets.len() => EntitySpace::Sheet(i),
+            EntitySpace::Sheet(_) => return,
+        };
+        if self.active_space == space {
+            return;
+        }
+        self.active_space = space;
+        if let EntitySpace::Sheet(i) = space {
+            self.last_sheet = i;
+        }
+        self.active_tool = None;
+        self.marquee = None;
+        self.cycle_picker = None;
+        self.pan_drag = None;
+        self.selection.clear();
+        self.hover = None;
+        self.snapped = None;
+        self.polar_guide = None;
+        self.tracking_guides.clear();
+        self.tracking_points.clear();
+        self.pointer_world = None;
+        self.camera_fitted = false;
+        self.fit_camera();
+        let msg = match space {
+            EntitySpace::Model => format!(
+                "MODEL: true-size model space · {} entities · View {}",
+                self.plan.entities.len(),
+                self.view_scale_label()
+            ),
+            EntitySpace::Sheet(i) => {
+                let s = &self.plan.sheets[i];
+                format!(
+                    "SHEET {} ({}): {} × {} mm · {} paper entities · {} viewport(s) · View {}",
+                    s.name,
+                    s.id,
+                    fmt_mm(s.paper_w_mm),
+                    fmt_mm(s.paper_h_mm),
+                    s.entities.len(),
+                    s.viewports.len(),
+                    self.view_scale_label()
+                )
+            }
+        };
+        self.echo(msg, Tone::Info);
+        self.refresh(cx);
     }
 
     pub fn set_viewport(&mut self, rect: ScreenRect, cx: &mut Context<Self>) {
@@ -1126,24 +1290,24 @@ impl Shell {
     fn apply_demo(&mut self, cx: &mut Context<Self>) {
         let Some(v) = self.viewport else { return };
         let model = self.plan.clone();
-        // Choose a selection target: a non-trivial entity (proposed first, else a polyline/circle/line).
+        let space = self.active_space;
+        let ents: Vec<crate::model::Entity> = model.space_entities(space).to_vec();
+        // Choose a selection target in the active space: proposed first, else a circle/polyline/first.
         let largest_circle = |exclude: &[String]| -> Option<(String, Pt, f64)> {
-            model
-                .entities
-                .iter()
+            ents.iter()
                 .filter_map(|e| match &e.shape {
                     Shape::Circle { center, radius } if !exclude.contains(&e.id) => Some((e.id.clone(), *center, *radius)),
                     _ => None,
                 })
                 .max_by(|a, b| a.2.partial_cmp(&b.2).unwrap_or(std::cmp::Ordering::Equal))
         };
-        let sel = model
-            .proposed_entities()
-            .first()
+        let sel = ents
+            .iter()
+            .find(|e| e.is_proposed())
             .map(|e| e.id.clone())
             .or_else(|| largest_circle(&[]).map(|c| c.0))
-            .or_else(|| model.entities.iter().find(|e| e.kind() == "polyline").map(|e| e.id.clone()))
-            .or_else(|| model.entities.first().map(|e| e.id.clone()));
+            .or_else(|| ents.iter().find(|e| e.kind() == "polyline").map(|e| e.id.clone()))
+            .or_else(|| ents.first().map(|e| e.id.clone()));
         if let Some(mode) = &self.demo_tool {
             // Start a tool with a first point so ghost + dynamic boxes + snaps are visible.
             let m = mode.to_ascii_uppercase();
@@ -1158,14 +1322,13 @@ impl Shell {
                 _ => "LINE",
             });
             // Feed a first point at a prominent circle centre / polyline vertex / first endpoint.
-            let first = model
-                .entities
+            let first = ents
                 .iter()
                 .find_map(|e| match &e.shape {
                     Shape::Circle { center, .. } => Some(*center),
                     _ => None,
                 })
-                .or_else(|| match model.entities.first().map(|e| &e.shape) {
+                .or_else(|| match ents.first().map(|e| &e.shape) {
                     Some(Shape::Line { a, .. }) => Some(*a),
                     Some(Shape::Polyline { pts, .. }) => pts.first().copied(),
                     _ => None,
@@ -1189,7 +1352,7 @@ impl Shell {
             // Park the pointer on a stroke that is unambiguously the hovered entity (topmost at that point).
             let tol = PICK_RADIUS_PX / self.camera.px_per_mm;
             let mut hover_target: Option<Pt> = None;
-            for e in model.entities.iter().rev() {
+            for e in ents.iter().rev() {
                 if self.selection.contains(&e.id) {
                     continue;
                 }
@@ -1198,7 +1361,7 @@ impl Shell {
                     Shape::Line { a, b } => a.lerp(*b, 0.5),
                     _ => continue,
                 };
-                if model.hit_test(cand, tol * 0.6).map(|id| id == e.id).unwrap_or(false) {
+                if model.hit_test_in(space, cand, tol * 0.6).map(|id| id == e.id).unwrap_or(false) {
                     hover_target = Some(cand);
                     break;
                 }
@@ -1500,8 +1663,10 @@ impl Shell {
         self.dirty = self.working_bytes != self.clean_bytes;
         self.hover = None;
         let selected = selection_after.unwrap_or_else(|| affected.clone());
-        // Only keep ids that still exist.
+        // Only keep ids that still exist; an edit may remove the active sheet.
         self.selection = selected.into_iter().filter(|id| self.plan.entity(id).is_some()).collect();
+        self.clamp_active_space();
+        self.filter_selection_to_active();
         for w in outcome.warnings {
             self.push_inbox(Severity::Warning, base_name, w, vec![]);
         }
@@ -1548,6 +1713,9 @@ impl Shell {
                 self.current_layer = prev.current_layer;
                 self.restore_current_layer();
                 self.active_tool = None;
+                self.hover = None;
+                self.clamp_active_space();
+                self.filter_selection_to_active();
                 self.echo(format!("UNDO: {} undone.", prev.name), Tone::Info);
             }
             Err(e) => {
@@ -1584,6 +1752,9 @@ impl Shell {
                 self.current_layer = next.current_layer;
                 self.restore_current_layer();
                 self.active_tool = None;
+                self.hover = None;
+                self.clamp_active_space();
+                self.filter_selection_to_active();
                 self.echo(format!("REDO: {}.", next.name), Tone::Info);
             }
             Err(e) => {
@@ -1668,6 +1839,12 @@ impl Shell {
             self.work_plan.to_string_lossy().to_string(),
             tmp.to_string_lossy().to_string(),
         ];
+        // On a sheet tab plot that composed sheet; on Model tab use scarpa-loop's default
+        // (first sheet: the migrated default page for legacy plans).
+        if let Some(id) = self.active_sheet_id() {
+            args.push("--sheet".into());
+            args.push(id);
+        }
         if let Some(p) = paper {
             args.push("--paper".into());
             args.push(p.to_string());
@@ -1884,7 +2061,7 @@ impl Shell {
                 }
                 let cmds = vec![(
                     "drawing.text.create".into(),
-                    json!({"layer": self.current_layer, "position_um": [mm_to_um(p.x), mm_to_um(p.y)], "height_um": height_um, "rotation_mdeg": 0, "text": text}),
+                    self.draw_args(json!({"layer": self.current_layer, "position_um": [mm_to_um(p.x), mm_to_um(p.y)], "height_um": height_um, "rotation_mdeg": 0, "text": text})),
                 )];
                 if self.apply_edit("TEXT", cmds, None, "TEXT: {ids} added").is_some() {
                     self.active_tool = None;
@@ -2122,7 +2299,7 @@ impl Shell {
             ActiveTool::Ellipse { center, major } => {
                 if center.is_none() {
                     self.tool_accept_point(default_first(), cx);
-                } else if let Some(p) = cursor.or_else(|| self.plan.selection_bounds(&self.selection).map(|(a, b)| a.lerp(b, 0.25))) {
+                } else if let Some(p) = cursor.or_else(|| self.plan.selection_bounds_in(self.active_space, &self.selection).map(|(a, b)| a.lerp(b, 0.25))) {
                     self.active_tool = Some(ActiveTool::Ellipse { center, major });
                     self.tool_accept_point(p, cx);
                 }
@@ -2268,7 +2445,7 @@ impl Shell {
                     }
                     let cmds = vec![(
                         "drawing.line.create".into(),
-                        json!({"layer": self.current_layer, "a_um": [mm_to_um(b.x), mm_to_um(b.y)], "b_um": [mm_to_um(pt.x), mm_to_um(pt.y)]}),
+                        self.draw_args(json!({"layer": self.current_layer, "a_um": [mm_to_um(b.x), mm_to_um(b.y)], "b_um": [mm_to_um(pt.x), mm_to_um(pt.y)]})),
                     )];
                     if self.apply_edit("LINE", cmds, None, "LINE: {ids} added · next point or Enter to finish").is_some() {
                         self.active_tool = Some(ActiveTool::Line { base: Some(pt) });
@@ -2397,7 +2574,7 @@ impl Shell {
         let points_um: Vec<[i64; 2]> = pts.iter().map(|p| [mm_to_um(p.x), mm_to_um(p.y)]).collect();
         let cmds = vec![(
             "drawing.polyline.create".into(),
-            json!({"layer": self.current_layer, "points_um": points_um, "closed": closed}),
+            self.draw_args(json!({"layer": self.current_layer, "points_um": points_um, "closed": closed})),
         )];
         let msg = if closed { "PLINE: {ids} added (closed polyline)" } else { "PLINE: {ids} added" };
         if self.apply_edit("PLINE", cmds, None, msg).is_some() {
@@ -2418,7 +2595,7 @@ impl Shell {
         let degree = (pts.len() - 1).min(3) as i64;
         let cmds = vec![(
             "drawing.spline.create".into(),
-            json!({"layer": self.current_layer, "control_points_um": points_um, "degree": degree, "closed": closed}),
+            self.draw_args(json!({"layer": self.current_layer, "control_points_um": points_um, "degree": degree, "closed": closed})),
         )];
         if self.apply_edit("SPLINE", cmds, None, "SPLINE: {ids} added").is_some() {
             self.active_tool = None;
@@ -2434,13 +2611,13 @@ impl Shell {
         }
         let cmds = vec![(
             "drawing.arc.create".into(),
-            json!({
+            self.draw_args(json!({
                 "layer": self.current_layer,
                 "center_um": [mm_to_um(center.x), mm_to_um(center.y)],
                 "radius_um": r_um,
                 "start_mdeg": mdeg_norm(start_deg),
                 "sweep_mdeg": sw
-            }),
+            })),
         )];
         if self.apply_edit("ARC", cmds, None, "ARC: {ids} added").is_some() {
             self.active_tool = None;
@@ -2455,7 +2632,7 @@ impl Shell {
         }
         let cmds = vec![(
             "drawing.circle.create".into(),
-            json!({"layer": self.current_layer, "center_um": [mm_to_um(center.x), mm_to_um(center.y)], "radius_um": r_um}),
+            self.draw_args(json!({"layer": self.current_layer, "center_um": [mm_to_um(center.x), mm_to_um(center.y)], "radius_um": r_um})),
         )];
         if self.apply_edit("CIRCLE", cmds, None, "CIRCLE: {ids} added").is_some() {
             self.active_tool = None;
@@ -2485,7 +2662,7 @@ impl Shell {
         let rot = mdeg_signed(major_pt.sub(center).angle_deg());
         let cmds = vec![(
             "drawing.ellipse.create".into(),
-            json!({
+            self.draw_args(json!({
                 "layer": self.current_layer,
                 "center_um": [mm_to_um(center.x), mm_to_um(center.y)],
                 "major_radius_um": a_um,
@@ -2493,7 +2670,7 @@ impl Shell {
                 "rotation_mdeg": rot,
                 "start_mdeg": 0,
                 "sweep_mdeg": 360000
-            }),
+            })),
         )];
         if self.apply_edit("ELLIPSE", cmds, None, "ELLIPSE: {ids} added").is_some() {
             self.active_tool = None;
@@ -2509,7 +2686,7 @@ impl Shell {
         let points_um: Vec<[i64; 2]> = corners.iter().map(|p| [mm_to_um(p.x), mm_to_um(p.y)]).collect();
         let cmds = vec![(
             "drawing.polyline.create".into(),
-            json!({"layer": self.current_layer, "points_um": points_um, "closed": true}),
+            self.draw_args(json!({"layer": self.current_layer, "points_um": points_um, "closed": true})),
         )];
         if self.apply_edit("RECTANG", cmds, None, "RECTANG: {ids} added (closed polyline)").is_some() {
             self.active_tool = None;
@@ -2638,7 +2815,9 @@ impl Shell {
             "REDO" => self.do_redo(cx),
             "ZOOM" => self.cmd_zoom(rest),
             "PAN" => self.start_tool("PAN"),
-            "SELECT" => self.cmd_select(rest),
+            "SELECT" => self.cmd_select(rest, cx),
+            "SHEET" => self.cmd_sheet(rest, cx),
+            "VPORT" => self.cmd_vport(rest, cx),
             "LAYER" => self.cmd_layer(rest, cx),
             "ACCEPT" => self.cmd_accept(rest),
             "THEME" => self.cmd_theme(rest, cx),
@@ -2733,7 +2912,7 @@ impl Shell {
             }
             cmds.push((
                 "drawing.line.create".to_string(),
-                json!({"layer": self.current_layer, "a_um": [mm_to_um(w[0].x), mm_to_um(w[0].y)], "b_um": [mm_to_um(w[1].x), mm_to_um(w[1].y)]}),
+                self.draw_args(json!({"layer": self.current_layer, "a_um": [mm_to_um(w[0].x), mm_to_um(w[0].y)], "b_um": [mm_to_um(w[1].x), mm_to_um(w[1].y)]})),
             ));
         }
         self.apply_edit("LINE", cmds, None, "LINE: {ids} added");
@@ -2932,7 +3111,7 @@ impl Shell {
         }
         let cmds = vec![(
             "drawing.text.create".into(),
-            json!({"layer": self.current_layer, "position_um": [mm_to_um(pos.x), mm_to_um(pos.y)], "height_um": height_um, "rotation_mdeg": 0, "text": text}),
+            self.draw_args(json!({"layer": self.current_layer, "position_um": [mm_to_um(pos.x), mm_to_um(pos.y)], "height_um": height_um, "rotation_mdeg": 0, "text": text})),
         )];
         self.apply_edit("TEXT", cmds, None, "TEXT: {ids} added");
     }
@@ -3004,7 +3183,7 @@ impl Shell {
                 }
             }
         } else {
-            match self.plan.selection_bounds(&self.selection) {
+            match self.plan.selection_bounds_in(self.active_space, &self.selection) {
                 Some((a, b)) => Pt::new((a.x + b.x) * 0.5, (a.y + b.y) * 0.5),
                 None => Pt::new(0.0, 0.0),
             }
@@ -3157,7 +3336,7 @@ impl Shell {
         }
     }
 
-    fn cmd_select(&mut self, rest: &str) {
+    fn cmd_select(&mut self, rest: &str, cx: &mut Context<Self>) {
         if rest.trim().is_empty() {
             self.selection.clear();
             self.echo("SELECT: cleared.", Tone::Normal);
@@ -3192,11 +3371,159 @@ impl Shell {
         match err {
             Some(e) => self.report_error("SELECT", e, vec![]),
             None => {
+                // If every selected id lives in one space, show that space so picking/coords match.
+                let mut spaces: Vec<EntitySpace> = Vec::new();
+                for id in &ids {
+                    if let Some(sp) = self.plan.entity_space(id) {
+                        if !spaces.contains(&sp) {
+                            spaces.push(sp);
+                        }
+                    }
+                }
+                if spaces.len() == 1 && spaces[0] != self.active_space {
+                    let sp = spaces[0];
+                    if matches!(sp, EntitySpace::Model) || matches!(sp, EntitySpace::Sheet(i) if i < self.plan.sheets.len()) {
+                        self.switch_space(sp, cx);
+                    }
+                }
                 let n = ids.len();
                 self.selection = ids;
                 self.echo(format!("SELECT: {n} object(s) selected — grips visible, Esc clears"), Tone::Info);
             }
         }
+    }
+
+    /// `SHEET [list | use id|name|index | new name [w_mm h_mm] | model]`. Creating a sheet goes
+    /// through the core's `sheet.create` command (honest error if the backend build lacks it).
+    fn cmd_sheet(&mut self, rest: &str, cx: &mut Context<Self>) {
+        let tokens = split_tokens(rest);
+        if tokens.is_empty() || tokens[0].eq_ignore_ascii_case("list") {
+            let mut lines = vec![format!("Model · {} entities · View 1:1", self.plan.entities.len())];
+            for (i, s) in self.plan.sheets.iter().enumerate() {
+                let active = if self.active_space == EntitySpace::Sheet(i) { " [active]" } else { "" };
+                lines.push(format!(
+                    "{} ({}) · {} × {} mm · {} entities · {} viewports · View {}{}",
+                    s.name,
+                    s.id,
+                    fmt_mm(s.paper_w_mm),
+                    fmt_mm(s.paper_h_mm),
+                    s.entities.len(),
+                    s.viewports.len(),
+                    sheet_scale_label(s),
+                    active
+                ));
+            }
+            self.echo(
+                format!("SHEET: {} — use SHEET USE <id|name|index>, SHEET NEW name [w_mm h_mm], SHEET MODEL", lines.join(" | ")),
+                Tone::Info,
+            );
+            return;
+        }
+        let sub = tokens[0].to_ascii_uppercase();
+        match sub.as_str() {
+            "USE" | "SWITCH" | "SET" => {
+                if tokens.len() < 2 {
+                    self.report_error("SHEET", "SHEET USE needs a sheet id, name or 1-based index — SHEET LIST shows them", vec![]);
+                    return;
+                }
+                let arg = tokens[1];
+                match self.find_sheet(arg) {
+                    Some(i) => self.switch_space(EntitySpace::Sheet(i), cx),
+                    None => self.report_error("SHEET", format!("no sheet '{arg}' — SHEET LIST shows ids and names"), vec![]),
+                }
+            }
+            "MODEL" | "M" => self.switch_space(EntitySpace::Model, cx),
+            "NEW" | "CREATE" => {
+                if tokens.len() < 2 {
+                    self.report_error("SHEET", "SHEET NEW needs a name: SHEET NEW name [width_mm height_mm]", vec![]);
+                    return;
+                }
+                if !self.core.supports("sheet.create") {
+                    self.report_error("SHEET", self.core.missing_message("sheet.create"), vec![]);
+                    return;
+                }
+                let name = tokens[1];
+                if name.len() > 64 || name.chars().any(|c| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '#' | '-'))) {
+                    self.report_error("SHEET", format!("sheet name/id '{name}' must be a token of at most 64 ASCII letters, digits, _ . # -"), vec![]);
+                    return;
+                }
+                if self.plan.sheets.iter().any(|s| s.id == name) {
+                    self.report_error("SHEET", format!("sheet id '{name}' already exists — choose another name"), vec![]);
+                    return;
+                }
+                let (w_mm, h_mm) = if tokens.len() == 2 {
+                    (self.plan.paper_w_mm, self.plan.paper_h_mm)
+                } else if tokens.len() >= 4 {
+                    match (tokens[2].parse::<f64>(), tokens[3].parse::<f64>()) {
+                        (Ok(w), Ok(h)) if w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0 && mm_to_um(w) > 0 && mm_to_um(h) > 0 => (w, h),
+                        _ => {
+                            self.report_error("SHEET", "SHEET NEW width and height must be positive numbers in mm", vec![]);
+                            return;
+                        }
+                    }
+                } else {
+                    self.report_error("SHEET", "SHEET NEW expects: name [width_mm height_mm]", vec![]);
+                    return;
+                };
+                let args = json!({"id": name, "name": name, "width_um": mm_to_um(w_mm), "height_um": mm_to_um(h_mm)});
+                let tpl = format!("SHEET: '{}' created ({} × {} mm) — empty sheet, no viewports yet", name, fmt_mm(w_mm), fmt_mm(h_mm));
+                if self.apply_edit("SHEET", vec![("sheet.create".into(), args)], None, &tpl).is_some() {
+                    if let Some(idx) = self.plan.sheets.iter().position(|s| s.id == name) {
+                        self.switch_space(EntitySpace::Sheet(idx), cx);
+                    }
+                }
+            }
+            other => self.report_error("SHEET", format!("unknown SHEET option '{other}' — use list, use <id|name|index>, new name [w_mm h_mm], model"), vec![]),
+        }
+    }
+
+    /// `VPORT [list]`: lists viewports on the active sheet; any editing request gets an honest
+    /// message because viewport drag/resize/edit UI is deferred in UI-0.1.
+    fn cmd_vport(&mut self, rest: &str, _cx: &mut Context<Self>) {
+        let Some(si) = (match self.active_space {
+            EntitySpace::Sheet(i) if i < self.plan.sheets.len() => Some(i),
+            _ => None,
+        }) else {
+            self.report_error("VPORT", "VPORT needs an active sheet tab — switch to a sheet first (SHEET USE <id>)", vec![]);
+            return;
+        };
+        let tokens = split_tokens(rest);
+        let sub = tokens.first().map(|t| t.to_ascii_uppercase()).unwrap_or_default();
+        let msg = {
+            let sheet = &self.plan.sheets[si];
+            if tokens.is_empty() || sub == "LIST" {
+                if sheet.viewports.is_empty() {
+                    format!("VPORT: sheet {} ({}) has no viewports — viewport create/edit UI is deferred", sheet.name, sheet.id)
+                } else {
+                    let parts: Vec<String> = sheet
+                        .viewports
+                        .iter()
+                        .map(|vp| {
+                            format!(
+                                "{} · center ({}, {}) mm · {} × {} mm · model ({}, {}) · 1:{} · rot {:.1}°{}",
+                                vp.id,
+                                fmt_mm(vp.center.x),
+                                fmt_mm(vp.center.y),
+                                fmt_mm(vp.width),
+                                fmt_mm(vp.height),
+                                fmt_mm(vp.model_center.x),
+                                fmt_mm(vp.model_center.y),
+                                vp.scale_denominator,
+                                vp.rotation_deg,
+                                if vp.locked { " · locked" } else { "" }
+                            )
+                        })
+                        .collect();
+                    format!("VPORT: sheet {} ({}) — {}", sheet.name, sheet.id, parts.join(" | "))
+                }
+            } else {
+                format!(
+                    "VPORT: viewport drag/resize/edit UI is not exposed in UI-0.1 (deferred) — nothing was changed on sheet {} ({}). Backend sheet.viewport.create/set/delete are available to the agent; use VPORT LIST to inspect.",
+                    sheet.name, sheet.id
+                )
+            }
+        };
+        self.echo(msg, Tone::Info);
     }
 
     fn cmd_layer(&mut self, rest: &str, cx: &mut Context<Self>) {
@@ -3536,19 +3863,42 @@ impl Shell {
     }
 
     fn set_view_mode(&mut self, mode: ViewMode, cx: &mut Context<Self>) {
-        if self.view_mode == mode {
+        match mode {
+            ViewMode::Model => self.switch_space(EntitySpace::Model, cx),
+            ViewMode::Paper => {
+                let n = self.plan.sheets.len();
+                if n == 0 {
+                    return;
+                }
+                let idx = self.last_sheet.min(n - 1);
+                self.switch_space(EntitySpace::Sheet(idx), cx);
+            }
+        }
+    }
+
+    /// Create a default-paper sheet through `sheet.create` with the next free `layoutN` id.
+    fn ui_new_sheet(&mut self, cx: &mut Context<Self>) {
+        if !self.core.supports("sheet.create") {
+            self.report_error("SHEET", self.core.missing_message("sheet.create"), vec![]);
+            self.refresh(cx);
             return;
         }
-        self.view_mode = mode;
-        self.camera_fitted = false;
-        self.fit_camera();
-        self.echo(
-            match mode {
-                ViewMode::Model => format!("MODEL: true-size model space ({})", self.camera.scale_label()),
-                ViewMode::Paper => format!("PAPER: sheet {} × {} mm — geometry at paper coordinates", fmt_mm(self.plan.paper_w_mm), fmt_mm(self.plan.paper_h_mm)),
-            },
-            Tone::Info,
-        );
+        let mut n = self.plan.sheets.len() + 1;
+        let id = loop {
+            let cand = format!("layout{n}");
+            if self.plan.sheets.iter().all(|s| s.id != cand) {
+                break cand;
+            }
+            n += 1;
+        };
+        let name = format!("Layout{n}");
+        let args = json!({"id": id, "name": name});
+        let tpl = format!("SHEET: '{}' created — empty sheet, no viewports yet", name);
+        if self.apply_edit("SHEET", vec![("sheet.create".into(), args)], None, &tpl).is_some() {
+            if let Some(idx) = self.plan.sheets.iter().position(|s| s.id == id) {
+                self.switch_space(EntitySpace::Sheet(idx), cx);
+            }
+        }
         self.refresh(cx);
     }
 
@@ -3650,8 +4000,22 @@ impl Shell {
         if existing.is_empty() {
             self.echo(format!("Inbox #{}: no plan entity to highlight for this item.", entry.seq), Tone::Normal);
         } else {
+            let mut spaces: Vec<EntitySpace> = Vec::new();
+            for id in &existing {
+                if let Some(sp) = self.plan.entity_space(id) {
+                    if !spaces.contains(&sp) {
+                        spaces.push(sp);
+                    }
+                }
+            }
+            if spaces.len() == 1 && spaces[0] != self.active_space {
+                let sp = spaces[0];
+                if matches!(sp, EntitySpace::Model) || matches!(sp, EntitySpace::Sheet(i) if i < self.plan.sheets.len()) {
+                    self.switch_space(sp, cx);
+                }
+            }
             self.selection = existing.clone();
-            if let Some((mn, mx)) = self.plan.selection_bounds(&existing) {
+            if let Some((mn, mx)) = self.plan.selection_bounds_in(self.active_space, &existing) {
                 center_on_bounds(&mut self.camera, mn, mx);
             }
             self.echo(format!("Inbox #{}: highlighted {} — grips and primary outline show the target.", entry.seq, existing.join(", ")), Tone::Info);
@@ -3722,6 +4086,8 @@ impl Shell {
                 self.refresh(cx);
             }
             UiAction::SetViewMode(mode) => self.set_view_mode(mode, cx),
+            UiAction::SetSpace(space) => self.switch_space(space, cx),
+            UiAction::NewSheet => self.ui_new_sheet(cx),
             UiAction::Palette(kind) => {
                 if self.clean_screen {
                     self.clean_screen = false;
@@ -3791,19 +4157,27 @@ impl Shell {
                 self.refresh(cx);
             }
             UiAction::SelectEntity(id) => {
-                if self.plan.entity(&id).is_some() {
+                if let Some(sp) = self.plan.entity_space(&id) {
+                    if sp != self.active_space {
+                        self.switch_space(sp, cx);
+                    }
                     self.selection = vec![id.clone()];
                     self.echo(format!("SELECT: {id} (from palette) — grips visible"), Tone::Info);
                 }
                 self.refresh(cx);
             }
             UiAction::ZoomEntity(id) => {
-                if let Some(e) = self.plan.entity(&id) {
-                    let (mn, mx) = crate::model::entity_aabb(e);
-                    self.selection = vec![id.clone()];
-                    center_on_bounds(&mut self.camera, mn, mx);
-                    self.echo(format!("SELECT: {id} — view centred on its extent"), Tone::Info);
+                let Some((sp, e)) = self.plan.entity_location(&id).map(|(sp, e)| (sp, e.clone())) else {
+                    self.refresh(cx);
+                    return;
+                };
+                if sp != self.active_space {
+                    self.switch_space(sp, cx);
                 }
+                let (mn, mx) = crate::model::entity_aabb(&e);
+                self.selection = vec![id.clone()];
+                center_on_bounds(&mut self.camera, mn, mx);
+                self.echo(format!("SELECT: {id} — view centred on its extent"), Tone::Info);
                 self.refresh(cx);
             }
             UiAction::AcceptOne(id) => {
@@ -3816,7 +4190,10 @@ impl Shell {
             }
             UiAction::CyclePick(id) => {
                 self.cycle_picker = None;
-                if self.plan.entity(&id).is_some() {
+                if let Some(sp) = self.plan.entity_space(&id) {
+                    if sp != self.active_space {
+                        self.switch_space(sp, cx);
+                    }
                     self.selection = vec![id.clone()];
                     self.echo(format!("SELECT: {id} (selection cycling)"), Tone::Info);
                 }
@@ -3872,7 +4249,8 @@ impl Shell {
             let base = self.tool_base();
             let opts = self.cursor_opts(shift_held);
             let tracking = self.tracking_points.clone();
-            let state: CursorState = drafting::resolve_cursor(&self.plan, raw, base, &tracking, &opts);
+            let space = self.active_space;
+            let state: CursorState = drafting::resolve_cursor_in(&self.plan, space, raw, base, &tracking, &opts);
             self.pointer_world = Some(state.point);
             self.snapped = state.snap.clone();
             self.polar_guide = state.polar_guide.clone();
@@ -3898,7 +4276,8 @@ impl Shell {
             let hoverable = matches!(self.active_tool, None | Some(ActiveTool::SelectForModify { .. }));
             self.hover = if hoverable {
                 let tol = PICK_RADIUS_PX / self.camera.px_per_mm;
-                self.plan.hit_test(raw, tol).map(|s| s.to_string())
+                let space = self.active_space;
+                self.plan.hit_test_in(space, raw, tol).map(|s| s.to_string())
             } else {
                 None
             };
@@ -3970,7 +4349,8 @@ impl Shell {
             }
             Some(ActiveTool::SelectForModify { .. }) => {
                 let tol = PICK_RADIUS_PX / self.camera.px_per_mm;
-                let cands = axis_select_candidates(&self.plan, raw, tol);
+                let space = self.active_space;
+                let cands: Vec<String> = self.plan.hit_candidates_in(space, raw, tol).into_iter().map(|e| e.id.clone()).collect();
                 if let Some(id) = cands.first() {
                     if shift {
                         if let Some(i) = self.selection.iter().position(|s| s == id) {
@@ -3987,7 +4367,8 @@ impl Shell {
             Some(ActiveTool::ErasePick) | Some(ActiveTool::Trim { cutter: None }) | Some(ActiveTool::Extend { boundary: None }) => {
                 let tol = PICK_RADIUS_PX / self.camera.px_per_mm;
                 let pick_pt = raw;
-                match self.plan.hit_test(pick_pt, tol).map(|s| s.to_string()) {
+                let space = self.active_space;
+                match self.plan.hit_test_in(space, pick_pt, tol).map(|s| s.to_string()) {
                     Some(id) => self.tool_pick_entity(id, pick_pt, cx),
                     None => self.echo("No object under the pickbox — click closer to a stroke (Esc cancels).", Tone::Normal),
                 }
@@ -3995,14 +4376,16 @@ impl Shell {
             Some(ActiveTool::Trim { cutter: Some(_) }) | Some(ActiveTool::Extend { boundary: Some(_) }) => {
                 let tol = PICK_RADIUS_PX / self.camera.px_per_mm;
                 let pick_pt = raw;
-                match self.plan.hit_test(pick_pt, tol).map(|s| s.to_string()) {
+                let space = self.active_space;
+                match self.plan.hit_test_in(space, pick_pt, tol).map(|s| s.to_string()) {
                     Some(id) => self.tool_pick_entity(id, pick_pt, cx),
                     None => self.echo("No object under the pickbox — click closer to the object (Esc cancels).", Tone::Normal),
                 }
             }
             Some(ActiveTool::Offset { distance, target: None }) => {
                 let tol = PICK_RADIUS_PX / self.camera.px_per_mm;
-                match self.plan.hit_test(raw, tol).map(|s| s.to_string()) {
+                let space = self.active_space;
+                match self.plan.hit_test_in(space, raw, tol).map(|s| s.to_string()) {
                     Some(id) => self.tool_pick_entity(id, raw, cx),
                     None => self.echo("No object under the pickbox — click the object to offset (Esc cancels).", Tone::Normal),
                 }
@@ -4046,7 +4429,8 @@ impl Shell {
         let Some(v) = self.viewport else { return };
         let raw = self.camera.screen_to_world(pos.x.as_f32(), pos.y.as_f32(), &v);
         let tol = PICK_RADIUS_PX / self.camera.px_per_mm;
-        let cands: Vec<String> = self.plan.hit_candidates(raw, tol).into_iter().map(|e| e.id.clone()).collect();
+        let space = self.active_space;
+        let cands: Vec<String> = self.plan.hit_candidates_in(space, raw, tol).into_iter().map(|e| e.id.clone()).collect();
         if cands.is_empty() {
             if !shift && !self.selection.is_empty() {
                 self.selection.clear();
@@ -4086,7 +4470,8 @@ impl Shell {
                 let a = self.camera.screen_to_world(m.start.x.as_f32(), m.start.y.as_f32(), &v);
                 let b = self.camera.screen_to_world(m.current.x.as_f32(), m.current.y.as_f32(), &v);
                 let crossing = m.current.x < m.start.x;
-                let ids = self.plan.marquee_select(a, b, crossing);
+                let space = self.active_space;
+                let ids = self.plan.marquee_select_in(space, a, b, crossing);
                 let n = ids.len();
                 if m.additive {
                     for id in ids {
@@ -4226,6 +4611,11 @@ impl Shell {
             ActiveTool::Move { base: Some(b) } | ActiveTool::Copy { base: Some(b) } => {
                 let d = cur.sub(*b);
                 for id in &self.selection {
+                    // Previews live in active-space coordinates; cross-space ids still transform
+                    // through the backend but are not ghosted in a different coordinate space.
+                    if self.plan.entity_space(id) != Some(self.active_space) {
+                        continue;
+                    }
                     if let Some(e) = self.plan.entity(id) {
                         let pts: Vec<Pt> = flatten_entity(e).into_iter().map(|p| p.add(d)).collect();
                         if pts.len() >= 2 {
@@ -4238,6 +4628,9 @@ impl Shell {
                 let ang = cur.sub(*b).angle_deg().to_radians();
                 let (cs, sn) = (ang.cos(), ang.sin());
                 for id in &self.selection {
+                    if self.plan.entity_space(id) != Some(self.active_space) {
+                        continue;
+                    }
                     if let Some(e) = self.plan.entity(id) {
                         let pts: Vec<Pt> = flatten_entity(e)
                             .into_iter()
@@ -4942,8 +5335,8 @@ fn render_ribbon(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
                 "DISPLAY",
                 vec![
                     row(vec![
-                        ui_btn(entity, t, "rb-model", "Model", UiAction::SetViewMode(ViewMode::Model), BtnKind::RibbonToggle(shell.view_mode == ViewMode::Model), true, Some("Model space — true-size plan on the dark field".into())).into_any_element(),
-                        ui_btn(entity, t, "rb-paper", "Paper", UiAction::SetViewMode(ViewMode::Paper), BtnKind::RibbonToggle(shell.view_mode == ViewMode::Paper), true, Some("Paper sheet — white page at paper coordinates".into())).into_any_element(),
+                        ui_btn(entity, t, "rb-model", "Model", UiAction::SetViewMode(ViewMode::Model), BtnKind::RibbonToggle(shell.active_space == EntitySpace::Model), true, Some("Model tab — true-size model space, View 1:1".into())).into_any_element(),
+                        ui_btn(entity, t, "rb-paper", "Paper", UiAction::SetViewMode(ViewMode::Paper), BtnKind::RibbonToggle(shell.view_mode() == ViewMode::Paper), true, Some("Paper tab — active sheet page (white paper, viewports composed)".into())).into_any_element(),
                     ]),
                     row(vec![
                         ui_btn(entity, t, "rb-theme", "Theme", UiAction::ThemeToggle, BtnKind::Ribbon, true, Some(format!("Switch theme; current {}", t.mode.label())).into()).into_any_element(),
@@ -4968,16 +5361,71 @@ fn render_ribbon(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
                 ],
                 true,
             );
+            // Sheet/space selector in the Output ribbon: Model + up to 3 sheet tabs + New sheet.
+            let mut sheet_row: Vec<AnyElement> = vec![ui_btn(
+                entity,
+                t,
+                "rb-space-model",
+                "Model",
+                UiAction::SetViewMode(ViewMode::Model),
+                BtnKind::RibbonToggle(shell.active_space == EntitySpace::Model),
+                true,
+                Some("Switch to Model space (true size, View 1:1)".into()),
+            )
+            .into_any_element()];
+            for (i, s) in shell.plan.sheets.iter().take(3).enumerate() {
+                let active = shell.active_space == EntitySpace::Sheet(i);
+                let label = if s.name.is_empty() { s.id.clone() } else { s.name.clone() };
+                sheet_row.push(
+                    ui_btn(
+                        entity,
+                        t,
+                        format!("rb-sheet-{}", s.id),
+                        label,
+                        UiAction::SetSpace(EntitySpace::Sheet(i)),
+                        BtnKind::RibbonToggle(active),
+                        true,
+                        Some(format!(
+                            "Switch to sheet '{}' ({}) — {} × {} mm, {} viewports, View {}",
+                            s.name,
+                            s.id,
+                            fmt_mm(s.paper_w_mm),
+                            fmt_mm(s.paper_h_mm),
+                            s.viewports.len(),
+                            sheet_scale_label(s)
+                        )),
+                    )
+                    .into_any_element(),
+                );
+            }
+            let mut sheet_actions: Vec<AnyElement> = vec![ui_btn(
+                entity,
+                t,
+                "rb-new-sheet",
+                "+ New sheet",
+                UiAction::NewSheet,
+                BtnKind::Ribbon,
+                true,
+                Some("Create a new empty sheet layout through sheet.create (SHEET NEW name [w h] for a named/bespoke sheet)".into()),
+            )
+            .into_any_element()];
+            if shell.plan.sheets.len() > 3 {
+                sheet_actions.push(small_note(t, &format!("+{} more sheet tab(s) in the view tab bar", shell.plan.sheets.len() - 3)));
+            }
+            let sheets_group = ribbon_group(t, "SHEETS · SPACES", vec![row(sheet_row), row(sheet_actions)], true);
             row(vec![
                 output,
+                sheets_group,
                 div()
                     .flex()
                     .flex_col()
                     .justify_center()
+                    .min_w(px(140.0))
+                    .flex_1()
                     .px(px(12.0))
                     .gap(px(3.0))
-                    .child(panel_title(t, "PLOT PATH · NOT YET"))
-                    .child(small_note(t, "Plot writes <name>-plot.svg beside the plan, or type PLOT out.svg [--paper WxH] for a chosen path. PDF / DXF export, plot styles and sheet layouts arrive in UI-2 — no dead buttons are shown."))
+                    .child(panel_title(t, "PLOT · SHEET COMPOSITION"))
+                    .child(small_note(t, "Plot writes <name>-plot.svg beside the plan for the active sheet (Model tab: first sheet), or PLOT out.svg [--paper WxH]. Viewport edit UI, sheet dialogs, PDF/DXF and plot styles are later."))
                     .into_any_element(),
             ])
         }
@@ -5127,7 +5575,8 @@ fn render_viewport(shell: &Shell, _entity: &Entity<Shell>, cx: &mut Context<Shel
     let pointer = shell.pointer.map(|p| (p.x.as_f32(), p.y.as_f32()));
     let show_grid = shell.show_grid;
     let lineweights = shell.lineweights;
-    let on_paper = shell.view_mode == ViewMode::Paper;
+    let active_space = shell.active_space;
+    let on_paper = matches!(active_space, EntitySpace::Sheet(_));
     let isolate = shell.isolate_proposed;
     let snap = shell.snapped.clone();
     let polar = shell.polar_guide.clone();
@@ -5140,12 +5589,29 @@ fn render_viewport(shell: &Shell, _entity: &Entity<Shell>, cx: &mut Context<Shel
         crossing: m.current.x < m.start.x,
     });
 
-    let space_word = if on_paper { "Paper" } else { "Model" };
+    let space_word = match active_space {
+        EntitySpace::Model => "Model space (true size, View 1:1)".to_string(),
+        EntitySpace::Sheet(i) => match model.sheets.get(i) {
+            Some(s) => format!(
+                "sheet {} ({}) — white paper {} × {} mm, {} viewports, View {}, paper entities on top",
+                s.name,
+                s.id,
+                fmt_mm(s.paper_w_mm),
+                fmt_mm(s.paper_h_mm),
+                s.viewports.len(),
+                sheet_scale_label(s)
+            ),
+            None => "sheet".to_string(),
+        },
+    };
+    let active_ents = model.space_entities(active_space);
+    let active_confirmed = active_ents.iter().filter(|e| !e.is_proposed()).count();
+    let active_proposed = active_ents.len() - active_confirmed;
     let viewport_aria = format!(
-        "Plan viewport, {space_word} space. {} entities: {} confirmed, {} proposed. {} selected. {}",
-        model.entities.len(),
-        model.confirmed_count(),
-        model.proposed_count(),
+        "Plan viewport, {space_word}. {} entities in this space: {} confirmed, {} proposed. {} selected. {}",
+        active_ents.len(),
+        active_confirmed,
+        active_proposed,
         shell.selection.len(),
         if panning { "Panning." } else { "Wheel zooms at the cursor; middle-drag pans; drag empty space for window or crossing selection." }
     );
@@ -5159,6 +5625,7 @@ fn render_viewport(shell: &Shell, _entity: &Entity<Shell>, cx: &mut Context<Shel
         move |bounds, _state, window, cx| {
             let input = PaintInput {
                 model: &model,
+                active_space,
                 camera,
                 theme: t,
                 selection: &selection,
@@ -5166,7 +5633,6 @@ fn render_viewport(shell: &Shell, _entity: &Entity<Shell>, cx: &mut Context<Shel
                 pointer,
                 show_grid,
                 lineweights,
-                on_paper,
                 isolate_proposed: isolate,
                 marquee: marquee_paint,
                 snap: snap.as_ref(),
@@ -5306,6 +5772,58 @@ fn render_view_tabs(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
     } else {
         "Wheel: zoom at cursor · Middle-drag or PAN: pan · drag empty space: window/crossing select".into()
     };
+    // Real space tabs: Model first, then sheet/layout tabs in plan.sheets declaration order,
+    // then [+] to create a sheet. Model/Paper is also mirrored by the status/ribbon toggles.
+    let mut tabs: Vec<AnyElement> = vec![ui_btn(
+        entity,
+        t,
+        "viewtab-model",
+        "Model",
+        UiAction::SetViewMode(ViewMode::Model),
+        BtnKind::Segment(shell.active_space == EntitySpace::Model),
+        true,
+        Some("Model tab — true-size model space (View 1:1)".into()),
+    )
+    .into_any_element()];
+    for (i, s) in shell.plan.sheets.iter().enumerate() {
+        let active = shell.active_space == EntitySpace::Sheet(i);
+        let label = if s.name.is_empty() { s.id.clone() } else { s.name.clone() };
+        tabs.push(
+            ui_btn(
+                entity,
+                t,
+                format!("viewtab-sheet-{}", s.id),
+                label,
+                UiAction::SetSpace(EntitySpace::Sheet(i)),
+                BtnKind::Segment(active),
+                true,
+                Some(format!(
+                    "Sheet tab '{}' ({}) — paper {} × {} mm, {} paper entities, {} viewports, View {}; click to switch",
+                    s.name,
+                    s.id,
+                    fmt_mm(s.paper_w_mm),
+                    fmt_mm(s.paper_h_mm),
+                    s.entities.len(),
+                    s.viewports.len(),
+                    sheet_scale_label(s)
+                )),
+            )
+            .into_any_element(),
+        );
+    }
+    tabs.push(
+        ui_btn(
+            entity,
+            t,
+            "viewtab-new-sheet",
+            "+",
+            UiAction::NewSheet,
+            BtnKind::Segment(false),
+            true,
+            Some("New sheet layout — creates an empty default-paper sheet via sheet.create".into()),
+        )
+        .into_any_element(),
+    );
     div()
         .flex()
         .flex_row()
@@ -5315,13 +5833,13 @@ fn render_view_tabs(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
         .h(px(22.0))
         .px(px(6.0))
         .flex_none()
+        .overflow_hidden()
         .bg(hex(t.chrome))
         .border_t_1()
         .border_color(hex(t.border))
-        .child(ui_btn(entity, t, "viewtab-model", "Model", UiAction::SetViewMode(ViewMode::Model), BtnKind::Segment(shell.view_mode == ViewMode::Model), true, Some("Model tab — true-size plan on the canvas field".into())))
-        .child(ui_btn(entity, t, "viewtab-paper", "Paper", UiAction::SetViewMode(ViewMode::Paper), BtnKind::Segment(shell.view_mode == ViewMode::Paper), true, Some(format!("Paper tab — white sheet {} × {} mm", fmt_mm(shell.plan.paper_w_mm), fmt_mm(shell.plan.paper_h_mm)))))
+        .children(tabs)
         .child(div().flex_1())
-        .child(div().text_size(px(10.5)).text_color(hex(t.ink_muted)).truncate().child(right_text))
+        .child(div().flex_none().text_size(px(10.5)).text_color(hex(t.ink_muted)).truncate().child(right_text))
         .into_any_element()
 }
 
@@ -5594,9 +6112,18 @@ fn properties_content(shell: &Shell, t: Theme) -> AnyElement {
         Some(l) => format!("{} · {} · {}mm {}", e.layer, hex_string(l.color), fmt_mm(l.lineweight_mm), short_linetype(&l.linetype)),
         None => format!("{} (layer missing)", e.layer),
     };
+    let space_text = match shell.plan.entity_space(&e.id) {
+        Some(EntitySpace::Model) => "Model space".to_string(),
+        Some(EntitySpace::Sheet(i)) => match shell.plan.sheets.get(i) {
+            Some(s) => format!("Sheet {} ({})", s.name, s.id),
+            None => "Sheet".to_string(),
+        },
+        None => "unknown".to_string(),
+    };
     let mut rows: Vec<AnyElement> = Vec::new();
     rows.push(prop_row(t, "ID", e.id.clone()));
     rows.push(prop_row(t, "Kind", e.kind()));
+    rows.push(prop_row(t, "Space", space_text));
     rows.push(prop_row(t, "Layer", layer_text));
     let state_text = if e.is_proposed() { "PROPOSED — dashed ghost, never issued".to_string() } else { "confirmed / issued".to_string() };
     let state_swatch = if e.is_proposed() { t.proposed_ink } else { layer.map(|l| l.color).unwrap_or(t.ink) };
@@ -6150,7 +6677,24 @@ fn render_status(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
         Some(w) => format!("{}, {} mm", fmt_mm(w.x), fmt_mm(w.y)),
         None => "—, — mm".to_string(),
     };
-    let scale = shell.camera.scale_label();
+    let view_scale = shell.view_scale_label();
+    let on_model = shell.active_space == EntitySpace::Model;
+    let on_sheet = !on_model;
+    let active_sheet_desc = match shell.active_space {
+        EntitySpace::Model => "Model space (true size, View 1:1)".to_string(),
+        EntitySpace::Sheet(i) => match shell.plan.sheets.get(i) {
+            Some(s) => format!(
+                "sheet '{}' ({}) — white paper {} × {} mm, {} viewports, View {}",
+                s.name,
+                s.id,
+                fmt_mm(s.paper_w_mm),
+                fmt_mm(s.paper_h_mm),
+                s.viewports.len(),
+                sheet_scale_label(s)
+            ),
+            None => "sheet".to_string(),
+        },
+    };
     let polar_on = shell.polar;
     let polar_label = format!("Polar {:.0}° {}", shell.polar_step, on_word(polar_on));
     let reg = shell.report.register.chip_full();
@@ -6182,8 +6726,8 @@ fn render_status(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
                 .child(coord),
         )
         .child(vsep(t))
-        .child(ui_btn(entity, t, "st-model", "Model", UiAction::SetViewMode(ViewMode::Model), BtnKind::Segment(shell.view_mode == ViewMode::Model), true, Some("Model space tab: true-size plan. Active uses tab styling and bold word.".into())))
-        .child(ui_btn(entity, t, "st-paper", "Paper", UiAction::SetViewMode(ViewMode::Paper), BtnKind::Segment(shell.view_mode == ViewMode::Paper), true, Some(format!("Paper tab: white sheet {} × {} mm.", fmt_mm(shell.plan.paper_w_mm), fmt_mm(shell.plan.paper_h_mm)))))
+        .child(ui_btn(entity, t, "st-model", "Model", UiAction::SetViewMode(ViewMode::Model), BtnKind::Segment(on_model), true, Some(format!("Model space tab — {}. Click to switch to Model.", active_sheet_desc))))
+        .child(ui_btn(entity, t, "st-paper", "Paper", UiAction::SetViewMode(ViewMode::Paper), BtnKind::Segment(on_sheet), true, Some(format!("Paper tab — {}. Click to switch to the active sheet page.", active_sheet_desc))))
         .child(vsep(t))
         .child(ui_btn(entity, t, "st-grid", format!("Grid {}", on_word(shell.show_grid)), UiAction::Toggle(ToggleKind::Grid), BtnKind::StatusToggle(shell.show_grid), true, Some(toggle_aria("Grid display", shell.show_grid, "F7"))))
         .child(ui_btn(entity, t, "st-snap", format!("Snap {}", on_word(shell.snap)), UiAction::Toggle(ToggleKind::Snap), BtnKind::StatusToggle(shell.snap), true, Some(toggle_aria("Snap to grid", shell.snap, "F9"))))
@@ -6195,7 +6739,7 @@ fn render_status(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
         .child(ui_btn(entity, t, "st-lwt", format!("Lineweight {}", on_word(shell.lineweights)), UiAction::Toggle(ToggleKind::Lineweight), BtnKind::StatusToggle(shell.lineweights), true, Some(toggle_aria("Display lineweights", shell.lineweights, "LWT command"))))
         .child(ui_btn(entity, t, "st-cycle", format!("Selection Cycling {}", on_word(shell.sel_cycle)), UiAction::Toggle(ToggleKind::Cycle), BtnKind::StatusToggle(shell.sel_cycle), true, Some(toggle_aria("Selection cycling picker on overlapping clicks", shell.sel_cycle, "CYCLE command"))))
         .child(vsep(t))
-        .child(div().flex_none().px(px(4.0)).font_family("IBM Plex Mono").text_size(px(9.5)).text_color(hex(t.ink_muted)).child(format!("View {scale}")))
+        .child(div().flex_none().px(px(4.0)).font_family("IBM Plex Mono").text_size(px(9.5)).text_color(hex(t.ink_muted)).child(format!("View {view_scale}")))
         .child(vsep(t))
         .child(ui_btn(entity, t, "st-isolate", format!("Isolate Proposed {}", on_word(shell.isolate_proposed)), UiAction::Toggle(ToggleKind::Isolate), BtnKind::StatusToggle(shell.isolate_proposed), true, Some(toggle_aria("Isolate PROPOSED: ghost all confirmed geometry", shell.isolate_proposed, "ISOLATE command"))))
         .child(ui_btn(entity, t, "st-register", reg, UiAction::RegisterToggle, BtnKind::StatusToggle(shell.register_popup), true, Some(format!("Register chip: {}. Click for breakdown and Error Inbox counts.", shell.report.register.full_line()))))
@@ -7221,6 +7765,360 @@ mod tests {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/ui0-curves.scarpa")
     }
 
+    fn sheet_example_plan() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/ui0-model-sheet.scarpa")
+    }
+
+    /// Schema 10 space tabs: Model + sheets from plan.sheets in order; switching updates the
+    /// active space, fits the page/model, clears space-local selection/tool state, updates the
+    /// View scale (1:100 on the viewport sheet, 1:1 on Model/empty sheet), and picks paper
+    /// entities in sheet composition coordinates.
+    #[gpui::test]
+    async fn sheet_tabs_switch_spaces_update_scale_and_pick_paper_entities(cx: &mut TestAppContext) {
+        let fixture = sheet_example_plan();
+        assert!(fixture.is_file(), "missing schema-10 example {}", fixture.display());
+        let (shell, mut vcx) = open_test_shell(cx, Some(fixture)).await;
+        let initial = shell.read_with(&vcx, |s, _| {
+            (
+                s.plan.name.clone(),
+                s.plan.entities.len(),
+                s.plan.sheets.len(),
+                s.plan
+                    .sheets
+                    .iter()
+                    .map(|sh| (sh.id.clone(), sh.name.clone(), sh.entities.len(), sh.viewports.len()))
+                    .collect::<Vec<_>>(),
+                s.active_space,
+                s.view_scale_label(),
+                s.view_mode(),
+                s.inbox.len(),
+                s.plan.bounds(),
+                s.camera,
+            )
+        });
+        assert_eq!(initial.0, "ui0-model-sheet");
+        assert_eq!(initial.1, 8, "model-space entities parse");
+        assert_eq!(initial.2, 2, "two sheets parse in declaration order");
+        assert_eq!(
+            initial.3,
+            vec![
+                ("layout1".to_string(), "Layout1".to_string(), 8, 1),
+                ("A102".to_string(), "A102".to_string(), 1, 0)
+            ],
+            "sheets carry paper entities and viewports"
+        );
+        assert_eq!(initial.4, EntitySpace::Model, "opens on Model tab");
+        assert_eq!(initial.5, "1:1", "Model tab reports View 1:1");
+        assert_eq!(initial.6, ViewMode::Model);
+        assert_eq!(initial.7, 0, "schema-10 example opens with no inbox errors");
+        let (mn, mx) = initial.8.expect("model bounds");
+        assert!((initial.9.center.x - (mn.x + mx.x) * 0.5).abs() < 1e-6 && (initial.9.center.y - (mn.y + mx.y) * 0.5).abs() < 1e-6, "Model tab fits model extents");
+        // Sheet 0 viewport is 1:100; sheet 1 has no viewports (paper 1:1).
+        assert_eq!(shell.read_with(&vcx, |s, _| s.plan.sheets[0].viewports[0].scale_denominator), 100);
+
+        // Make an undoable model edit, select a model entity and start a tool, then switch tab.
+        type_line(&mut vcx, "CIRCLE 1000,1000 200");
+        assert_eq!(count(&shell, &vcx), 9);
+        shell.update(&mut vcx, |s, cx| {
+            s.on_ui(UiAction::SelectEntity("e1".into()), cx);
+            s.start_tool("LINE");
+        });
+        assert_eq!(shell.read_with(&vcx, |s, _| s.selection.clone()), vec!["e1".to_string()]);
+
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::SetSpace(EntitySpace::Sheet(0)), cx));
+        vcx.run_until_parked();
+        let sheet_state = shell.read_with(&vcx, |s, _| {
+            (
+                s.active_space,
+                s.view_scale_label(),
+                s.view_mode(),
+                s.selection.is_empty(),
+                s.active_tool.is_none(),
+                s.undo_stack.len(),
+                s.dirty,
+                s.camera.center,
+                s.camera.px_per_mm,
+                s.plan.entities.len(),
+                s.plan.sheets[0].entities.len(),
+                s.viewport,
+            )
+        });
+        assert_eq!(sheet_state.0, EntitySpace::Sheet(0));
+        assert_eq!(sheet_state.1, "1:100", "active viewport scale shown in status");
+        assert_eq!(sheet_state.2, ViewMode::Paper, "Model/Paper status reflects active tab");
+        assert!(sheet_state.3, "selection cleared on tab switch");
+        assert!(sheet_state.4, "active tool cancelled on tab switch");
+        assert_eq!(sheet_state.5, 1, "undo history preserved across tab switch");
+        assert!(sheet_state.6, "dirty flag preserved across tab switch");
+        assert!((sheet_state.7.x - 210.0).abs() < 1e-6 && (sheet_state.7.y - 148.5).abs() < 1e-6, "sheet tab fits the page: {:?}", sheet_state.7);
+        let v = sheet_state.11.expect("viewport measured");
+        let expected_scale = (((v.w - 2.0 * FIT_MARGIN_PX) / 420.0) as f64).min(((v.h - 2.0 * FIT_MARGIN_PX) / 297.0) as f64);
+        assert!((sheet_state.8 - expected_scale).abs() < 1e-6, "page fit scale {} vs {}", sheet_state.8, expected_scale);
+        assert_eq!((sheet_state.9, sheet_state.10), (9, 8), "tab switch never changes the plan");
+        // Paint/pointer/zoom paths run on the composed sheet tab without errors; clicking the
+        // paper titleblock line selects its paper entity in sheet-paper coordinates.
+        assert!(echo_tail(&shell, &vcx).contains("View 1:100"), "{}", echo_tail(&shell, &vcx));
+        click_world(&shell, &mut vcx, Pt::new(340.0, 12.0));
+        assert_eq!(shell.read_with(&vcx, |s, _| s.selection.clone()), vec!["e9".to_string()], "paper titleblock line picked on sheet tab");
+        move_world(&shell, &mut vcx, Pt::new(150.0, 150.0));
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::ZoomIn, cx));
+        vcx.run_until_parked();
+        assert!(shell.read_with(&vcx, |s, _| s.inbox.is_empty()), "sheet rendering/selection adds no errors");
+
+        // Second sheet: no viewports -> View 1:1, selection cleared; invalid index ignored.
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::SetSpace(EntitySpace::Sheet(1)), cx));
+        vcx.run_until_parked();
+        assert_eq!(
+            shell.read_with(&vcx, |s, _| (s.active_space, s.view_scale_label(), s.selection.is_empty())),
+            (EntitySpace::Sheet(1), "1:1".to_string(), true)
+        );
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::SetSpace(EntitySpace::Sheet(9)), cx));
+        assert_eq!(shell.read_with(&vcx, |s, _| s.active_space), EntitySpace::Sheet(1), "invalid sheet index ignored");
+
+        // Model/Paper toggle: Model tab -> Model/1:1; Paper returns to the last sheet shown.
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::SetViewMode(ViewMode::Model), cx));
+        assert_eq!(
+            shell.read_with(&vcx, |s, _| (s.active_space, s.view_scale_label(), s.view_mode(), s.plan.entities.len(), s.undo_stack.len())),
+            (EntitySpace::Model, "1:1".to_string(), ViewMode::Model, 9, 1)
+        );
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::SetViewMode(ViewMode::Paper), cx));
+        assert_eq!(
+            shell.read_with(&vcx, |s, _| (s.active_space, s.view_scale_label(), s.view_mode())),
+            (EntitySpace::Sheet(1), "1:1".to_string(), ViewMode::Paper)
+        );
+    }
+
+    /// Schema 10 drawing on a sheet tab goes to paper space with `sheet_id`; Model tab still
+    /// draws model entities; SHEET/VPORT commands list, switch, create (sheet.create) and give
+    /// honest messages for deferred viewport editing.
+    #[gpui::test]
+    async fn sheet_tab_drawing_targets_paper_space_and_sheet_commands_create_sheets(cx: &mut TestAppContext) {
+        let (shell, mut vcx) = open_test_shell(cx, Some(sheet_example_plan())).await;
+        assert_eq!(count(&shell, &vcx), 8);
+        assert_eq!(shell.read_with(&vcx, |s, _| s.plan.sheets[0].entities.len()), 8);
+
+        // Typed SHEET USE switches tab.
+        type_line(&mut vcx, "SHEET USE layout1");
+        assert_eq!(shell.read_with(&vcx, |s, _| s.active_space), EntitySpace::Sheet(0));
+        assert!(echo_tail(&shell, &vcx).contains("View 1:100"), "{}", echo_tail(&shell, &vcx));
+
+        // TEXT tool command on the sheet tab creates a paper entity on layout1 with sheet_id.
+        type_line(&mut vcx, "TEXT 50,60 4 PAPER NOTE");
+        let paper_text = shell.read_with(&vcx, |s, _| {
+            s.selection.first().cloned().map(|id| {
+                (
+                    id.clone(),
+                    s.plan.entity_space(&id),
+                    s.plan.entity(&id).map(|e| match &e.shape {
+                        Shape::Text { text, height, .. } => (text.clone(), *height),
+                        _ => (String::new(), 0.0),
+                    }),
+                )
+            })
+        });
+        let (pt_id, pt_space, pt_shape) = paper_text.expect("TEXT on a sheet tab creates a paper entity");
+        assert_eq!(pt_space, Some(EntitySpace::Sheet(0)), "{pt_id} must be a paper-space entity of layout1");
+        assert_eq!(pt_shape, Some(("PAPER NOTE".to_string(), 4.0)));
+        assert_eq!(count(&shell, &vcx), 8, "model space unchanged by paper drawing");
+        assert_eq!(shell.read_with(&vcx, |s, _| s.plan.sheets[0].entities.len()), 9);
+        assert!(shell.read_with(&vcx, |s, _| s.inbox.is_empty()), "paper text accepted: {:?}", shell.read_with(&vcx, |s, _| s.inbox.last().map(|e| e.message.clone())));
+
+        // LINE on the sheet tab also targets paper space (sheet_id).
+        type_line(&mut vcx, "LINE 60,70 100,70");
+        let paper_line = shell.read_with(&vcx, |s, _| {
+            s.selection.first().cloned().map(|id| (id.clone(), s.plan.entity_space(&id), s.plan.entity(&id).and_then(|e| match &e.shape {
+                Shape::Line { a, b } => Some((*a, *b)),
+                _ => None,
+            })))
+        });
+        let (pl_id, pl_space, pl_ends) = paper_line.expect("LINE on a sheet tab creates a paper entity");
+        assert_eq!(pl_space, Some(EntitySpace::Sheet(0)), "{pl_id}");
+        let (a, b) = pl_ends.unwrap();
+        assert!((a.x - 60.0).abs() < 0.01 && (a.y - 70.0).abs() < 0.01 && (b.x - 100.0).abs() < 0.01 && (b.y - 70.0).abs() < 0.01, "paper coords {:?}..{:?}", a, b);
+        assert_eq!(count(&shell, &vcx), 8);
+        assert_eq!(shell.read_with(&vcx, |s, _| s.plan.sheets[0].entities.len()), 10);
+        let paper_after = shell.read_with(&vcx, |s, _| (s.plan.sheets[0].entities.len(), s.plan.sheets[1].entities.len()));
+
+        // MOVE / COPY / ERASE act on the paper entity by id in its own space.
+        type_line(&mut vcx, "MOVE 10,0");
+        let moved = shell.read_with(&vcx, |s, _| {
+            s.plan.entity(&pl_id).and_then(|e| match &e.shape {
+                Shape::Line { a, b } => Some((s.plan.entity_space(&pl_id), *a, *b)),
+                _ => None,
+            })
+        });
+        let (mv_space, ma, mb) = moved.expect("paper line after MOVE");
+        assert_eq!(mv_space, Some(EntitySpace::Sheet(0)));
+        assert!((ma.x - 70.0).abs() < 0.01 && (mb.x - 110.0).abs() < 0.01, "paper line moved by 10 mm: {:?}..{:?}", ma, mb);
+        type_line(&mut vcx, "COPY 0,10");
+        let copy_id = shell.read_with(&vcx, |s, _| s.selection.first().cloned()).expect("copied paper entity selected");
+        assert!(copy_id != pl_id);
+        let copied = shell.read_with(&vcx, |s, _| {
+            (s.plan.entity_space(&copy_id), s.plan.sheets[0].entities.len(), s.plan.entity(&copy_id).and_then(|e| match &e.shape {
+                Shape::Line { a, b } => Some((*a, *b)),
+                _ => None,
+            }))
+        });
+        assert_eq!(copied.0, Some(EntitySpace::Sheet(0)), "copy of a paper entity stays in paper space");
+        assert_eq!(copied.1, 11);
+        let (ca, cb) = copied.2.unwrap();
+        assert!((ca.x - 70.0).abs() < 0.01 && (ca.y - 80.0).abs() < 0.01 && (cb.y - 80.0).abs() < 0.01, "copy offset in paper mm: {:?}..{:?}", ca, cb);
+        type_line(&mut vcx, &format!("ERASE {copy_id}"));
+        assert_eq!(shell.read_with(&vcx, |s, _| s.plan.sheets[0].entities.len()), paper_after.0, "paper entity erased by id");
+        assert_eq!(count(&shell, &vcx), 8, "model space unchanged by paper modify commands");
+
+        // Off-page paper geometry is refused by the backend typed validation and changes nothing.
+        type_line(&mut vcx, "TEXT 500,60 3 OFF PAGE");
+        assert_eq!(shell.read_with(&vcx, |s, _| s.plan.sheets[0].entities.len()), paper_after.0, "off-page paper text must be refused");
+        assert!(shell.read_with(&vcx, |s, _| s.inbox.last().map(|e| e.message.to_ascii_lowercase().contains("paper") || e.message.to_ascii_lowercase().contains("outside") || e.message.to_ascii_lowercase().contains("sheet")).unwrap_or(false)), "typed refusal in Inbox: {:?}", shell.read_with(&vcx, |s, _| s.inbox.last().map(|e| e.message.clone())));
+
+        // Back on Model tab, TEXT creates a model entity (no sheet_id).
+        type_line(&mut vcx, "SHEET MODEL");
+        assert_eq!(shell.read_with(&vcx, |s, _| s.active_space), EntitySpace::Model);
+        type_line(&mut vcx, "TEXT 20,20 3 MODEL NOTE");
+        let model_text = shell.read_with(&vcx, |s, _| s.selection.first().and_then(|id| s.plan.entity_space(id).map(|sp| (id.clone(), sp))));
+        let (mt_id, mt_space) = model_text.expect("TEXT on Model tab creates a model entity");
+        assert_eq!(mt_space, EntitySpace::Model, "{mt_id} must be model space");
+        assert_eq!(count(&shell, &vcx), 9, "model space gained one entity");
+        assert_eq!(shell.read_with(&vcx, |s, _| (s.plan.sheets[0].entities.len(), s.plan.sheets[1].entities.len())), paper_after, "paper sheets untouched by Model drawing");
+
+        // SHEET NEW creates a sheet through sheet.create with custom paper size and switches to it.
+        type_line(&mut vcx, "SHEET NEW B201 297 210");
+        let created = shell.read_with(&vcx, |s, _| {
+            (
+                s.plan.sheets.len(),
+                s.plan.sheets.last().map(|sh| (sh.id.clone(), sh.name.clone(), sh.paper_w_mm, sh.paper_h_mm, sh.entities.len(), sh.viewports.len())),
+                s.active_space,
+                s.view_scale_label(),
+                s.inbox.last().map(|e| e.message.clone()),
+            )
+        });
+        assert_eq!(created.0, 3, "sheet.create appended a sheet: {:?}", created.4);
+        assert_eq!(created.1, Some(("B201".to_string(), "B201".to_string(), 297.0, 210.0, 0, 0)));
+        assert_eq!(created.2, EntitySpace::Sheet(2), "new sheet becomes active tab");
+        assert_eq!(created.3, "1:1");
+        assert_eq!(count(&shell, &vcx), 9, "creating a sheet never changes model entities");
+
+        // Duplicate / invalid sheet commands are refused typed with no plan change.
+        let before_bad = shell.read_with(&vcx, |s, _| (s.plan.sheets.len(), s.plan.sheets.clone().len()));
+        type_line(&mut vcx, "SHEET NEW B201");
+        assert_eq!(shell.read_with(&vcx, |s, _| s.plan.sheets.len()), before_bad.0);
+        assert!(shell.read_with(&vcx, |s, _| s.inbox.last().map(|e| e.message.contains("already exists")).unwrap_or(false)), "duplicate sheet id refused in Inbox: {:?}", shell.read_with(&vcx, |s, _| s.inbox.last().map(|e| e.message.clone())));
+        type_line(&mut vcx, "SHEET NEW bad/name");
+        assert_eq!(shell.read_with(&vcx, |s, _| s.plan.sheets.len()), before_bad.0);
+        type_line(&mut vcx, "SHEET NEW C301 0 210");
+        assert_eq!(shell.read_with(&vcx, |s, _| s.plan.sheets.len()), before_bad.0);
+
+        // SHEET LIST / USE by id, name and 1-based index; unknown sheet is a typed error.
+        type_line(&mut vcx, "SHEET LIST");
+        let tail = echo_tail(&shell, &vcx);
+        assert!(tail.contains("Model") && tail.contains("Layout1 (layout1)") && tail.contains("A102 (A102)") && tail.contains("B201 (B201)") && tail.contains("[active]"), "SHEET LIST: {tail}");
+        type_line(&mut vcx, "SHEET USE A102");
+        assert_eq!(shell.read_with(&vcx, |s, _| s.active_space), EntitySpace::Sheet(1));
+        type_line(&mut vcx, "SHEET USE 3");
+        assert_eq!(shell.read_with(&vcx, |s, _| s.active_space), EntitySpace::Sheet(2));
+        type_line(&mut vcx, "SHEET USE nope");
+        assert_eq!(shell.read_with(&vcx, |s, _| s.active_space), EntitySpace::Sheet(2), "unknown sheet leaves active tab alone");
+        assert!(shell.read_with(&vcx, |s, _| s.inbox.last().map(|e| e.message.contains("no sheet 'nope'")).unwrap_or(false)));
+
+        // VPORT LIST reports the active sheet's viewport; editing requests are refused honestly.
+        type_line(&mut vcx, "SHEET USE layout1");
+        type_line(&mut vcx, "VPORT LIST");
+        let vtail = echo_tail(&shell, &vcx);
+        assert!(vtail.contains("vp1") && vtail.contains("1:100") && vtail.contains("200.000 × 130.000"), "VPORT LIST: {vtail}");
+        let before_vp = shell.read_with(&vcx, |s, _| s.working_bytes.clone());
+        type_line(&mut vcx, "VPORT SET vp1 scale_denominator 50");
+        let vmsg = echo_tail(&shell, &vcx);
+        assert!(vmsg.contains("not exposed") && vmsg.contains("deferred") && vmsg.contains("nothing was changed"), "VPORT edit honesty: {vmsg}");
+        assert_eq!(shell.read_with(&vcx, |s, _| s.working_bytes.clone()), before_vp, "VPORT edit hint changes nothing");
+        assert_eq!(shell.read_with(&vcx, |s, _| s.plan.sheets[0].viewports[0].scale_denominator), 100);
+
+        // PLOT on a sheet tab renders the active composed sheet through `render --sheet`.
+        let ptmp = test_tmp("sheet-plot");
+        let svg = ptmp.join("layout1.svg");
+        let inbox_before_plot = shell.read_with(&vcx, |s, _| s.inbox.len());
+        type_line(&mut vcx, &format!("PLOT {}", svg.display()));
+        assert!(svg.is_file(), "PLOT on a sheet tab wrote {}", svg.display());
+        assert_eq!(shell.read_with(&vcx, |s, _| s.inbox.len()), inbox_before_plot, "PLOT active sheet added no inbox error: {:?}", shell.read_with(&vcx, |s, _| s.inbox.last().map(|e| e.message.clone())));
+        assert!(echo_tail(&shell, &vcx).contains("PLOT: SVG written"), "{}", echo_tail(&shell, &vcx));
+        let _ = fs::remove_dir_all(&ptmp);
+
+        // VPORT on Model tab is a typed error; the [+] / ribbon NewSheet affordance creates layout4.
+        type_line(&mut vcx, "SHEET MODEL");
+        type_line(&mut vcx, "VPORT LIST");
+        assert!(shell.read_with(&vcx, |s, _| s.inbox.last().map(|e| e.source == "VPORT" && e.message.contains("active sheet tab")).unwrap_or(false)));
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::NewSheet, cx));
+        assert_eq!(shell.read_with(&vcx, |s, _| (s.plan.sheets.len(), s.plan.sheets.last().map(|sh| (sh.id.clone(), sh.name.clone())), s.active_space)), (4, Some(("layout4".to_string(), "Layout4".to_string())), EntitySpace::Sheet(3)));
+
+        // Paper entity persists through the core (export-json has the sheet paper text/line).
+        let mut core = CoreClient::new(locate_core().unwrap());
+        core.load_catalog().unwrap();
+        let exported = core.export_plan_text(&shell.read_with(&vcx, |s, _| s.work_plan.clone())).expect("working plan exports");
+        let persisted = PlanModel::from_json(&exported).unwrap();
+        assert_eq!(persisted.sheets[0].entities.len(), 10, "paper entities saved to the working plan");
+        assert!(persisted.sheets[0].entities.iter().any(|e| matches!(&e.shape, Shape::Text { text, .. } if text == "PAPER NOTE")));
+        assert!(persisted.sheets[1].entities.iter().any(|e| matches!(&e.shape, Shape::Text { text, .. } if text == "A102 - DETAIL SHEET (EMPTY)")));
+    }
+
+    /// Schema-9 plans opened through the schema-10 core keep their 271 model entities and the
+    /// default layout1/vp1 full-page 1:1 sheet; Model tab display and Layout1 composition match.
+    #[gpui::test]
+    async fn migrated_schema9_example_keeps_model_display_and_default_layout_tab(cx: &mut TestAppContext) {
+        let (shell, mut vcx) = open_test_shell(cx, Some(example_plan())).await;
+        let m = shell.read_with(&vcx, |s, _| {
+            (
+                s.plan.entities.len(),
+                s.plan.sheets.len(),
+                s.plan.sheets.first().map(|sh| (sh.id.clone(), sh.name.clone(), sh.entities.len(), sh.viewports.len())),
+                s.plan.sheets.first().and_then(|sh| {
+                    sh.viewports.first().map(|v| {
+                        (v.id.clone(), v.center, v.width, v.height, v.model_center, v.scale_denominator, v.rotation_deg, v.locked)
+                    })
+                }),
+                s.active_space,
+                s.view_scale_label(),
+                s.inbox.len(),
+                s.plan.proposed_count(),
+                s.report.confirmed,
+            )
+        });
+        assert_eq!(m.0, 271, "migrated model entities unchanged");
+        assert_eq!(m.1, 1, "default sheet synthesised/migrated");
+        assert_eq!(m.2, Some(("layout1".to_string(), "Layout1".to_string(), 0, 1)));
+        assert_eq!(
+            m.3,
+            Some(("vp1".to_string(), Pt::new(210.0, 148.5), 420.0, 297.0, Pt::new(210.0, 148.5), 1, 0.0, false)),
+            "default full-page 1:1 viewport at the page centre"
+        );
+        assert_eq!(m.4, EntitySpace::Model);
+        assert_eq!(m.5, "1:1");
+        assert_eq!(m.6, 0, "no inbox errors opening a schema-9 plan");
+        assert_eq!(m.7, 0);
+        assert_eq!(m.8, 271, "report counts unchanged (migrated plan)");
+        let identity_ok = shell.read_with(&vcx, |s, _| {
+            let vp = &s.plan.sheets[0].viewports[0];
+            s.plan.entities.iter().all(|e| {
+                let t = vp.transform_entity(e);
+                let a = flatten_entity(e);
+                let b = flatten_entity(&t);
+                a.len() == b.len() && a.iter().zip(b.iter()).all(|(p, q)| p.distance(*q) < 1e-6)
+            })
+        });
+        assert!(identity_ok, "1:1 full-page viewport maps every migrated model entity identically");
+        // Default Layout1 tab composes the same drawing on the white page with View 1:1.
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::SetSpace(EntitySpace::Sheet(0)), cx));
+        vcx.run_until_parked();
+        let on_sheet = shell.read_with(&vcx, |s, _| (s.active_space, s.view_scale_label(), s.view_mode(), s.camera.center, s.inbox.len(), s.plan.sheets[0].entities.len()));
+        assert_eq!(on_sheet.0, EntitySpace::Sheet(0));
+        assert_eq!(on_sheet.1, "1:1");
+        assert_eq!(on_sheet.2, ViewMode::Paper);
+        assert!((on_sheet.3.x - 210.0).abs() < 1e-6 && (on_sheet.3.y - 148.5).abs() < 1e-6, "Layout1 fits the A3 page");
+        assert_eq!(on_sheet.4, 0, "composing 271 model entities through vp1 renders without errors");
+        assert_eq!(on_sheet.5, 0, "migrated default sheet has no paper entities");
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::SetViewMode(ViewMode::Model), cx));
+        assert_eq!(shell.read_with(&vcx, |s, _| (s.active_space, s.view_scale_label(), s.plan.entities.len())), (EntitySpace::Model, "1:1".to_string(), 271));
+    }
+
     /// Committed display fixture exercising the ellipse, spline and bulged-polyline paths
     /// end-to-end in the shell (the six architect studies contain none of these kinds).
     #[gpui::test]
@@ -7422,6 +8320,7 @@ mod tests {
             shell.read_with(vcx, |s, _| {
                 vec![
                     format!("entities={}", s.plan.entities.len()),
+                    format!("sheets={}", s.plan.sheets.len()),
                     format!("layers={}", s.plan.layers.len()),
                     format!("dirty={}", s.dirty),
                     format!("undo={}", s.undo_stack.len()),
@@ -7430,7 +8329,7 @@ mod tests {
                     format!("theme={:?}", s.theme.mode),
                     format!("tab={:?}", s.ribbon_tab),
                     format!("toggles={}{}{}{}{}{}{}{}{}{}{}", s.show_grid, s.snap, s.ortho, s.polar, s.osnap, s.otrack, s.dyn_input, s.lineweights, s.sel_cycle, s.isolate_proposed, s.clean_screen),
-                    format!("view={:?}", s.view_mode),
+                    format!("space={:?}", s.active_space),
                     format!("palettes={}{}{}{}", s.open_properties, s.open_layers, s.open_proposals, s.open_inbox),
                     format!("popups={}{}", s.history_open, s.register_popup),
                     format!("inbox={}", s.inbox.len()),
@@ -7457,6 +8356,8 @@ mod tests {
             UiAction::ThemeToggle,
             UiAction::SetTab(RibbonTab::View),
             UiAction::SetViewMode(ViewMode::Paper),
+            UiAction::SetSpace(EntitySpace::Sheet(0)),
+            UiAction::NewSheet,
             UiAction::Undo,
             UiAction::Redo,
             UiAction::Palette(PaletteKind::Properties),
@@ -7502,7 +8403,7 @@ mod tests {
         assert!(!tmp.join("mine-plot.svg").exists(), "Ctrl+P must not plot while prompt is open");
 
         // Stray typed commands (not Y/N/Esc/Enter/SAVE) are refused and change nothing.
-        for line in ["UNDO", "CIRCLE 1,1 1", "GRID OFF", "THEME LIGHT", "LAYER OFF walls", "OPEN x.scarpa", "HELP"] {
+        for line in ["UNDO", "CIRCLE 1,1 1", "GRID OFF", "THEME LIGHT", "LAYER OFF walls", "OPEN x.scarpa", "HELP", "SHEET NEW blocked", "SHEET USE layout1", "VPORT LIST"] {
             type_line(&mut vcx, line);
         }
         assert_eq!(snapshot(&shell, &vcx), before, "typed commands must not change state while prompt is open");

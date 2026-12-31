@@ -2,8 +2,8 @@
 //! grid snap and dynamic-input point parsing. Pure geometry, unit-tested.
 
 use crate::model::{
-    Pt, PlanModel, Shape, angle_on_arc, arc_point, bulge_arc, closest_on_segment, entity_aabb,
-    entity_intersections, norm_deg, sample_ellipse, sample_spline,
+    EntitySpace, Pt, PlanModel, Shape, angle_on_arc, arc_point, bulge_arc, closest_on_segment,
+    entity_aabb, entity_intersections, norm_deg, sample_ellipse, sample_spline,
 };
 
 pub const PICK_RADIUS_PX: f64 = 6.0;
@@ -270,15 +270,21 @@ fn aabb_distance(a: (Pt, Pt), p: Pt) -> f64 {
     (dx * dx + dy * dy).sqrt()
 }
 
-/// Running object snap at `cursor` within `tol` world mm. `base` enables perpendicular.
+/// Running object snap at `cursor` within `tol` world mm in model space (legacy default).
 pub fn find_snap(model: &PlanModel, cursor: Pt, tol: f64, base: Option<Pt>) -> Option<SnapResult> {
+    find_snap_in(model, EntitySpace::Model, cursor, tol, base)
+}
+
+/// Running object snap at `cursor` within `tol` mm in `space` (model or one sheet's paper
+/// entities). `base` enables perpendicular.
+pub fn find_snap_in(model: &PlanModel, space: EntitySpace, cursor: Pt, tol: f64, base: Option<Pt>) -> Option<SnapResult> {
     let visible = |layer: &str| model.layer(layer).map(|l| l.visible).unwrap_or(true);
     let mut cands: Vec<SnapResult> = Vec::new();
     let mut nearby: Vec<&crate::model::Entity> = Vec::new();
     let mut extended: Vec<&crate::model::Entity> = Vec::new();
     let ext_tol = tol * 2.0;
 
-    for e in &model.entities {
+    for e in model.space_entities(space) {
         if !visible(&e.layer) {
             continue;
         }
@@ -340,7 +346,7 @@ pub fn find_snap(model: &PlanModel, cursor: Pt, tol: f64, base: Option<Pt>) -> O
     })
 }
 
-/// Full cursor pipeline: running snap → ortho/polar → object-snap tracking → grid snap.
+/// Full cursor pipeline in model space (legacy default).
 pub fn resolve_cursor(
     model: &PlanModel,
     raw: Pt,
@@ -348,9 +354,21 @@ pub fn resolve_cursor(
     tracking: &[Pt],
     opts: &CursorOpts,
 ) -> CursorState {
+    resolve_cursor_in(model, EntitySpace::Model, raw, base, tracking, opts)
+}
+
+/// Full cursor pipeline in `space`: running snap → ortho/polar → object-snap tracking → grid snap.
+pub fn resolve_cursor_in(
+    model: &PlanModel,
+    space: EntitySpace,
+    raw: Pt,
+    base: Option<Pt>,
+    tracking: &[Pt],
+    opts: &CursorOpts,
+) -> CursorState {
     // 1. Running object snaps win over angle constraints, as in AutoCAD.
     if opts.osnap {
-        if let Some(snap) = find_snap(model, raw, opts.snap_tol, base) {
+        if let Some(snap) = find_snap_in(model, space, raw, opts.snap_tol, base) {
             return CursorState { point: snap.point, snap: Some(snap), tracking_guide: None, polar_guide: None };
         }
     }

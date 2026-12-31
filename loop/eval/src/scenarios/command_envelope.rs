@@ -18,7 +18,7 @@ use super::{
 use crate::command::{
     is_sha256_hex, locked_layer_fixture_plan, make_envelope, parse_command_catalog_full,
     parse_command_result, result_without_actor, sha256_hex, CommandResultDoc, EXISTING_COMMANDS,
-    EXPECTED_NEW_ARGS, NEW_COMMANDS,
+    EXPECTED_CATALOG_COUNT, EXPECTED_NEW_ARGS, NEW_COMMANDS,
 };
 use crate::geom::PointUm;
 use crate::model::{
@@ -223,8 +223,9 @@ fn check_created_plan_delta(
         before.name == after.name
             && before.paper_width_um == after.paper_width_um
             && before.paper_height_um == after.paper_height_um
-            && before.layers == after.layers,
-        "creating an entity changed plan name/paper/layers",
+            && before.layers == after.layers
+            && before.sheets == after.sheets,
+        "creating an entity changed plan name/paper/layers/sheets",
     )?;
     ensure(
         after.next_id == before.next_id + 1,
@@ -396,8 +397,9 @@ fn commit_layer(
             && after.paper_width_um == before.paper_width_um
             && after.paper_height_um == before.paper_height_um
             && after.next_id == before.next_id
-            && after.entities == before.entities,
-        "layer.create changed plan header/entities/next_id",
+            && after.entities == before.entities
+            && after.sheets == before.sheets,
+        "layer.create changed plan header/entities/sheets/next_id",
     )?;
     ensure(
         after.layers.len() == before.layers.len() + 1,
@@ -517,8 +519,9 @@ fn commit_erase(
             && before.paper_width_um == after.paper_width_um
             && before.paper_height_um == after.paper_height_um
             && before.layers == after.layers
+            && before.sheets == after.sheets
             && before.next_id == after.next_id,
-        "erase changed plan header/layers/next_id",
+        "erase changed plan header/layers/sheets/next_id",
     )?;
     let expected: Vec<&PlanEntity> = before.entities.iter().filter(|e| e.id != id).collect();
     let actual: Vec<&PlanEntity> = after.entities.iter().collect();
@@ -2362,6 +2365,14 @@ pub fn run(ctx: &mut ScenarioCtx) {
             ),
         )?;
         let entries = parse_command_catalog_full(&first.stdout)?;
+        ensure(
+            entries.len() == EXPECTED_CATALOG_COUNT,
+            format!(
+                "catalog has {} commands, expected {} (schema 10: 9 v0 + drawing/layer + sheet/viewport)",
+                entries.len(),
+                EXPECTED_CATALOG_COUNT
+            ),
+        )?;
         for name in EXISTING_COMMANDS {
             ensure(
                 entries.iter().any(|e| e.name == name),
@@ -2436,9 +2447,30 @@ pub fn run(ctx: &mut ScenarioCtx) {
                 format!("catalog lacks new command `{}`", name),
             )?;
         }
+        for name in [
+            "drawing.line.create",
+            "drawing.polyline.create",
+            "drawing.arc.create",
+            "drawing.circle.create",
+            "drawing.ellipse.create",
+            "drawing.spline.create",
+            "drawing.text.create",
+        ] {
+            let entry = entries.iter().find(|e| e.name == name).unwrap();
+            let sheet_id = entry
+                .args
+                .iter()
+                .find(|a| a.name == "sheet_id")
+                .ok_or_else(|| format!("catalog `{}` lacks optional sheet_id arg", name))?;
+            ensure(
+                !sheet_id.required,
+                format!("catalog `{}` arg sheet_id must be optional (required=false)", name),
+            )?;
+        }
         ctx.note(format!(
-            "catalog: {} commands deterministic, all {} existing + {} new present with typed args",
+            "catalog: {} commands deterministic (expected {}), all {} existing + {} new present with typed args incl. optional sheet_id on drawing.*.create and 4 sheet/viewport commands",
             entries.len(),
+            EXPECTED_CATALOG_COUNT,
             EXISTING_COMMANDS.len(),
             NEW_COMMANDS.len()
         ));

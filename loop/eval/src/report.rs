@@ -44,6 +44,16 @@ pub struct LayerInfo {
     pub locked: bool,
 }
 
+/// `sheet <id> entities=<n> viewports=<n> paper=<w> <h>` report line.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SheetReportInfo {
+    pub id: String,
+    pub entities: i64,
+    pub viewports: i64,
+    pub paper_width_um: f64,
+    pub paper_height_um: f64,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct IntersectionInfo {
     pub a: String,
@@ -81,6 +91,10 @@ pub struct PlanReport {
     pub paper_height_um: f64,
     pub entities: EntitiesCounts,
     pub layers: Vec<LayerInfo>,
+    /// `sheets <n>` line (schema 10).
+    pub sheets_count: i64,
+    /// `sheet <id> entities=<n> viewports=<n> paper=<w> <h>` lines in order.
+    pub sheets: Vec<SheetReportInfo>,
     /// `length_um` lines keyed by entity id.
     pub lengths: BTreeMap<String, f64>,
     /// `area_um2` lines keyed by entity id.
@@ -243,6 +257,36 @@ fn parse_layer(rest: &str) -> Result<LayerInfo, String> {
     })
 }
 
+fn parse_sheet_line(rest: &str) -> Result<SheetReportInfo, String> {
+    let toks: Vec<&str> = rest.split_whitespace().collect();
+    if toks.len() != 5 {
+        return Err(format!(
+            "report sheet line: expected `<id> entities=<n> viewports=<n> paper=<w> <h>`, got `{}`",
+            rest
+        ));
+    }
+    let id = toks[0].to_string();
+    if id.is_empty() {
+        return Err("report sheet line: empty sheet id".to_string());
+    }
+    let entities_val = toks[1]
+        .strip_prefix("entities=")
+        .ok_or_else(|| format!("report sheet line: expected `entities=<n>`, got `{}`", toks[1]))?;
+    let viewports_val = toks[2]
+        .strip_prefix("viewports=")
+        .ok_or_else(|| format!("report sheet line: expected `viewports=<n>`, got `{}`", toks[2]))?;
+    let paper_w = toks[3]
+        .strip_prefix("paper=")
+        .ok_or_else(|| format!("report sheet line: expected `paper=<w> <h>`, got `{}`", toks[3]))?;
+    Ok(SheetReportInfo {
+        id,
+        entities: parse_i64_token(entities_val, "sheet entities")?,
+        viewports: parse_i64_token(viewports_val, "sheet viewports")?,
+        paper_width_um: parse_f64_token(paper_w, "sheet paper width_um")?,
+        paper_height_um: parse_f64_token(toks[4], "sheet paper height_um")?,
+    })
+}
+
 fn parse_id_value(rest: &str, kind: &str) -> Result<(String, f64), String> {
     let toks: Vec<&str> = rest.split_whitespace().collect();
     if toks.len() != 2 {
@@ -332,6 +376,8 @@ pub fn parse_report(text: &str) -> Result<PlanReport, String> {
     let mut paper: Option<(f64, f64)> = None;
     let mut entities: Option<EntitiesCounts> = None;
     let mut layers: Vec<LayerInfo> = Vec::new();
+    let mut sheets_count: Option<i64> = None;
+    let mut sheets: Vec<SheetReportInfo> = Vec::new();
     let mut lengths: BTreeMap<String, f64> = BTreeMap::new();
     let mut areas: BTreeMap<String, f64> = BTreeMap::new();
     let mut intersections_count: Option<i64> = None;
@@ -372,6 +418,18 @@ pub fn parse_report(text: &str) -> Result<PlanReport, String> {
                 let e = parse_entities(rest)?;
                 set_once(&mut entities, e, "entities")?;
             }
+            "sheets" => {
+                let toks: Vec<&str> = rest.split_whitespace().collect();
+                if toks.len() != 1 {
+                    return Err(format!(
+                        "report sheets line: expected `<n>`, got `{}`",
+                        rest
+                    ));
+                }
+                let n = parse_i64_token(toks[0], "sheets count")?;
+                set_once(&mut sheets_count, n, "sheets")?;
+            }
+            "sheet" => sheets.push(parse_sheet_line(rest)?),
             "layer" => layers.push(parse_layer(rest)?),
             "length_um" => {
                 let (id, value) = parse_id_value(rest, "length_um")?;
@@ -405,6 +463,8 @@ pub fn parse_report(text: &str) -> Result<PlanReport, String> {
     let (paper_width_um, paper_height_um) =
         paper.ok_or_else(|| "report is missing the `paper` line".to_string())?;
     let entities = entities.ok_or_else(|| "report is missing the `entities` line".to_string())?;
+    let sheets_count =
+        sheets_count.ok_or_else(|| "report is missing the `sheets` line".to_string())?;
     let intersections_count =
         intersections_count.ok_or_else(|| "report is missing the `intersections` line".to_string())?;
     let register = register.ok_or_else(|| "report is missing the `register` line".to_string())?;
@@ -414,6 +474,8 @@ pub fn parse_report(text: &str) -> Result<PlanReport, String> {
         paper_height_um,
         entities,
         layers,
+        sheets_count,
+        sheets,
         lengths,
         areas,
         intersections_count,
@@ -463,6 +525,40 @@ pub fn validate_report_consistency(rep: &PlanReport) -> Result<(), String> {
             "report entities kind counts sum {} != total {}",
             kind_sum, e.total
         ));
+    }
+    if rep.sheets_count < 1 {
+        return Err(format!(
+            "report sheets count {} must be >= 1 (contract: at least 1 sheet)",
+            rep.sheets_count
+        ));
+    }
+    if rep.sheets_count != rep.sheets.len() as i64 {
+        return Err(format!(
+            "report sheets count {} but {} sheet lines printed",
+            rep.sheets_count,
+            rep.sheets.len()
+        ));
+    }
+    let mut sheet_ids = std::collections::BTreeSet::new();
+    for s in &rep.sheets {
+        if s.id.trim().is_empty() {
+            return Err("report sheet line has empty id".to_string());
+        }
+        if !sheet_ids.insert(s.id.clone()) {
+            return Err(format!("report has duplicate sheet line `{}`", s.id));
+        }
+        if s.entities < 0 || s.viewports < 0 {
+            return Err(format!(
+                "report sheet {} has negative entities/viewports ({}/{})",
+                s.id, s.entities, s.viewports
+            ));
+        }
+        if !(s.paper_width_um > 0.0 && s.paper_height_um > 0.0) {
+            return Err(format!(
+                "report sheet {} paper dimensions must be positive, got {}x{}",
+                s.id, s.paper_width_um, s.paper_height_um
+            ));
+        }
     }
     if rep.intersections_count != rep.intersections.len() as i64 {
         return Err(format!(
@@ -588,6 +684,50 @@ pub fn check_report_matches_plan(rep: &PlanReport, plan: &PlanDoc) -> Result<(),
             ));
         }
     }
+    if rep.sheets_count != plan.sheets.len() as i64 || rep.sheets.len() != plan.sheets.len() {
+        return Err(format!(
+            "report sheets {}/{} lines != plan sheets {}",
+            rep.sheets_count,
+            rep.sheets.len(),
+            plan.sheets.len()
+        ));
+    }
+    for (rep_sheet, plan_sheet) in rep.sheets.iter().zip(plan.sheets.iter()) {
+        if rep_sheet.id != plan_sheet.id {
+            return Err(format!(
+                "report sheet `{}` != plan sheet `{}`",
+                rep_sheet.id, plan_sheet.id
+            ));
+        }
+        if rep_sheet.entities != plan_sheet.entities.len() as i64 {
+            return Err(format!(
+                "report sheet {} entities={} != plan sheet entities {}",
+                rep_sheet.id,
+                rep_sheet.entities,
+                plan_sheet.entities.len()
+            ));
+        }
+        if rep_sheet.viewports != plan_sheet.viewports.len() as i64 {
+            return Err(format!(
+                "report sheet {} viewports={} != plan sheet viewports {}",
+                rep_sheet.id,
+                rep_sheet.viewports,
+                plan_sheet.viewports.len()
+            ));
+        }
+        if (rep_sheet.paper_width_um - plan_sheet.paper_width_um).abs() > 1e-6
+            || (rep_sheet.paper_height_um - plan_sheet.paper_height_um).abs() > 1e-6
+        {
+            return Err(format!(
+                "report sheet {} paper {}x{} != plan sheet paper {}x{}",
+                rep_sheet.id,
+                rep_sheet.paper_width_um,
+                rep_sheet.paper_height_um,
+                plan_sheet.paper_width_um,
+                plan_sheet.paper_height_um
+            ));
+        }
+    }
     if rep.register.proposed != c.proposed {
         return Err(format!(
             "report register PROPOSED {} != plan proposed entities {}",
@@ -605,6 +745,8 @@ mod tests {
     pub(crate) const SAMPLE_REPORT: &str = "\
 plan paper-loop
 paper 420000 297000
+sheets 1
+sheet layout1 entities=0 viewports=1 paper=420000 297000
 entities total=5 confirmed=2 proposed=3 lines=2 polylines=1 arcs=0 circles=1 texts=1
 layer 0 entities=4 visible=true locked=false
 layer WALLS entities=1 visible=true locked=false
@@ -660,6 +802,8 @@ register FACTS 0 / DERIVED 9 / ESTIMATES 0 / PROPOSED 3 / not claimed: semantic 
         let text = "\
 plan p
 paper 297000 210000
+sheets 1
+sheet layout1 entities=0 viewports=1 paper=297000 210000
 entities total=0 confirmed=0 proposed=0 lines=0 polylines=0 arcs=0 circles=0 texts=0
 intersections 0
 register FACTS 0 / DERIVED 0 / ESTIMATES 0 / PROPOSED 0 / not claimed:
@@ -674,6 +818,8 @@ register FACTS 0 / DERIVED 0 / ESTIMATES 0 / PROPOSED 0 / not claimed:
         let text2 = "\
 plan p
 paper 297000 210000
+sheets 1
+sheet layout1 entities=0 viewports=1 paper=297000 210000
 entities total=1 confirmed=1 proposed=0 lines=1 polylines=0 arcs=0 circles=0 texts=0
 length_um e1 1000
 area_um2 e1 -5.500
@@ -746,6 +892,8 @@ register FACTS 0 / DERIVED 2 / ESTIMATES 0 / PROPOSED 0 / not claimed: semantic 
         let text = "\
 plan curves
 paper 420000 297000
+sheets 1
+sheet layout1 entities=0 viewports=1 paper=420000 297000
 entities total=4 confirmed=4 proposed=0 lines=0 polylines=1 arcs=0 circles=1 ellipses=1 splines=1 texts=0
 length_um e1 1000.000
 area_um2 e2 5000000.000
@@ -765,6 +913,8 @@ register FACTS 0 / DERIVED 4 / ESTIMATES 0 / PROPOSED 0 / not claimed: semantic 
         let old = "\
 plan old
 paper 420000 297000
+sheets 1
+sheet layout1 entities=0 viewports=1 paper=420000 297000
 entities total=2 confirmed=2 proposed=0 lines=1 polylines=0 arcs=0 circles=1 texts=0
 length_um e1 1000.000
 area_um2 e2 5000000.000
@@ -784,6 +934,10 @@ register FACTS 0 / DERIVED 2 / ESTIMATES 0 / PROPOSED 0 / not claimed: semantic 
               "paper": { "width_um": 420000, "height_um": 297000 },
               "layers": [{"name":"0","color":"#1B222A","lineweight_mm":0.25,"linetype":"continuous","visible":true,"locked":false}],
               "entities": [],
+              "sheets": [{"id":"layout1","name":"Layout1","paper":{"width_um":420000,"height_um":297000},
+                "entities":[],
+                "viewports":[{"id":"vp1","center_um":[210000,148500],"width_um":420000,"height_um":297000,
+                  "model_center_um":[210000,148500],"scale_denominator":1,"rotation_mdeg":0,"locked":false}]}],
               "next_id": 1
             }"##,
         )
@@ -791,6 +945,8 @@ register FACTS 0 / DERIVED 2 / ESTIMATES 0 / PROPOSED 0 / not claimed: semantic 
         let empty = "\
 plan paper-loop
 paper 420000 297000
+sheets 1
+sheet layout1 entities=0 viewports=1 paper=420000 297000
 entities total=0 confirmed=0 proposed=0 lines=0 polylines=0 arcs=0 circles=0 texts=0
 intersections 0
 register FACTS 0 / DERIVED 0 / ESTIMATES 0 / PROPOSED 0 / not claimed: semantic labels
@@ -801,5 +957,105 @@ register FACTS 0 / DERIVED 0 / ESTIMATES 0 / PROPOSED 0 / not claimed: semantic 
         assert!(check_report_matches_plan(&bad, &plan)
             .unwrap_err()
             .contains("plan"));
+    }
+
+    #[test]
+    fn parses_sheet_report_lines_and_rejects_inconsistent_sheets() {
+        let text = "\
+plan sheets-demo
+paper 420000 297000
+sheets 2
+sheet layout1 entities=2 viewports=1 paper=420000 297000
+sheet a4 entities=4 viewports=0 paper=297000 210000
+entities total=6 confirmed=6 proposed=0 lines=2 polylines=1 arcs=0 circles=0 ellipses=0 splines=0 texts=3
+length_um e1 1000.000
+area_um2 e2 5000.000
+intersections 1
+intersection e1 e3 10.000 20.000 proper
+register FACTS 0 / DERIVED 3 / ESTIMATES 0 / PROPOSED 0 / not claimed: semantic labels
+";
+        let rep = parse_report(text).unwrap();
+        validate_report_consistency(&rep).unwrap();
+        assert_eq!(rep.sheets_count, 2);
+        assert_eq!(rep.sheets.len(), 2);
+        assert_eq!(rep.sheets[0].id, "layout1");
+        assert_eq!(rep.sheets[0].entities, 2);
+        assert_eq!(rep.sheets[0].viewports, 1);
+        assert_eq!(rep.sheets[0].paper_width_um, 420000.0);
+        assert_eq!(rep.sheets[0].paper_height_um, 297000.0);
+        assert_eq!(rep.sheets[1].id, "a4");
+        assert_eq!(rep.sheets[1].entities, 4);
+        assert_eq!(rep.sheets[1].viewports, 0);
+        assert_eq!(rep.sheets[1].paper_width_um, 297000.0);
+        assert_eq!(rep.sheets[1].paper_height_um, 210000.0);
+        assert_eq!(rep.sheets[0].paper_width_um, 420000.0);
+        // Missing sheets line is strict.
+        let no_sheets: String = text
+            .lines()
+            .filter(|l| !l.starts_with("sheets "))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(parse_report(&no_sheets).unwrap_err().contains("sheets"));
+        // Count mismatch.
+        let wrong_count = text.replace("sheets 2", "sheets 1");
+        let rep = parse_report(&wrong_count).unwrap();
+        assert!(validate_report_consistency(&rep)
+            .unwrap_err()
+            .contains("sheet lines"));
+        // Duplicate sheet id in lines.
+        let dup_sheet = text.replace("sheet a4 entities=4", "sheet layout1 entities=4");
+        let rep = parse_report(&dup_sheet).unwrap();
+        assert!(validate_report_consistency(&rep)
+            .unwrap_err()
+            .contains("duplicate sheet"));
+        // Malformed sheet line.
+        let bad_line = text.replace("paper=297000 210000", "paper=297000");
+        assert!(parse_report(&bad_line).unwrap_err().contains("sheet"));
+        let bad_zero = text
+            .replace("sheets 2", "sheets 0")
+            .lines()
+            .filter(|l| !l.starts_with("sheet "))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let rep = parse_report(&bad_zero).unwrap();
+        assert!(validate_report_consistency(&rep).unwrap_err().contains("sheets"));
+        // Report sheet count/entities/viewports/paper must match the plan JSON.
+        let plan = parse_plan_str(
+            r##"{
+              "schema": "scarpa.plan/1", "name": "paper-loop",
+              "paper": { "width_um": 420000, "height_um": 297000 },
+              "layers": [{"name":"0","color":"#1B222A","lineweight_mm":0.25,"linetype":"continuous","visible":true,"locked":false}],
+              "entities": [],
+              "sheets": [{"id":"layout1","name":"Layout1","paper":{"width_um":420000,"height_um":297000},
+                "entities":[],
+                "viewports":[{"id":"vp1","center_um":[210000,148500],"width_um":420000,"height_um":297000,
+                  "model_center_um":[210000,148500],"scale_denominator":1,"rotation_mdeg":0,"locked":false}]}],
+              "next_id": 1
+            }"##,
+        )
+        .unwrap();
+        let empty_ok = "\
+plan paper-loop
+paper 420000 297000
+sheets 1
+sheet layout1 entities=0 viewports=1 paper=420000 297000
+entities total=0 confirmed=0 proposed=0 lines=0 polylines=0 arcs=0 circles=0 texts=0
+intersections 0
+register FACTS 0 / DERIVED 0 / ESTIMATES 0 / PROPOSED 0 / not claimed: semantic labels
+";
+        check_report_matches_plan(&parse_report(empty_ok).unwrap(), &plan).unwrap();
+        let bad_viewports = empty_ok.replace("viewports=1", "viewports=0");
+        assert!(check_report_matches_plan(&parse_report(&bad_viewports).unwrap(), &plan)
+            .unwrap_err()
+            .contains("viewports"));
+        let bad_paper = empty_ok.replace("sheet layout1 entities=0 viewports=1 paper=420000 297000",
+            "sheet layout1 entities=0 viewports=1 paper=400000 297000");
+        assert!(check_report_matches_plan(&parse_report(&bad_paper).unwrap(), &plan)
+            .unwrap_err()
+            .contains("paper"));
+        let wrong_sheet_id = empty_ok.replace("sheet layout1", "sheet other");
+        assert!(check_report_matches_plan(&parse_report(&wrong_sheet_id).unwrap(), &plan)
+            .unwrap_err()
+            .contains("sheet"));
     }
 }

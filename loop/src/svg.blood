@@ -1,18 +1,30 @@
-/// Deterministic SVG plan plotter for the Scarpa paper loop.
+/// Deterministic SVG plan plotter for the Scarpa paper loop (schema 10).
 ///
-/// Page = plan paper in millimetres (1 um = 0.001 mm) rendered at 96 dpi
-/// (1 mm = 3.7795 px). Paper coordinates are bottom-left origin, +Y up; SVG
-/// user space is top-left origin, +Y down, so Y is flipped about the page
-/// height. Layers are emitted in plan order and entities in plan order within
-/// their layer. Confirmed entities are solid in their layer colour, lineweight
-/// and linetype; proposed entities are always dashed #7C3AED ghosts with a
-/// PROPOSED marker, never styled as issued. No clock, randomness or locale:
-/// the same plan produces byte-identical SVG.
+/// Renders one sheet at page = sheet paper in millimetres (1 um = 0.001 mm)
+/// at 96 dpi (1 mm = 3.7795 px). Sheet composition order is deterministic:
+/// viewports first (every model entity transformed from true-size model space
+/// to the viewport's paper rectangle by
+/// `paper = center + R(rotation) * ((p - model_center) / N)`, clipped to the
+/// viewport rectangle with an SVG clipPath; viewport frames are not plotted),
+/// then the sheet's own paper-space entities, then the title/register block.
+/// Paper coordinates are bottom-left origin, +Y up; SVG user space is
+/// top-left origin, +Y down, so Y is flipped about the page height. Layers
+/// are emitted in plan order and entities in their space's order within
+/// their layer; hidden layers emit no entities. Confirmed entities are solid
+/// in their layer colour, lineweight and linetype; proposed entities are
+/// always dashed #7C3AED ghosts with a PROPOSED marker, never styled as
+/// issued. Viewport transforms use f64 math directly (no integer rounding of
+/// projected model geometry). No clock, randomness or locale: the same plan
+/// and sheet produce byte-identical SVG.
 namespace scarpa.loop.svg
 
 pub const PX_PER_MM: f64 = 3.7795
 pub const PROPOSED_COLOR: str = "#7C3AED"
 pub const PROPOSED_DASH: str = "6 4"
+
+fn invalid(detail: str) -> scarpa.loop.plan.PlanError {
+    scarpa.loop.plan.PlanError.InvalidModel { detail: detail.clone() }
+}
 
 fn xml_escape(text: str) -> str {
     let out: str = ""
@@ -61,6 +73,62 @@ fn px_len(um: f64) -> f64 {
     um * 0.001 * PX_PER_MM
 }
 
+struct ViewXf {
+    cx: f64,
+    cy: f64,
+    mx: f64,
+    my: f64,
+    denom: f64,
+    cos: f64,
+    sin: f64,
+    rotation_mdeg: i64,
+}
+
+fn identity_xf() -> ViewXf {
+    ViewXf { cx: 0.0, cy: 0.0, mx: 0.0, my: 0.0, denom: 1.0, cos: 1.0, sin: 0.0, rotation_mdeg: 0 }
+}
+
+fn viewport_xf(vp: scarpa.loop.plan.Viewport) -> ViewXf {
+    let r = vp.rotation_mdeg % 360_000
+    let cos_v: f64 = 1.0
+    let sin_v: f64 = 0.0
+    if r == 0 {
+        cos_v = 1.0
+        sin_v = 0.0
+    } else if r == 90_000 || r == -270_000 {
+        cos_v = 0.0
+        sin_v = 1.0
+    } else if r == 180_000 || r == -180_000 {
+        cos_v = -1.0
+        sin_v = 0.0
+    } else if r == 270_000 || r == -90_000 {
+        cos_v = 0.0
+        sin_v = -1.0
+    } else {
+        let rad = r.to_f64() * std.f64.PI / 180_000.0
+        cos_v = std.f64.cos(rad)
+        sin_v = std.f64.sin(rad)
+    }
+    ViewXf {
+        cx: vp.center_um[0].to_f64(),
+        cy: vp.center_um[1].to_f64(),
+        mx: vp.model_center_um[0].to_f64(),
+        my: vp.model_center_um[1].to_f64(),
+        denom: vp.scale_denominator.to_f64(),
+        cos: cos_v,
+        sin: sin_v,
+        rotation_mdeg: r,
+    }
+}
+
+fn xf_apply(xf: ViewXf, x: f64, y: f64) -> (f64, f64) {
+    let dx = (x - xf.mx) / xf.denom
+    let dy = (y - xf.my) / xf.denom
+    let rx = dx * xf.cos - dy * xf.sin
+    let ry = dx * xf.sin + dy * xf.cos
+    (xf.cx + rx, xf.cy + ry)
+}
+
 fn linetype_dash(linetype: str) -> Option<str> {
     if linetype == "continuous" {
         .None
@@ -92,44 +160,48 @@ fn shape_style(e: scarpa.loop.plan.Entity, layer: scarpa.loop.plan.Layer) -> str
     out
 }
 
-fn anchor_px(e: scarpa.loop.plan.Entity, page_h_um: i64) -> (f64, f64) {
+fn anchor_paper(e: scarpa.loop.plan.Entity, xf: ViewXf) -> (f64, f64) {
     if e.kind == "line" && e.a_um.len() == 2 && e.b_um.len() == 2 {
         let mx = (e.a_um[0].to_f64() + e.b_um[0].to_f64()) / 2.0
         let my = (e.a_um[1].to_f64() + e.b_um[1].to_f64()) / 2.0
-        return (px_xf(mx), px_yf(my, page_h_um))
+        return xf_apply(xf, mx, my)
     }
     if (e.kind == "polyline" || e.kind == "arc" || e.kind == "circle" || e.kind == "ellipse") && e.center_um.len() == 2 {
-        return (px_x(e.center_um[0]), px_y(e.center_um[1], page_h_um))
+        return xf_apply(xf, e.center_um[0].to_f64(), e.center_um[1].to_f64())
     }
     if e.kind == "polyline" && e.points_um.len() >= 1 && e.points_um[0].len() == 2 {
-        return (px_x(e.points_um[0][0]), px_y(e.points_um[0][1], page_h_um))
+        return xf_apply(xf, e.points_um[0][0].to_f64(), e.points_um[0][1].to_f64())
     }
     if e.kind == "spline" && e.control_points_um.len() >= 1 && e.control_points_um[0].len() == 2 {
-        return (px_x(e.control_points_um[0][0]), px_y(e.control_points_um[0][1], page_h_um))
+        return xf_apply(xf, e.control_points_um[0][0].to_f64(), e.control_points_um[0][1].to_f64())
     }
     if e.kind == "text" && e.position_um.len() == 2 {
-        return (px_x(e.position_um[0]), px_y(e.position_um[1], page_h_um))
+        return xf_apply(xf, e.position_um[0].to_f64(), e.position_um[1].to_f64())
     }
-    (0.0, px_y(0, page_h_um))
+    xf_apply(xf, 0.0, 0.0)
 }
 
-fn proposed_marker(e: scarpa.loop.plan.Entity, page_h_um: i64) -> str {
+fn proposed_marker(e: scarpa.loop.plan.Entity, page_h_um: i64, xf: ViewXf) -> str {
     if e.state != "proposed" {
         return ""
     }
-    let (ax, ay) = anchor_px(e, page_h_um)
+    let (axp, ayp) = anchor_paper(e, xf)
+    let ax = px_xf(axp)
+    let ay = px_yf(ayp, page_h_um)
     "<text x=\"${num(ax + 4.0)}\" y=\"${num(ay - 4.0)}\" font-size=\"9.000\" font-weight=\"700\" fill=\"${PROPOSED_COLOR}\" font-family=\"sans-serif\" class=\"proposed-marker\" data-marker=\"PROPOSED\">PROPOSED</text>\n"
 }
 
-fn render_entity(e: scarpa.loop.plan.Entity, layer: scarpa.loop.plan.Layer, page_h_um: i64) -> str {
+fn render_entity_xf(e: scarpa.loop.plan.Entity, layer: scarpa.loop.plan.Layer, page_h_um: i64, xf: ViewXf) -> str {
     let attrs = "data-entity=\"${xml_escape(e.id)}\" data-kind=\"${xml_escape(e.kind)}\" data-state=\"${xml_escape(e.state)}\""
     let style = shape_style(e, layer)
     let out: str = ""
     if e.kind == "line" && e.a_um.len() == 2 && e.b_um.len() == 2 {
-        let x1 = px_x(e.a_um[0])
-        let y1 = px_y(e.a_um[1], page_h_um)
-        let x2 = px_x(e.b_um[0])
-        let y2 = px_y(e.b_um[1], page_h_um)
+        let (ax, ay) = xf_apply(xf, e.a_um[0].to_f64(), e.a_um[1].to_f64())
+        let (bx, by) = xf_apply(xf, e.b_um[0].to_f64(), e.b_um[1].to_f64())
+        let x1 = px_xf(ax)
+        let y1 = px_yf(ay, page_h_um)
+        let x2 = px_xf(bx)
+        let y2 = px_yf(by, page_h_um)
         out.push("<line ${attrs} x1=\"${num(x1)}\" y1=\"${num(y1)}\" x2=\"${num(x2)}\" y2=\"${num(y2)}\" ${style}/>\n")
     } else if e.kind == "polyline" && e.points_um.len() >= 2 {
         let has_bulge = false
@@ -142,7 +214,8 @@ fn render_entity(e: scarpa.loop.plan.Entity, layer: scarpa.loop.plan.Layer, page
             let d: str = ""
             let p_first = e.points_um[0]
             if p_first.len() == 2 {
-                d.push("M ${num(px_x(p_first[0]))} ${num(px_y(p_first[1], page_h_um))}")
+                let (fx, fy) = xf_apply(xf, p_first[0].to_f64(), p_first[1].to_f64())
+                d.push("M ${num(px_xf(fx))} ${num(px_yf(fy, page_h_um))}")
             }
             let n = e.points_um.len()
             let seg_count = if e.closed { n } else { n - 1u64 }
@@ -154,8 +227,9 @@ fn render_entity(e: scarpa.loop.plan.Entity, layer: scarpa.loop.plan.Layer, page
                     continue
                 }
                 let bulge = if e.bulges_mdeg.len() == n { e.bulges_mdeg[i] } else { 0 }
-                let ex = num(px_x(p1[0]))
-                let ey = num(px_y(p1[1], page_h_um))
+                let (tx, ty) = xf_apply(xf, p1[0].to_f64(), p1[1].to_f64())
+                let ex = num(px_xf(tx))
+                let ey = num(px_yf(ty, page_h_um))
                 if bulge == 0 || (p0[0] == p1[0] && p0[1] == p1[1]) {
                     d.push(" L ${ex} ${ey}")
                 } else {
@@ -165,7 +239,7 @@ fn render_entity(e: scarpa.loop.plan.Entity, layer: scarpa.loop.plan.Layer, page
                     let abs_b = if bulge < 0 { -bulge } else { bulge }
                     let half = abs_b.to_f64() * std.f64.PI / 360_000.0
                     let r_um = chord / (2.0 * std.f64.sin(half))
-                    let rpx = px_len(r_um)
+                    let rpx = px_len(r_um / xf.denom)
                     let large = if abs_b > 180_000 { "1" } else { "0" }
                     let sweep_flag = if bulge > 0 { "0" } else { "1" }
                     d.push(" A ${num(rpx)} ${num(rpx)} 0 ${large} ${sweep_flag} ${ex} ${ey}")
@@ -181,28 +255,31 @@ fn render_entity(e: scarpa.loop.plan.Entity, layer: scarpa.loop.plan.Layer, page
                 if i > 0 { pts.push(" ") }
                 let p = e.points_um[i]
                 if p.len() == 2 {
-                    pts.push("${num(px_x(p[0]))},${num(px_y(p[1], page_h_um))}")
+                    let (px, py) = xf_apply(xf, p[0].to_f64(), p[1].to_f64())
+                    pts.push("${num(px_xf(px))},${num(px_yf(py, page_h_um))}")
                 }
             }
             let tag = if e.closed { "polygon" } else { "polyline" }
             out.push("<${tag} ${attrs} points=\"${pts}\" ${style}/>\n")
         }
     } else if e.kind == "circle" && e.center_um.len() == 2 {
-        let cx = px_x(e.center_um[0])
-        let cy = px_y(e.center_um[1], page_h_um)
-        let r = px_len(e.radius_um.to_f64())
+        let (ccx, ccy) = xf_apply(xf, e.center_um[0].to_f64(), e.center_um[1].to_f64())
+        let cx = px_xf(ccx)
+        let cy = px_yf(ccy, page_h_um)
+        let r = px_len(e.radius_um.to_f64() / xf.denom)
         out.push("<circle ${attrs} cx=\"${num(cx)}\" cy=\"${num(cy)}\" r=\"${num(r)}\" ${style}/>\n")
     } else if e.kind == "arc" && e.center_um.len() == 2 {
-        let cx = e.center_um[0]
-        let cy = e.center_um[1]
-        let start_norm = ((e.start_mdeg % 360_000) + 360_000) % 360_000
+        let start_mod = ((e.start_mdeg % 360_000) + 360_000) % 360_000
+        let sum_angle = start_mod + xf.rotation_mdeg
+        let start_norm = ((sum_angle % 360_000) + 360_000) % 360_000
         let start_rad = start_norm.to_f64() * std.f64.PI / 180_000.0
         let end_rad = (start_norm.to_f64() + e.sweep_mdeg.to_f64()) * std.f64.PI / 180_000.0
-        let r = e.radius_um.to_f64()
-        let sx = cx.to_f64() + r * std.f64.cos(start_rad)
-        let sy = cy.to_f64() + r * std.f64.sin(start_rad)
-        let ex = cx.to_f64() + r * std.f64.cos(end_rad)
-        let ey = cy.to_f64() + r * std.f64.sin(end_rad)
+        let (ccx, ccy) = xf_apply(xf, e.center_um[0].to_f64(), e.center_um[1].to_f64())
+        let r = e.radius_um.to_f64() / xf.denom
+        let sx = ccx + r * std.f64.cos(start_rad)
+        let sy = ccy + r * std.f64.sin(start_rad)
+        let ex = ccx + r * std.f64.cos(end_rad)
+        let ey = ccy + r * std.f64.sin(end_rad)
         let rpx = px_len(r)
         let large = if e.sweep_mdeg > 180_000 || e.sweep_mdeg < -180_000 { "1" } else { "0" }
         // Positive paper sweep is counterclockwise in paper coordinates; the
@@ -211,18 +288,18 @@ fn render_entity(e: scarpa.loop.plan.Entity, layer: scarpa.loop.plan.Layer, page
         let path = "M ${num(px_xf(sx))} ${num(px_yf(sy, page_h_um))} A ${num(rpx)} ${num(rpx)} 0 ${large} ${sweep_flag} ${num(px_xf(ex))} ${num(px_yf(ey, page_h_um))}"
         out.push("<path ${attrs} d=\"${path}\" ${style}/>\n")
     } else if e.kind == "ellipse" && e.center_um.len() == 2 {
-        let cx = e.center_um[0].to_f64()
-        let cy = e.center_um[1].to_f64()
-        let a = e.major_radius_um.to_f64()
-        let b = e.minor_radius_um.to_f64()
-        let cx_px = px_x(e.center_um[0])
-        let cy_px = px_y(e.center_um[1], page_h_um)
-        let rot_px_deg = -(e.rotation_mdeg.to_f64() / 1000.0)
+        let (ccx, ccy) = xf_apply(xf, e.center_um[0].to_f64(), e.center_um[1].to_f64())
+        let a = e.major_radius_um.to_f64() / xf.denom
+        let b = e.minor_radius_um.to_f64() / xf.denom
+        let cx_px = px_xf(ccx)
+        let cy_px = px_yf(ccy, page_h_um)
+        let rot_eff = e.rotation_mdeg.to_f64() + xf.rotation_mdeg.to_f64()
+        let rot_px_deg = -(rot_eff / 1000.0)
         let full = e.sweep_mdeg == 360_000 || e.sweep_mdeg == -360_000
         if full {
             let rx_px = px_len(a)
             let ry_px = px_len(b)
-            let transform = if e.rotation_mdeg != 0 {
+            let transform = if rot_eff != 0.0 {
                 " transform=\"rotate(${num(rot_px_deg)} ${num(cx_px)} ${num(cy_px)})\""
             } else {
                 ""
@@ -232,17 +309,17 @@ fn render_entity(e: scarpa.loop.plan.Entity, layer: scarpa.loop.plan.Layer, page
             let start_norm = ((e.start_mdeg % 360_000) + 360_000) % 360_000
             let t0 = start_norm.to_f64() * std.f64.PI / 180_000.0
             let t1 = (start_norm.to_f64() + e.sweep_mdeg.to_f64()) * std.f64.PI / 180_000.0
-            let rot = e.rotation_mdeg.to_f64() * std.f64.PI / 180_000.0
+            let rot = rot_eff * std.f64.PI / 180_000.0
             let cr = std.f64.cos(rot)
             let sr = std.f64.sin(rot)
             let lx0 = a * std.f64.cos(t0)
             let ly0 = b * std.f64.sin(t0)
             let lx1 = a * std.f64.cos(t1)
             let ly1 = b * std.f64.sin(t1)
-            let sx = cx + cr * lx0 - sr * ly0
-            let sy = cy + sr * lx0 + cr * ly0
-            let ex = cx + cr * lx1 - sr * ly1
-            let ey = cy + sr * lx1 + cr * ly1
+            let sx = ccx + cr * lx0 - sr * ly0
+            let sy = ccy + sr * lx0 + cr * ly0
+            let ex = ccx + cr * lx1 - sr * ly1
+            let ey = ccy + sr * lx1 + cr * ly1
             let abs_sweep = if e.sweep_mdeg < 0 { -e.sweep_mdeg } else { e.sweep_mdeg }
             let large = if abs_sweep > 180_000 { "1" } else { "0" }
             let sweep_flag = if e.sweep_mdeg > 0 { "0" } else { "1" }
@@ -255,8 +332,9 @@ fn render_entity(e: scarpa.loop.plan.Entity, layer: scarpa.loop.plan.Layer, page
             let d: str = ""
             let stop = if e.closed { pts.len() - 1u64 } else { pts.len() }
             for i in 0..stop {
-                let px = px_xf(pts[i].x)
-                let py = px_yf(pts[i].y, page_h_um)
+                let (pxp, pyp) = xf_apply(xf, pts[i].x, pts[i].y)
+                let px = px_xf(pxp)
+                let py = px_yf(pyp, page_h_um)
                 if i == 0u64 {
                     d.push("M ${num(px)} ${num(py)}")
                 } else {
@@ -269,18 +347,20 @@ fn render_entity(e: scarpa.loop.plan.Entity, layer: scarpa.loop.plan.Layer, page
             out.push("<path ${attrs} d=\"${d}\" ${style}/>\n")
         }
     } else if e.kind == "text" && e.position_um.len() == 2 {
-        let x = px_x(e.position_um[0])
-        let y = px_y(e.position_um[1], page_h_um)
+        let (pxp, pyp) = xf_apply(xf, e.position_um[0].to_f64(), e.position_um[1].to_f64())
+        let x = px_xf(pxp)
+        let y = px_yf(pyp, page_h_um)
         let fill = if e.state == "proposed" { PROPOSED_COLOR } else { layer.color }
-        let size = px_len(e.height_um.to_f64())
-        let transform = if e.rotation_mdeg != 0 {
-            " transform=\"rotate(${num(-(e.rotation_mdeg.to_f64() / 1000.0))} ${num(x)} ${num(y)})\""
+        let size = px_len(e.height_um.to_f64() / xf.denom)
+        let rot_eff = e.rotation_mdeg.to_f64() + xf.rotation_mdeg.to_f64()
+        let transform = if rot_eff != 0.0 {
+            " transform=\"rotate(${num(-(rot_eff / 1000.0))} ${num(x)} ${num(y)})\""
         } else {
             ""
         }
         out.push("<text ${attrs} x=\"${num(x)}\" y=\"${num(y)}\" fill=\"${xml_escape(fill)}\" font-size=\"${num(size)}\" font-family=\"sans-serif\"${transform}>${xml_escape(e.text)}</text>\n")
     }
-    out.push(proposed_marker(e, page_h_um))
+    out.push(proposed_marker(e, page_h_um, xf))
     out
 }
 
@@ -306,51 +386,118 @@ fn title_block(plan: scarpa.loop.plan.Plan, page: scarpa.loop.plan.Paper) -> str
     out
 }
 
-fn render_valid(plan: scarpa.loop.plan.Plan, page: scarpa.loop.plan.Paper) -> str {
+fn viewport_clip_rect(vp: scarpa.loop.plan.Viewport, page_h_um: i64) -> str {
+    let left = vp.center_um[0].to_f64() - vp.width_um.to_f64() / 2.0
+    let top = vp.center_um[1].to_f64() + vp.height_um.to_f64() / 2.0
+    let x = px_xf(left)
+    let y = px_yf(top, page_h_um)
+    let w = px_len(vp.width_um.to_f64())
+    let h = px_len(vp.height_um.to_f64())
+    "<rect x=\"${num(x)}\" y=\"${num(y)}\" width=\"${num(w)}\" height=\"${num(h)}\"/>"
+}
+
+fn render_sheet_valid(plan: scarpa.loop.plan.Plan, sheet: scarpa.loop.plan.Sheet, page: scarpa.loop.plan.Paper) -> str {
     let w_px = px_x(page.width_um)
     let h_px = px_y(0, page.height_um)
     let width_mm = page.width_um.to_f64() / 1000.0
     let height_mm = page.height_um.to_f64() / 1000.0
     let out: str = ""
     out.push("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
-    out.push("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${num(width_mm)}mm\" height=\"${num(height_mm)}mm\" viewBox=\"0 0 ${num(w_px)} ${num(h_px)}\" data-schema=\"${scarpa.loop.plan.PLAN_SCHEMA}\">\n")
+    out.push("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${num(width_mm)}mm\" height=\"${num(height_mm)}mm\" viewBox=\"0 0 ${num(w_px)} ${num(h_px)}\" data-schema=\"${scarpa.loop.plan.PLAN_SCHEMA}\" data-sheet=\"${xml_escape(sheet.id)}\">\n")
     out.push("<title>${xml_escape(plan.name)} — Scarpa paper loop plan</title>\n")
-    out.push("<defs><clipPath id=\"page-clip\"><rect x=\"0.000\" y=\"0.000\" width=\"${num(w_px)}\" height=\"${num(h_px)}\"/></clipPath></defs>\n")
+    out.push("<defs>")
+    out.push("<clipPath id=\"page-clip\"><rect x=\"0.000\" y=\"0.000\" width=\"${num(w_px)}\" height=\"${num(h_px)}\"/></clipPath>")
+    for vi in 0..sheet.viewports.len() {
+        let vp = sheet.viewports[vi]
+        out.push("<clipPath id=\"vp-clip-${vi}\">${viewport_clip_rect(vp, page.height_um)}</clipPath>")
+    }
+    out.push("</defs>\n")
     out.push("<rect x=\"0.000\" y=\"0.000\" width=\"${num(w_px)}\" height=\"${num(h_px)}\" fill=\"#FFFFFF\"/>\n")
     out.push("<g id=\"layers\" clip-path=\"url(#page-clip)\">\n")
+    out.push("<g id=\"viewports\">\n")
+    for vi in 0..sheet.viewports.len() {
+        let vp = sheet.viewports[vi]
+        let xf = viewport_xf(vp)
+        out.push("<g class=\"viewport\" data-viewport=\"${xml_escape(vp.id)}\" data-sheet=\"${xml_escape(sheet.id)}\" data-scale=\"${vp.scale_denominator}\" data-rotation-mdeg=\"${vp.rotation_mdeg}\" data-locked=\"${bool_text(vp.locked)}\">\n")
+        out.push("<g clip-path=\"url(#vp-clip-${vi})\">\n")
+        for layer in plan.layers {
+            out.push("<g class=\"layer\" data-layer=\"${xml_escape(layer.name)}\" data-visible=\"${bool_text(layer.visible)}\" data-locked=\"${bool_text(layer.locked)}\">\n")
+            if layer.visible {
+                for e in plan.entities {
+                    if e.layer == layer.name {
+                        out.push(render_entity_xf(e, layer, page.height_um, xf))
+                    }
+                }
+            }
+            out.push("</g>\n")
+        }
+        out.push("</g>\n")
+        out.push("</g>\n")
+    }
+    out.push("</g>\n")
+    out.push("<g id=\"sheet-paper\" data-sheet=\"${xml_escape(sheet.id)}\">\n")
     for layer in plan.layers {
         out.push("<g class=\"layer\" data-layer=\"${xml_escape(layer.name)}\" data-visible=\"${bool_text(layer.visible)}\" data-locked=\"${bool_text(layer.locked)}\">\n")
         if layer.visible {
-            for e in plan.entities {
+            for e in sheet.entities {
                 if e.layer == layer.name {
-                    out.push(render_entity(e, layer, page.height_um))
+                    out.push(render_entity_xf(e, layer, page.height_um, identity_xf()))
                 }
             }
         }
         out.push("</g>\n")
     }
     out.push("</g>\n")
+    out.push("</g>\n")
     out.push(title_block(plan, page))
     out.push("</svg>\n")
     out
 }
 
-/// Render using the plan's own paper size. The paper is the plot page, not a
-/// coordinate jail: geometry outside the page is allowed in the plan and is
-/// clipped by the SVG viewBox/page clip rather than refused.
+fn require_sheet_index(plan: scarpa.loop.plan.Plan, sheet_id: str) -> u64 fails { scarpa.loop.plan.PlanError } {
+    match scarpa.loop.plan.find_sheet_index(plan, sheet_id) {
+        .Some(i) => i,
+        .None => fail invalid("unknown sheet '${sheet_id}'"),
+    }
+}
+
+/// Render the first sheet using its own paper size. The paper is the plot
+/// page, not a coordinate jail: model geometry is clipped by viewports and
+/// paper entities are validated inside the sheet page at plan validation.
 pub fn render(plan: scarpa.loop.plan.Plan) -> str fails { scarpa.loop.plan.PlanError } {
     scarpa.loop.plan.validate_plan(plan)?
     scarpa.loop.plan.validate_curve_flattening(plan)?
-    let page = plan.paper
-    render_valid(plan, page)
+    let sheet = plan.sheets[0]
+    render_sheet_valid(plan, sheet, sheet.paper)
 }
 
-/// Render with an explicit page size (the CLI `--paper WxH` override). Unlike
-/// the default render, the override explicitly validates that every entity
-/// (confirmed and proposed) lies within the override page and refuses typed
-/// (`geometry outside paper`) when any geometry does not fit.
+/// Render the first sheet with an explicit page size (the CLI `--paper WxH`
+/// override). Validates that all sheet paper entities and viewport rectangles
+/// fit in the override page and refuses typed (`geometry outside paper`)
+/// otherwise.
 pub fn render_with_paper(plan: scarpa.loop.plan.Plan, page: scarpa.loop.plan.Paper) -> str fails { scarpa.loop.plan.PlanError } {
-    scarpa.loop.plan.validate_page_fit(plan, page)?
+    scarpa.loop.plan.validate_plan(plan)?
+    let sheet = plan.sheets[0]
+    scarpa.loop.plan.validate_sheet_page_fit(sheet, page)?
     scarpa.loop.plan.validate_curve_flattening(plan)?
-    render_valid(plan, page)
+    render_sheet_valid(plan, sheet, page)
+}
+
+/// Render one sheet selected by id using the sheet's own paper size.
+pub fn render_sheet(plan: scarpa.loop.plan.Plan, sheet_id: str) -> str fails { scarpa.loop.plan.PlanError } {
+    scarpa.loop.plan.validate_plan(plan)?
+    let si = require_sheet_index(plan, sheet_id)?
+    scarpa.loop.plan.validate_curve_flattening(plan)?
+    let sheet = plan.sheets[si]
+    render_sheet_valid(plan, sheet, sheet.paper)
+}
+
+/// Render one sheet selected by id with an explicit page size override.
+pub fn render_sheet_with_paper(plan: scarpa.loop.plan.Plan, sheet_id: str, page: scarpa.loop.plan.Paper) -> str fails { scarpa.loop.plan.PlanError } {
+    scarpa.loop.plan.validate_plan(plan)?
+    let si = require_sheet_index(plan, sheet_id)?
+    let sheet = plan.sheets[si]
+    scarpa.loop.plan.validate_sheet_page_fit(sheet, page)?
+    scarpa.loop.plan.validate_curve_flattening(plan)?
+    render_sheet_valid(plan, sheet, page)
 }

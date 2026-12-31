@@ -34,11 +34,12 @@
 namespace scarpa.loop.scmb_plan
 
 pub const FORMAT_VERSION: u16 = 1
-pub const SCHEMA_VERSION: u16 = 9
+pub const SCHEMA_VERSION: u16 = 10
 pub const LEGACY_SCHEMA_VERSION: u16 = 8
+pub const LEGACY_V9_SCHEMA_VERSION: u16 = 9
 pub const HEADER_BYTES: u16 = 32
 pub const SECTION_ENTRY_BYTES: u32 = 12
-pub const SECTION_COUNT: u32 = 7
+pub const SECTION_COUNT: u32 = 8
 pub const STRING_TABLE_SECTION: u16 = 1
 pub const MAX_FILE_BYTES: u64 = 268_435_456
 const MAGIC_U32: u32 = 1_112_359_763u32
@@ -61,6 +62,7 @@ fn section_label(id: u16) -> str {
         5u16 => "section 5 (layers)",
         6u16 => "section 6 (entities)",
         7u16 => "section 7 (next_id)",
+        8u16 => "section 8 (sheets)",
         _ => "section $id",
     }
 }
@@ -290,6 +292,33 @@ fn encode_plan_body(mut e: Enc, plan: scarpa.loop.plan.Plan, mut ends: Vec<u64>)
 
     e.begin(7u16)
     e.put_u64(plan.next_id.to_u64())
+    ends.push(e.len())
+
+    e.begin(8u16)
+    e.put_u64(plan.sheets.len())
+    for sheet in plan.sheets {
+        e.put_str(sheet.id)
+        e.put_str(sheet.name)
+        e.put_i64(sheet.paper.width_um)
+        e.put_i64(sheet.paper.height_um)
+        e.put_u64(sheet.entities.len())
+        for ent in sheet.entities {
+            encode_entity(mut e, ent)?
+        }
+        e.put_u64(sheet.viewports.len())
+        for vp in sheet.viewports {
+            e.put_str(vp.id)
+            e.put_i64(vp.center_um[0])
+            e.put_i64(vp.center_um[1])
+            e.put_i64(vp.width_um)
+            e.put_i64(vp.height_um)
+            e.put_i64(vp.model_center_um[0])
+            e.put_i64(vp.model_center_um[1])
+            e.put_i64(vp.scale_denominator)
+            e.put_i64(vp.rotation_mdeg)
+            e.put_flag(vp.locked)
+        }
+    }
     ends.push(e.len())
 }
 
@@ -797,6 +826,8 @@ pub fn decode_plan(bytes: [u8]) -> scarpa.loop.plan.Plan fails { scarpa.loop.pla
         fail scarpa.loop.plan.PlanError.NotPlanFile { detail: "not a plan file: SCMB schema_version $schema_version is not plan schema $SCHEMA_VERSION" }
     }
     let legacy_v8 = schema_version == LEGACY_SCHEMA_VERSION
+    let legacy = schema_version < SCHEMA_VERSION
+    let expected_sections: u32 = if legacy { 7u32 } else { SECTION_COUNT }
     if flags != 0u16 {
         if (flags & 1u16) == 1u16 {
             fail scarpa.loop.plan.PlanError.Unsupported { feature: "SCMB flags", detail: "SCMB flags $flags set reserved bit 0 (whole-body compression), which is not used in format_version 1" }
@@ -818,16 +849,17 @@ pub fn decode_plan(bytes: [u8]) -> scarpa.loop.plan.Plan fails { scarpa.loop.pla
     if HEADER_BYTES.to_u64() + section_count.to_u64() * SECTION_ENTRY_BYTES.to_u64() > file_length {
         fail header_err(20u64, "section_count $section_count does not fit in the $payload_length-byte payload")
     }
-    if section_count < SECTION_COUNT {
-        fail header_err(20u64, "section_count $section_count: expected $SECTION_COUNT sections (ids 1..7), found $section_count — a required section is missing")
+    if section_count < expected_sections {
+        fail header_err(20u64, "section_count $section_count: expected $expected_sections sections (ids 1..$expected_sections), found $section_count — a required section is missing")
     }
     let computed = std.hash.crc32c(bytes[header_size.to_u64()..file_length])
     if computed != checksum {
         fail header_err(16u64, "CRC-32C checksum mismatch: the header holds $checksum, the payload computes $computed")
     }
 
-    // Section table: 7 entries of { id u16, flags u16, offset u32, length u32 },
-    // ascending ids 1..7, contiguous, every section at least one byte.
+    // Section table: 7 entries for legacy schema 8/9, 8 entries for schema
+    // 10 of { id u16, flags u16, offset u32, length u32 }, ascending ids
+    // 1..expected_sections, contiguous, every section at least one byte.
     let table_end = header_size.to_u64() + section_count.to_u64() * SECTION_ENTRY_BYTES.to_u64()
     let sec_offsets: Vec<u64> = []
     let sec_lengths: Vec<u64> = []
@@ -840,11 +872,11 @@ pub fn decode_plan(bytes: [u8]) -> scarpa.loop.plan.Plan fails { scarpa.loop.pla
         let offset = std.bytes.load_u32_le(bytes, at + 4u64)
         let slength = std.bytes.load_u32_le(bytes, at + 8u64)
         let want_id = (i + 1u32).to_u16()
-        if id > SECTION_COUNT.to_u16() {
-            fail scarpa.loop.plan.PlanError.Unsupported { feature: "SCMB section", detail: "unknown section id $id in format_version 1 (plan sections are 1..$SECTION_COUNT)" }
+        if id > expected_sections.to_u16() {
+            fail scarpa.loop.plan.PlanError.Unsupported { feature: "SCMB section", detail: "unknown section id $id in format_version 1 (plan sections are 1..$expected_sections)" }
         }
         if id != want_id {
-            fail invalid("SCMB section table at byte $at: ids must be 1..$SECTION_COUNT in ascending order without gaps; expected $want_id, found $id")
+            fail invalid("SCMB section table at byte $at: ids must be 1..$expected_sections in ascending order without gaps; expected $want_id, found $id")
         }
         if sflags != 0u16 {
             fail invalid("SCMB section $id at byte $at: section flags must be 0 in format_version 1, found $sflags")
@@ -864,8 +896,8 @@ pub fn decode_plan(bytes: [u8]) -> scarpa.loop.plan.Plan fails { scarpa.loop.pla
         expected_offset = end_offset
         i += 1u32
     }
-    if section_count != SECTION_COUNT {
-        fail invalid("SCMB section table at byte ${header_size.to_u64() + 20u64}: expected $SECTION_COUNT sections (ids 1..7), found $section_count — a required section is missing")
+    if section_count != expected_sections {
+        fail invalid("SCMB section table at byte ${header_size.to_u64() + 20u64}: expected $expected_sections sections (ids 1..$expected_sections), found $section_count — a required section is missing")
     }
     if expected_offset != file_length {
         fail invalid("SCMB section table: the last section ends at byte $expected_offset but file_length is $file_length (trailing bytes)")
@@ -931,6 +963,67 @@ pub fn decode_plan(bytes: [u8]) -> scarpa.loop.plan.Plan fails { scarpa.loop.pla
         fail d.err_at(sec_offsets[6], "next_id $next_raw overflows the signed i64 plan field")
     }
     let next_id = next_raw.to_i64()
+    let plan_paper = scarpa.loop.plan.Paper { width_um, height_um }
+
+    let sheets: Vec<scarpa.loop.plan.Sheet> = []
+    if legacy {
+        // Schema 8/9 plans were paper-space at 1:1: keep entities as model
+        // space and add the default full-page 1:1 sheet/viewport.
+        sheets.push(scarpa.loop.plan.default_sheet(plan_paper))
+    } else {
+        d.enter(sec_offsets[7], sec_lengths[7], 8u16)
+        let sheet_count = d.get_count("sheets")?
+        let si: u64 = 0
+        while si < sheet_count {
+            let sheet_id = d.get_str()?
+            let sheet_name = d.get_str()?
+            let sheet_w = d.get_i64("sheet.paper.width_um")?
+            let sheet_h = d.get_i64("sheet.paper.height_um")?
+            let sheet_entity_count = d.get_count("sheet entities")?
+            let sheet_entities: Vec<scarpa.loop.plan.Entity> = []
+            let sei: u64 = 0
+            while sei < sheet_entity_count {
+                let ent = dec_entity(mut d, false)?
+                sheet_entities.push(ent)
+                sei += 1u64
+            }
+            let viewport_count = d.get_count("sheet viewports")?
+            let viewports: Vec<scarpa.loop.plan.Viewport> = []
+            let vi: u64 = 0
+            while vi < viewport_count {
+                let vp_id = d.get_str()?
+                let center_x = d.get_i64("viewport.center_x")?
+                let center_y = d.get_i64("viewport.center_y")?
+                let vp_width = d.get_i64("viewport.width_um")?
+                let vp_height = d.get_i64("viewport.height_um")?
+                let model_x = d.get_i64("viewport.model_center_x")?
+                let model_y = d.get_i64("viewport.model_center_y")?
+                let scale_denominator = d.get_i64("viewport.scale_denominator")?
+                let rotation_mdeg = d.get_i64("viewport.rotation_mdeg")?
+                let locked = d.get_flag()?
+                viewports.push(scarpa.loop.plan.Viewport {
+                    id: vp_id,
+                    center_um: [center_x, center_y],
+                    width_um: vp_width,
+                    height_um: vp_height,
+                    model_center_um: [model_x, model_y],
+                    scale_denominator,
+                    rotation_mdeg,
+                    locked,
+                })
+                vi += 1u64
+            }
+            sheets.push(scarpa.loop.plan.Sheet {
+                id: sheet_id,
+                name: sheet_name,
+                paper: scarpa.loop.plan.Paper { width_um: sheet_w, height_um: sheet_h },
+                entities: sheet_entities,
+                viewports,
+            })
+            si += 1u64
+        }
+        d.finish_section()?
+    }
 
     if d.next_first_use != d.strings.len() {
         let used = d.next_first_use - 1u64
@@ -943,19 +1036,20 @@ pub fn decode_plan(bytes: [u8]) -> scarpa.loop.plan.Plan fails { scarpa.loop.pla
         paper: scarpa.loop.plan.Paper { width_um, height_um },
         layers,
         entities,
+        sheets,
         next_id,
     }
     scarpa.loop.plan.validate_plan(plan)?
 
-    // Re-encode equality self-check: canonical schema-9 inputs satisfy
-    // encode(decode(x)) == x byte for byte. A schema-8 input is migrated on
-    // read and re-encodes as schema 9, so its self-check is the schema-9
+    // Re-encode equality self-check: canonical schema-10 inputs satisfy
+    // encode(decode(x)) == x byte for byte. Schema 8/9 inputs are migrated on
+    // read and re-encode as schema 10, so their self-check is the schema-10
     // round trip (encode -> decode -> equal plan, then deterministic bytes).
     let reencoded = encode_plan(plan)?
-    if legacy_v8 {
+    if legacy {
         let migrated = decode_plan(reencoded.view_of())?
         if migrated != plan {
-            fail invalid("SCMB migration self-check failed: re-encoding the schema-8 plan to schema 9 re-reads to a different plan")
+            fail invalid("SCMB migration self-check failed: re-encoding the legacy plan to schema 10 re-reads to a different plan")
         }
         let again = encode_plan(migrated)?
         if !bytes_equal(again.view_of(), reencoded.view_of()) {

@@ -37,6 +37,8 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec { name: "ZOOM", aliases: &["Z"], group: "View", syntax: "ZOOM [E|IN|OUT|factor]", summary: "Zoom extents, in, out or by a factor" },
     CommandSpec { name: "PAN", aliases: &["P"], group: "View", syntax: "PAN", summary: "Drag to pan; Esc exits. Wheel zooms at the cursor" },
     CommandSpec { name: "SELECT", aliases: &["SEL"], group: "View", syntax: "SELECT [id | kind:line | layer:walls | all]", summary: "Select entities; no arguments clears the selection" },
+    CommandSpec { name: "SHEET", aliases: &["SH"], group: "View", syntax: "SHEET [list | use id|name|index | new name [w_mm h_mm] | model]", summary: "List/switch sheet tabs, create a sheet layout via sheet.create, or return to Model space" },
+    CommandSpec { name: "VPORT", aliases: &["VP"], group: "View", syntax: "VPORT [list]", summary: "List viewports on the active sheet (viewport drag/resize/edit UI is deferred)" },
     CommandSpec { name: "LAYER", aliases: &["LA"], group: "Layers", syntax: "LAYER [list | new name [color] | on|off|lock|unlock name]", summary: "List, create and set layers" },
     CommandSpec { name: "ACCEPT", aliases: &["ACC"], group: "Agent", syntax: "ACCEPT [all | id ...]", summary: "Confirm proposed entities as issued (undoable)" },
     CommandSpec { name: "PROPERTIES", aliases: &["PR"], group: "View", syntax: "PROPERTIES", summary: "Open the Properties palette for the current selection" },

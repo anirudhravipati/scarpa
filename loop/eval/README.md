@@ -9,27 +9,31 @@ rules, binary plan headers and byte determinism, records timings, and writes
 the measurement path. Dependencies: `serde`, `serde_json` only.
 
 **Authored plan files are binary `.scarpa`** (SCMB v1 envelope, plan
-`schema_version = 9`, 7 sections, CRC-32C; schema-8 files remain readable and
-migrate on read). Every scenario passes `.scarpa` paths to `import-sensed`,
-`accept`, `move`, `add-line`, `trim`, `report` and `render`. When the harness
-needs to inspect a plan it calls `scarpa-loop export-json PLAN.scarpa OUT.json`
-and parses that debug view with the strict `scarpa.plan/1` parser; exported
-JSON is never fed back as a plan input (the negative tests prove it is
-refused). `scarpa.sensed/1` stays JSON as the sensor → Blood interchange
-artifact (additive optional `bulges_mdeg` and `ellipse`/`spline` kinds).
+`schema_version = 10`, 8 sections, CRC-32C; section 8 is `sheets`, and
+schema-8/9 files remain readable and migrate on read to the default
+`layout1`/`vp1` full-page 1:1 sheet; writes are always schema 10). Every
+scenario passes `.scarpa` paths to `import-sensed`, `accept`, `move`,
+`add-line`, `trim`, `report` and `render`. When the harness needs to inspect
+a plan it calls `scarpa-loop export-json PLAN.scarpa OUT.json` and parses that
+debug view with the strict `scarpa.plan/1` parser (model `entities` plus
+schema-10 `sheets` with paper `entities` and `viewports`); exported JSON is
+never fed back as a plan input (the negative tests prove it is refused).
+`scarpa.sensed/1` stays JSON as the sensor → Blood interchange artifact
+(additive optional `bulges_mdeg` and `ellipse`/`spline` kinds).
 
 ## Usage
 
 ```powershell
 . .\scripts\env.ps1              # CARGO_TARGET_DIR etc.
 cd loop\eval
-cargo test --offline             # harness self-tests (61 tests, fake data only)
+cargo test --offline             # harness self-tests (75 tests: 72 lib + 3 CLI, fake data only)
 cargo build --release --offline
 cd ..\..
 # copy target\release\scarpa-eval.exe to build\, or use scripts\eval.ps1
 .\scripts\eval.ps1               # build if needed, run all scenarios, exit 0/1
 .\scripts\eval.ps1 -Build -Keep  # build product binaries first + keep artifacts
 .\build\scarpa-eval.exe --only dxf_vector_loop
+.\build\scarpa-eval.exe --only sheets_loop
 ```
 
 CLI (`scarpa-eval`):
@@ -66,11 +70,16 @@ missing binaries), `2` usage error.
   `kx*.plan.scarpa`; their `export-json` debug views `plan.json`,
   `confirmed.json`, `moved.json`, `added.json`, `trimmed.json`,
   `k*.plan.json`, `kx*.plan.json`; curves plans `p01..p13.scarpa`,
-  `final.json`, `schema8.scarpa`, `schema9.scarpa`; SVGs `before.svg`,
-  `after.svg`, `plan.svg` (curves: `curves.svg`, `curves.rerun.svg`); DXF
-  fixture `fixture.dxf`, `dxf.sensed.json`; negative-test inputs
-  `malformed.json`, `garbage.scarpa`, `corrupted.scarpa`, `err-*.json`; and
-  `transcript.txt` with every command, exit, stdout/stderr.
+  `final.json`, `schema8.scarpa`, `schema9.scarpa` (re-encoded schema-10
+  bytes); sheets plans
+  `blank.scarpa`, `s1..s3.scarpa`, `m1..m6.scarpa`, `p1..p6.scarpa`,
+  `scaled.scarpa`, `final.json`, `scaled.json`, `schema9.scarpa`,
+  `schema10.scarpa`; SVGs `before.svg`, `after.svg`, `plan.svg` (curves:
+  `curves.svg`, `curves.rerun.svg`; sheets: `sheet-layout1.svg`,
+  `sheet-default.svg`, `sheet-a4.svg`, `sheet-layout1-scale50.svg`,
+  `schema9.svg`); DXF fixture `fixture.dxf`, `dxf.sensed.json`; negative-test
+  inputs `malformed.json`, `garbage.scarpa`, `corrupted.scarpa`,
+  `err-*.json`; and `transcript.txt` with every command, exit, stdout/stderr.
   Kept per `--keep` / failure rules above.
 - `build/eval-report.json` — deterministic schema and ordering (fixed field
   order, registration order for scenarios, execution order for steps, no
@@ -88,7 +97,7 @@ missing binaries), `2` usage error.
       "metrics": {} }
   ],
   "totals": {
-    "scenarios": 8, "passed": 8, "failed": 0, "steps": 91,
+    "scenarios": 9, "passed": 9, "failed": 0, "steps": 105,
     "duration_ms": 0, "sanity_ceiling_ms": 30000, "within_sanity_ceiling": true
   }
 }
@@ -130,18 +139,21 @@ the eval oracle; product code cannot loosen them in the same diff).
 ### Plan-file determinism/contract checks used across scenarios
 
 - **Binary header** (`read_scarpa_checked`): every produced `.scarpa` file is
-  checked for the normative SCMB v1 plan header: magic `SCMB`,
-  `format_version = 1`, `schema_version = 9`, `flags = 0`, `header_size = 32`,
-  `section_count = 7`, and `file_length == actual byte length`. The schema-8
-  migration fixture is checked for header schema version 8 before reading.
+  checked for the normative schema-10 SCMB v1 plan header: magic `SCMB`,
+  `format_version = 1`, `schema_version = 10`, `flags = 0`, `header_size = 32`,
+  `section_count = 8`, and `file_length == actual byte length`. The schema-8
+  fixture (curves) and schema-9 fixture (sheets) are checked for header schema
+  versions 8/9 before reading; migrators re-encode schema 10.
 - **Authored verb re-run**: every plan-producing verb (`import-sensed`,
   `accept`, `move`, `add-line`, `trim`) is run a second time on the same input
   to a separate output path and the two `.scarpa` files must be byte-identical.
 - **`export-json` re-run**: every `export-json PLAN.scarpa OUT.json` is run
   twice and the two JSON byte streams must be identical before `OUT.json` is
-  parsed with the strict `scarpa.plan/1` parser (`model.rs`, updated for the
-  schema-9 curve fields/kinds: `bulges_mdeg`, full/partial `ellipse`,
-  `spline`).
+  parsed with the strict `scarpa.plan/1` parser (`model.rs`, schema 10:
+  model `entities` + `sheets[{id,name,paper,entities,viewports}]` with the
+  schema-9 flat curve fields/kinds `bulges_mdeg`, full/partial `ellipse`,
+  `spline`, and `viewports` `{id,center_um,width_um,height_um,
+  model_center_um,scale_denominator,rotation_mdeg,locked}`).
 - **Typed failure** (`check_typed_failure`): exit code 1, output file absent,
   stderr matches `scarpa-loop for <path>: <non-empty reason>`. JSON/garbage
   plan inputs additionally must mention `not a plan file` in the reason.
@@ -470,7 +482,8 @@ Steps:
 
 ### 8. `curves_loop` (needs loop only, 11 steps)
 
-Drives the schema-9 curves slice on binary `.scarpa` plans: blank plan +
+Drives the schema-9 curves slice (now written in schema-10 `.scarpa`, with
+the default migrated sheet/viewport) on binary plans: blank plan +
 `layer.create`, all entity kinds via `exec` (`drawing.polyline.create` with
 `bulges_mdeg`, `drawing.ellipse.create` full + arc, `drawing.spline.create`
 open + closed, plus line/arc/circle/text), report measurements/intersections,
@@ -480,7 +493,7 @@ entries.
 Steps:
 
 1. `setup.blank_plan` — write an empty `scarpa.sensed/1` document → 
-   `import-sensed` (byte-identical re-run, header schema 9) → `export-json`
+   `import-sensed` (byte-identical re-run, header schema 10) → `export-json`
    (deterministic) + `report`: name `curves-blank`, 0 entities, layer `0`,
    `next_id=1`, `intersections 0`, `DERIVED 0`.
 2. `exec.layer_create` — `layer.create` `curves` on the blank plan; layer
@@ -493,7 +506,7 @@ Steps:
    p01-line.scarpa`: created id equals predicted `e1`, output sha256 equals
    preview `after_sha256`, before hash matches input, header valid.
 5. `exec.create_curves` — commit `e2..e13` sequentially via `exec`, checking
-   each typed result/actor/arg echo/hashes/affected id/register and schema-9
+   each typed result/actor/arg echo/hashes/affected id/register and schema-10
    header: 3 crossing lines (`e2` through full ellipse, `e3` through spline,
    `e4` through bulge arc); open bulge polyline (`e5`, points
    `(30k,60k),(70k,60k),(70k,100k)`, bulges `[90000,0,0]`); closed bulge
@@ -534,18 +547,129 @@ Steps:
     back to a harness-encoded schema-8 line/polyline/text fixture if absent,
     noted in the transcript): header schema 8; `report` + `export-json`
     (deterministic) exit 0, plan JSON matches report; migrated polyline
-    bulges empty; `accept --all` (byte-identical re-run) writes schema-9
-    `.scarpa` (header schema_version 9), preserves all old entities/layers/
-    paper/next_id, all confirmed, report consistent.
+    bulges empty; `accept --all` (byte-identical re-run) writes schema-10
+    `.scarpa` (header schema_version 10, 8 sections), preserves all old
+    entities/layers/paper/next_id and the default `layout1`/`vp1` sheet, all
+    confirmed, report consistent.
 11. `exec.invalid_curve_args` — 9 negative `exec` cases exit 1 typed
     (`scarpa-loop for <path>: <reason>`), stdout empty, no output, input
     untouched: bulge length mismatch, bulge angle `|θ|≥360000`, ellipse zero
     major radius, minor > major, ellipse sweep 0 / 360001, spline degree 3
     with 2 control points, spline degree 0, spline with 1 control point.
 
+### 9. `sheets_loop` (needs loop only, 14 steps)
+
+Drives the schema-10 true-size model space + scaled sheets/viewports slice
+on binary `.scarpa` plans: blank import default sheet, `sheet.create`,
+`sheet.viewport.delete/create/set`, model entities at true building size via
+`exec`, paper-space text/polyline/line entities via `drawing.*.create` with
+optional `sheet_id` (preview/commit predicted id), report `sheets`/`sheet`
+lines/measurements/space-separated intersections/DERIVED, interactive SVG
+sheet composition (`--sheet`, clipPath, transformed geometry, paper text,
+viewport frame not plotted, deterministic re-render, scale change), catalog
+31 entries, schema-9 fixture migration, and typed invalid sheet/viewport/
+render failures.
+
+Steps:
+
+1. `setup.blank_plan` — write an empty `scarpa.sensed/1` (A3 paper) →
+   `import-sensed` (byte-identical re-run, schema-10 header, 8 sections) →
+   `export-json` + `report`: default sheet `layout1`/`Layout1` A3 with 0
+   paper entities and viewport `vp1` full-page 1:1 (center/model_center
+   `(210000,148500)`, 420000×297000, scale 1, rotation 0, unlocked); report
+   `sheets 1` + `sheet layout1 entities=0 viewports=1 paper=420000 297000`,
+   0 entities, `DERIVED 0`.
+2. `exec.sheet_create` — `sheet.create` adds sheet `a4`/`A4` 297000×210000
+   (0 entities, 0 viewports); report `sheets 2` and per-sheet line;
+   layout1/model unchanged; header valid.
+3. `exec.viewport_delete_create` — `sheet.viewport.delete` removes default
+   `vp1` (0 viewports), then `sheet.viewport.create` recreates `vp1` on
+   layout1 at 1:100, center `(210000,150000)`, window 300000×200000,
+   model_center `(6000000,4000000)`, rotation 0/unlocked (result returns
+   viewport id); report per-sheet viewport counts update.
+4. `exec.model_entities` — commit `e1..e6` (no `sheet_id`, model space):
+   12 m wall line `(0,0)–(12000000,0)`; closed 10×8 m room rectangle
+   (points 1..11 m / 1..9 m); circle center (3 m,6 m) r=1 m; ellipse center
+   (9 m,6 m) a=1.5 m b=1 m full; cubic spline 4 control points; 3 m crossing
+   line x=6 m y=-1..2 m. All sheets stay paper-empty; next_id advances.
+5. `exec.paper_preview_commit` — preview `drawing.text.create` with
+   `sheet_id: "layout1"` (text `A3 PLAN 1:100` at paper (60000,260000),
+   height 5000): mode preview, predicted `e7`, `affected_ids=["e7"]`, before
+   hash = input, no files/input change; commit same envelope: id `e7` matches
+   preview, preview hash == output sha256, entity lives in layout1 paper
+   entities, model unchanged, `next_id=8`.
+6. `exec.paper_entities` — commit `e8..e12` with `sheet_id`: layout1 paper
+   vertical line `(200000,105000)–(200000,115000)` (visually crosses the
+   rendered model wall at y=110000); a4 paper text `TITLEBLOCK A4` at
+   (20000,180000), open titleband polyline `(15000,15000)→(280000,15000)→
+   (280000,45000)`, horizontal rule `(30000,120000)–(270000,120000)`,
+   vertical tick `(150000,80000)–(150000,160000)` (crosses the rule).
+7. `verify.export_json` — final export proves 6 model + 2 layout1 paper +
+   4 a4 paper entities, `next_id=13`, exact true-size geometry, flat entity
+   fields/metadata, viewport fields, both sheet papers; validator checks
+   sheets/viewports/entity ids unique across spaces/paper-entity page fit.
+8. `verify.report` — raw and parsed report: `sheets 2`; `sheet layout1
+   entities=2 viewports=1 paper=420000 297000`; `sheet a4 entities=4
+   viewports=0 paper=297000 210000`; counts total=12 confirmed=12 lines=5
+   polylines=2 circles=1 ellipses=1 splines=1 texts=2; layer `0` count 12;
+   lengths over all entities (wall 12 m, room perimeter 36 m, circle
+   `2π·1e6`, ellipse positive in `[2πb,2πa]`, spline > 3 m, cross line 3 m,
+   paper line 10 mm, titleband 295 mm, rule 240 mm, tick 80 mm; texts none);
+   areas (room 8e13, circle `π·1e12`, ellipse `π·1.5e12`; open entities
+   none); intersections exactly 3 `proper`: model `e1×e6` at
+   `(6000000,0)`, model `e2×e6` at `(6000000,1000000)`, a4 paper `e11×e12`
+   at `(150000,120000)` — layout1 paper line crossing rendered model wall is
+   never counted across spaces; DERIVED = 10 lengths + 3 areas + 3
+   intersections = 16.
+9. `verify.render_sheet` — `render p6.scarpa sheet-layout1.svg --sheet
+   layout1`: honesty/plan-name markers; paper text `A3 PLAN 1:100` present;
+   clipPath exists with rect `x=226.770 y=177.637 w=1133.850 h=755.900` px
+   matching the viewport window; model wall `e1` endpoints transformed to
+   paper (150000,110000)–(270000,110000) and crossing line `e6` to
+   (210000,100000)–(210000,130000) (µm→px), inside the viewport clipPath;
+   circle `e3` at (180000,170000) r=10000 µm; clipped ellipse `e4`/spline
+   `e5`; paper line `e8` on top, not clipped by the model viewport; no
+   visible non-defs `<rect>`/frame line on viewport bounds (frame not
+   plotted); default render == `--sheet layout1` byte-identically; re-render
+   byte-identical; `--sheet a4` renders `TITLEBLOCK A4` + a4 paper entities
+   only and no model entities.
+10. `verify.viewport_set_scale` — `sheet.viewport.set` `vp1`
+    `scale_denominator=50`: other viewport fields/plan entities unchanged;
+    report counts/lengths/areas/intersections/DERIVED unchanged; render
+    differs and wall `e1` now maps to (90000,70000)–(330000,70000) µm, clip
+    rect unchanged, byte-identical re-render.
+11. `catalog.sheet_commands` — `commands --json` deterministic, exactly 31
+    commands; `sheet.create`/`sheet.viewport.create`/`sheet.viewport.set`/
+    `sheet.viewport.delete` present version 1, document/non-undoable, typed
+    args with expected required flags and no extra args; all 7
+    `drawing.*.create` commands carry optional `sheet_id` typed arg.
+12. `migration.schema9_fixture` — committed `loop/tests/fixtures/
+    plan-schema9.scarpa` header schema 9; `report` + `export-json` +
+    `render` exit 0; export has default layout1/vp1 1:1 and 12 model
+    entities (`next_id=13`); report `sheets 1` (0 sheet entities, 1
+    viewport), 12 confirmed (2 polylines, 2 ellipses, 2 splines, 6 texts),
+    2 intersections, `DERIVED 11`; render deterministic; `accept --all`
+    re-encodes schema-10 `.scarpa` (header schema 10/8 sections, byte-
+    identical re-run) preserving sheets/entities/layers/paper/next_id and
+    report measurements identical before/after.
+13. `invalid.sheet_viewport_errors` — 13 typed `exec` failures, each exit 1
+    with typed stderr, empty stdout, no output file, input bytes unchanged:
+    duplicate sheet, viewport outside paper, duplicate viewport id, scale 0
+    / negative, rotation `±360001` (create + set), unknown sheet (viewport
+    create + entity create), unknown viewport (set/delete), sheet text/line
+    outside page.
+14. `invalid.render_errors` — `render --sheet nope` exits 1 typed with no
+    output; `render --sheet layout1 --paper 100x100` refuses the override
+    because sheet entities/viewport do not fit (`geometry outside paper`),
+    exit 1 typed, no output; `--paper 420x297` succeeds; refusal leaves no
+    partial SVG.
+
 ## Cross-cutting checks
 
-- **Report parser invariants** (`src/report.rs`): required lines present,
+- **Report parser invariants** (`src/report.rs`): required lines present
+  (including schema-10 `sheets <n>` and `sheet <id> entities=<n> viewports=<n>
+  paper=<w> <h>` lines: sheets count matches sheet lines, ids unique, paper
+  positive, counts non-negative, per-sheet values match plan JSON),
   `confirmed + proposed == total`, kind counts sum to total, `intersections`
   equals printed intersection records, register `PROPOSED` equals entities
   proposed, intersection kind ∈ `endpoint|proper|overlap`, and for all-confirmed
@@ -554,20 +678,27 @@ Steps:
 - **Plan JSON invariants** (`src/model.rs`): strict `scarpa.plan/1` decoding
   of `export-json` debug output (common keys + the entity's kind-specific
   keys; unused flat zero/empty fields are ignored; `bulges_mdeg` defaults
-  empty; `ellipse`/`spline` fields required for those kinds), curve geometry
-  validation (bulge length/angle, positive radii minor≤major, sweep range,
-  spline 2..1024 control points/degree 1..3/≤points−1), unique `e<n>` ids,
-  layer references, `next_id == max suffix + 1`, states `confirmed|proposed`.
-  `scarpa.sensed/1` parsing accepts optional `bulges_mdeg` and new
-  ellipse/spline kinds with the same validation.
-- **SCMB binary header** (`src/scenarios/mod.rs`): magic/version/schema 9/
-  flags/header size/section count/file length per
-  `docs/paper-loop/plan-file-format.md`; schema-8 fixture migration read is
-  checked separately.
+  empty; `ellipse`/`spline` fields required for those kinds), schema-10
+  `sheets` with paper `{width_um,height_um}`, sheet paper `entities` (same
+  flat entity parser), and `viewports` (`id`, `center_um`, `width_um`,
+  `height_um`, `model_center_um`, `scale_denominator`, `rotation_mdeg`,
+  `locked` defaults 0/false), curve geometry validation (bulge length/angle,
+  positive radii minor≤major, sweep range, spline 2..1024 control
+  points/degree 1..3/≤points−1), sheet/viewport validation (at least 1
+  sheet; unique token sheet ids; viewport ids unique in sheet; positive
+  window; scale 1..=1e9; `|rotation|<=360000`; viewport rect inside sheet
+  paper; sheet paper entities inside sheet page), unique `e<n>` ids across
+  model + all sheets, shared layer references, `next_id == max suffix + 1`,
+  states `confirmed|proposed`. `scarpa.sensed/1` parsing accepts optional
+  `bulges_mdeg` and new ellipse/spline kinds with the same validation.
+- **SCMB binary header** (`src/scenarios/mod.rs`): magic/version/schema 10/
+  flags/header size/section count 8/file length per
+  `docs/paper-loop/schema10-modelspace-sheets.md`; schema-8 and schema-9
+  fixture migration reads are checked separately (schema 8/9 -> writes 10).
 
 ## Self-tests
 
-`cargo test --offline` runs 67 unit tests (64 lib + 3 CLI) with fake data only
+`cargo test --offline` runs 75 unit tests (72 lib + 3 CLI) with fake data only
 (no product binaries needed): line matching/tolerances (3 mm inclusive, angle
 `< 3°` strict, reversed lines, recall/precision), truth/sensed/plan JSON
 parsing and invariants (`check_shift` for all five old kinds plus
@@ -575,9 +706,17 @@ ellipse/spline, `check_accept_only`, `check_add_line`, import mapping),
 schema-9 curve parsing and validation tests (`bulges_mdeg` default/optional,
 ellipse/spline sense/plan fields, invalid bulge/radius/sweep/degree cases,
 curve counts, analytic bulge length/area helpers for quarter arc + stadium,
-genuine schema-8 fixture header/CRC/determinism), report and register parsers
-(including curve kind counts, malformed/contradictory inputs and DERIVED
-rule), SVG text/register markers, DXF fixture structure (base fixture,
+genuine schema-8 fixture header/CRC/determinism), schema-10 sheets/viewports
+parsing and validation tests (paper entities, viewport defaults, duplicate
+sheet/viewport/entity ids, viewport outside paper, bad scale/rotation, sheet
+entity outside page, no-sheets refusal, sheet entity shift/accept coverage,
+viewport transform identity/translation/1:100 scale/±90°/180° rotation and
+rect math), report and register parsers (including curve kind counts,
+schema-10 `sheets`/`sheet` line parsing, sheet-count/duplicate/mismatch
+rejection, per-sheet plan matching, malformed/contradictory inputs and
+DERIVED rule), SVG text/register markers plus schema-10 SVG probes
+(clipPath rects, entity clip ancestry, transform chain endpoints, visible
+viewport-frame detection), DXF fixture structure (base fixture,
 skipped-INSERT fixture, full-turn-ARC fixture), tightened synthetic threshold
 pinning, `commands --json` catalog parser (array/object wrapper,
 malformed/missing/duplicate rejection), perf metrics (median of three,
@@ -586,13 +725,13 @@ and deterministic key order, generated 100/500 plans inside A3), binary
 discovery precedence/fallbacks, typed-failure checks (incl. `not a plan
 file` reason wording), re-run argument rewriting and single-byte corruption
 helper, process runner, eval-report schema/ordering (including deterministic
-`metrics` map), CLI parsing. The command-slice helpers add 11 lib tests:
-SHA-256 known vectors, CRC-32C known vector, `scarpa.command.result/1`
-valid/malformed parsing, register honesty, human/agent actor masking, strict
-catalog parsing (typed args, wrappers, malformed/missing/duplicate/undoable
-rejection), envelope builder shape, and the SCMB v1 fixture encoder
-header/CRC/contiguity/determinism; the registry test pins the scenario names
-including `curves_loop`.
+`metrics` map), CLI parsing. The command-slice helpers add SHA-256 known
+vectors, CRC-32C known vector, `scarpa.command.result/1` valid/malformed
+parsing, register honesty, human/agent actor masking, strict catalog parsing
+(typed args, wrappers, malformed/missing/duplicate/undoable rejection),
+envelope builder shape, and the schema-10 SCMB v1 fixture encoder
+header/CRC/contiguity/determinism with section 8 sheets; the registry test
+pins the nine scenario names including `curves_loop` and `sheets_loop`.
 
 ## Place in the tiered test plan
 
@@ -601,14 +740,25 @@ See `docs/research/testing-harness.md` and `docs/paper-loop/team-process.md`:
 - **Unit tier** (`cargo test --offline` in `loop/eval`, Blood tests in `loop/`):
   seconds, no binaries needed for the harness self-tests.
 - **PR / fast regression gate** (`scripts/eval.ps1` or `build/scarpa-eval.exe`,
-  also invoked by `scripts/loop-test.ps1`): all eight scenarios, well under
+  also invoked by `scripts/loop-test.ps1`): all nine scenarios, well under
   the 30 s budget, exit 0 + `build/eval-report.json`. This is the fast
   end-to-end regression gate for sense → import → report → accept → move →
   render on binary `.scarpa` plans, plus skew/noise, calibration/sensor edges,
   reported performance budgets, the `scarpa.command/1` envelope + drawing
-  command slice, and the schema-9 curves slice (bulge/ellipse/spline
-  creation, measurement, intersections, render, schema-8 migration and
-  catalog).
+  command slice, the schema-9 curves slice (bulge/ellipse/spline creation,
+  measurement, intersections, render, schema-8 migration and catalog), and
+  the schema-10 model-space/sheets slice (true-size model + A4/A3 paper
+  entities, 1:100/1:50 viewports, clipPath/transform render, per-sheet report
+  lines and space-separated intersections, sheet commands catalog and
+  schema-9 migration).
+
+Migrated schema-8/9 plans (old paper-space shapes) carry the default
+`layout1`/`vp1` full-page 1:1 sheet; existing scenarios stay green with
+identical report counts/lengths/areas/intersections. Their SVG content
+assertions are unchanged; the schema-10 renderer may add the viewport
+clipPath wrapper, which is allowed by the contract (byte re-pins are not
+needed because scenarios assert content + byte-identical re-render, and the
+schema-9 fixture smoke asserts report equality before/after accept).
 - **Full / nightly tier**: add property sweeps, sensor skew/noise grids,
   flake repeat and benchmarks outside the PR gate; this harness records
   timings so regressions are visible without gating on noisy wall clocks.

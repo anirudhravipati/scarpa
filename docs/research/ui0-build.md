@@ -1,12 +1,13 @@
 # UI-0 build report — `scarpa-ui` (native gpui shell + drawing tools)
 
-Date: 2026-12-31 (Review 003 follow-up in commit `4279029`; Review 004 follow-up applied). Scope:
-UI-0 in `loop/ui/` wired to the Blood core through `build/scarpa-loop.exe`, following
-`docs/paper-loop/ui-plan.md`, `DESIGN.md`, `PRODUCT.md`, `docs/research/gpui.md` and the findings in
-`docs/paper-loop/reviews/review-003-ui0-and-flatten.md` and
+Date: 2026-12-31 (Review 003 follow-up in commit `4279029`; Review 004 follow-up in `d8c0935`;
+schema-10 model-space/sheets UI-0.1 follow-up applied). Scope: UI-0 in `loop/ui/` wired to the Blood
+core through `build/scarpa-loop.exe`, following `docs/paper-loop/ui-plan.md`, `DESIGN.md`,
+`PRODUCT.md`, `docs/research/gpui.md`, `docs/paper-loop/schema10-modelspace-sheets.md` and the
+findings in `docs/paper-loop/reviews/review-003-ui0-and-flatten.md` and
 `docs/paper-loop/reviews/review-004-ui0-fixes.md`. `DESIGN.md` was updated with the contrast-corrected
-tokens in commit `4279029`; this Review 004 follow-up changed only `loop/ui/` and this report. No
-oracle or product-code check was touched.
+tokens in commit `4279029`; the Review 004 and schema-10 follow-ups changed only `loop/ui/` and this
+report. No oracle or product-code check was touched.
 
 **Skills:** `impeccable` and `emil-design-eng` were loaded and followed for this work.
 `impeccable context` was run at the start of UI-0 and `reference/craft-floor.md` and
@@ -47,6 +48,27 @@ full ellipse, a 270° elliptical arc, open and closed cubic B-splines, and label
 bulged polyline shows halo, outline and grips; layers `curves`/`profiles` keep their own colours and
 lineweights.*
 
+![schema-10 model space](../../loop/ui/screenshots/ui0-model-sheet-model.png)
+
+*Schema-10 example `loop/ui/examples/ui0-model-sheet.scarpa` (generated with the schema-10 Blood CLI),
+Model tab: true-size 15.0 × 9.0 m building on the Model canvas, `[Model][Layout1][A102][+]` space
+tabs with Model active, status Model active and `View 1:1`; circle `e5` selected with halo, outline
+and grips; Properties shows `Space: Model space`; Layers counts include model + sheet paper entities
+(walls 6, sheet 9, notes 2).*
+
+![schema-10 sheet Layout1 at 1:100](../../loop/ui/screenshots/ui0-sheet-layout1-100.png)
+
+*Same example, Layout1 tab: white A3 paper sheet with the 1:100 viewport composing model space
+(model text scaled to 3/2.5 mm on paper), paper-space titleblock + notes on top, `[Model][Layout1]
+[A102][+]` with Layout1 active, status Paper active and `View 1:100`. Viewport rectangles/frames are
+not drawn (plot-faithful), matching `scarpa-loop render`.*
+
+![schema-10 Output ribbon sheets](../../loop/ui/screenshots/ui0-sheet-output-ribbon.png)
+
+*Output ribbon on a sheet tab: `SHEETS · SPACES` group lists Model + sheet tabs (up to 3, with
+`+N more` note) and `+ New sheet`; the note names what is still deferred (viewport edit UI, sheet
+dialogs, PDF/DXF, plot styles).*
+
 ## Run
 
 ```powershell
@@ -55,15 +77,20 @@ lineweights.*
 # dev
 cargo run --offline --manifest-path loop\ui\Cargo.toml -- examples\architects\scarpa-jointed-threshold.scarpa
 
-# release binary (built here: 14,287,872 bytes)
+# release binary (built here: 14,419,968 bytes)
 & "$env:CARGO_TARGET_DIR\release\scarpa-ui.exe" examples\architects\scarpa-jointed-threshold.scarpa
 
 # curves fixture
 & "$env:CARGO_TARGET_DIR\release\scarpa-ui.exe" loop\ui\examples\ui0-curves.scarpa
+
+# schema-10 model space + 1:100 sheet with paper titleblock (Model tab / Layout1 tab)
+& "$env:CARGO_TARGET_DIR\release\scarpa-ui.exe" loop\ui\examples\ui0-model-sheet.scarpa
+& "$env:CARGO_TARGET_DIR\release\scarpa-ui.exe" loop\ui\examples\ui0-model-sheet.scarpa --sheet layout1
 ```
 
 Flags: `[path.scarpa]` (otherwise a blank A3 plan is created via `import-sensed`), `--theme dark|light`,
-`--tab home|insert|annotate|view|output`, `--demo`, `--demo-tool LINE|PLINE|ARC|CIRCLE|ELLIPSE|SPLINE|RECTANG`,
+`--tab home|insert|annotate|view|output`, `--sheet <id|name>` (open on a sheet/layout tab instead of
+Model; capture helper), `--demo`, `--demo-tool LINE|PLINE|ARC|CIRCLE|ELLIPSE|SPLINE|RECTANG`,
 `--smoke <ms>` (open, wait, close, exit 0 — used for captures; smoke mode is non-interactive and its
 timed close skips the unsaved-changes guard). `SCARPA_LOOP_EXE` overrides the core binary; otherwise
 `build/scarpa-loop.exe` is found in the repo/worktree ancestors. Fonts are the six unmodified IBM
@@ -79,14 +106,14 @@ root package added; builds run `--offline`. Capture helpers used for evidence li
 | --- | --- |
 | `main.rs` | args, font registration, key bindings, window (1480×800 logical, min 1080×620), `on_window_should_close` guard, smoke timer, temp cleanup |
 | `theme.rs` | Tokyonight dark + Catppuccin light token tables, contrast-corrected text/focus/proposed tokens, fixed `PAPER_INK`, `contrast_ratio` + WCAG tests |
-| `model.rs` | `scarpa.plan/1` export parsing (µm → mm), entity shapes, AABB/bounds, hit test, closest point, raw + capped display grips, bulge/arc sampling, adaptive ellipse/spline flattening, window/crossing marquee, pairwise intersections, 3-point arc |
+| `model.rs` | `scarpa.plan/1` export parsing (µm → mm) including schema-10 `sheets`/`viewports`/paper entities (schema-9 export without `sheets` synthesises `layout1`/`vp1` full-page 1:1), model + paper entity spaces, `Viewport::model_to_paper`/`paper_to_model`/`transform_entity`/`paper_rect`, `clip_segment_to_rect`/`clip_polyline_to_rect`, AABB/bounds, space-aware hit/marquee, closest point, raw + capped display grips, bulge/arc sampling, adaptive ellipse/spline flattening, pairwise intersections, 3-point arc |
 | `camera.rs` | f64 world-mm ↔ screen-px camera, cursor-anchored zoom, pan, fit, adaptive grid step |
-| `drafting.rs` | running object snaps (endpoint, midpoint, centre, intersection, perpendicular, nearest), Ortho, Polar presets, grid snap, simplified O-snap tracking, dynamic-input point parser/readout |
-| `commands.rs` | command table, AutoCAD aliases, autocomplete ranking, help text (SPLINE/TEXT wording corrected) |
-| `core_link.rs` | process-per-action Blood transport: catalog, staged atomic `scarpa.command/1` exec chain, export-json, report parser, blank import, plain error/status/affected-id parsing, full register chip wording |
+| `drafting.rs` | space-aware running object snaps (endpoint, midpoint, centre, intersection, perpendicular, nearest) on the active space's entities, Ortho, Polar presets, grid snap, simplified O-snap tracking, dynamic-input point parser/readout |
+| `commands.rs` | command table, AutoCAD aliases, autocomplete ranking, help text (SPLINE/TEXT wording corrected); `SHEET/SH` and `VPORT/VP` |
+| `core_link.rs` | process-per-action Blood transport: catalog, staged atomic `scarpa.command/1` exec chain, export-json, report parser (tolerates schema-10 `sheets`/`sheet` report lines; aggregate counts stay report-sourced), blank import, plain error/status/affected-id parsing, full register chip wording |
 | `command_line.rs` | fixed command-line entity: AccessKit TextInput wrapper, `EntityInputHandler` with UTF-16/IME ranges, prompt, suggestions + Tab, history Up/Down, F2, Enter/Space repeat, Esc, custom focus-step events |
-| `viewport.rs` | custom-painted viewport (`canvas` + `paint_path`/`paint_quad` + shaped text): layers, proposed ghosts, text, selection/hover, capped grips, guides, ghosts, marquee, snap markers, crosshair/pickbox, paper sheet, zoom-aware adaptive flattening |
-| `shell.rs` | root `Shell`: state, command interpreter + tool state machines, atomic file helpers, candidate-validated OPEN, undo/redo snapshots (bytes/model/report/selection/current_layer), clean-bytes dirty baseline, unsaved-changes confirm strip + quit guard, Error Inbox, keyboard focus ring, rendering |
+| `viewport.rs` | custom-painted viewport (`canvas` + `paint_path`/`paint_quad` + shaped text): layers, proposed ghosts, text, selection/hover, capped grips, guides, ghosts, marquee, snap markers, crosshair/pickbox, zoom-aware adaptive flattening; schema-10 sheet composition (paper page, each viewport's model entities transformed + culled + clipped with GPUI `ContentMask`, then paper entities on top; no viewport frames) |
+| `shell.rs` | root `Shell`: `active_space` (`Model`/`Sheet(i)`), real `[Model][sheet…][+]` tabs, `SHEET`/`VPORT` command handlers, `sheet_id` injection for sheet-tab drawing, per-space pick/hover/marquee/snap/preview, active-space View scale (1:N viewport / 1:1), command interpreter + tool state machines, atomic file helpers, candidate-validated OPEN, undo/redo snapshots (bytes/model/report/selection/current_layer), clean-bytes dirty baseline, unsaved-changes confirm strip + quit guard, Error Inbox, keyboard focus ring, rendering |
 
 ## Review 003 fixes
 
@@ -253,11 +280,114 @@ root package added; builds run `--offline`. Capture helpers used for evidence li
   remains the exact measurement/commit authority; UI flattening is for painting/picking/preview.
 - **Smaller honesty/command cleanups.** Register chips spell out `FACTS / DERIVED / ESTIMATES /
   PROPOSED / not claimed` (full wording; "not claimed" shows the clause count on chips, full text in
-  the popover); status scale readout is labelled `View 1:n` (it is camera zoom, not annotation/plot
-  scale); Properties adds `Not claimed` and compact layer style; `LAYER NEW` rejects unrecognised
+  the popover); Properties adds `Not claimed` and compact layer style (and a `Space` row for
+  schema 10); `LAYER NEW` rejects unrecognised
   trailing tokens; `SPLINE` help states that clamped uniform B-splines interpolate endpoints only;
   `TEXT` help explains that the scripted numeric token after the point is the height while
   interactive TEXT asks separately; PLOT surfaces non-empty render stderr as a `warning` Inbox row.
+
+## Schema 10 — model space, sheets and viewports (UI-0.1)
+
+This follow-up follows `docs/paper-loop/schema10-modelspace-sheets.md` (normative UI section).
+
+- **Parsing (`model.rs`).** `PlanModel::from_json` reads schema-10 export-json: root `paper`,
+  shared `layers`, `entities` = true-size model space, and `sheets` in declaration order — each
+  `Sheet` has `id`, `name`, its own `paper` (`width_um`/`height_um`), paper-space `entities` (same
+  flat entity shape/ids/layers/state/provenance/validation as model entities) and `viewports`
+  (`id`, `center_um`, `width_um`, `height_um`, `model_center_um`, `scale_denominator`,
+  `rotation_mdeg`, `locked`). Entity ids remain unique document-wide: `entity(id)` /
+  `entity_location(id)` search model + all sheets; `space_entities(space)` returns one space;
+  aggregate counts (`confirmed_count`, `proposed_count`, `proposed_entities`,
+  `layer_entity_count`) and `select_by(all|kind:|layer:id)` cover all spaces; `bounds()` stays
+  model-space only. Schema-9 exports have no `sheets` key and are parsed by synthesising the
+  contract default `layout1` / `Layout1` / old `paper` / empty entities / `vp1` full-page 1:1
+  viewport at the page centre (`center=model_center=(w/2,h/2)`, `scale_denominator=1`,
+  `rotation_mdeg=0`, `locked=false`). Malformed viewports/sheets (empty or duplicate ids, zero
+  width/height/scale, duplicate entity ids across spaces, missing/invalid paper) fail parse with
+  a typed message that lands in the editor's OPEN validation path.
+- **Viewport transform math.** `Viewport::model_to_paper(p) = center + R(rotation_deg) · ((p −
+  model_center) / N)` with counter-clockwise rotation in the y-up plane; `paper_to_model` is the
+  inverse. `transform_entity` maps an entity into paper space with the same similarity: lines/
+  polylines/splines transform points (bulges preserved), circles/arcs scale radius by 1/N and
+  add rotation to start angle, ellipses scale major/minor and add rotation, text scales height
+  by 1/N and adds rotation. `paper_rect()` returns the viewport window rectangle. Clipping is
+  geometric at paint: model entities are culled by transformed AABB against the viewport rect
+  and painted inside GPUI `Window::with_content_mask(ContentMask { bounds: screen(viewport rect) })`,
+  so strokes, arcs, text and grips outside the viewport window are clipped while remaining
+  vector-faithful inside. Pure `clip_segment_to_rect` (Liang–Barsky) and
+  `clip_polyline_to_rect` helpers implement/test the same rectangle-clip semantics. Viewport
+  rectangles/frames are not painted (plot-faithful; optional faint-frame overlay not
+  implemented).
+- **Real space tabs.** `[Model][Layout1]…[+]` replaces the single Paper tab: Model first, then
+  each `plan.sheets` entry in declaration order (label = sheet name, aria includes id, paper
+  size, paper entity count, viewport count and View scale), then `+` (`UiAction::NewSheet`,
+  creates the next free `layoutN` through `sheet.create`). `active_space: EntitySpace`
+  (`Model` | `Sheet(i)`) is the single source of truth; `set_view_mode(Model/Paper)` and the
+  status/ribbon Model/Paper toggles map to Model / last-shown sheet and reflect the active tab.
+  Switching tabs preserves the plan, working bytes, dirty flag, doc path, current layer and
+  undo/redo stacks, clears space-local selection/hover/tool/marquee/cycle-picker/snap/tracking,
+  cancels pan and refits the camera: model extents on Model, page fit on a sheet. `clamp_active_space`
+  falls back to Model with a refit if undo/redo removes the active sheet. `--sheet <id|name>`
+  opens on a sheet tab for captures; the tab strip is also mirrored by the Output ribbon
+  `SHEETS · SPACES` group (Model + first 3 sheets + `+ New sheet`, `+N more` note).
+- **Status/scale.** `view_scale_label()` reports `1:1` on Model, the viewport denominator
+  (`1:N`) when all viewports of the active sheet share a scale, `1:a (+k)` when they differ, and
+  `1:1` for an empty/no-viewport paper sheet; the status bar shows `View {view_scale_label()}`.
+  The status and View/Output ribbon Model/Paper segments are active according to `active_space`;
+  the viewport aria names the active space/page, counts and scale. `ZOOM` echoes still report
+  the screen camera zoom (`camera.scale_label`) separately.
+- **Sheet composition paint.** On a Sheet tab the viewport paints the theme surround, the white
+  sheet at the sheet's own `paper` size, then `sheet.viewports` in order: model entities are
+  transformed to paper coordinates, culled, and clipped to the viewport paper rectangle using
+  `ContentMask`; sheet paper entities paint on top unclipped (Blood validates them inside the
+  page). PROPOSED ghosts on paper use `theme.proposed_paper = #5B21B6` (both model entities
+  inside a viewport and paper entities); layer visibility/lineweight/linetype apply; `ISOLATE`
+  ghosts confirmed geometry in both viewport and paper entities; selection/hover/grips for
+  paper entities use paper contrast inks. No grid on a sheet tab. Model-tab painting is
+  unchanged (model entities, grid, canvas field, same colors/selection).
+- **Drawing and modify on sheet tabs.** On a Model tab, every create command sends no
+  `sheet_id` (model space). On a Sheet tab, `draw_args` adds `"sheet_id": sheet.id` to all
+  eight create paths (TEXT, LINE, PLINE, RECTANG, ARC, CIRCLE, ELLIPSE, SPLINE) for both
+  interactive tools and typed commands; the backend validates paper entities against the sheet
+  page and typed refusals land in the Error Inbox without changing the plan. MOVE/COPY/ROTATE/
+  ERASE/TRIM/EXTEND/OFFSET/ACCEPT forward ids and work on paper entities in paper-space
+  coordinates (and by id across spaces as the backend supports); previews ghost only entities
+  in the active space. Hover/pick/selection cycling/window-crossing marquee/OSNAP/grid snap all
+  operate on the active space's entities; on sheet tabs paper entities are pickable and model
+  entities are painted through viewports (picking/snapping model through a viewport is
+  deferred). Typed `SELECT id|kind:|layer:|all` searches all spaces and switches to the
+  matching tab when all selected ids live in one other space. Properties adds a `Space` row;
+  Proposals lists PROPOSED entities across model + paper spaces and selecting one switches to
+  its space; Inbox rows highlight affected entities in their space; `ZoomEntity` switches
+  space before centring.
+- **Commands.** `SHEET/SH`: `SHEET LIST` (Model summary + each sheet id/name/paper/entities/
+  viewports/View with `[active]`), `SHEET USE id|name|1-based-index`, `SHEET MODEL`, and
+  `SHEET NEW name [w_mm h_mm]` (validates token/duplicate/positive size, calls `sheet.create`
+  through the core with `id`/`name`/`width_um`/`height_um`, then switches to the new sheet;
+  honest missing-command message if the core build lacks `sheet.create`). `VPORT/VP`: `VPORT
+  LIST` lists the active sheet's viewports (center, size, model center, 1:N, rotation, locked);
+  any edit request (`NEW`/`SET`/`DELETE`/other) echoes a plain deferred/not-exposed message and
+  changes nothing; on Model tab `VPORT` is a typed Error Inbox row. `PLOT` passes `--sheet
+  <active sheet id>` when invoked from a sheet tab so the composed active sheet is rendered
+  (Model tab leaves the core default = first sheet). Report parsing tolerates the new schema-10
+  `sheets <n>` / `sheet <id> …` lines while keeping aggregate counts from the report.
+- **Safety preserved.** All Review 003/004 P1/P2 guards remain in place: candidate-validated
+  OPEN/NEW, atomic SAVE with SCMB + core validation and untouched destination on failure,
+  clean-bytes dirty baseline, unsaved-changes confirm strip blocking every non-confirm action
+  (new `SetSpace`/`NewSheet` actions and `SHEET`/`VPORT` typed commands are blocked too),
+  Save-As-then-continue, atomic PLOT, boot blank fallback, quit guard.
+- **Tests.** Added 5 pure model tests (`schema10_parses_sheets_viewports_and_paper_entities`,
+  `schema9_export_without_sheets_synthesises_layout1_vp1_full_page_1to1`,
+  `schema10_rejects_bad_viewport_geometry_and_duplicate_ids`,
+  `viewport_transform_maps_1to1_1to100_and_rotation_and_transforms_entities`,
+  `viewport_clip_clips_segments_and_polylines_to_paper_rect`) and 3 simulated-window tests
+  (`sheet_tabs_switch_spaces_update_scale_and_pick_paper_entities`,
+  `sheet_tab_drawing_targets_paper_space_and_sheet_commands_create_sheets`,
+  `migrated_schema9_example_keeps_model_display_and_default_layout_tab`), plus the new committed
+  fixture `loop/ui/examples/ui0-model-sheet.scarpa` (8 model entities; Layout1 with a 1:100
+  viewport + titleblock/notes paper entities; empty A102 sheet with a paper note). Existing
+  tests were updated for schema 10 (pending-action snapshot records `active_space` and sheet
+  count; 40 blocked on_ui actions include `SetSpace`/`NewSheet`).
 
 ## What works in this slice
 
@@ -265,10 +395,11 @@ root package added; builds run `--offline`. Capture helpers used for evidence li
 IBM Plex Sans/Mono registered and used. Title/QAT strip: New, Open, Save, Plot, Undo, Redo, document
 name + saved/modified/unsaved word, entity counts, Theme, full register chip. Ribbon tabs
 `Home · Insert · Annotate · View · Output`: Home (Draw/Modify/Layers & Properties), View
-(Zoom/Pan, drafting toggles, 15/30/45/90 polar presets, Model/Paper, Theme, Clean Screen) and Output
-(Plot SVG, Save, Save As, Copy register line) are wired; Insert and Annotate carry an explicit
-"planned for UI-2 / no dead controls" note. Undo/Redo are disabled only when their stack is empty;
-the Home "Accept proposed" control appears only when the plan has PROPOSED entities.
+(Zoom/Pan, drafting toggles, 15/30/45/90 polar presets, Model/Paper active-tab toggle, Theme, Clean
+Screen), and Output (Plot SVG, Save, Save As, Copy register line, `SHEETS · SPACES` Model + sheet
+buttons + `+ New sheet`) are wired; Insert and Annotate carry an explicit "planned for UI-2 / no dead
+controls" note. Undo/Redo are disabled only when their stack is empty; the Home "Accept proposed"
+control appears only when the plan has PROPOSED entities.
 
 **Viewport.** Exact exported geometry drawn for lines, polylines (including `bulges_mdeg` included-
 angle arcs), arcs, circles, ellipses, sampled clamped B-splines, and single-line text. Layer colour,
@@ -279,10 +410,12 @@ everything else. Wheel zoom is cursor-anchored; middle-drag pans; `PAN`/`P` is a
 open/tab switch/ZOOM E. Crosshair + pickbox follow the pointer; coordinates read in mm 3 dp. Selection
 supports click (Shift add/remove), window marquee left→right (blue solid, encloses), crossing
 marquee right→left (green dashed, touches), typed `SELECT id`, `SELECT kind:line`,
-`SELECT layer:walls`, `SELECT all`, and selection cycling on overlapping clicks. Model space is the
-dark/light field with adaptive grid; Paper mode draws the white sheet (`paper` from export) with
-true dark ink or contrast-safe `PAPER_INK`. `[Model][Paper]` tabs sit at the bottom-left of the
-drawing area and are mirrored in the status bar.
+`SELECT layer:walls`, `SELECT all`, and selection cycling on overlapping clicks. Model tab paints
+the dark/light field with adaptive grid; each sheet tab paints its white paper page (sheet paper
+size) with viewports composing model entities (transformed, clipped, no frames) and paper entities
+on top, using true dark ink or contrast-safe `PAPER_INK`. `[Model][sheet name…][+]` tabs sit at the
+bottom-left of the drawing area and are mirrored by the status Model/Paper toggle and the Output
+ribbon `SHEETS · SPACES` group.
 
 **Command line.** Fixed bottom-left above the status bar, command line owns typing focus (2 px
 `theme.focus` top rule + caret). Prompt with bracketed defaults/options (`CIRCLE ▸ Centre point
@@ -297,9 +430,11 @@ a working copy in a per-process temp folder and swapped in only after all comman
 Supported typed commands and aliases: `LINE/L`, `PLINE/PL`, `ARC/A` (3-point + `ARC C`
 centre-start-end), `CIRCLE/C`, `ELLIPSE/EL`, `SPLINE/SPL`, `RECTANG/REC`, `TEXT/TXT`, `MOVE/M`,
 `COPY/CO`, `ROTATE/RO`, `ERASE/E`, `TRIM/TR`, `EXTEND/EX`, `OFFSET/O/F`, `UNDO/U`, `REDO`, `ZOOM/Z`,
-`PAN/P`, `LAYER/LA` (`list`, `new`, `set`, `on`, `off`, `lock`, `unlock`), `SELECT/SEL`, `SAVE`,
-`OPEN`, `NEW`, `PLOT`, `HELP/?`, `ACCEPT/ACC`, `PROPERTIES/PR`, `THEME`, `GRID`, `SNAP`, `ORTHO`,
-`POLAR`, `OSNAP`, `OTRACK`, `DYN`, `LWT`, `CYCLE`, `ISOLATE`, `CLEAN`. (`F` maps to OFFSET here
+`PAN/P`, `LAYER/LA` (`list`, `new`, `set`, `on`, `off`, `lock`, `unlock`), `SELECT/SEL`,
+`SHEET/SH` (`list`, `use id|name|index`, `new name [w_mm h_mm]`, `model`), `VPORT/VP` (`list`;
+edit requests deferred), `SAVE`, `OPEN`, `NEW`, `PLOT`, `HELP/?`, `ACCEPT/ACC`, `PROPERTIES/PR`,
+`THEME`, `GRID`, `SNAP`, `ORTHO`, `POLAR`, `OSNAP`, `OTRACK`, `DYN`, `LWT`, `CYCLE`, `ISOLATE`,
+`CLEAN`. (`F` maps to OFFSET here
 because no FILLET exists in this slice.) Scripted forms and interactive prompts share parsers. A
 command missing from the core catalog is refused with a typed "not available in this scarpa-loop
 build … Nothing was changed" message, never a fake success.
@@ -331,16 +466,18 @@ restoring to the saved baseline clears dirty; failed working-copy writes keep th
 scrolls inside a bounded height so all four headers stay visible:
 
 - **Properties** — no-selection teaching state, multi-selection summary, single-entity fields (ID,
-  kind, compact layer colour/lineweight/linetype, state word, provenance, kind-specific geometry,
-  lengths/diameters tagged `DERIVED`, `Not claimed` count pointing to Register). PROPOSED shows a
-  purple swatch + `PROPOSED — dashed ghost, never issued`.
-- **Layers** — all layers from export-json with real swatch, entity count, current marker. Click a
-  name to make it current; when the core catalog has `layer.set` (current `build/scarpa-loop.exe`
-  has 27 catalog entries including `layer.set`, `drawing.copy/rotate/extend/offset`, `exec-batch`)
-  each row has compact working on/off and lock/unlock buttons; otherwise the palette shows an honest
+  kind, `Space` = Model space or sheet name/id, compact layer colour/lineweight/linetype, state
+  word, provenance, kind-specific geometry, lengths/diameters tagged `DERIVED`, `Not claimed` count
+  pointing to Register). PROPOSED shows a purple swatch + `PROPOSED — dashed ghost, never issued`.
+- **Layers** — all layers from export-json with real swatch, entity count (all spaces), current
+  marker. Click a name to make it current; when the core catalog has `layer.set` (current
+  `build/scarpa-loop.exe` has 31 catalog entries including `sheet.create`,
+  `sheet.viewport.create/set/delete`, optional `sheet_id` on `drawing.*.create`, `layer.set`,
+  `drawing.copy/rotate/extend/offset`, `exec-batch`) each row has compact working on/off and lock/unlock buttons; otherwise the palette shows an honest
   read-only note and plain state words instead of dead toggles.
-- **Proposals** — proposed count from report, ghost legend (screen/print colours), read-only list of
-  PROPOSED entities (click selects), per-row **Accept** and **Accept all proposed (N)** (one
+- **Proposals** — proposed count from report, ghost legend (screen/paper/print colours), read-only
+  list of PROPOSED entities across model + paper spaces (click selects and switches to its space),
+  per-row **Accept** and **Accept all proposed (N)** (one
   undoable `drawing.accept` edit; Accept all clears the resulting selection so grips do not bury the
   confirmed drawing). Empty state points to UI-1. `Reject`/`Edit` are not shown yet.
 - **Error Inbox** — every failed command/CLI error and non-empty core stderr warning becomes a row:
@@ -354,19 +491,21 @@ wording spelled out (`FACTS 0 · DERIVED 399 · ESTIMATES 0 · PROPOSED 0 · not
 has the full line + not-claimed clauses + Error Inbox counts + entity totals). It refreshes after
 every edit; accepting 271 proposed entities changed PROPOSED → confirmed 271 and updated the counts.
 
-**Status bar (AutoCAD order).** Coordinates `x, y mm` (3 dp, `—, — mm` when none), Model/Paper,
-Grid (F7), Snap (F9), Ortho (F8), Polar (F10 + degree preset), OSNAP (F3), OTracking (F11),
-Dynamic Input (F12), Lineweight, Selection Cycling, `View 1:n` scale readout, Isolate Proposed,
-register chip, Theme, Clean Screen (Ctrl+0). Toggles show `on`/`off` words plus tint and aria-toggled
-state; the row wraps to a second row at narrower widths (two rows at the default 1480 px width now
-that the register chip spells out every term). Clean Screen hides ribbon and palettes leaving the
-QAT strip, viewport, Model/Paper tabs, command line and status bar; the status Clean Screen control
-stays reachable.
+**Status bar (AutoCAD order).** Coordinates `x, y mm` (3 dp, `—, — mm` when none), Model/Paper
+(active = Model tab vs sheet tab), Grid (F7), Snap (F9), Ortho (F8), Polar (F10 + degree preset),
+OSNAP (F3), OTracking (F11), Dynamic Input (F12), Lineweight, Selection Cycling, `View 1:N` readout
+(active viewport denominator, `1:1` on Model/empty sheet), Isolate Proposed, register chip, Theme,
+Clean Screen (Ctrl+0). Toggles show `on`/`off` words plus tint and aria-toggled state; the row wraps
+to a second row at narrower widths (two rows at the default 1480 px width now that the register chip
+spells out every term). Clean Screen hides ribbon and palettes leaving the QAT strip, viewport, space
+tabs, command line and status bar; the status Clean Screen control stays reachable.
 
-**Files and plot.** `NEW` builds and validates a blank candidate then adopts it atomically. `OPEN`
-validates candidates as above. `SAVE path` is atomic; `SAVE` with no path opens Save As. `PLOT
-[out.svg] [--paper WxH]` renders to a sibling temp `.svg`, then atomically replaces the output;
-default path is `<plan-stem>-plot.svg` beside an opened plan or `<name>-plot.svg` in the working
+**Files and plot.** `NEW` builds and validates a blank candidate then adopts it atomically (with the
+schema-10 core the blank carries the default `layout1`/`vp1` sheet). `OPEN` validates candidates as
+above. `SAVE path` is atomic; `SAVE` with no path opens Save As. `PLOT [out.svg] [--paper WxH]`
+renders the active sheet (passes `--sheet <id>` on a sheet tab; Model tab uses the core default first
+sheet) to a sibling temp `.svg`, then atomically replaces the output; default path is
+`<plan-stem>-plot.svg` beside an opened plan or `<name>-plot.svg` in the working
 directory for an unsaved plan. Paths with spaces are accepted unquoted for SAVE/OPEN/PLOT without
 `--paper`; quotes are stripped. Open / Save As dialogs are wired through `cx.prompt_for_paths` /
 `cx.prompt_for_new_path`: Save As is driven in tests with gpui's simulated path prompt (including
@@ -386,46 +525,53 @@ names, unsaved `UNSAVED` chip + message). No decorative motion.
 
 ## Measured (this machine, same rig as `docs/research/gpui.md`; release
 
-binary in `$env:CARGO_TARGET_DIR\release\scarpa-ui.exe`, 14,287,872 bytes)
+binary in `$env:CARGO_TARGET_DIR\release\scarpa-ui.exe`, 14,419,968 bytes)
 
 | Measure | Result |
 | --- | --- |
-| `cargo test --offline --manifest-path loop\ui\Cargo.toml` | **56 tests, all pass** in ~24–25 s (44 pure + 12 simulated-window `#[gpui::test]` suites; pure tests run in ~0.01 s) |
-| `cargo build --offline --release` | **50.7–55.7 s** per one-file edit across review-003/004 follow-ups (`lto = "thin"`, `codegen-units = 1`); cold release profile earlier 67.3 s (shared target dir) |
-| Release `--smoke 600`, 3 runs, 271-entity example | boot + catalog + validation/open + report **139–147 ms**; **first frame 315–329 ms** from process start; window-open callback **365–380 ms**; exit 0, no window left |
+| `cargo test --offline --manifest-path loop\ui\Cargo.toml` | **64 tests, all pass** in ~25 s (49 pure + 15 simulated-window `#[gpui::test]` suites; pure tests run in ~0.01 s) |
+| `cargo build --offline --release` | **64.2 s** first schema-10 follow-up build, **52.8 s** final build (`lto = "thin"`, `codegen-units = 1`, shared target dir); earlier 50.7–55.7 s per one-file edit across review-003/004 follow-ups |
+| Release `--smoke 600`, 3 runs, 271-entity example | boot + catalog + validation/open + report **139–144 ms**; **first frame 311–320 ms** from process start; window-open callback **360–370 ms**; exit 0, no window left |
+| Release `--smoke 600`, 3 runs, `ui0-model-sheet.scarpa` (schema 10, 2 sheets) | boot + catalog + validation/open + report **131–140 ms**; **first frame 302–341 ms**; window-open callback **333–384 ms**; exit 0, no window left |
 | Font registration | `IBM Plex Mono`, `IBM Plex Sans` reported by `all_font_names()` |
 | Curves fixture | 12 entities rendered, 4× zoom-in rendering frame cycle without errors |
+| Schema-10 fixture | 8 model entities + 9 paper entities across 2 sheets; Model tab and Layout1 1:100 sheet tab render/compose without errors; clip/transform unit tests |
 
 The viewport paints 271 entities at fit comfortably; no 10⁵–10⁶-entity frame-budget benchmark was
 run (deferred to UI-3), and no GPU timing hooks are claimed.
 
 ## Tests
 
-`cargo test --offline --manifest-path loop\ui\Cargo.toml` → **56 passed, 0 failed** (latest run
-24.6 s).
+`cargo test --offline --manifest-path loop\ui\Cargo.toml` → **64 passed, 0 failed** (latest run
+25.4 s).
 
-Pure logic (44 tests):
+Pure logic (49 tests):
 
 - `theme` (4): committed tokens + contrast floors (light/dark muted ≥4.5:1, focus ≥3:1 on
   canvas/chrome/panel/raised, model PROPOSED ghost ≥3:1 on canvas/panel/raised, **paper PROPOSED
   ghost `#5B21B6` ≥4.5:1 on both sheets and a guard that dark `#A78BFA` on paper would fail <3:1**,
   paper selection/hover ≥3:1 on sheet, high-luminance paper fallback uses fixed dark `PAPER_INK`
   ≥4.5:1 in both themes), hex/theme parsing, ACI-7 adaptation vs true paper ink.
-- `model` (12): export JSON parse/bounds/bad schema/unknown kind, bulge flattening, spline
+- `model` (17): export JSON parse/bounds/bad schema/unknown kind, bulge flattening, spline
   sampling/closure, hit tests incl. hidden layer + arc sweep + text, window-vs-crossing marquee,
   select by kind/layer/id, 3-point arc winding, line-line/line-circle intersections, adaptive
   ellipse tolerance (full + partial), adaptive spline tolerance + 1024-control adaptation **and
-  dense accuracy on the 1024-control curve (≤1.25× tol)**, capped `display_grips` vs raw `grips`.
+  dense accuracy on the 1024-control curve (≤1.25× tol)**, capped `display_grips` vs raw `grips`;
+  schema-10 parsing of sheets/viewports/paper entities/ids/counts/space-aware hit+select,
+  schema-9 no-`sheets` synthesis of `layout1`/`vp1` 1:1 identity, schema-10 malformed scale/size/
+  duplicate-id refusals, viewport 1:1 identity + 1:100 mapping + rotation + entity similarity
+  transform (circle/text/arc/ellipse/polyline bulges), Liang–Barsky segment + polyline clipping
+  and viewport-rect transformed geometry clip.
 - `drafting` (8): six snap kinds + hidden-layer exclusion, intersections, ortho, four polar presets,
   cursor pipeline precedence, tracking alignment, dynamic-input point forms, readout/highlight.
 - `core_link` (5): report parse, proposed/empty not-claimed report + full/compact register chips,
   error-prefix stripping + status words (incl. warning), affected-id extraction, core binary lookup.
 - `camera` (6), `commands` (4), `viewport` (2), `command_line` (2), plus shell unit
   `atomic_write_replaces_whole_file_and_preserves_destination_on_failure` (1).
-- Total pure 44 (theme 4 + model 12 + drafting 8 + core_link 5 + camera 6 + commands 4 + viewport 2 +
+- Total pure 49 (theme 4 + model 17 + drafting 8 + core_link 5 + camera 6 + commands 4 + viewport 2 +
   command_line 2 + shell atomic 1).
 
-Simulated-window `#[gpui::test]` suites (12 total, all in `shell::tests`, real `TestAppContext` +
+Simulated-window `#[gpui::test]` suites (15 total, all in `shell::tests`, real `TestAppContext` +
 `VisualTestContext`, no desktop window):
 
 1. `typed_commands_edit_through_blood_and_undo` — full typed-command regression (open 271-entity
@@ -450,14 +596,31 @@ Simulated-window `#[gpui::test]` suites (12 total, all in `shell::tests`, real `
 10. `save_to_refuses_empty_or_invalid_working_plan_and_preserves_destination` — **P1-4 SAVE guard**
     (empty working bytes and SCMB-magic invalid bytes refused; existing destination preserved;
     validation candidate cleaned; valid retry atomically replaces + validates).
-11. `pending_confirm_blocks_ui_actions_shortcuts_and_stray_commands` — **Review 004 P2-1** (39
-    `on_ui` actions, F/Ctrl shortcuts incl. Ctrl+P side-effect check, stray typed commands all
-    blocked with zero state change; Cancel and ConfirmDiscard still work and reset focus). Viewport
-    click/move/scroll/marquee/pan freeze is implemented in the handlers; only on_ui/shortcut/typed
-    paths are driven by this test.
+11. `pending_confirm_blocks_ui_actions_shortcuts_and_stray_commands` — **Review 004 P2-1** (40
+    `on_ui` actions incl. `SetSpace`/`NewSheet`, F/Ctrl shortcuts incl. Ctrl+P side-effect check,
+    stray typed commands incl. `SHEET`/`VPORT` all blocked with zero state change; Cancel and
+    ConfirmDiscard still work and reset focus). Viewport click/move/scroll/marquee/pan freeze is
+    implemented in the handlers; only on_ui/shortcut/typed paths are driven by this test.
 12. `save_then_continue_without_doc_path_uses_save_as_and_continues` — **Review 004 P2-2** (Save As,
     then continue button without doc path; typed SAVE without doc path; Ctrl+S with doc path; cancel
     Save As keeps the prompt truthful; saved file validated via core).
+13. `sheet_tabs_switch_spaces_update_scale_and_pick_paper_entities` — **schema-10 tabs** (opens
+    `ui0-model-sheet.scarpa` on Model/1:1 with 2 sheets; Model edit/selection/tool preserved or
+    cleared sensibly across tab switch; Layout1 fits the page, View 1:100, status Paper; paper
+    titleblock line picked in sheet coordinates; A102 View 1:1; invalid index ignored; Model/Paper
+    toggle returns to Model and last sheet; sheet-tab paint/pointer/zoom path runs without errors).
+14. `sheet_tab_drawing_targets_paper_space_and_sheet_commands_create_sheets` — **schema-10 drawing
+    & commands** (`SHEET USE`; TEXT + LINE on sheet tab create paper entities via `sheet_id` while
+    model space stays 8; MOVE/COPY/ERASE of a paper line in paper coordinates; off-page paper text
+    refused typed; Model tab TEXT creates model entity; `SHEET NEW B201 297 210` via sheet.create
+    and switches tab; duplicate/invalid names/sizes refused; `SHEET LIST/USE` id/name/index/error;
+    `VPORT LIST` shows vp1 1:100; `VPORT SET` honest deferred message with zero change; `VPORT` on
+    Model typed error; `UiAction::NewSheet` creates `layout4`; persisted paper entities verified via
+    core export-json).
+15. `migrated_schema9_example_keeps_model_display_and_default_layout_tab` — **schema-9 migration**
+    (271 model entities unchanged, default `layout1`/`vp1` full-page 1:1 fields, report counts
+    unchanged, transformed entities identical within 1e-6 mm, Layout1 tab composes on white page at
+    View 1:1 with no paper entities/inbox errors, switch back to Model/1:1).
 
 Real-message evidence (scripts in `loop/ui/capture/`, plus a temporary quit script): posted
 `WM_CHAR`/`WM_KEYDOWN` sequences created 9 entities through Blood, selected by kind, produced Error
@@ -483,15 +646,35 @@ kept the process alive with the `Discard edits & QUIT` strip; confirming with `Y
   custom ring. Real Narrator/UIA and IME sessions were not run. The viewport/command-line semantics
   are on wrapper elements (Canvas/TextInput), not separate virtual children per entity/caret.
 - **Ribbon depth.** Insert and Annotate remain honest notes (blocks/xrefs/underlays, dimensions/
-  leaders/hatches are UI-2). Output has SVG plot; PDF/DXF export, plot styles, plot dialog and sheet
-  layouts are UI-2. The `Paper` tab is a single exported paper sheet, not AutoCAD `Layout1`/viewport
-  sheets (UI-1/2 per plan). PLOT default path is a convenience for this slice.
+  leaders/hatches are UI-2). Output has SVG plot + `SHEETS · SPACES`; PDF/DXF export, plot styles
+  and a plot dialog are later. Sheet layouts/tabs and 1:N viewports are now real (schema 10); sheet
+  rename/delete/reorder and page-setup dialogs are deferred. PLOT default path is a convenience for
+  this slice.
+- **Schema-10 viewport UI.** Viewports are painted and listed (`VPORT LIST`) but cannot be created,
+  dragged, resized, rotated, scaled, locked/unlocked or deleted from the canvas or a dialog; the
+  command line returns an honest deferred message for `VPORT` edits while the backend
+  `sheet.viewport.create/set/delete` commands are available to the agent. No viewport selection,
+  grips, frames or faint-frame overlay toggle (paint is deliberately plot-faithful: no viewport
+  frames are drawn, matching `scarpa-loop render`). Model entities are not directly pickable or
+  snappable through a viewport on a sheet tab (paper entities are pickable/snappable; typed `SELECT
+  id` can still select a model entity by id and show it transformed through the viewport). Viewport
+  `locked` is parsed/displayed but has no editing UI to lock against. No annotative scaling:
+  model-space text/heights scale uniformly by 1/N as geometry (not annotation objects); paper
+  entities are 1:1 on the sheet. No per-tab camera memory (switching tabs refits model extents/page);
+  many sheet tabs overflow the view tab strip horizontally without scrolling and the Output ribbon
+  lists only the first 3 sheets (`+N more` note). Sheet creation from the UI uses default paper and
+  `layoutN` id (`+`/New sheet) or typed `SHEET NEW name [w_mm h_mm]`; there is no sheet-creation
+  dialog, rename/delete UI, or sheet-list palette. Multi-sheet plot batch/plot all sheets is not
+  exposed; PLOT renders the active sheet on a sheet tab and the first sheet on Model tab. Mixed-
+  space selections are allowed through typed `SELECT` across spaces; modify previews ghost only
+  active-space entities and coordinate deltas apply numerically in each entity's own space.
 - **Proposals.** Agent proposal cards (actor, command summary, affected ids, diff, register delta,
   ghost toggle, Reject, Edit) are UI-1. This slice lists PROPOSED entities (first 14 + count, body
   scrolls) and offers Accept one / Accept all.
 - **Grips.** Display only (capped, hidden-layer skipped); no grip stretch/move/rotate/scale/mirror.
 - **Text rendering.** GPUI shaping at a world-scaled font size is a display approximation: 0°/180°
-  horizontal, 90°/270° stacked glyphs, arbitrary rotations drawn horizontally. Blood remains the
+  horizontal, 90°/270° stacked glyphs, arbitrary rotations drawn horizontally (viewport transforms
+  add rotation to text angles; paint still only special-cases 0/90/180/270). Blood remains the
   metric authority; rotated/paper-parity text is future work. Ellipse/spline preview/paint/pick uses
   adaptive flattening with documented caps (depth 12 / 4096 segments; extreme curves beyond the cap
   are approximated for display only — exact length/page checks remain Blood's 50 µm flatten). The
@@ -552,11 +735,12 @@ kept the process alive with the `Discard edits & QUIT` strip; confirming with `Y
   POSIX fallback uses `rename` without a directory fsync and was not run here. SAVE re-validates the
   exact bytes through a temp candidate before replacing, so 0-byte or malformed working data cannot
   overwrite a destination.
-- **Status/Properties scope.** Status scale is explicitly `View 1:n`; annotation/plot scale and
-  layout controls are UI-1/2. Right-click toggle settings sheets and palette dock/auto-hide/close
-  (beyond collapse) are not implemented. Properties shows provenance, `DERIVED` display tags and a
-  `Not claimed` count; per-field `DECLARED`/rule-id badges are deferred. Register chips show
-  `not claimed: <clause count>` rather than the full clause text (full text is in the popover).
+- **Status/Properties scope.** Status View is the active sheet viewport scale (`View 1:N`) or `1:1`
+  on Model/empty sheet; the ZOOM echo still reports camera zoom. Right-click toggle settings sheets,
+  sheet rename/delete, and palette dock/auto-hide/close (beyond collapse) are not implemented.
+  Properties shows provenance, `Space`, `DERIVED` display tags and a `Not claimed` count; per-field
+  `DECLARED`/rule-id badges are deferred. Register chips show `not claimed: <clause count>` rather
+  than the full clause text (full text is in the popover).
 - **Density/typography.** Chrome still runs compact at 9–10.5 px labels and 17–24 px rows vs
   DESIGN's 11–13 px / 24–32 px guidance; headings are uppercase/semibold rather than using a numeric
   letter-spacing token (gpui 0.3.0 exposes no tracking helper used here). Raising the scale and

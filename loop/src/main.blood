@@ -1,6 +1,6 @@
 /// Scarpa paper-loop CLI: a thin adapter over the pure plan and SVG modules.
-/// Authored plan inputs/outputs are binary `.scarpa` (SCMB v1, plan schema 9;
-/// schema-8 files are migrated on read);
+/// Authored plan inputs/outputs are binary `.scarpa` (SCMB v1, plan schema 10;
+/// schema-8 and schema-9 files are migrated on read);
 /// JSON is only accepted as `scarpa.sensed/1` sensor interchange for
 /// `import-sensed` and written by `export-json` as a debug view.
 /// Exit codes: 0 ok; 1 typed failure (`scarpa-loop for <path>: <reason>` on
@@ -20,13 +20,13 @@ Commands:
   exec PLAN.scarpa COMMAND.json --out OUT.scarpa | --preview
   exec-batch PLAN.scarpa BATCH.json --out OUT.scarpa | --preview
   report PLAN.scarpa
-  render PLAN.scarpa OUT.svg [--paper WxH]
+  render PLAN.scarpa OUT.svg [--sheet ID] [--paper WxH]
   export-json PLAN.scarpa OUT.json
   commands [--json]
   help | --help | -h
   version | --version
 
-Authored plan files are binary .scarpa (SCMB v1, plan schema 9; schema-8 files are migrated on read).
+Authored plan files are binary .scarpa (SCMB v1, plan schema 10; schema-8 and schema-9 files are migrated on read).
 Exit codes: 0 ok, 1 typed failure (no output file), 2 usage.
 "#
 
@@ -278,24 +278,60 @@ fn cmd_report(args: Vec<str>) -> () needs { std.sys.Fs, std.sys.Stdio } fails { 
 }
 
 fn cmd_render(args: Vec<str>) -> () needs { std.sys.Fs } fails { CliError } {
-    if !(args.len() == 3 || (args.len() == 5 && args[3] == "--paper")) {
-        fail usage_error("render needs PLAN.scarpa OUT.svg [--paper WxH]")
+    if args.len() < 3 {
+        fail usage_error("render needs PLAN.scarpa OUT.svg [--sheet ID] [--paper WxH]")
     }
     let plan_path = args[1]
     let out_path = args[2]
     check_output_path(out_path, "OUT.svg")?
-    let page_override: Option<scarpa.loop.plan.Paper> = if args.len() == 5 {
-        .Some(parse_paper_arg(args[4])?)
-    } else {
-        .None
+    let sheet_override: Option<str> = .None
+    let page_override: Option<scarpa.loop.plan.Paper> = .None
+    let i: u64 = 3
+    while i < args.len() {
+        let token = args[i]
+        if token == "--sheet" {
+            if sheet_override.is_some() {
+                fail usage_error("render takes --sheet once")
+            }
+            if i + 1u64 >= args.len() {
+                fail usage_error("render --sheet needs a sheet id")
+            }
+            let value = args[i + 1u64]
+            if value.is_empty() {
+                fail usage_error("render --sheet needs a nonempty sheet id")
+            }
+            sheet_override = .Some(value.clone())
+            i += 2u64
+        } else if token == "--paper" {
+            if page_override.is_some() {
+                fail usage_error("render takes --paper once")
+            }
+            if i + 1u64 >= args.len() {
+                fail usage_error("render --paper needs WxH")
+            }
+            page_override = .Some(parse_paper_arg(args[i + 1u64])?)
+            i += 2u64
+        } else {
+            fail usage_error("unknown render option '${token}'")
+        }
     }
     let plan = load_plan_file(plan_path)?
-    let svg_text = match page_override {
-        .Some(paper) => scarpa.loop.svg.render_with_paper(plan, paper) catch {
-            e => { fail failed(plan_path, scarpa.loop.plan.error_reason(e)) },
+    let svg_text = match sheet_override {
+        .Some(sheet_id) => match page_override {
+            .Some(paper) => scarpa.loop.svg.render_sheet_with_paper(plan, sheet_id, paper) catch {
+                e => { fail failed(plan_path, scarpa.loop.plan.error_reason(e)) },
+            },
+            .None => scarpa.loop.svg.render_sheet(plan, sheet_id) catch {
+                e => { fail failed(plan_path, scarpa.loop.plan.error_reason(e)) },
+            },
         },
-        .None => scarpa.loop.svg.render(plan) catch {
-            e => { fail failed(plan_path, scarpa.loop.plan.error_reason(e)) },
+        .None => match page_override {
+            .Some(paper) => scarpa.loop.svg.render_with_paper(plan, paper) catch {
+                e => { fail failed(plan_path, scarpa.loop.plan.error_reason(e)) },
+            },
+            .None => scarpa.loop.svg.render(plan) catch {
+                e => { fail failed(plan_path, scarpa.loop.plan.error_reason(e)) },
+            },
         },
     }
     write_output(out_path, svg_text)?

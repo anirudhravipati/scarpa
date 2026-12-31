@@ -7,15 +7,17 @@
 //! snap markers; polar / tracking guides; draw ghosts; crosshair + pickbox.
 
 use gpui::{
-    Bounds, Font, FontWeight, Hsla, LineCap, LineJoin, Path, PathBuilder, PathStyle, Pixels, Point,
-    SharedString, StrokeOptions, TextAlign, TextRun, Window, point, px, quad, size, transparent_black,
+    Bounds, ContentMask, Font, FontWeight, Hsla, LineCap, LineJoin, Path, PathBuilder, PathStyle,
+    Pixels, Point, SharedString, StrokeOptions, TextAlign, TextRun, Window, point, px, quad, size,
+    transparent_black,
 };
 
 use crate::camera::{Camera, ScreenRect};
 use crate::drafting::{Guide, PolarGuide, SnapKind, SnapResult};
 use crate::model::{
-    CURVE_TOL_MAX_MM, CURVE_TOL_MIN_MM, Entity, EntityState, Layer, PlanModel, Pt, Shape, display_grips,
-    entity_aabb, flatten_ellipse_tol, flatten_polyline_tol, flatten_spline_tol, text_bbox,
+    CURVE_TOL_MAX_MM, CURVE_TOL_MIN_MM, Entity, EntitySpace, EntityState, Layer, PlanModel, Pt,
+    Shape, display_grips, entity_aabb, flatten_ellipse_tol, flatten_polyline_tol,
+    flatten_spline_tol, text_bbox,
 };
 use crate::theme::{Theme, hex, hex_a, layer_display_color};
 
@@ -34,6 +36,9 @@ pub struct MarqueePaint {
 
 pub struct PaintInput<'a> {
     pub model: &'a PlanModel,
+    /// Active space: Model tab paints model space; Sheet(i) paints the composed sheet page
+    /// (viewports transforming model entities, then paper entities on top).
+    pub active_space: EntitySpace,
     pub camera: Camera,
     pub theme: Theme,
     pub selection: &'a [String],
@@ -41,7 +46,6 @@ pub struct PaintInput<'a> {
     pub pointer: Option<(f32, f32)>,
     pub show_grid: bool,
     pub lineweights: bool,
-    pub on_paper: bool,
     pub isolate_proposed: bool,
     pub marquee: Option<MarqueePaint>,
     pub snap: Option<&'a SnapResult>,
@@ -254,9 +258,9 @@ fn paint_grid(window: &mut Window, v: &ScreenRect, cam: &Camera, theme: &Theme) 
     }
 }
 
-/// Paint the white paper sheet in Paper mode and return the updated paper flag context.
-fn paint_paper_sheet(window: &mut Window, v: &ScreenRect, cam: &Camera, theme: &Theme, model: &PlanModel) -> bool {
-    let (a, b) = model.paper_bounds();
+/// Paint the white paper sheet of the active page (size in mm) and return the updated flag.
+fn paint_paper_sheet(window: &mut Window, v: &ScreenRect, cam: &Camera, theme: &Theme, w_mm: f64, h_mm: f64) -> bool {
+    let (a, b) = (Pt::new(0.0, 0.0), Pt::new(w_mm, h_mm));
     let (x0, y0) = cam.world_to_screen(Pt::new(a.x, b.y), v);
     let (x1, y1) = cam.world_to_screen(Pt::new(b.x, a.y), v);
     let left = x0.min(x1);
@@ -493,12 +497,17 @@ pub fn paint_plan(window: &mut Window, bounds: Bounds<Pixels>, input: &PaintInpu
     let theme = &input.theme;
     let cam = &input.camera;
     let model = input.model;
+    let sheet = match input.active_space {
+        EntitySpace::Model => None,
+        EntitySpace::Sheet(i) => model.sheets.get(i),
+    };
+    let on_paper = sheet.is_some();
 
-    // Canvas field.
-    window.paint_quad(quad(bounds, px(0.), hex(if input.on_paper { theme.chrome } else { theme.canvas }), px(0.), transparent_black(), Default::default()));
+    // Canvas field: dark/theme canvas for model space, chrome surround for a white sheet page.
+    window.paint_quad(quad(bounds, px(0.), hex(if on_paper { theme.chrome } else { theme.canvas }), px(0.), transparent_black(), Default::default()));
 
-    if input.on_paper {
-        paint_paper_sheet(window, &v, cam, theme, model);
+    if let Some(sh) = sheet {
+        paint_paper_sheet(window, &v, cam, theme, sh.paper_w_mm, sh.paper_h_mm);
     } else if input.show_grid {
         paint_grid(window, &v, cam, theme);
     }
@@ -514,8 +523,8 @@ pub fn paint_plan(window: &mut Window, bounds: Bounds<Pixels>, input: &PaintInpu
     // dedicated dark paper selection/hover inks (both ≥3:1 on paper) in both themes.
     // On the model canvas, light-theme selection uses the contrast-corrected focus violet
     // (dark focus == primary, so dark model rendering is unchanged).
-    let sel_rgb = if input.on_paper { theme.paper_select } else { theme.focus };
-    let hover_rgb = if input.on_paper || !theme.is_dark() { theme.paper_hover } else { theme.info };
+    let sel_rgb = if on_paper { theme.paper_select } else { theme.focus };
+    let hover_rgb = if on_paper || !theme.is_dark() { theme.paper_hover } else { theme.info };
     let sel_color = hex(sel_rgb);
     let hover_color = hex(hover_rgb);
 
@@ -541,9 +550,9 @@ pub fn paint_plan(window: &mut Window, bounds: Bounds<Pixels>, input: &PaintInpu
             DrawMode::Hover => hover_color,
             DrawMode::Normal => {
                 if proposed {
-                    hex(if input.on_paper { theme.proposed_paper } else { theme.proposed_ink })
+                    hex(if on_paper { theme.proposed_paper } else { theme.proposed_ink })
                 } else {
-                    layer_display_color(layer.map(|l| l.color).unwrap_or(theme.drawing_ink), theme, input.on_paper)
+                    layer_display_color(layer.map(|l| l.color).unwrap_or(theme.drawing_ink), theme, on_paper)
                 }
             }
         };
@@ -582,39 +591,79 @@ pub fn paint_plan(window: &mut Window, bounds: Bounds<Pixels>, input: &PaintInpu
         }
     };
 
-    // Pass 1: normal and hovered entities in drawing order.
-    for e in &model.entities {
-        if !layer_of(model, e).map(|l| l.visible).unwrap_or(true) || !vis_ok(e) || selected(&e.id) {
-            continue;
+    // Paint a set of entities in active-space coordinates: normal/hovered pass, selected
+    // entities on top (halo + outline + grips, never colour alone), then grips. Hidden-layer
+    // entities are skipped and dense splines/polylines cap their handles (display_grips).
+    let paint_set = |window: &mut Window, cx: &mut gpui::App, ents: &[Entity], grips_under: u32| {
+        for e in ents {
+            if !layer_of(model, e).map(|l| l.visible).unwrap_or(true) || !vis_ok(e) || selected(&e.id) {
+                continue;
+            }
+            let mode = if input.hover == Some(e.id.as_str()) { DrawMode::Hover } else { DrawMode::Normal };
+            draw_entity(window, cx, e, mode, iso);
         }
-        let mode = if input.hover == Some(e.id.as_str()) { DrawMode::Hover } else { DrawMode::Normal };
-        draw_entity(window, cx, e, mode, iso);
-    }
-    // Pass 2: selected entities on top (primary halo + outline + grips, never colour alone).
-    for e in &model.entities {
-        if !layer_of(model, e).map(|l| l.visible).unwrap_or(true) || !vis_ok(e) || !selected(&e.id) {
-            continue;
+        for e in ents {
+            if !layer_of(model, e).map(|l| l.visible).unwrap_or(true) || !vis_ok(e) || !selected(&e.id) {
+                continue;
+            }
+            draw_entity(window, cx, e, DrawMode::Selected, iso);
         }
-        draw_entity(window, cx, e, DrawMode::Selected, iso);
-    }
-    // Grips: hidden-layer entities are not paintable, and dense splines/polylines cap
-    // their handles (display_grips) so a 1024-control spline cannot paint 1024 quads.
-    for e in &model.entities {
-        if selected(&e.id) && layer_of(model, e).map(|l| l.visible).unwrap_or(true) {
-            for w in display_grips(e) {
-                let (sx, sy) = cam.world_to_screen(w, &v);
-                if v.contains(sx, sy) {
-                    window.paint_quad(quad(
-                        Bounds::new(point(px(sx - 3.5), px(sy - 3.5)), size(px(7.0), px(7.0))),
-                        px(0.),
-                        sel_color,
-                        px(1.0),
-                        hex(if input.on_paper { theme.paper_sheet } else { theme.canvas }),
-                        Default::default(),
-                    ));
+        for e in ents {
+            if selected(&e.id) && layer_of(model, e).map(|l| l.visible).unwrap_or(true) {
+                for w in display_grips(e) {
+                    let (sx, sy) = cam.world_to_screen(w, &v);
+                    if v.contains(sx, sy) {
+                        window.paint_quad(quad(
+                            Bounds::new(point(px(sx - 3.5), px(sy - 3.5)), size(px(7.0), px(7.0))),
+                            px(0.),
+                            sel_color,
+                            px(1.0),
+                            hex(grips_under),
+                            Default::default(),
+                        ));
+                    }
                 }
             }
         }
+    };
+
+    if let Some(sh) = sheet {
+        // Sheet composition: viewports first (model entities transformed into paper space and
+        // clipped to each viewport's paper rectangle; no viewport frames are plotted), then the
+        // sheet's paper entities on top.
+        for vp in &sh.viewports {
+            let (rmin, rmax) = vp.paper_rect();
+            let (sx0, sy0) = cam.world_to_screen(Pt::new(rmin.x, rmax.y), &v);
+            let (sx1, sy1) = cam.world_to_screen(Pt::new(rmax.x, rmin.y), &v);
+            let left = sx0.min(sx1);
+            let right = sx0.max(sx1);
+            let top = sy0.min(sy1);
+            let bottom = sy0.max(sy1);
+            if right - left < 0.5 || bottom - top < 0.5 {
+                continue;
+            }
+            let mut transformed: Vec<Entity> = Vec::new();
+            for e in &model.entities {
+                if !layer_of(model, e).map(|l| l.visible).unwrap_or(true) {
+                    continue;
+                }
+                let te = vp.transform_entity(e);
+                let (mn, mx) = entity_aabb(&te);
+                if mx.x < rmin.x || mn.x > rmax.x || mx.y < rmin.y || mn.y > rmax.y {
+                    continue;
+                }
+                transformed.push(te);
+            }
+            let mask = ContentMask {
+                bounds: Bounds::new(point(px(left), px(top)), size(px(right - left), px(bottom - top))),
+            };
+            window.with_content_mask(Some(mask), |window| {
+                paint_set(window, cx, &transformed, theme.paper_sheet);
+            });
+        }
+        paint_set(window, cx, &sh.entities, theme.paper_sheet);
+    } else {
+        paint_set(window, cx, &model.entities, theme.canvas);
     }
 
     // Guides.

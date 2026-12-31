@@ -505,6 +505,30 @@ pub struct PlanLayer {
     pub locked: bool,
 }
 
+/// Schema-10 viewport placed on a sheet (paper µm, 1:N scale).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlanViewport {
+    pub id: String,
+    pub center_um: PointUm,
+    pub width_um: f64,
+    pub height_um: f64,
+    pub model_center_um: PointUm,
+    pub scale_denominator: i64,
+    pub rotation_mdeg: i64,
+    pub locked: bool,
+}
+
+/// Schema-10 sheet: paper page with paper-space entities and viewports.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlanSheet {
+    pub id: String,
+    pub name: String,
+    pub paper_width_um: f64,
+    pub paper_height_um: f64,
+    pub entities: Vec<PlanEntity>,
+    pub viewports: Vec<PlanViewport>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlanEntity {
     pub id: String,
@@ -686,8 +710,43 @@ pub struct PlanDoc {
     pub paper_width_um: f64,
     pub paper_height_um: f64,
     pub layers: Vec<PlanLayer>,
+    /// Model-space entities (true building size, µm).
     pub entities: Vec<PlanEntity>,
+    /// Schema-10 sheets (declaration order = tab/render order, at least 1).
+    pub sheets: Vec<PlanSheet>,
     pub next_id: i64,
+}
+
+/// Contract token: ASCII letters, digits, `_ - . #`, length 1..=max.
+pub fn is_contract_token(s: &str, max_len: usize) -> bool {
+    !s.is_empty()
+        && s.len() <= max_len
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b'#'))
+}
+
+/// Transform a model-space point into paper space through an unlocked
+/// viewport: `paper = center + R(rotation) * ((p - model_center) / N)`.
+/// Angles are millidegrees CCW; µm throughout.
+pub fn viewport_model_to_paper(vp: &PlanViewport, p: PointUm) -> PointUm {
+    let dx = (p.x - vp.model_center_um.x) / vp.scale_denominator as f64;
+    let dy = (p.y - vp.model_center_um.y) / vp.scale_denominator as f64;
+    let theta = vp.rotation_mdeg as f64 * std::f64::consts::PI / 180_000.0;
+    let (s, c) = theta.sin_cos();
+    PointUm::new(
+        vp.center_um.x + c * dx - s * dy,
+        vp.center_um.y + s * dx + c * dy,
+    )
+}
+
+/// Paper rectangle `(min_x, min_y, max_x, max_y)` of a viewport window.
+pub fn viewport_rect_um(vp: &PlanViewport) -> (f64, f64, f64, f64) {
+    (
+        vp.center_um.x - vp.width_um / 2.0,
+        vp.center_um.y - vp.height_um / 2.0,
+        vp.center_um.x + vp.width_um / 2.0,
+        vp.center_um.y + vp.height_um / 2.0,
+    )
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -705,13 +764,31 @@ pub struct PlanCounts {
 }
 
 impl PlanDoc {
+    /// Model-space entity by id (schema-9 callers). Use `any_entity` for
+    /// lookups across model space and all sheets.
     pub fn entity(&self, id: &str) -> Option<&PlanEntity> {
         self.entities.iter().find(|e| e.id == id)
     }
 
+    pub fn any_entity(&self, id: &str) -> Option<&PlanEntity> {
+        self.all_entities().find(|e| e.id == id)
+    }
+
+    pub fn all_entities(&self) -> impl Iterator<Item = &PlanEntity> {
+        self.entities
+            .iter()
+            .chain(self.sheets.iter().flat_map(|s| s.entities.iter()))
+    }
+
+    pub fn sheet(&self, id: &str) -> Option<&PlanSheet> {
+        self.sheets.iter().find(|s| s.id == id)
+    }
+
+    /// Counts over **all** entities (model + every sheet's paper entities),
+    /// matching the schema-10 report aggregate rule.
     pub fn counts(&self) -> PlanCounts {
         let mut c = PlanCounts {
-            total: self.entities.len() as i64,
+            total: 0,
             confirmed: 0,
             proposed: 0,
             lines: 0,
@@ -722,7 +799,8 @@ impl PlanDoc {
             splines: 0,
             texts: 0,
         };
-        for e in &self.entities {
+        for e in self.all_entities() {
+            c.total += 1;
             match e.state.as_str() {
                 "confirmed" => c.confirmed += 1,
                 "proposed" => c.proposed += 1,
@@ -756,17 +834,16 @@ fn parse_plan_layer(v: &Value, index: usize) -> Result<PlanLayer, String> {
     })
 }
 
-fn parse_plan_entity(v: &Value, index: usize) -> Result<PlanEntity, String> {
-    let what = format!("plan.entities[{}]", index);
-    req_object(v, &what)?;
-    let id = req_str(v, "id", &what)?;
-    let kind = req_str(v, "kind", &what)?;
-    let layer = req_str(v, "layer", &what)?;
-    let state = req_str(v, "state", &what)?;
-    let provenance = req_str(v, "provenance", &what)?;
-    let sensed_id = req_str(v, "sensed_id", &what)?;
-    let residual_um = req_f64(v, "residual_um", &what)?;
-    let confidence = req_f64(v, "confidence", &what)?;
+fn parse_plan_entity_at(v: &Value, what: &str) -> Result<PlanEntity, String> {
+    req_object(v, what)?;
+    let id = req_str(v, "id", what)?;
+    let kind = req_str(v, "kind", what)?;
+    let layer = req_str(v, "layer", what)?;
+    let state = req_str(v, "state", what)?;
+    let provenance = req_str(v, "provenance", what)?;
+    let sensed_id = req_str(v, "sensed_id", what)?;
+    let residual_um = req_f64(v, "residual_um", what)?;
+    let confidence = req_f64(v, "confidence", what)?;
     let mut e = PlanEntity {
         id,
         kind: kind.clone(),
@@ -798,42 +875,42 @@ fn parse_plan_entity(v: &Value, index: usize) -> Result<PlanEntity, String> {
     // in the JSON. Require the kind-specific fields for the entity's kind.
     match kind.as_str() {
         "line" => {
-            e.a_um = Some(req_point(v, "a_um", &what)?);
-            e.b_um = Some(req_point(v, "b_um", &what)?);
+            e.a_um = Some(req_point(v, "a_um", what)?);
+            e.b_um = Some(req_point(v, "b_um", what)?);
         }
         "polyline" => {
-            e.points_um = req_points(v, "points_um", &what)?;
-            e.bulges_mdeg = opt_i64_array(v, "bulges_mdeg", &what)?;
-            e.closed = Some(req_bool(v, "closed", &what)?);
+            e.points_um = req_points(v, "points_um", what)?;
+            e.bulges_mdeg = opt_i64_array(v, "bulges_mdeg", what)?;
+            e.closed = Some(req_bool(v, "closed", what)?);
         }
         "arc" => {
-            e.center_um = Some(req_point(v, "center_um", &what)?);
-            e.radius_um = Some(req_f64(v, "radius_um", &what)?);
-            e.start_mdeg = Some(req_f64(v, "start_mdeg", &what)?);
-            e.sweep_mdeg = Some(req_f64(v, "sweep_mdeg", &what)?);
+            e.center_um = Some(req_point(v, "center_um", what)?);
+            e.radius_um = Some(req_f64(v, "radius_um", what)?);
+            e.start_mdeg = Some(req_f64(v, "start_mdeg", what)?);
+            e.sweep_mdeg = Some(req_f64(v, "sweep_mdeg", what)?);
         }
         "circle" => {
-            e.center_um = Some(req_point(v, "center_um", &what)?);
-            e.radius_um = Some(req_f64(v, "radius_um", &what)?);
+            e.center_um = Some(req_point(v, "center_um", what)?);
+            e.radius_um = Some(req_f64(v, "radius_um", what)?);
         }
         "ellipse" => {
-            e.center_um = Some(req_point(v, "center_um", &what)?);
-            e.major_radius_um = Some(req_f64(v, "major_radius_um", &what)?);
-            e.minor_radius_um = Some(req_f64(v, "minor_radius_um", &what)?);
-            e.rotation_mdeg = Some(req_f64(v, "rotation_mdeg", &what)?);
-            e.start_mdeg = Some(req_f64(v, "start_mdeg", &what)?);
-            e.sweep_mdeg = Some(req_f64(v, "sweep_mdeg", &what)?);
+            e.center_um = Some(req_point(v, "center_um", what)?);
+            e.major_radius_um = Some(req_f64(v, "major_radius_um", what)?);
+            e.minor_radius_um = Some(req_f64(v, "minor_radius_um", what)?);
+            e.rotation_mdeg = Some(req_f64(v, "rotation_mdeg", what)?);
+            e.start_mdeg = Some(req_f64(v, "start_mdeg", what)?);
+            e.sweep_mdeg = Some(req_f64(v, "sweep_mdeg", what)?);
         }
         "spline" => {
-            e.control_points_um = req_points(v, "control_points_um", &what)?;
-            e.degree = Some(req_f64(v, "degree", &what)?);
-            e.closed = Some(req_bool(v, "closed", &what)?);
+            e.control_points_um = req_points(v, "control_points_um", what)?;
+            e.degree = Some(req_f64(v, "degree", what)?);
+            e.closed = Some(req_bool(v, "closed", what)?);
         }
         "text" => {
-            e.position_um = Some(req_point(v, "position_um", &what)?);
-            e.height_um = Some(req_f64(v, "height_um", &what)?);
-            e.rotation_mdeg = Some(req_f64(v, "rotation_mdeg", &what)?);
-            e.text = Some(req_str(v, "text", &what)?);
+            e.position_um = Some(req_point(v, "position_um", what)?);
+            e.height_um = Some(req_f64(v, "height_um", what)?);
+            e.rotation_mdeg = Some(req_f64(v, "rotation_mdeg", what)?);
+            e.text = Some(req_str(v, "text", what)?);
         }
         other => {
             return Err(format!(
@@ -849,6 +926,76 @@ fn parse_plan_entity(v: &Value, index: usize) -> Result<PlanEntity, String> {
     // zero/empty/default (e.g. `center_um: []`, `text: ""`). They are
     // ignored here; only the entity's own kind-specific fields are decoded.
     Ok(e)
+}
+
+fn opt_default_i64(v: &Value, key: &str, what: &str, default: i64) -> Result<i64, String> {
+    match v.get(key) {
+        None | Some(Value::Null) => Ok(default),
+        Some(_) => req_i64(v, key, what),
+    }
+}
+
+fn opt_default_bool(v: &Value, key: &str, what: &str, default: bool) -> Result<bool, String> {
+    match v.get(key) {
+        None | Some(Value::Null) => Ok(default),
+        Some(_) => req_bool(v, key, what),
+    }
+}
+
+fn parse_plan_viewport_at(v: &Value, what: &str) -> Result<PlanViewport, String> {
+    req_object(v, what)?;
+    Ok(PlanViewport {
+        id: req_str(v, "id", what)?,
+        center_um: req_point(v, "center_um", what)?,
+        width_um: req_f64(v, "width_um", what)?,
+        height_um: req_f64(v, "height_um", what)?,
+        model_center_um: req_point(v, "model_center_um", what)?,
+        scale_denominator: req_i64(v, "scale_denominator", what)?,
+        rotation_mdeg: opt_default_i64(v, "rotation_mdeg", what, 0)?,
+        locked: opt_default_bool(v, "locked", what, false)?,
+    })
+}
+
+fn parse_plan_sheet_at(v: &Value, index: usize) -> Result<PlanSheet, String> {
+    let what = format!("plan.sheets[{}]", index);
+    req_object(v, &what)?;
+    let id = req_str(v, "id", &what)?;
+    let name = req_str(v, "name", &what)?;
+    let paper = req_field(v, "paper", &what)?;
+    let paper_what = format!("{}.paper", what);
+    req_object(paper, &paper_what)?;
+    let paper_width_um = req_f64(paper, "width_um", &paper_what)?;
+    let paper_height_um = req_f64(paper, "height_um", &paper_what)?;
+    let entities_v = req_field(v, "entities", &what)?;
+    let entities_arr = entities_v
+        .as_array()
+        .ok_or_else(|| format!("{}: key `entities` must be an array", what))?;
+    let mut entities = Vec::with_capacity(entities_arr.len());
+    for (j, ev) in entities_arr.iter().enumerate() {
+        entities.push(parse_plan_entity_at(
+            ev,
+            &format!("{}.entities[{}]", what, j),
+        )?);
+    }
+    let viewports_v = req_field(v, "viewports", &what)?;
+    let viewports_arr = viewports_v
+        .as_array()
+        .ok_or_else(|| format!("{}: key `viewports` must be an array", what))?;
+    let mut viewports = Vec::with_capacity(viewports_arr.len());
+    for (j, vv) in viewports_arr.iter().enumerate() {
+        viewports.push(parse_plan_viewport_at(
+            vv,
+            &format!("{}.viewports[{}]", what, j),
+        )?);
+    }
+    Ok(PlanSheet {
+        id,
+        name,
+        paper_width_um,
+        paper_height_um,
+        entities,
+        viewports,
+    })
 }
 
 pub fn parse_plan_str(text: &str) -> Result<PlanDoc, String> {
@@ -880,7 +1027,18 @@ pub fn parse_plan_str(text: &str) -> Result<PlanDoc, String> {
         .ok_or_else(|| "plan: key `entities` must be an array".to_string())?;
     let mut entities = Vec::with_capacity(entities_arr.len());
     for (i, ev) in entities_arr.iter().enumerate() {
-        entities.push(parse_plan_entity(ev, i)?);
+        entities.push(parse_plan_entity_at(
+            ev,
+            &format!("plan.entities[{}]", i),
+        )?);
+    }
+    let sheets_v = req_field(&root, "sheets", "plan")?;
+    let sheets_arr = sheets_v
+        .as_array()
+        .ok_or_else(|| "plan: key `sheets` must be an array".to_string())?;
+    let mut sheets = Vec::with_capacity(sheets_arr.len());
+    for (i, sv) in sheets_arr.iter().enumerate() {
+        sheets.push(parse_plan_sheet_at(sv, i)?);
     }
     let next_id = req_i64(&root, "next_id", "plan")?;
     Ok(PlanDoc {
@@ -890,6 +1048,7 @@ pub fn parse_plan_str(text: &str) -> Result<PlanDoc, String> {
         paper_height_um,
         layers,
         entities,
+        sheets,
         next_id,
     })
 }
@@ -902,6 +1061,171 @@ pub fn parse_plan_file(path: &Path) -> Result<PlanDoc, String> {
 
 /// Validate plan structure: states, unique ids/layers, layer references,
 /// `next_id` equals max entity suffix + 1.
+fn validate_entity_record(
+    e: &PlanEntity,
+    layer_names: &BTreeSet<String>,
+    ids: &mut BTreeSet<String>,
+    max_suffix: &mut i64,
+    space: &str,
+) -> Result<(), String> {
+    if !(e.state == "confirmed" || e.state == "proposed") {
+        return Err(format!(
+            "entity {}: state `{}` is not confirmed|proposed",
+            e.id, e.state
+        ));
+    }
+    if !ids.insert(e.id.clone()) {
+        return Err(format!("plan has duplicate entity id `{}`", e.id));
+    }
+    if !layer_names.contains(&e.layer) {
+        return Err(format!(
+            "entity {} references missing layer `{}`",
+            e.id, e.layer
+        ));
+    }
+    let ewhat = format!("{} entity {} ({})", space, e.id, e.kind);
+    match e.kind.as_str() {
+        "polyline" => {
+            if e.points_um.len() < 2 {
+                return Err(format!(
+                    "{}: polyline needs at least 2 points, got {}",
+                    ewhat,
+                    e.points_um.len()
+                ));
+            }
+            if e.closed == Some(true) && e.points_um.len() < 3 {
+                return Err(format!(
+                    "{}: closed polyline needs at least 3 points, got {}",
+                    ewhat,
+                    e.points_um.len()
+                ));
+            }
+            check_bulges_mdeg(&e.bulges_mdeg, e.points_um.len(), &ewhat)?;
+        }
+        "ellipse" => {
+            check_ellipse_geometry(
+                e.major_radius_um.unwrap_or(0.0),
+                e.minor_radius_um.unwrap_or(0.0),
+                e.sweep_mdeg.unwrap_or(0.0),
+                &ewhat,
+            )?;
+        }
+        "spline" => {
+            check_spline_geometry(
+                e.control_points_um.len(),
+                e.degree.unwrap_or(0.0),
+                &ewhat,
+            )?;
+        }
+        _ => {}
+    }
+    let suffix = e
+        .id
+        .strip_prefix('e')
+        .and_then(|s| s.parse::<i64>().ok())
+        .ok_or_else(|| format!("entity id `{}` is not of form e<integer>", e.id))?;
+    if suffix <= 0 {
+        return Err(format!("entity id `{}` suffix must be >= 1", e.id));
+    }
+    *max_suffix = (*max_suffix).max(suffix);
+    Ok(())
+}
+
+fn point_in_page(p: PointUm, w: f64, h: f64) -> bool {
+    const TOL: f64 = 1e-6;
+    p.x >= -TOL && p.y >= -TOL && p.x <= w + TOL && p.y <= h + TOL
+}
+
+/// Validate a viewport: token id unique within the sheet, positive window,
+/// valid 1:N scale and rotation, rectangle inside the sheet paper.
+pub fn validate_viewport(sheet: &PlanSheet, vp: &PlanViewport) -> Result<(), String> {
+    let what = format!("sheet {} viewport {}", sheet.id, vp.id);
+    if !is_contract_token(&vp.id, 64) {
+        return Err(format!("{}: viewport id is not a valid token", what));
+    }
+    if !(vp.width_um.is_finite() && vp.width_um > 0.0)
+        || !(vp.height_um.is_finite() && vp.height_um > 0.0)
+    {
+        return Err(format!(
+            "{}: viewport width/height must be > 0, got {}x{}",
+            what, vp.width_um, vp.height_um
+        ));
+    }
+    if vp.scale_denominator <= 0 || vp.scale_denominator > 1_000_000_000 {
+        return Err(format!(
+            "{}: scale_denominator {} must be in 1..=1000000000",
+            what, vp.scale_denominator
+        ));
+    }
+    if vp.rotation_mdeg.unsigned_abs() > 360_000 {
+        return Err(format!(
+            "{}: rotation_mdeg {} exceeds |360000|",
+            what, vp.rotation_mdeg
+        ));
+    }
+    let (min_x, min_y, max_x, max_y) = viewport_rect_um(vp);
+    let tol = 1e-6;
+    if min_x < -tol
+        || min_y < -tol
+        || max_x > sheet.paper_width_um + tol
+        || max_y > sheet.paper_height_um + tol
+    {
+        return Err(format!(
+            "{}: viewport rectangle ({:.3},{:.3})-({:.3},{:.3}) is outside sheet paper {}x{}",
+            what, min_x, min_y, max_x, max_y, sheet.paper_width_um, sheet.paper_height_um
+        ));
+    }
+    Ok(())
+}
+
+/// Sheet paper entities must lie within the sheet page (unlike model space).
+pub fn validate_sheet_entity_inside_page(sheet: &PlanSheet, e: &PlanEntity) -> Result<(), String> {
+    let w = sheet.paper_width_um;
+    let h = sheet.paper_height_um;
+    let what = format!("sheet {} entity {} ({})", sheet.id, e.id, e.kind);
+    let inside = |p: PointUm| point_in_page(p, w, h);
+    let mut ok = true;
+    match e.kind.as_str() {
+        "line" => {
+            ok = e.a_um.map(inside).unwrap_or(false) && e.b_um.map(inside).unwrap_or(false);
+        }
+        "polyline" => {
+            ok = !e.points_um.is_empty() && e.points_um.iter().all(|p| inside(*p));
+        }
+        "text" => {
+            ok = e.position_um.map(inside).unwrap_or(false);
+        }
+        "arc" | "circle" => {
+            if let (Some(c), Some(r)) = (e.center_um, e.radius_um) {
+                ok = inside(PointUm::new(c.x - r, c.y - r))
+                    && inside(PointUm::new(c.x + r, c.y + r));
+            } else {
+                ok = false;
+            }
+        }
+        "ellipse" => {
+            if let (Some(c), Some(r)) = (e.center_um, e.major_radius_um) {
+                ok = inside(PointUm::new(c.x - r, c.y - r))
+                    && inside(PointUm::new(c.x + r, c.y + r));
+            } else {
+                ok = false;
+            }
+        }
+        "spline" => {
+            ok = !e.control_points_um.is_empty()
+                && e.control_points_um.iter().all(|p| inside(*p));
+        }
+        _ => {}
+    }
+    if !ok {
+        return Err(format!("{}: sheet entity lies outside sheet paper", what));
+    }
+    Ok(())
+}
+
+/// Validate plan structure: states, unique ids/layers, layer references,
+/// `next_id` equals max entity suffix + 1, schema-10 sheets/viewports, sheet
+/// entity ids unique across model + all sheets and paper entities inside page.
 pub fn validate_plan_doc(plan: &PlanDoc) -> Result<(), String> {
     if plan.schema != PLAN_SCHEMA {
         return Err(format!("plan schema `{}` != `{}`", plan.schema, PLAN_SCHEMA));
@@ -927,69 +1251,58 @@ pub fn validate_plan_doc(plan: &PlanDoc) -> Result<(), String> {
     if plan.layers.is_empty() {
         return Err("plan has no layers (contract: always has layer `0` at least)".to_string());
     }
+    if plan.sheets.is_empty() {
+        return Err("plan has no sheets (contract: at least 1 sheet)".to_string());
+    }
     let mut ids = BTreeSet::new();
     let mut max_suffix: i64 = 0;
     for e in &plan.entities {
-        if !(e.state == "confirmed" || e.state == "proposed") {
+        validate_entity_record(e, &layer_names, &mut ids, &mut max_suffix, "plan")?;
+    }
+    let mut sheet_ids = BTreeSet::new();
+    for sheet in &plan.sheets {
+        if !is_contract_token(&sheet.id, 64) {
+            return Err(format!("sheet id `{}` is not a valid token", sheet.id));
+        }
+        if !sheet_ids.insert(sheet.id.clone()) {
+            return Err(format!("plan has duplicate sheet id `{}`", sheet.id));
+        }
+        if !is_contract_token(&sheet.name, 64) {
             return Err(format!(
-                "entity {}: state `{}` is not confirmed|proposed",
-                e.id, e.state
+                "sheet {} name `{}` is not a valid token",
+                sheet.id, sheet.name
             ));
         }
-        if !ids.insert(e.id.clone()) {
-            return Err(format!("plan has duplicate entity id `{}`", e.id));
-        }
-        if !layer_names.contains(&e.layer) {
+        if !(sheet.paper_width_um.is_finite()
+            && sheet.paper_width_um > 0.0
+            && sheet.paper_height_um.is_finite()
+            && sheet.paper_height_um > 0.0)
+        {
             return Err(format!(
-                "entity {} references missing layer `{}`",
-                e.id, e.layer
+                "sheet {} paper size must be positive, got {}x{} µm",
+                sheet.id, sheet.paper_width_um, sheet.paper_height_um
             ));
         }
-        let ewhat = format!("plan entity {} ({})", e.id, e.kind);
-        match e.kind.as_str() {
-            "polyline" => {
-                if e.points_um.len() < 2 {
-                    return Err(format!(
-                        "{}: polyline needs at least 2 points, got {}",
-                        ewhat,
-                        e.points_um.len()
-                    ));
-                }
-                if e.closed == Some(true) && e.points_um.len() < 3 {
-                    return Err(format!(
-                        "{}: closed polyline needs at least 3 points, got {}",
-                        ewhat,
-                        e.points_um.len()
-                    ));
-                }
-                check_bulges_mdeg(&e.bulges_mdeg, e.points_um.len(), &ewhat)?;
+        let mut vp_ids = BTreeSet::new();
+        for vp in &sheet.viewports {
+            validate_viewport(sheet, vp)?;
+            if !vp_ids.insert(vp.id.clone()) {
+                return Err(format!(
+                    "sheet {} has duplicate viewport id `{}`",
+                    sheet.id, vp.id
+                ));
             }
-            "ellipse" => {
-                check_ellipse_geometry(
-                    e.major_radius_um.unwrap_or(0.0),
-                    e.minor_radius_um.unwrap_or(0.0),
-                    e.sweep_mdeg.unwrap_or(0.0),
-                    &ewhat,
-                )?;
-            }
-            "spline" => {
-                check_spline_geometry(
-                    e.control_points_um.len(),
-                    e.degree.unwrap_or(0.0),
-                    &ewhat,
-                )?;
-            }
-            _ => {}
         }
-        let suffix = e
-            .id
-            .strip_prefix('e')
-            .and_then(|s| s.parse::<i64>().ok())
-            .ok_or_else(|| format!("entity id `{}` is not of form e<integer>", e.id))?;
-        if suffix <= 0 {
-            return Err(format!("entity id `{}` suffix must be >= 1", e.id));
+        for e in &sheet.entities {
+            validate_entity_record(
+                e,
+                &layer_names,
+                &mut ids,
+                &mut max_suffix,
+                &format!("sheet {}", sheet.id),
+            )?;
+            validate_sheet_entity_inside_page(sheet, e)?;
         }
-        max_suffix = max_suffix.max(suffix);
     }
     if plan.next_id != max_suffix + 1 {
         return Err(format!(
@@ -1076,6 +1389,59 @@ pub fn check_import_matches_sensed(plan: &PlanDoc, sensed: &SensedDoc) -> Result
 
 /// `accept` changes only state (`proposed` -> `confirmed`, idempotent on
 /// confirmed ids); ids, geometry, metadata, layers, paper, next_id unchanged.
+fn same_sheet_frame(before: &PlanSheet, after: &PlanSheet) -> bool {
+    before.id == after.id
+        && before.name == after.name
+        && before.paper_width_um == after.paper_width_um
+        && before.paper_height_um == after.paper_height_um
+        && before.viewports == after.viewports
+}
+
+fn check_accept_list(
+    before: &[PlanEntity],
+    after: &[PlanEntity],
+    space: &str,
+) -> Result<(), String> {
+    if before.len() != after.len() {
+        return Err(format!(
+            "accept changed {} entity count from {} to {}",
+            space,
+            before.len(),
+            after.len()
+        ));
+    }
+    for (b, a) in before.iter().zip(after.iter()) {
+        if b.id != a.id {
+            return Err(format!(
+                "accept reordered/changed ids in {}: {} -> {}",
+                space, b.id, a.id
+            ));
+        }
+        if !b.metadata_eq(a) || !b.geometry_eq(a) {
+            return Err(format!(
+                "accept changed geometry or metadata of entity {} in {} (only state may change)",
+                b.id, space
+            ));
+        }
+        match (b.state.as_str(), a.state.as_str()) {
+            ("proposed", "confirmed") | ("confirmed", "confirmed") => {}
+            ("proposed", "proposed") => {
+                return Err(format!(
+                    "entity {} in {} is still proposed after accept --all",
+                    b.id, space
+                ));
+            }
+            (bs, as_) => {
+                return Err(format!(
+                    "entity {} in {} state changed from `{}` to `{}`, expected confirmed",
+                    b.id, space, bs, as_
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn check_accept_only(before: &PlanDoc, after: &PlanDoc) -> Result<(), String> {
     if before.name != after.name
         || before.paper_width_um != after.paper_width_um
@@ -1085,75 +1451,53 @@ pub fn check_accept_only(before: &PlanDoc, after: &PlanDoc) -> Result<(), String
     {
         return Err("accept changed plan header/layers/next_id".to_string());
     }
-    if before.entities.len() != after.entities.len() {
+    if before.sheets.len() != after.sheets.len() {
         return Err(format!(
-            "accept changed entity count from {} to {}",
-            before.entities.len(),
-            after.entities.len()
+            "accept changed sheet count from {} to {}",
+            before.sheets.len(),
+            after.sheets.len()
         ));
     }
-    for (b, a) in before.entities.iter().zip(after.entities.iter()) {
-        if b.id != a.id {
-            return Err(format!("accept reordered/changed ids: {} -> {}", b.id, a.id));
-        }
-        if !b.metadata_eq(a) || !b.geometry_eq(a) {
+    check_accept_list(&before.entities, &after.entities, "model space")?;
+    for (bs, as_) in before.sheets.iter().zip(after.sheets.iter()) {
+        if !same_sheet_frame(bs, as_) {
             return Err(format!(
-                "accept changed geometry or metadata of entity {} (only state may change)",
-                b.id
+                "accept changed sheet {} id/name/paper/viewports",
+                bs.id
             ));
         }
-        match (b.state.as_str(), a.state.as_str()) {
-            ("proposed", "confirmed") | ("confirmed", "confirmed") => {}
-            ("proposed", "proposed") => {
-                return Err(format!(
-                    "entity {} is still proposed after accept --all",
-                    b.id
-                ));
-            }
-            (bs, as_) => {
-                return Err(format!(
-                    "entity {} state changed from `{}` to `{}`, expected confirmed",
-                    b.id, bs, as_
-                ));
-            }
-        }
+        check_accept_list(&bs.entities, &as_.entities, &format!("sheet {}", bs.id))?;
     }
     Ok(())
 }
 
-/// Check `after` equals `before` with only entity `id` translated by (dx, dy).
-/// All other entities (including state) and plan header must be unchanged.
-pub fn check_shift(
-    before: &PlanDoc,
-    after: &PlanDoc,
+fn check_shift_list(
+    before: &[PlanEntity],
+    after: &[PlanEntity],
     id: &str,
+    expected_target: &PlanEntity,
     dx: f64,
     dy: f64,
+    space: &str,
+    found: &mut usize,
 ) -> Result<(), String> {
-    if before.name != after.name
-        || before.paper_width_um != after.paper_width_um
-        || before.paper_height_um != after.paper_height_um
-        || before.next_id != after.next_id
-        || before.layers != after.layers
-    {
-        return Err("move changed plan header/layers/next_id".to_string());
-    }
-    if before.entities.len() != after.entities.len() {
+    if before.len() != after.len() {
         return Err(format!(
-            "move changed entity count from {} to {}",
-            before.entities.len(),
-            after.entities.len()
+            "move changed {} entity count from {} to {}",
+            space,
+            before.len(),
+            after.len()
         ));
     }
-    let target = before
-        .entity(id)
-        .ok_or_else(|| format!("move target `{}` not present in before plan", id))?;
-    let expected_target = target.shifted_clone(dx, dy)?;
-    for (b, a) in before.entities.iter().zip(after.entities.iter()) {
+    for (b, a) in before.iter().zip(after.iter()) {
         if b.id != a.id {
-            return Err(format!("move reordered/changed ids: {} -> {}", b.id, a.id));
+            return Err(format!(
+                "move reordered/changed ids in {}: {} -> {}",
+                space, b.id, a.id
+            ));
         }
         if b.id == id {
+            *found += 1;
             if !expected_target.geometry_eq(a) {
                 return Err(format!(
                     "entity {} geometry after move is not the before geometry shifted by ({}, {}) µm: expected {:?}, got {:?}",
@@ -1172,10 +1516,79 @@ pub fn check_shift(
             }
         } else if a != b {
             return Err(format!(
-                "move by ({}, {}) changed non-target entity {}",
-                dx, dy, b.id
+                "move by ({}, {}) changed non-target entity {} in {}",
+                dx, dy, b.id, space
             ));
         }
+    }
+    Ok(())
+}
+
+/// Check `after` equals `before` with only entity `id` translated by (dx, dy)
+/// in its own space (model or a sheet's paper entities). All other entities
+/// (including state), sheet frames/viewports and plan header must be unchanged.
+pub fn check_shift(
+    before: &PlanDoc,
+    after: &PlanDoc,
+    id: &str,
+    dx: f64,
+    dy: f64,
+) -> Result<(), String> {
+    if before.name != after.name
+        || before.paper_width_um != after.paper_width_um
+        || before.paper_height_um != after.paper_height_um
+        || before.next_id != after.next_id
+        || before.layers != after.layers
+    {
+        return Err("move changed plan header/layers/next_id".to_string());
+    }
+    if before.sheets.len() != after.sheets.len() {
+        return Err(format!(
+            "move changed sheet count from {} to {}",
+            before.sheets.len(),
+            after.sheets.len()
+        ));
+    }
+    for (bs, as_) in before.sheets.iter().zip(after.sheets.iter()) {
+        if !same_sheet_frame(bs, as_) {
+            return Err(format!(
+                "move changed sheet {} id/name/paper/viewports",
+                bs.id
+            ));
+        }
+    }
+    let target = before
+        .any_entity(id)
+        .ok_or_else(|| format!("move target `{}` not present in before plan", id))?;
+    let expected_target = target.shifted_clone(dx, dy)?;
+    let mut found = 0usize;
+    check_shift_list(
+        &before.entities,
+        &after.entities,
+        id,
+        &expected_target,
+        dx,
+        dy,
+        "model space",
+        &mut found,
+    )?;
+    for (bs, as_) in before.sheets.iter().zip(after.sheets.iter()) {
+        check_shift_list(
+            &bs.entities,
+            &as_.entities,
+            id,
+            &expected_target,
+            dx,
+            dy,
+            &format!("sheet {}", bs.id),
+            &mut found,
+        )?;
+    }
+    if found != 1 {
+        return Err(format!(
+            "move target `{}` appeared {} times in before plan (expected once)",
+            id, found
+        ));
     }
     Ok(())
 }
@@ -1194,8 +1607,9 @@ pub fn check_add_line(
         || before.paper_width_um != after.paper_width_um
         || before.paper_height_um != after.paper_height_um
         || before.layers != after.layers
+        || before.sheets != after.sheets
     {
-        return Err("add-line changed plan header/layers".to_string());
+        return Err("add-line changed plan header/layers/sheets".to_string());
     }
     if after.next_id != before.next_id + 1 {
         return Err(format!(
@@ -1501,6 +1915,16 @@ mod tests {
               "sensed_id": "s1", "residual_um": 0.0, "confidence": 1.0,
               "a_um": [0, 0], "b_um": [100000, 0] }
           ],
+          "sheets": [
+            { "id": "layout1", "name": "Layout1",
+              "paper": { "width_um": 420000, "height_um": 297000 },
+              "entities": [],
+              "viewports": [
+                { "id": "vp1", "center_um": [210000, 148500], "width_um": 420000,
+                  "height_um": 297000, "model_center_um": [210000, 148500],
+                  "scale_denominator": 1, "rotation_mdeg": 0, "locked": false }
+              ] }
+          ],
           "next_id": 2
         }"##;
         let plan = parse_plan_str(plan_text).unwrap();
@@ -1566,6 +1990,13 @@ mod tests {
               "layers": [{{"name": "0", "color": "#1B222A", "lineweight_mm": 0.25,
                 "linetype": "continuous", "visible": true, "locked": false}}],
               "entities": [{}],
+              "sheets": [{{"id":"layout1","name":"Layout1",
+                "paper":{{"width_um":420000,"height_um":297000}},
+                "entities":[],
+                "viewports":[{{"id":"vp1","center_um":[210000,148500],
+                  "width_um":420000,"height_um":297000,
+                  "model_center_um":[210000,148500],"scale_denominator":1,
+                  "rotation_mdeg":0,"locked":false}}]}}],
               "next_id": {}
             }}"##,
             entities, next_id
@@ -1780,6 +2211,15 @@ mod tests {
              "major_radius_um":0,"minor_radius_um":0,"start_mdeg":0,"sweep_mdeg":0,
              "position_um":[],"height_um":0,"rotation_mdeg":0,"text":""}
           ],
+          "sheets": [
+            {"id":"layout1","name":"Layout1",
+             "paper":{"width_um":420000,"height_um":297000},
+             "entities":[],
+             "viewports":[{"id":"vp1","center_um":[210000,148500],
+               "width_um":420000,"height_um":297000,
+               "model_center_um":[210000,148500],"scale_denominator":1,
+               "rotation_mdeg":0,"locked":false}]}
+          ],
           "next_id": 4
         }"##;
         let plan = parse_plan_str(text).unwrap();
@@ -1841,5 +2281,213 @@ mod tests {
         assert!(check_shift(&base, &moved, "e1", 10.0, -4.0)
             .unwrap_err()
             .contains("shifted"));
+    }
+
+    fn plan_with_sheets_text() -> String {
+        r##"{
+          "schema": "scarpa.plan/1", "name": "sheets",
+          "paper": { "width_um": 420000, "height_um": 297000 },
+          "layers": [{"name":"0","color":"#1B222A","lineweight_mm":0.25,
+            "linetype":"continuous","visible":true,"locked":false}],
+          "entities": [
+            {"id":"e1","kind":"line","layer":"0","state":"confirmed","provenance":"declared",
+             "sensed_id":"","residual_um":0.0,"confidence":1.0,
+             "a_um":[0,0],"b_um":[12000000,0]}
+          ],
+          "sheets": [
+            {"id":"layout1","name":"Layout1",
+             "paper":{"width_um":420000,"height_um":297000},
+             "entities":[
+               {"id":"e2","kind":"line","layer":"0","state":"confirmed","provenance":"declared",
+                "sensed_id":"","residual_um":0.0,"confidence":1.0,
+                "a_um":[10000,10000],"b_um":[20000,10000]}
+             ],
+             "viewports":[
+               {"id":"vp1","center_um":[210000,150000],"width_um":300000,"height_um":200000,
+                "model_center_um":[6000000,4000000],"scale_denominator":100,
+                "rotation_mdeg":0,"locked":false}
+             ]},
+            {"id":"a4","name":"A4","paper":{"width_um":297000,"height_um":210000},
+             "entities":[],"viewports":[]}
+          ],
+          "next_id": 3
+        }"##
+        .to_string()
+    }
+
+    #[test]
+    fn parses_plan_sheets_viewports_and_paper_entities() {
+        let text = plan_with_sheets_text();
+        let plan = parse_plan_str(&text).unwrap();
+        validate_plan_doc(&plan).unwrap();
+        assert_eq!(plan.entities.len(), 1);
+        assert_eq!(plan.sheets.len(), 2);
+        assert_eq!(plan.sheets[0].id, "layout1");
+        assert_eq!(plan.sheets[0].name, "Layout1");
+        assert_eq!(plan.sheets[0].paper_width_um, 420000.0);
+        assert_eq!(plan.sheets[0].paper_height_um, 297000.0);
+        assert_eq!(plan.sheets[0].entities.len(), 1);
+        assert_eq!(plan.sheets[0].entities[0].id, "e2");
+        assert_eq!(plan.sheets[0].viewports.len(), 1);
+        let vp = &plan.sheets[0].viewports[0];
+        assert_eq!(vp.id, "vp1");
+        assert_eq!(vp.center_um, PointUm::new(210000.0, 150000.0));
+        assert_eq!(vp.width_um, 300000.0);
+        assert_eq!(vp.height_um, 200000.0);
+        assert_eq!(vp.model_center_um, PointUm::new(6000000.0, 4000000.0));
+        assert_eq!(vp.scale_denominator, 100);
+        assert_eq!(vp.rotation_mdeg, 0);
+        assert!(!vp.locked);
+        assert_eq!(plan.sheets[1].id, "a4");
+        assert!(plan.sheets[1].entities.is_empty());
+        assert!(plan.sheets[1].viewports.is_empty());
+        // Counts include model + sheet entities.
+        let c = plan.counts();
+        assert_eq!((c.total, c.lines, c.confirmed), (2, 2, 2));
+        assert!(plan.any_entity("e2").is_some());
+        assert!(plan.sheet("a4").is_some());
+        assert!(plan.sheet("missing").is_none());
+        // Missing sheets key is a strict parse error.
+        let no_sheets = text.replace("\"sheets\": [", "\"not_sheets\": [");
+        assert!(parse_plan_str(&no_sheets).unwrap_err().contains("sheets"));
+    }
+
+    #[test]
+    fn validates_sheet_and_viewport_invariants() {
+        let good = plan_with_sheets_text();
+        // Duplicate sheet id.
+        let dup_sheet = good.replace("\"id\":\"a4\"", "\"id\":\"layout1\"");
+        assert!(validate_plan_doc(&parse_plan_str(&dup_sheet).unwrap())
+            .unwrap_err()
+            .contains("duplicate sheet"));
+        // Viewport outside paper.
+        let outside_vp = good.replace(
+            "\"center_um\":[210000,150000]",
+            "\"center_um\":[400000,150000]",
+        );
+        assert!(validate_plan_doc(&parse_plan_str(&outside_vp).unwrap())
+            .unwrap_err()
+            .contains("outside"));
+        // Bad scale and rotation.
+        let bad_scale = good.replace("\"scale_denominator\":100", "\"scale_denominator\":0");
+        assert!(validate_plan_doc(&parse_plan_str(&bad_scale).unwrap())
+            .unwrap_err()
+            .contains("scale"));
+        let huge_scale = good.replace("\"scale_denominator\":100", "\"scale_denominator\":1000000001");
+        assert!(validate_plan_doc(&parse_plan_str(&huge_scale).unwrap())
+            .unwrap_err()
+            .contains("scale"));
+        let bad_rot = good.replace("\"rotation_mdeg\":0", "\"rotation_mdeg\":360001");
+        assert!(validate_plan_doc(&parse_plan_str(&bad_rot).unwrap())
+            .unwrap_err()
+            .contains("rotation"));
+        // Duplicate viewport id within a sheet.
+        let two_vp = good.replace(
+            "\"viewports\":[\n               {\"id\":\"vp1\",",
+            "\"viewports\":[{\"id\":\"vp1\",\"center_um\":[100000,100000],\"width_um\":10000,\"height_um\":10000,\"model_center_um\":[0,0],\"scale_denominator\":1,\"rotation_mdeg\":0,\"locked\":false},\n               {\"id\":\"vp1\",",
+        );
+        assert!(validate_plan_doc(&parse_plan_str(&two_vp).unwrap())
+            .unwrap_err()
+            .contains("duplicate viewport"));
+        // Entity id collision across model and sheet.
+        let dup_entity = good.replace(
+            "\"id\":\"e2\",\"kind\":\"line\",\"layer\":\"0\",\"state\":\"confirmed\"",
+            "\"id\":\"e1\",\"kind\":\"line\",\"layer\":\"0\",\"state\":\"confirmed\"",
+        );
+        assert!(validate_plan_doc(&parse_plan_str(&dup_entity).unwrap())
+            .unwrap_err()
+            .contains("duplicate entity id"));
+        // Sheet paper entity outside the sheet page.
+        let outside_entity = good.replace(
+            "\"a_um\":[10000,10000],\"b_um\":[20000,10000]",
+            "\"a_um\":[10000,10000],\"b_um\":[500000,10000]",
+        );
+        assert!(validate_plan_doc(&parse_plan_str(&outside_entity).unwrap())
+            .unwrap_err()
+            .contains("outside sheet paper"));
+        // No sheets is never representable.
+        let no_sheets = good.replace(
+            "\"sheets\": [",
+            "\"sheets_unused\": [",
+        );
+        assert!(parse_plan_str(&no_sheets).unwrap_err().contains("sheets"));
+        let empty_sheets = {
+            let mut v: Value = serde_json::from_str(&good).unwrap();
+            v["sheets"] = serde_json::json!([]);
+            v.to_string()
+        };
+        assert!(validate_plan_doc(&parse_plan_str(&empty_sheets).unwrap())
+            .unwrap_err()
+            .contains("no sheets"));
+    }
+
+    #[test]
+    fn viewport_transform_identity_translation_scale_rotation() {
+        let vp = |center: (f64, f64),
+                  w: f64,
+                  h: f64,
+                  model_center: (f64, f64),
+                  scale: i64,
+                  rot: i64| PlanViewport {
+            id: "vp".into(),
+            center_um: PointUm::new(center.0, center.1),
+            width_um: w,
+            height_um: h,
+            model_center_um: PointUm::new(model_center.0, model_center.1),
+            scale_denominator: scale,
+            rotation_mdeg: rot,
+            locked: false,
+        };
+        // 1:1 identity: full-page migrated viewport.
+        let id = vp((210000.0, 148500.0), 420000.0, 297000.0, (210000.0, 148500.0), 1, 0);
+        let p = viewport_model_to_paper(&id, PointUm::new(12345.0, 67890.0));
+        assert!((p.x - 12345.0).abs() < 1e-9 && (p.y - 67890.0).abs() < 1e-9);
+        // Translation (scale 1, no rotation).
+        let tr = vp((1000.0, 2000.0), 5000.0, 5000.0, (0.0, 0.0), 1, 0);
+        let p = viewport_model_to_paper(&tr, PointUm::new(50.0, -25.0));
+        assert!((p.x - 1050.0).abs() < 1e-9 && (p.y - 1975.0).abs() < 1e-9);
+        // 1:100: 12 m model wall becomes 120 mm (120000 µm) on paper.
+        let sc = vp((210000.0, 150000.0), 300000.0, 200000.0, (6000000.0, 4000000.0), 100, 0);
+        let p = viewport_model_to_paper(&sc, PointUm::new(0.0, 4000000.0));
+        assert!((p.x - 150000.0).abs() < 1e-6 && (p.y - 150000.0).abs() < 1e-6);
+        let p2 = viewport_model_to_paper(&sc, PointUm::new(12000000.0, 4000000.0));
+        assert!((p2.x - 270000.0).abs() < 1e-6 && (p2.y - 150000.0).abs() < 1e-6);
+        // Rotation +90° CCW: model +X maps to paper +Y.
+        let rot = vp((100.0, 200.0), 1000.0, 1000.0, (0.0, 0.0), 1, 90_000);
+        let p = viewport_model_to_paper(&rot, PointUm::new(1000.0, 0.0));
+        assert!((p.x - 100.0).abs() < 1e-6 && (p.y - 1200.0).abs() < 1e-6);
+        let rot_neg = vp((100.0, 200.0), 1000.0, 1000.0, (0.0, 0.0), 1, -90_000);
+        let p = viewport_model_to_paper(&rot_neg, PointUm::new(1000.0, 0.0));
+        assert!((p.x - 100.0).abs() < 1e-6 && (p.y + 800.0).abs() < 1e-6);
+        // 180° rotation flips both axes; scale divides before rotation.
+        let half = vp((0.0, 0.0), 1000.0, 1000.0, (0.0, 0.0), 2, 180_000);
+        let p = viewport_model_to_paper(&half, PointUm::new(200.0, 100.0));
+        assert!((p.x + 100.0).abs() < 1e-6 && (p.y + 50.0).abs() < 1e-6);
+        // Viewport rect from centre/width/height.
+        let r = viewport_rect_um(&sc);
+        assert_eq!(r, (60000.0, 50000.0, 360000.0, 250000.0));
+    }
+
+    #[test]
+    fn check_shift_and_accept_cover_sheet_entities() {
+        let before = parse_plan_str(&plan_with_sheets_text()).unwrap();
+        let mut after = before.clone();
+        let moved = after.sheets[0].entities[0].shifted_clone(500.0, 0.0).unwrap();
+        after.sheets[0].entities[0] = moved;
+        check_shift(&before, &after, "e2", 500.0, 0.0).unwrap();
+        assert!(check_shift(&before, &after, "e2", 500.0, 1.0)
+            .unwrap_err()
+            .contains("shifted"));
+        // Accepting a proposed sheet paper entity changes only its state.
+        let mut proposed = before.clone();
+        proposed.sheets[0].entities[0].state = "proposed".into();
+        let mut accepted = proposed.clone();
+        accepted.sheets[0].entities[0].state = "confirmed".into();
+        check_accept_only(&proposed, &accepted).unwrap();
+        let mut bad = accepted.clone();
+        bad.sheets[0].entities[0].a_um = Some(PointUm::new(1.0, 2.0));
+        assert!(check_accept_only(&proposed, &bad)
+            .unwrap_err()
+            .contains("geometry"));
     }
 }

@@ -22,9 +22,11 @@ pub const EXISTING_COMMANDS: [&str; 9] = [
     "commands",
 ];
 
-/// The document commands added by the command slice plus the curves slice
-/// (`drawing.ellipse.create`, `drawing.spline.create`).
-pub const NEW_COMMANDS: [&str; 12] = [
+/// The document commands added by the command slice, the curves slice
+/// (`drawing.ellipse.create`, `drawing.spline.create`) and the schema-10
+/// sheet/viewport slice (`sheet.create`, `sheet.viewport.*`); every
+/// `drawing.*.create` gains optional `sheet_id` for paper-space entities.
+pub const NEW_COMMANDS: [&str; 16] = [
     "layer.create",
     "drawing.line.create",
     "drawing.polyline.create",
@@ -37,11 +39,20 @@ pub const NEW_COMMANDS: [&str; 12] = [
     "drawing.erase",
     "drawing.accept",
     "drawing.trim",
+    "sheet.create",
+    "sheet.viewport.create",
+    "sheet.viewport.set",
+    "sheet.viewport.delete",
 ];
+
+/// Total schema-10 catalog size: 9 v0 CLI commands + 12 drawing/layer
+/// commands + layer.set / drawing.copy / drawing.rotate / drawing.extend /
+/// drawing.offset / exec-batch + 4 sheet/viewport commands = 31.
+pub const EXPECTED_CATALOG_COUNT: usize = 31;
 
 /// Required/optional arg names per new command (the catalog's typed arg
 /// entries must name each of these with the matching `required` flag).
-pub const EXPECTED_NEW_ARGS: [(&str, &[(&str, bool)]); 12] = [
+pub const EXPECTED_NEW_ARGS: [(&str, &[(&str, bool)]); 16] = [
     (
         "layer.create",
         &[
@@ -53,7 +64,12 @@ pub const EXPECTED_NEW_ARGS: [(&str, &[(&str, bool)]); 12] = [
     ),
     (
         "drawing.line.create",
-        &[("layer", true), ("a_um", true), ("b_um", true)],
+        &[
+            ("layer", true),
+            ("a_um", true),
+            ("b_um", true),
+            ("sheet_id", false),
+        ],
     ),
     (
         "drawing.polyline.create",
@@ -62,6 +78,7 @@ pub const EXPECTED_NEW_ARGS: [(&str, &[(&str, bool)]); 12] = [
             ("points_um", true),
             ("closed", false),
             ("bulges_mdeg", false),
+            ("sheet_id", false),
         ],
     ),
     (
@@ -72,11 +89,17 @@ pub const EXPECTED_NEW_ARGS: [(&str, &[(&str, bool)]); 12] = [
             ("radius_um", true),
             ("start_mdeg", true),
             ("sweep_mdeg", true),
+            ("sheet_id", false),
         ],
     ),
     (
         "drawing.circle.create",
-        &[("layer", true), ("center_um", true), ("radius_um", true)],
+        &[
+            ("layer", true),
+            ("center_um", true),
+            ("radius_um", true),
+            ("sheet_id", false),
+        ],
     ),
     (
         "drawing.ellipse.create",
@@ -88,6 +111,7 @@ pub const EXPECTED_NEW_ARGS: [(&str, &[(&str, bool)]); 12] = [
             ("rotation_mdeg", false),
             ("start_mdeg", false),
             ("sweep_mdeg", false),
+            ("sheet_id", false),
         ],
     ),
     (
@@ -97,6 +121,7 @@ pub const EXPECTED_NEW_ARGS: [(&str, &[(&str, bool)]); 12] = [
             ("control_points_um", true),
             ("degree", false),
             ("closed", false),
+            ("sheet_id", false),
         ],
     ),
     (
@@ -107,6 +132,7 @@ pub const EXPECTED_NEW_ARGS: [(&str, &[(&str, bool)]); 12] = [
             ("height_um", true),
             ("text", true),
             ("rotation_mdeg", false),
+            ("sheet_id", false),
         ],
     ),
     (
@@ -118,6 +144,47 @@ pub const EXPECTED_NEW_ARGS: [(&str, &[(&str, bool)]); 12] = [
     (
         "drawing.trim",
         &[("target_id", true), ("cutter_id", true), ("pick_um", true)],
+    ),
+    (
+        "sheet.create",
+        &[
+            ("id", true),
+            ("name", false),
+            ("width_um", false),
+            ("height_um", false),
+        ],
+    ),
+    (
+        "sheet.viewport.create",
+        &[
+            ("sheet_id", true),
+            ("id", true),
+            ("center_um", true),
+            ("width_um", true),
+            ("height_um", true),
+            ("model_center_um", true),
+            ("scale_denominator", true),
+            ("rotation_mdeg", false),
+            ("locked", false),
+        ],
+    ),
+    (
+        "sheet.viewport.set",
+        &[
+            ("sheet_id", true),
+            ("viewport_id", true),
+            ("center_um", false),
+            ("width_um", false),
+            ("height_um", false),
+            ("model_center_um", false),
+            ("scale_denominator", false),
+            ("rotation_mdeg", false),
+            ("locked", false),
+        ],
+    ),
+    (
+        "sheet.viewport.delete",
+        &[("sheet_id", true), ("viewport_id", true)],
     ),
 ];
 
@@ -655,7 +722,7 @@ pub fn parse_command_catalog_full(text: &str) -> Result<Vec<CatalogEntry>, Strin
             .ok_or_else(|| format!("{} ({}): `undoable` must be a boolean", what, name))?;
         if undoable {
             return Err(format!(
-                "{} ({}): undoable must be false in schema 9 (no history section yet)",
+                "{} ({}): undoable must be false in schema 10 (no history section yet)",
                 what, name
             ));
         }
@@ -820,7 +887,8 @@ fn assemble_scmb(schema: u16, e: Enc, ends: &[usize]) -> Vec<u8> {
     let strings = e.strings;
     let body = e.out;
     let string_table = build_string_table(&strings);
-    let table_bytes = 7usize * 12usize;
+    let section_count = 1usize + ends.len();
+    let table_bytes = section_count * 12usize;
     let header_bytes = 32usize;
     let first_payload = header_bytes + table_bytes;
     let sections_length = table_bytes + string_table.len() + body.len();
@@ -854,7 +922,7 @@ fn assemble_scmb(schema: u16, e: Enc, ends: &[usize]) -> Vec<u8> {
     file.extend_from_slice(&(header_bytes as u16).to_le_bytes());
     file.extend_from_slice(&(sections_length as u32).to_le_bytes());
     file.extend_from_slice(&checksum.to_le_bytes());
-    file.extend_from_slice(&7u32.to_le_bytes());
+    file.extend_from_slice(&(section_count as u32).to_le_bytes());
     file.extend_from_slice(&(file_length as u64).to_le_bytes());
     file.extend_from_slice(&payload);
     file
@@ -881,8 +949,9 @@ fn put_common_entity(
     e.put_f64(confidence);
 }
 
-/// Encode a minimal canonical SCMB v1 schema-9 plan containing line entities.
-/// Used to build deterministic fixtures the CLI cannot author (a layer with
+/// Encode a minimal canonical SCMB v1 schema-10 plan containing line entities
+/// in model space and a default `layout1`/`vp1` full-page 1:1 sheet. Used to
+/// build deterministic fixtures the CLI cannot author (a layer with
 /// `locked: true`).
 pub fn encode_scmb_plan_fixture(
     name: &str,
@@ -895,7 +964,7 @@ pub fn encode_scmb_plan_fixture(
     let mut e = Enc::new();
     let mut ends: Vec<usize> = Vec::new();
     // section 2: schema_version
-    e.put_u64(9);
+    e.put_u64(10);
     ends.push(e.out.len());
     // section 3: name
     e.put_str(name);
@@ -938,7 +1007,26 @@ pub fn encode_scmb_plan_fixture(
     // section 7: next_id
     e.put_u64(next_id as u64);
     ends.push(e.out.len());
-    assemble_scmb(9, e, &ends)
+    // section 8: sheets (one default layout1 with vp1 full-page 1:1)
+    e.put_u64(1);
+    e.put_str("layout1");
+    e.put_str("Layout1");
+    e.put_i64(paper_width_um);
+    e.put_i64(paper_height_um);
+    e.put_u64(0); // sheet paper entities: none
+    e.put_u64(1); // viewports
+    e.put_str("vp1");
+    e.put_i64(paper_width_um / 2);
+    e.put_i64(paper_height_um / 2);
+    e.put_i64(paper_width_um);
+    e.put_i64(paper_height_um);
+    e.put_i64(paper_width_um / 2);
+    e.put_i64(paper_height_um / 2);
+    e.put_i64(1);
+    e.put_i64(0);
+    e.put_flag(false);
+    ends.push(e.out.len());
+    assemble_scmb(10, e, &ends)
 }
 
 /// Genuine schema-8 SCMB plan used by the schema-8 read/migration check if
@@ -1379,21 +1467,21 @@ mod tests {
         let bytes = locked_layer_fixture_plan();
         assert_eq!(&bytes[..4], b"SCMB");
         assert_eq!(u16::from_le_bytes([bytes[4], bytes[5]]), 1);
-        assert_eq!(u16::from_le_bytes([bytes[6], bytes[7]]), 9);
+        assert_eq!(u16::from_le_bytes([bytes[6], bytes[7]]), 10);
         assert_eq!(u16::from_le_bytes([bytes[8], bytes[9]]), 0);
         assert_eq!(u16::from_le_bytes([bytes[10], bytes[11]]), 32);
         let payload_len = u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) as usize;
         let checksum = u32::from_le_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
-        assert_eq!(u32::from_le_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]), 7);
+        assert_eq!(u32::from_le_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]), 8);
         let file_len = u64::from_le_bytes([
             bytes[24], bytes[25], bytes[26], bytes[27], bytes[28], bytes[29], bytes[30], bytes[31],
         ]) as usize;
         assert_eq!(file_len, bytes.len());
         assert_eq!(payload_len, bytes.len() - 32);
         assert_eq!(checksum, crc32c(&bytes[32..]));
-        // Section table is contiguous starting at 116.
-        let mut expected_offset = 116u32;
-        for i in 0..7usize {
+        // Section table is contiguous starting at 128 (8 sections × 12 bytes).
+        let mut expected_offset = 32u32 + 8 * 12;
+        for i in 0..8usize {
             let at = 32 + i * 12;
             let id = u16::from_le_bytes([bytes[at], bytes[at + 1]]) as u32;
             assert_eq!(id, i as u32 + 1);

@@ -5,6 +5,7 @@
 //!   --theme dark|light   Tokyonight dark (default) or Catppuccin light
 //!   --demo               park selection + pointer for a screenshot
 //!   --demo-tool <TOOL>   start a draw tool with a first point (ghost + dynamic input + snaps)
+//!   --sheet <id|name>    open on a sheet/layout tab instead of the Model tab
 //!   --smoke <ms>         open, wait <ms>, close and exit 0 (no window left behind)
 //!   --help
 
@@ -38,6 +39,7 @@ struct Args {
     demo: bool,
     demo_tool: Option<String>,
     tab: Option<String>,
+    open_sheet: Option<String>,
     open_path: Option<PathBuf>,
 }
 
@@ -59,6 +61,10 @@ fn parse_args() -> Result<Args, String> {
                 let v = it.next().ok_or("--tab needs home|insert|annotate|view|output")?;
                 args.tab = Some(v);
             }
+            "--sheet" => {
+                let v = it.next().ok_or("--sheet needs a sheet id or name")?;
+                args.open_sheet = Some(v);
+            }
             "--demo" => args.demo = true,
             "--demo-tool" => {
                 let v = it.next().ok_or("--demo-tool needs a tool name")?;
@@ -66,7 +72,7 @@ fn parse_args() -> Result<Args, String> {
                 args.demo_tool = Some(v);
             }
             "-h" | "--help" => {
-                println!("usage: scarpa-ui [path.scarpa] [--theme dark|light] [--tab home|insert|annotate|view|output] [--demo] [--demo-tool <LINE|PLINE|ARC|CIRCLE|ELLIPSE|SPLINE|RECTANG>] [--smoke <ms>]");
+                println!("usage: scarpa-ui [path.scarpa] [--theme dark|light] [--tab home|insert|annotate|view|output] [--sheet <id|name>] [--demo] [--demo-tool <LINE|PLINE|ARC|CIRCLE|ELLIPSE|SPLINE|RECTANG>] [--smoke <ms>]");
                 std::process::exit(0);
             }
             other if other.starts_with("--") => return Err(format!("unknown argument '{other}'")),
@@ -116,6 +122,7 @@ fn main() {
     let demo = args.demo;
     let demo_tool = args.demo_tool.clone();
     let tab = args.tab.clone();
+    let open_sheet = args.open_sheet.clone();
 
     application().with_quit_mode(QuitMode::LastWindowClosed).run(move |cx: &mut App| {
         match load_fonts(cx) {
@@ -144,6 +151,7 @@ fn main() {
             demo_tool,
             app_start: Some(startup),
             tab,
+            open_sheet,
             smoke: smoke_ms.is_some(),
         };
         let opening = cx.open_window(options, move |window, cx| {

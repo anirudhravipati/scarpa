@@ -20,6 +20,8 @@ pub const NOT_CLAIMED: str = "semantic labels, material properties, code complia
 pub const NOT_CLAIMED_COINCIDENT_CURVED: str = "coincident curved overlaps"
 pub const STATE_CONFIRMED: str = "confirmed"
 pub const STATE_PROPOSED: str = "proposed"
+pub const MAX_SCALE_DENOMINATOR: i64 = 1_000_000_000
+pub const VIEWPORT_ROTATION_LIMIT_MDEG: i64 = 360_000
 /// Declared chord-sagitta tolerance for flattening non-elementary curves
 /// (ellipse and spline lengths/areas/intersections, SVG spline sampling and
 /// bulge-polyline intersection fallbacks): every chord is at most 0.05 mm
@@ -110,6 +112,32 @@ pub struct Entity {
     pub degree: i64,
 }
 
+/// A window on a sheet: paper-space centre and size, the model point shown
+/// at the centre, the 1:N scale denominator and rotation (CCW millidegrees).
+@derive(std.Json, std.Eq)
+pub struct Viewport {
+    pub id: str,
+    pub center_um: Vec<i64>,
+    pub width_um: i64,
+    pub height_um: i64,
+    pub model_center_um: Vec<i64>,
+    pub scale_denominator: i64,
+    pub rotation_mdeg: i64,
+    pub locked: bool,
+}
+
+/// A sheet: a paper page with paper-space entities (titleblock, notes,
+/// annotations) and viewports onto model space. Layers are shared with the
+/// plan; paper entity ids are unique across the whole document.
+@derive(std.Json, std.Eq)
+pub struct Sheet {
+    pub id: str,
+    pub name: str,
+    pub paper: Paper,
+    pub entities: Vec<Entity>,
+    pub viewports: Vec<Viewport>,
+}
+
 @derive(std.Json, std.Eq)
 pub struct Plan {
     pub schema: str,
@@ -117,6 +145,7 @@ pub struct Plan {
     pub paper: Paper,
     pub layers: Vec<Layer>,
     pub entities: Vec<Entity>,
+    pub sheets: Vec<Sheet>,
     pub next_id: i64,
 }
 
@@ -308,9 +337,27 @@ fn value_string(value: view std.json.Value, what: str) -> str fails { PlanError 
     }
 }
 
+fn check_entity_list_json_keys(value: view std.json.Value, what: str) -> () fails { PlanError } {
+    match value {
+        .List { items } => {
+            for li in 0..items.len() {
+                require_keys(items[li], [
+                    "id", "kind", "layer", "state", "provenance", "sensed_id",
+                    "residual_um", "confidence", "a_um", "b_um", "points_um",
+                    "closed", "center_um", "radius_um", "start_mdeg", "sweep_mdeg",
+                    "position_um", "height_um", "rotation_mdeg", "text",
+                    "bulges_mdeg", "major_radius_um", "minor_radius_um",
+                    "control_points_um", "degree",
+                ], "entity")?
+            }
+        },
+        _ => fail invalid("${what} must be a JSON array"),
+    }
+}
+
 fn check_plan_json_keys(text: str) -> () fails { PlanError, std.json.Bad } {
     let root = std.json.Value.parse(text)?
-    require_keys(root, ["schema", "name", "paper", "layers", "entities", "next_id"], "plan")?
+    require_keys(root, ["schema", "name", "paper", "layers", "entities", "sheets", "next_id"], "plan")?
     match root.get_view("paper") {
         .Some(v) => {
             require_keys(v, ["width_um", "height_um"], "paper")?
@@ -329,22 +376,42 @@ fn check_plan_json_keys(text: str) -> () fails { PlanError, std.json.Bad } {
         .None => fail invalid("plan is missing key 'layers'"),
     }
     match root.get_view("entities") {
+        .Some(v) => check_entity_list_json_keys(v, "entities")?,
+        .None => fail invalid("plan is missing key 'entities'"),
+    }
+    match root.get_view("sheets") {
         .Some(v) => match v {
             .List { items } => {
-                for li in 0..items.len() {
-                    require_keys(items[li], [
-                        "id", "kind", "layer", "state", "provenance", "sensed_id",
-                        "residual_um", "confidence", "a_um", "b_um", "points_um",
-                        "closed", "center_um", "radius_um", "start_mdeg", "sweep_mdeg",
-                        "position_um", "height_um", "rotation_mdeg", "text",
-                        "bulges_mdeg", "major_radius_um", "minor_radius_um",
-                        "control_points_um", "degree",
-                    ], "entity")?
+                for si in 0..items.len() {
+                    let sheet = items[si]
+                    require_keys(sheet, ["id", "name", "paper", "entities", "viewports"], "sheet")?
+                    match sheet.get_view("paper") {
+                        .Some(pv) => require_keys(pv, ["width_um", "height_um"], "sheet paper")?,
+                        .None => fail invalid("sheet is missing key 'paper'"),
+                    }
+                    match sheet.get_view("entities") {
+                        .Some(ev) => check_entity_list_json_keys(ev, "sheet entities")?,
+                        .None => fail invalid("sheet is missing key 'entities'"),
+                    }
+                    match sheet.get_view("viewports") {
+                        .Some(vv) => match vv {
+                            .List { items } => {
+                                for vi in 0..items.len() {
+                                    require_keys(items[vi], [
+                                        "id", "center_um", "width_um", "height_um", "model_center_um",
+                                        "scale_denominator", "rotation_mdeg", "locked",
+                                    ], "viewport")?
+                                }
+                            },
+                            _ => fail invalid("viewports must be a JSON array"),
+                        },
+                        .None => fail invalid("sheet is missing key 'viewports'"),
+                    }
                 }
             },
-            _ => fail invalid("entities must be a JSON array"),
+            _ => fail invalid("sheets must be a JSON array"),
         },
-        .None => fail invalid("plan is missing key 'entities'"),
+        .None => fail invalid("plan is missing key 'sheets'"),
     }
 }
 
@@ -442,6 +509,83 @@ pub fn validate_paper(paper: Paper) -> () fails { PlanError } {
     }
     if paper.width_um > COORDINATE_LIMIT_UM || paper.height_um > COORDINATE_LIMIT_UM {
         fail invalid("paper dimensions exceed the +/-1e15 um coordinate domain")
+    }
+}
+
+/// A viewport must have an id token, a positive 1:N scale bounded by 1e9, a
+/// bounded model centre, |rotation| <= 360000 mdeg and a paper rectangle
+/// inside `paper` (centre +/- half size; odd full-page dimensions allow the
+/// half-micrometre integer-centre rounding of the migration default sheet).
+fn validate_viewport(paper: Paper, vp: Viewport) -> () fails { PlanError } {
+    if vp.id.is_empty() {
+        fail invalid("viewport id must be nonempty")
+    }
+    if !valid_name_token(vp.id) {
+        fail invalid("viewport id '${vp.id}' must be an ASCII token (letters, digits, _ - . #) of at most 64 characters with no whitespace or control")
+    }
+    if vp.width_um <= 0 {
+        fail invalid("viewport ${vp.id} width_um must be positive")
+    }
+    if vp.height_um <= 0 {
+        fail invalid("viewport ${vp.id} height_um must be positive")
+    }
+    if vp.width_um > COORDINATE_LIMIT_UM || vp.height_um > COORDINATE_LIMIT_UM {
+        fail invalid("viewport ${vp.id} size exceeds the +/-1e15 um coordinate domain")
+    }
+    if vp.center_um.len() != 2 {
+        fail invalid("viewport ${vp.id} center_um must be [x, y]")
+    }
+    let cx = vp.center_um[0]
+    let cy = vp.center_um[1]
+    if cx < 0 || cy < 0 || cx > paper.width_um || cy > paper.height_um {
+        fail invalid("geometry outside paper: viewport ${vp.id} centre (${cx}, ${cy}) lies outside page bounds 0..${paper.width_um} x 0..${paper.height_um} um")
+    }
+    let x_exact = cx * 2 - vp.width_um >= 0 && cx * 2 + vp.width_um <= paper.width_um * 2
+    let x_full_odd = vp.width_um == paper.width_um && (cx == paper.width_um / 2 || cx == (paper.width_um + 1) / 2)
+    if !(x_exact || x_full_odd) {
+        fail invalid("geometry outside paper: viewport ${vp.id} rect lies outside page bounds 0..${paper.width_um} x 0..${paper.height_um} um")
+    }
+    let y_exact = cy * 2 - vp.height_um >= 0 && cy * 2 + vp.height_um <= paper.height_um * 2
+    let y_full_odd = vp.height_um == paper.height_um && (cy == paper.height_um / 2 || cy == (paper.height_um + 1) / 2)
+    if !(y_exact || y_full_odd) {
+        fail invalid("geometry outside paper: viewport ${vp.id} rect lies outside page bounds 0..${paper.width_um} x 0..${paper.height_um} um")
+    }
+    if vp.model_center_um.len() != 2 {
+        fail invalid("viewport ${vp.id} model_center_um must be [x, y]")
+    }
+    point_in_domain(vp.model_center_um, "viewport ${vp.id} model_center_um")?
+    if vp.scale_denominator <= 0 {
+        fail invalid("viewport ${vp.id} scale_denominator must be positive (1:N)")
+    }
+    if vp.scale_denominator > MAX_SCALE_DENOMINATOR {
+        fail invalid("viewport ${vp.id} scale_denominator ${vp.scale_denominator} exceeds the maximum ${MAX_SCALE_DENOMINATOR}")
+    }
+    if vp.rotation_mdeg < -VIEWPORT_ROTATION_LIMIT_MDEG || vp.rotation_mdeg > VIEWPORT_ROTATION_LIMIT_MDEG {
+        fail invalid("viewport ${vp.id} rotation_mdeg ${vp.rotation_mdeg} must satisfy |rotation| <= ${VIEWPORT_ROTATION_LIMIT_MDEG}")
+    }
+}
+
+/// Default sheet created by migration, `import-sensed` and `new_plan`: a
+/// full-page 1:1 viewport reproducing the old paper-space drawing exactly.
+pub fn default_sheet(paper: Paper) -> Sheet {
+    let cx = paper.width_um / 2
+    let cy = paper.height_um / 2
+    let vp = Viewport {
+        id: "vp1".clone(),
+        center_um: [cx, cy],
+        width_um: paper.width_um,
+        height_um: paper.height_um,
+        model_center_um: [cx, cy],
+        scale_denominator: 1,
+        rotation_mdeg: 0,
+        locked: false,
+    }
+    Sheet {
+        id: "layout1".clone(),
+        name: "Layout1".clone(),
+        paper: paper.clone(),
+        entities: [],
+        viewports: [vp],
     }
 }
 
@@ -742,14 +886,28 @@ fn validate_entity_in_page(page: Paper, e: Entity) -> () fails { PlanError } {
     }
 }
 
-/// Validate a plan and check that ALL entities (confirmed and proposed) fit
+/// Validate that one sheet's paper entities and viewport rectangles fit
 /// inside an explicit page (the `render --paper WxH` override). Refuses typed
-/// with `geometry outside paper` when any entity extends past the page.
+/// with `geometry outside paper` when any paper entity or viewport extends
+/// past the page. Model entities are clipped by their viewports, not jailed
+/// by the page.
+pub fn validate_sheet_page_fit(sheet: Sheet, page: Paper) -> () fails { PlanError } {
+    validate_paper(page)?
+    for e in sheet.entities {
+        validate_entity_in_page(page, e)?
+    }
+    for vp in sheet.viewports {
+        validate_viewport(page, vp)?
+    }
+}
+
+/// Validate a plan and check that every sheet's paper entities and viewport
+/// rectangles fit inside an explicit page (the `render --paper WxH` override).
 pub fn validate_page_fit(plan: Plan, page: Paper) -> () fails { PlanError } {
     validate_plan(plan)?
     validate_paper(page)?
-    for e in plan.entities {
-        validate_entity_in_page(page, e)?
+    for sheet in plan.sheets {
+        validate_sheet_page_fit(sheet, page)?
     }
 }
 
@@ -809,6 +967,9 @@ pub fn validate_plan(plan: Plan) -> () fails { PlanError } {
             fail invalid("layer '${layer.name}' linetype '${layer.linetype}' is not known (continuous|dashed|center|hidden|dotted)")
         }
     }
+    if plan.sheets.len() == 0 {
+        fail invalid("plan needs at least one sheet")
+    }
     let ids = Set.new<str>()
     for e in plan.entities {
         if e.id.is_empty() {
@@ -824,6 +985,48 @@ pub fn validate_plan(plan: Plan) -> () fails { PlanError } {
             fail invalid("entity ${e.id} references unknown layer '${e.layer}'")
         }
         validate_entity_geometry(e)?
+    }
+    let sheet_ids = Set.new<str>()
+    for sheet in plan.sheets {
+        if sheet.id.is_empty() {
+            fail invalid("sheet id must be nonempty")
+        }
+        if !valid_name_token(sheet.id) {
+            fail invalid("sheet id '${sheet.id}' must be an ASCII token (letters, digits, _ - . #) of at most 64 characters with no whitespace or control")
+        }
+        if !sheet_ids.insert(sheet.id.clone()) {
+            fail invalid("duplicate sheet id '${sheet.id}'")
+        }
+        if sheet.name.is_empty() {
+            fail invalid("sheet ${sheet.id} name must be nonempty")
+        }
+        if !valid_name_token(sheet.name) {
+            fail invalid("sheet ${sheet.id} name '${sheet.name}' must be an ASCII token (letters, digits, _ - . #) of at most 64 characters with no whitespace or control")
+        }
+        validate_paper(sheet.paper)?
+        let vp_ids = Set.new<str>()
+        for vp in sheet.viewports {
+            if !vp_ids.insert(vp.id.clone()) {
+                fail invalid("duplicate viewport id '${vp.id}' in sheet '${sheet.id}'")
+            }
+            validate_viewport(sheet.paper, vp)?
+        }
+        for e in sheet.entities {
+            if e.id.is_empty() {
+                fail invalid("entity id must be nonempty")
+            }
+            if !valid_name_token(e.id) {
+                fail invalid("entity id '${e.id}' must be an ASCII token (letters, digits, _ - . #) of at most 64 characters with no whitespace or control")
+            }
+            if !ids.insert(e.id.clone()) {
+                fail invalid("entity ids must be unique: '${e.id}' repeats")
+            }
+            if e.layer.is_empty() || !layer_exists(plan, e.layer) {
+                fail invalid("entity ${e.id} references unknown layer '${e.layer}'")
+            }
+            validate_entity_geometry(e)?
+            validate_entity_in_page(sheet.paper, e)?
+        }
     }
     let next_entity_id = "e${plan.next_id}"
     if ids.contains(next_entity_id) {
@@ -947,12 +1150,14 @@ fn make_layer(name: str) -> Layer {
 }
 
 pub fn new_plan(name: str, width_um: i64, height_um: i64) -> Plan fails { PlanError } {
+    let paper = Paper { width_um, height_um }
     let plan = Plan {
         schema: PLAN_SCHEMA,
         name: name.clone(),
-        paper: Paper { width_um, height_um },
+        paper,
         layers: [default_layer()],
         entities: [],
+        sheets: [default_sheet(paper)],
         next_id: 1,
     }
     validate_plan(plan)?
@@ -1054,12 +1259,14 @@ pub fn import_sensed(doc: SensedDocument) -> Plan fails { PlanError } {
         next += 1
     }
     let plan_name = if valid_plan_name(doc.source.name) { doc.source.name.clone() } else { "paper-loop".clone() }
+    let paper = Paper { width_um: doc.paper.width_um, height_um: doc.paper.height_um }
     let plan = Plan {
         schema: PLAN_SCHEMA,
         name: plan_name,
-        paper: Paper { width_um: doc.paper.width_um, height_um: doc.paper.height_um },
+        paper,
         layers,
         entities,
+        sheets: [default_sheet(paper)],
         next_id: next,
     }
     validate_plan(plan)?
@@ -1068,10 +1275,63 @@ pub fn import_sensed(doc: SensedDocument) -> Plan fails { PlanError } {
 
 // --------------------------------------------------------- commands ----
 
+/// Index of an entity in model space (0 = model, sheet k = k + 1).
 pub fn find_entity_index(plan: Plan, id: str) -> Option<u64> {
     for i in 0..plan.entities.len() {
         if plan.entities[i].id == id {
             return .Some(i)
+        }
+    }
+    .None
+}
+
+/// Location of an entity across model space and all sheets: `space` is 0 for
+/// model space and `sheet_index + 1` for a sheet's paper entities.
+@derive(std.Eq)
+pub struct EntityLoc {
+    pub space: u64,
+    pub index: u64,
+}
+
+/// Find an entity by its document-unique id in model space first, then each
+/// sheet's paper entities in declaration order.
+pub fn find_entity_location(plan: Plan, id: str) -> Option<EntityLoc> {
+    for i in 0..plan.entities.len() {
+        if plan.entities[i].id == id {
+            return .Some(EntityLoc { space: 0u64, index: i })
+        }
+    }
+    for s in 0..plan.sheets.len() {
+        for i in 0..plan.sheets[s].entities.len() {
+            if plan.sheets[s].entities[i].id == id {
+                return .Some(EntityLoc { space: s + 1u64, index: i })
+            }
+        }
+    }
+    .None
+}
+
+pub fn entity_at(plan: Plan, loc: EntityLoc) -> Entity {
+    if loc.space == 0u64 {
+        plan.entities[loc.index].clone()
+    } else {
+        plan.sheets[loc.space - 1u64].entities[loc.index].clone()
+    }
+}
+
+fn set_entity_at(mut out: Plan, loc: EntityLoc, e: Entity) {
+    if loc.space == 0u64 {
+        out.entities[loc.index] = e.clone()
+    } else {
+        out.sheets[loc.space - 1u64].entities[loc.index] = e.clone()
+    }
+}
+
+/// Sheet index (`plan.sheets` position) by id, or None when absent.
+pub fn find_sheet_index(plan: Plan, id: str) -> Option<u64> {
+    for s in 0..plan.sheets.len() {
+        if plan.sheets[s].id == id {
+            return .Some(s)
         }
     }
     .None
@@ -1126,12 +1386,26 @@ pub fn accept(plan: Plan, ids: Vec<str>) -> Plan fails { PlanError } {
                 out.entities[i].state = STATE_CONFIRMED
             }
         }
+        for s in 0..out.sheets.len() {
+            for i in 0..out.sheets[s].entities.len() {
+                if out.sheets[s].entities[i].state == STATE_PROPOSED {
+                    out.sheets[s].entities[i].state = STATE_CONFIRMED
+                }
+            }
+        }
     } else {
         for id in ids {
-            match find_entity_index(plan, id) {
-                .Some(index) => {
-                    if out.entities[index].state == STATE_PROPOSED {
-                        out.entities[index].state = STATE_CONFIRMED
+            match find_entity_location(plan, id) {
+                .Some(loc) => {
+                    if loc.space == 0u64 {
+                        if out.entities[loc.index].state == STATE_PROPOSED {
+                            out.entities[loc.index].state = STATE_CONFIRMED
+                        }
+                    } else {
+                        let si = loc.space - 1u64
+                        if out.sheets[si].entities[loc.index].state == STATE_PROPOSED {
+                            out.sheets[si].entities[loc.index].state = STATE_CONFIRMED
+                        }
                     }
                 },
                 .None => fail invalid("unknown entity id '${id}'"),
@@ -1146,35 +1420,38 @@ pub fn accept(plan: Plan, ids: Vec<str>) -> Plan fails { PlanError } {
 /// and every other entity are unchanged.
 pub fn move_entity(plan: Plan, id: str, dx: i64, dy: i64) -> Plan fails { PlanError } {
     validate_plan(plan)?
-    let index = match find_entity_index(plan, id) {
-        .Some(i) => i,
+    let loc = match find_entity_location(plan, id) {
+        .Some(l) => l,
         .None => fail invalid("unknown entity id '${id}'"),
     }
-    require_unlocked_layer(plan, plan.entities[index].layer)?
-    let out = plan.clone()
-    let kind = out.entities[index].kind.clone()
+    let source = entity_at(plan, loc)
+    require_unlocked_layer(plan, source.layer)?
+    let e = source.clone()
+    let kind = e.kind.clone()
     if kind == "line" {
-        out.entities[index].a_um = shift_point(out.entities[index].a_um, dx, dy, "line ${id} a_um")?
-        out.entities[index].b_um = shift_point(out.entities[index].b_um, dx, dy, "line ${id} b_um")?
+        e.a_um = shift_point(e.a_um, dx, dy, "line ${id} a_um")?
+        e.b_um = shift_point(e.b_um, dx, dy, "line ${id} b_um")?
     } else if kind == "polyline" {
         let moved: Vec<Vec<i64>> = []
-        for point in out.entities[index].points_um {
+        for point in e.points_um {
             moved.push(shift_point(point, dx, dy, "polyline ${id} point")?)
         }
-        out.entities[index].points_um = moved
+        e.points_um = moved
     } else if kind == "arc" || kind == "circle" || kind == "ellipse" {
-        out.entities[index].center_um = shift_point(out.entities[index].center_um, dx, dy, "${kind} ${id} center_um")?
+        e.center_um = shift_point(e.center_um, dx, dy, "${kind} ${id} center_um")?
     } else if kind == "spline" {
         let moved: Vec<Vec<i64>> = []
-        for point in out.entities[index].control_points_um {
+        for point in e.control_points_um {
             moved.push(shift_point(point, dx, dy, "spline ${id} control point")?)
         }
-        out.entities[index].control_points_um = moved
+        e.control_points_um = moved
     } else if kind == "text" {
-        out.entities[index].position_um = shift_point(out.entities[index].position_um, dx, dy, "text ${id} position_um")?
+        e.position_um = shift_point(e.position_um, dx, dy, "text ${id} position_um")?
     } else {
         fail invalid("move does not support entity kind '${kind}'")
     }
+    let out = plan.clone()
+    set_entity_at(mut out, loc, e)
     validate_plan(out)?
     out
 }
@@ -1185,7 +1462,7 @@ pub fn add_line(plan: Plan, layer: str, x1: i64, y1: i64, x2: i64, y2: i64) -> P
     validate_plan(plan)?
     require_unlocked_layer(plan, layer)?
     let id = "e${plan.next_id}"
-    if find_entity_index(plan, id) is .Some(_) {
+    if find_entity_location(plan, id) is .Some(_) {
         fail invalid("next entity id '${id}' already exists")
     }
     let e = empty_entity(id, "line", layer, STATE_CONFIRMED, "declared")
@@ -1202,16 +1479,16 @@ pub fn add_line(plan: Plan, layer: str, x1: i64, y1: i64, x2: i64, y2: i64) -> P
 /// keeping the piece nearest the pick point (exact2d.trim). State unchanged.
 pub fn trim_entity(plan: Plan, target_id: str, cutter_id: str, pick_x: i64, pick_y: i64) -> Plan fails { PlanError } {
     validate_plan(plan)?
-    let target_index = match find_entity_index(plan, target_id) {
-        .Some(i) => i,
+    let target_loc = match find_entity_location(plan, target_id) {
+        .Some(l) => l,
         .None => fail invalid("unknown entity id '${target_id}'"),
     }
-    let cutter_index = match find_entity_index(plan, cutter_id) {
-        .Some(i) => i,
+    let cutter_loc = match find_entity_location(plan, cutter_id) {
+        .Some(l) => l,
         .None => fail invalid("unknown entity id '${cutter_id}'"),
     }
-    let target = plan.entities[target_index]
-    let cutter = plan.entities[cutter_index]
+    let target = entity_at(plan, target_loc)
+    let cutter = entity_at(plan, cutter_loc)
     if target.kind != "line" {
         fail PlanError.Unsupported { feature: "drawing.trim", detail: "trim supports only line targets; curved trim is unsupported for now and '${target_id}' is '${target.kind}'" }
     }
@@ -1229,9 +1506,11 @@ pub fn trim_entity(plan: Plan, target_id: str, cutter_id: str, pick_x: i64, pick
     let pick = scarpa.loop.exact2d.Pt { x: pick_x, y: pick_y }
     match scarpa.loop.exact2d.trim(a, b, c, d, pick) {
         .Some((na, nb)) => {
+            let e = target.clone()
+            e.a_um = [na.x, na.y]
+            e.b_um = [nb.x, nb.y]
             let out = plan.clone()
-            out.entities[target_index].a_um = [na.x, na.y]
-            out.entities[target_index].b_um = [nb.x, nb.y]
+            set_entity_at(mut out, target_loc, e)
             validate_plan(out)?
             out
         },
@@ -1456,6 +1735,33 @@ fn arg_point(args: view std.json.Value, name: str) -> Vec<i64> fails { PlanError
     }
 }
 
+/// Optional `sheet_id` target for `drawing.*.create`: absent, null or the
+/// empty string means model space (space 0); otherwise it must name an
+/// existing sheet and returns `sheet_index + 1`.
+fn arg_sheet_space(plan: Plan, args: view std.json.Value) -> u64 fails { PlanError } {
+    match object_get(args, "sheet_id") {
+        .None => 0u64,
+        .Some(v) => match v {
+            .Null => 0u64,
+            .Str { value } => {
+                let text = value.clone()
+                if text.is_empty() {
+                    0u64
+                } else {
+                    if !valid_name_token(text) {
+                        fail invalid("arg 'sheet_id' must be an ASCII token (letters, digits, _ - . #) of at most 64 characters")
+                    }
+                    match find_sheet_index(plan, text) {
+                        .Some(si) => si + 1u64,
+                        .None => fail invalid("unknown sheet '${text}'"),
+                    }
+                }
+            },
+            _ => fail invalid("arg 'sheet_id' must be a string or null"),
+        },
+    }
+}
+
 fn arg_points(args: view std.json.Value, name: str) -> Vec<Vec<i64>> fails { PlanError } {
     match object_get(args, name) {
         .Some(v) => match v {
@@ -1508,7 +1814,7 @@ fn has_control_chars(text: str) -> bool {
 
 fn next_entity_id(plan: Plan) -> str fails { PlanError } {
     let id = "e${plan.next_id}"
-    if find_entity_index(plan, id) is .Some(_) {
+    if find_entity_location(plan, id) is .Some(_) {
         fail invalid("next entity id '${id}' already exists")
     }
     id
@@ -1519,10 +1825,14 @@ fn new_declared_entity(plan: Plan, kind: str, layer: str) -> Entity fails { Plan
     empty_entity(id, kind, layer, STATE_CONFIRMED, "declared")
 }
 
-fn finish_created(plan: Plan, e: Entity) -> CommandOutcome fails { PlanError } {
+fn finish_created_in(plan: Plan, e: Entity, space: u64) -> CommandOutcome fails { PlanError } {
     let id = e.id.clone()
     let out = plan.clone()
-    out.entities.push(e.clone())
+    if space == 0u64 {
+        out.entities.push(e.clone())
+    } else {
+        out.sheets[space - 1u64].entities.push(e.clone())
+    }
     out.next_id = checked_add_i64(plan.next_id, 1, "next_id")?
     validate_plan(out)?
     let id_json = json_quote(id)
@@ -1567,13 +1877,175 @@ pub fn layer_create(plan: Plan, args: view std.json.Value) -> CommandOutcome fai
     CommandOutcome { plan: out, affected_ids: [], result_json: result }
 }
 
+fn find_viewport_index(sheet: Sheet, id: str) -> Option<u64> {
+    for i in 0..sheet.viewports.len() {
+        if sheet.viewports[i].id == id {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+/// `sheet.create`: add an empty sheet with default paper size or validated
+/// width_um/height_um; name defaults to the sheet id.
+pub fn sheet_create(plan: Plan, args: view std.json.Value) -> CommandOutcome fails { PlanError } {
+    validate_plan(plan)?
+    check_args(args, ["id", "name", "width_um", "height_um"], ["id"])?
+    let id = arg_token(args, "id")?
+    match find_sheet_index(plan, id) {
+        .Some(_) => fail invalid("duplicate sheet id '${id}'"),
+        .None => {},
+    }
+    let name = if arg_has(args, "name") { arg_token(args, "name")? } else { id.clone() }
+    let width = arg_opt_i64(args, "width_um", plan.paper.width_um)?
+    let height = arg_opt_i64(args, "height_um", plan.paper.height_um)?
+    let paper = Paper { width_um: width, height_um: height }
+    let sheet = Sheet {
+        id: id.clone(),
+        name,
+        paper,
+        entities: [],
+        viewports: [],
+    }
+    let out = plan.clone()
+    out.sheets.push(sheet)
+    validate_plan(out)?
+    let id_json = json_quote(id)
+    let result = "{\"sheet_id\":${id_json}}"
+    CommandOutcome { plan: out, affected_ids: [id], result_json: result }
+}
+
+/// `sheet.viewport.create`: append a viewport to an existing sheet.
+pub fn sheet_viewport_create(plan: Plan, args: view std.json.Value) -> CommandOutcome fails { PlanError } {
+    validate_plan(plan)?
+    check_args(
+        args,
+        ["sheet_id", "id", "center_um", "width_um", "height_um", "model_center_um", "scale_denominator", "rotation_mdeg", "locked"],
+        ["sheet_id", "id", "center_um", "width_um", "height_um", "model_center_um", "scale_denominator"],
+    )?
+    let sheet_id = arg_token(args, "sheet_id")?
+    let si = match find_sheet_index(plan, sheet_id) {
+        .Some(i) => i,
+        .None => fail invalid("unknown sheet '${sheet_id}'"),
+    }
+    let id = arg_token(args, "id")?
+    match find_viewport_index(plan.sheets[si], id) {
+        .Some(_) => fail invalid("duplicate viewport id '${id}' in sheet '${sheet_id}'"),
+        .None => {},
+    }
+    let center = arg_point(args, "center_um")?
+    let width = arg_i64(args, "width_um")?
+    let height = arg_i64(args, "height_um")?
+    let model_center = arg_point(args, "model_center_um")?
+    let scale = arg_i64(args, "scale_denominator")?
+    let rotation = arg_opt_i64(args, "rotation_mdeg", 0)?
+    let locked = arg_opt_bool(args, "locked", false)?
+    let vp = Viewport {
+        id: id.clone(),
+        center_um: center,
+        width_um: width,
+        height_um: height,
+        model_center_um: model_center,
+        scale_denominator: scale,
+        rotation_mdeg: rotation,
+        locked,
+    }
+    let out = plan.clone()
+    out.sheets[si].viewports.push(vp)
+    validate_plan(out)?
+    let id_json = json_quote(id)
+    let result = "{\"viewport_id\":${id_json}}"
+    CommandOutcome { plan: out, affected_ids: [id], result_json: result }
+}
+
+/// `sheet.viewport.set`: update one or more viewport fields and revalidate.
+pub fn sheet_viewport_set(plan: Plan, args: view std.json.Value) -> CommandOutcome fails { PlanError } {
+    validate_plan(plan)?
+    check_args(
+        args,
+        ["sheet_id", "viewport_id", "center_um", "width_um", "height_um", "model_center_um", "scale_denominator", "rotation_mdeg", "locked"],
+        ["sheet_id", "viewport_id"],
+    )?
+    let any_field = arg_has(args, "center_um") || arg_has(args, "width_um") || arg_has(args, "height_um") || arg_has(args, "model_center_um") || arg_has(args, "scale_denominator") || arg_has(args, "rotation_mdeg") || arg_has(args, "locked")
+    if !any_field {
+        fail invalid("sheet.viewport.set requires at least one field (center_um, width_um, height_um, model_center_um, scale_denominator, rotation_mdeg, locked)")
+    }
+    let sheet_id = arg_token(args, "sheet_id")?
+    let si = match find_sheet_index(plan, sheet_id) {
+        .Some(i) => i,
+        .None => fail invalid("unknown sheet '${sheet_id}'"),
+    }
+    let viewport_id = arg_token(args, "viewport_id")?
+    let vi = match find_viewport_index(plan.sheets[si], viewport_id) {
+        .Some(i) => i,
+        .None => fail invalid("unknown viewport '${viewport_id}' in sheet '${sheet_id}'"),
+    }
+    let vp = plan.sheets[si].viewports[vi].clone()
+    if arg_has(args, "center_um") {
+        vp.center_um = arg_point(args, "center_um")?
+    }
+    if arg_has(args, "width_um") {
+        vp.width_um = arg_i64(args, "width_um")?
+    }
+    if arg_has(args, "height_um") {
+        vp.height_um = arg_i64(args, "height_um")?
+    }
+    if arg_has(args, "model_center_um") {
+        vp.model_center_um = arg_point(args, "model_center_um")?
+    }
+    if arg_has(args, "scale_denominator") {
+        vp.scale_denominator = arg_i64(args, "scale_denominator")?
+    }
+    if arg_has(args, "rotation_mdeg") {
+        vp.rotation_mdeg = arg_i64(args, "rotation_mdeg")?
+    }
+    if arg_has(args, "locked") {
+        vp.locked = arg_bool(args, "locked")?
+    }
+    let out = plan.clone()
+    out.sheets[si].viewports[vi] = vp
+    validate_plan(out)?
+    let id_json = json_quote(viewport_id)
+    let result = "{\"viewport_id\":${id_json}}"
+    CommandOutcome { plan: out, affected_ids: [viewport_id], result_json: result }
+}
+
+/// `sheet.viewport.delete`: remove a viewport from an existing sheet.
+pub fn sheet_viewport_delete(plan: Plan, args: view std.json.Value) -> CommandOutcome fails { PlanError } {
+    validate_plan(plan)?
+    check_args(args, ["sheet_id", "viewport_id"], ["sheet_id", "viewport_id"])?
+    let sheet_id = arg_token(args, "sheet_id")?
+    let si = match find_sheet_index(plan, sheet_id) {
+        .Some(i) => i,
+        .None => fail invalid("unknown sheet '${sheet_id}'"),
+    }
+    let viewport_id = arg_token(args, "viewport_id")?
+    let vi = match find_viewport_index(plan.sheets[si], viewport_id) {
+        .Some(i) => i,
+        .None => fail invalid("unknown viewport '${viewport_id}' in sheet '${sheet_id}'"),
+    }
+    let out = plan.clone()
+    let kept: Vec<Viewport> = []
+    for i in 0..out.sheets[si].viewports.len() {
+        if i != vi {
+            kept.push(out.sheets[si].viewports[i].clone())
+        }
+    }
+    out.sheets[si].viewports = kept
+    validate_plan(out)?
+    let id_json = json_quote(viewport_id)
+    let result = "{\"viewport_id\":${id_json}}"
+    CommandOutcome { plan: out, affected_ids: [viewport_id], result_json: result }
+}
+
 /// `drawing.line.create`: append a confirmed declared line entity.
 pub fn drawing_line_create(plan: Plan, args: view std.json.Value) -> CommandOutcome fails { PlanError } {
     validate_plan(plan)?
-    check_args(args, ["layer", "a_um", "b_um"], ["layer", "a_um", "b_um"])?
+    check_args(args, ["layer", "a_um", "b_um", "sheet_id"], ["layer", "a_um", "b_um"])?
     let layer = arg_token(args, "layer")?
     let a = arg_point(args, "a_um")?
     let b = arg_point(args, "b_um")?
+    let space = arg_sheet_space(plan, args)?
     if a[0] == b[0] && a[1] == b[1] {
         fail invalid("degenerate line: a_um equals b_um")
     }
@@ -1583,7 +2055,7 @@ pub fn drawing_line_create(plan: Plan, args: view std.json.Value) -> CommandOutc
     let e = new_declared_entity(plan, "line", layer)?
     e.a_um = a
     e.b_um = b
-    let outcome = finish_created(plan, e)?
+    let outcome = finish_created_in(plan, e, space)?
     outcome
 }
 
@@ -1592,9 +2064,10 @@ pub fn drawing_line_create(plan: Plan, args: view std.json.Value) -> CommandOutc
 /// arc angle per segment; |angle| < 360000.
 pub fn drawing_polyline_create(plan: Plan, args: view std.json.Value) -> CommandOutcome fails { PlanError } {
     validate_plan(plan)?
-    check_args(args, ["layer", "points_um", "closed", "bulges_mdeg"], ["layer", "points_um"])?
+    check_args(args, ["layer", "points_um", "closed", "bulges_mdeg", "sheet_id"], ["layer", "points_um"])?
     let layer = arg_token(args, "layer")?
     let points = arg_points(args, "points_um")?
+    let space = arg_sheet_space(plan, args)?
     let closed = arg_opt_bool(args, "closed", false)?
     let bulges: Vec<i64> = if arg_has(args, "bulges_mdeg") { arg_i64_array(args, "bulges_mdeg")? } else { [] }
     if points.len() < 2 {
@@ -1620,7 +2093,7 @@ pub fn drawing_polyline_create(plan: Plan, args: view std.json.Value) -> Command
     e.points_um = points
     e.closed = closed
     e.bulges_mdeg = bulges
-    let outcome = finish_created(plan, e)?
+    let outcome = finish_created_in(plan, e, space)?
     outcome
 }
 
@@ -1629,11 +2102,12 @@ pub fn drawing_arc_create(plan: Plan, args: view std.json.Value) -> CommandOutco
     validate_plan(plan)?
     check_args(
         args,
-        ["layer", "center_um", "radius_um", "start_mdeg", "sweep_mdeg"],
+        ["layer", "center_um", "radius_um", "start_mdeg", "sweep_mdeg", "sheet_id"],
         ["layer", "center_um", "radius_um", "start_mdeg", "sweep_mdeg"],
     )?
     let layer = arg_token(args, "layer")?
     let center = arg_point(args, "center_um")?
+    let space = arg_sheet_space(plan, args)?
     let radius = arg_i64(args, "radius_um")?
     let start = arg_i64(args, "start_mdeg")?
     let sweep = arg_i64(args, "sweep_mdeg")?
@@ -1653,16 +2127,17 @@ pub fn drawing_arc_create(plan: Plan, args: view std.json.Value) -> CommandOutco
     e.radius_um = radius
     e.start_mdeg = start
     e.sweep_mdeg = sweep
-    let outcome = finish_created(plan, e)?
+    let outcome = finish_created_in(plan, e, space)?
     outcome
 }
 
 /// `drawing.circle.create`: append a confirmed declared circle entity.
 pub fn drawing_circle_create(plan: Plan, args: view std.json.Value) -> CommandOutcome fails { PlanError } {
     validate_plan(plan)?
-    check_args(args, ["layer", "center_um", "radius_um"], ["layer", "center_um", "radius_um"])?
+    check_args(args, ["layer", "center_um", "radius_um", "sheet_id"], ["layer", "center_um", "radius_um"])?
     let layer = arg_token(args, "layer")?
     let center = arg_point(args, "center_um")?
+    let space = arg_sheet_space(plan, args)?
     let radius = arg_i64(args, "radius_um")?
     if radius <= 0 {
         fail invalid("circle radius_um must be positive")
@@ -1675,7 +2150,7 @@ pub fn drawing_circle_create(plan: Plan, args: view std.json.Value) -> CommandOu
     let e = new_declared_entity(plan, "circle", layer)?
     e.center_um = center
     e.radius_um = radius
-    let outcome = finish_created(plan, e)?
+    let outcome = finish_created_in(plan, e, space)?
     outcome
 }
 
@@ -1686,11 +2161,12 @@ pub fn drawing_ellipse_create(plan: Plan, args: view std.json.Value) -> CommandO
     validate_plan(plan)?
     check_args(
         args,
-        ["layer", "center_um", "major_radius_um", "minor_radius_um", "rotation_mdeg", "start_mdeg", "sweep_mdeg"],
+        ["layer", "center_um", "major_radius_um", "minor_radius_um", "rotation_mdeg", "start_mdeg", "sweep_mdeg", "sheet_id"],
         ["layer", "center_um", "major_radius_um", "minor_radius_um"],
     )?
     let layer = arg_token(args, "layer")?
     let center = arg_point(args, "center_um")?
+    let space = arg_sheet_space(plan, args)?
     let major = arg_i64(args, "major_radius_um")?
     let minor = arg_i64(args, "minor_radius_um")?
     let rotation = arg_opt_i64(args, "rotation_mdeg", 0)?
@@ -1720,7 +2196,7 @@ pub fn drawing_ellipse_create(plan: Plan, args: view std.json.Value) -> CommandO
     e.rotation_mdeg = rotation
     e.start_mdeg = start
     e.sweep_mdeg = sweep
-    let outcome = finish_created(plan, e)?
+    let outcome = finish_created_in(plan, e, space)?
     outcome
 }
 
@@ -1729,9 +2205,10 @@ pub fn drawing_ellipse_create(plan: Plan, args: view std.json.Value) -> CommandO
 /// closed default false.
 pub fn drawing_spline_create(plan: Plan, args: view std.json.Value) -> CommandOutcome fails { PlanError } {
     validate_plan(plan)?
-    check_args(args, ["layer", "control_points_um", "degree", "closed"], ["layer", "control_points_um"])?
+    check_args(args, ["layer", "control_points_um", "degree", "closed", "sheet_id"], ["layer", "control_points_um"])?
     let layer = arg_token(args, "layer")?
     let points = arg_points(args, "control_points_um")?
+    let space = arg_sheet_space(plan, args)?
     let degree = arg_opt_i64(args, "degree", 3)?
     let closed = arg_opt_bool(args, "closed", false)?
     if points.len() < 2 || points.len() > 1024 {
@@ -1751,7 +2228,7 @@ pub fn drawing_spline_create(plan: Plan, args: view std.json.Value) -> CommandOu
     e.control_points_um = points
     e.degree = degree
     e.closed = closed
-    let outcome = finish_created(plan, e)?
+    let outcome = finish_created_in(plan, e, space)?
     outcome
 }
 
@@ -1760,11 +2237,12 @@ pub fn drawing_text_create(plan: Plan, args: view std.json.Value) -> CommandOutc
     validate_plan(plan)?
     check_args(
         args,
-        ["layer", "position_um", "height_um", "rotation_mdeg", "text"],
+        ["layer", "position_um", "height_um", "rotation_mdeg", "text", "sheet_id"],
         ["layer", "position_um", "height_um", "text"],
     )?
     let layer = arg_token(args, "layer")?
     let position = arg_point(args, "position_um")?
+    let space = arg_sheet_space(plan, args)?
     let height = arg_i64(args, "height_um")?
     let rotation = arg_opt_i64(args, "rotation_mdeg", 0)?
     let text = arg_str(args, "text")?
@@ -1790,7 +2268,7 @@ pub fn drawing_text_create(plan: Plan, args: view std.json.Value) -> CommandOutc
     e.height_um = height
     e.rotation_mdeg = rotation
     e.text = text
-    let outcome = finish_created(plan, e)?
+    let outcome = finish_created_in(plan, e, space)?
     outcome
 }
 
@@ -1814,19 +2292,31 @@ pub fn drawing_erase(plan: Plan, args: view std.json.Value) -> CommandOutcome fa
     validate_plan(plan)?
     check_args(args, ["id"], ["id"])?
     let id = arg_token(args, "id")?
-    let index = match find_entity_index(plan, id) {
-        .Some(i) => i,
+    let loc = match find_entity_location(plan, id) {
+        .Some(l) => l,
         .None => fail invalid("unknown entity id '${id}'"),
     }
-    require_unlocked_layer(plan, plan.entities[index].layer)?
+    let source = entity_at(plan, loc)
+    require_unlocked_layer(plan, source.layer)?
     let out = plan.clone()
-    let kept: Vec<Entity> = []
-    for i in 0..out.entities.len() {
-        if i != index {
-            kept.push(out.entities[i].clone())
+    if loc.space == 0u64 {
+        let kept: Vec<Entity> = []
+        for i in 0..out.entities.len() {
+            if i != loc.index {
+                kept.push(out.entities[i].clone())
+            }
         }
+        out.entities = kept
+    } else {
+        let si = loc.space - 1u64
+        let kept: Vec<Entity> = []
+        for i in 0..out.sheets[si].entities.len() {
+            if i != loc.index {
+                kept.push(out.sheets[si].entities[i].clone())
+            }
+        }
+        out.sheets[si].entities = kept
     }
-    out.entities = kept
     validate_plan(out)?
     let id_json = json_quote(id)
     let result = "{\"entity_id\":${id_json}}"
@@ -1867,12 +2357,20 @@ pub fn drawing_accept(plan: Plan, args: view std.json.Value) -> CommandOutcome f
                 selected.insert(e.id.clone())
             }
         }
+        for s in 0..plan.sheets.len() {
+            for e in plan.sheets[s].entities {
+                if e.state == STATE_PROPOSED {
+                    selected.insert(e.id.clone())
+                }
+            }
+        }
     }
     for k in 0..ids.len() {
         let id = ids[k].clone()
-        match find_entity_index(plan, id) {
-            .Some(index) => {
-                if plan.entities[index].state == STATE_PROPOSED {
+        match find_entity_location(plan, id) {
+            .Some(loc) => {
+                let e = entity_at(plan, loc)
+                if e.state == STATE_PROPOSED {
                     selected.insert(id.clone())
                 }
             },
@@ -1883,6 +2381,13 @@ pub fn drawing_accept(plan: Plan, args: view std.json.Value) -> CommandOutcome f
     for e in plan.entities {
         if e.state == STATE_PROPOSED && selected.contains(e.id.clone()) {
             affected.push(e.id.clone())
+        }
+    }
+    for s in 0..plan.sheets.len() {
+        for e in plan.sheets[s].entities {
+            if e.state == STATE_PROPOSED && selected.contains(e.id.clone()) {
+                affected.push(e.id.clone())
+            }
         }
     }
     let updated = if all {
@@ -2037,12 +2542,12 @@ pub fn drawing_copy(plan: Plan, args: view std.json.Value) -> CommandOutcome fai
     let id = arg_token(args, "id")?
     let dx = arg_i64(args, "dx_um")?
     let dy = arg_i64(args, "dy_um")?
-    let index = match find_entity_index(plan, id) {
-        .Some(i) => i,
+    let loc = match find_entity_location(plan, id) {
+        .Some(l) => l,
         .None => fail invalid("unknown entity id '${id}'"),
     }
-    require_unlocked_layer(plan, plan.entities[index].layer)?
-    let source = plan.entities[index]
+    let source = entity_at(plan, loc)
+    require_unlocked_layer(plan, source.layer)?
     let e = clone_as_declared(plan, source)?
     let kind = source.kind.clone()
     if kind == "line" {
@@ -2067,7 +2572,7 @@ pub fn drawing_copy(plan: Plan, args: view std.json.Value) -> CommandOutcome fai
     } else {
         fail PlanError.Unsupported { feature: "drawing.copy", detail: "copy does not support entity kind '${kind}'" }
     }
-    let outcome = finish_created(plan, e)?
+    let outcome = finish_created_in(plan, e, loc.space)?
     outcome
 }
 
@@ -2079,53 +2584,56 @@ pub fn drawing_rotate(plan: Plan, args: view std.json.Value) -> CommandOutcome f
     let center = arg_point(args, "center_um")?
     let angle = arg_i64(args, "angle_mdeg")?
     point_in_domain(center, "arg 'center_um'")?
-    let index = match find_entity_index(plan, id) {
-        .Some(i) => i,
+    let loc = match find_entity_location(plan, id) {
+        .Some(l) => l,
         .None => fail invalid("unknown entity id '${id}'"),
     }
-    require_unlocked_layer(plan, plan.entities[index].layer)?
-    let out = plan.clone()
-    let kind = out.entities[index].kind.clone()
+    let source = entity_at(plan, loc)
+    require_unlocked_layer(plan, source.layer)?
+    let e = source.clone()
+    let kind = e.kind.clone()
     let cx = center[0]
     let cy = center[1]
     if kind == "line" {
-        let a = out.entities[index].a_um
-        let b = out.entities[index].b_um
-        out.entities[index].a_um = rotate_point_about(a[0], a[1], cx, cy, angle, "line ${id} a_um")?
-        out.entities[index].b_um = rotate_point_about(b[0], b[1], cx, cy, angle, "line ${id} b_um")?
+        let a = e.a_um
+        let b = e.b_um
+        e.a_um = rotate_point_about(a[0], a[1], cx, cy, angle, "line ${id} a_um")?
+        e.b_um = rotate_point_about(b[0], b[1], cx, cy, angle, "line ${id} b_um")?
     } else if kind == "polyline" {
         let rotated: Vec<Vec<i64>> = []
-        for point in out.entities[index].points_um {
+        for point in e.points_um {
             rotated.push(rotate_point_about(point[0], point[1], cx, cy, angle, "polyline ${id} point")?)
         }
-        out.entities[index].points_um = rotated
+        e.points_um = rotated
     } else if kind == "arc" {
-        let c = out.entities[index].center_um
-        out.entities[index].center_um = rotate_point_about(c[0], c[1], cx, cy, angle, "arc ${id} center_um")?
-        let old_start = out.entities[index].start_mdeg
-        out.entities[index].start_mdeg = add_angle_mdeg(old_start, angle, "arc ${id} start_mdeg")?
+        let c = e.center_um
+        e.center_um = rotate_point_about(c[0], c[1], cx, cy, angle, "arc ${id} center_um")?
+        let old_start = e.start_mdeg
+        e.start_mdeg = add_angle_mdeg(old_start, angle, "arc ${id} start_mdeg")?
     } else if kind == "circle" {
-        let c = out.entities[index].center_um
-        out.entities[index].center_um = rotate_point_about(c[0], c[1], cx, cy, angle, "circle ${id} center_um")?
+        let c = e.center_um
+        e.center_um = rotate_point_about(c[0], c[1], cx, cy, angle, "circle ${id} center_um")?
     } else if kind == "ellipse" {
-        let c = out.entities[index].center_um
-        out.entities[index].center_um = rotate_point_about(c[0], c[1], cx, cy, angle, "ellipse ${id} center_um")?
-        let old_rot = out.entities[index].rotation_mdeg
-        out.entities[index].rotation_mdeg = add_angle_mdeg(old_rot, angle, "ellipse ${id} rotation_mdeg")?
+        let c = e.center_um
+        e.center_um = rotate_point_about(c[0], c[1], cx, cy, angle, "ellipse ${id} center_um")?
+        let old_rot = e.rotation_mdeg
+        e.rotation_mdeg = add_angle_mdeg(old_rot, angle, "ellipse ${id} rotation_mdeg")?
     } else if kind == "spline" {
         let rotated: Vec<Vec<i64>> = []
-        for point in out.entities[index].control_points_um {
+        for point in e.control_points_um {
             rotated.push(rotate_point_about(point[0], point[1], cx, cy, angle, "spline ${id} control point")?)
         }
-        out.entities[index].control_points_um = rotated
+        e.control_points_um = rotated
     } else if kind == "text" {
-        let p = out.entities[index].position_um
-        out.entities[index].position_um = rotate_point_about(p[0], p[1], cx, cy, angle, "text ${id} position_um")?
-        let old_rot = out.entities[index].rotation_mdeg
-        out.entities[index].rotation_mdeg = add_angle_mdeg(old_rot, angle, "text ${id} rotation_mdeg")?
+        let p = e.position_um
+        e.position_um = rotate_point_about(p[0], p[1], cx, cy, angle, "text ${id} position_um")?
+        let old_rot = e.rotation_mdeg
+        e.rotation_mdeg = add_angle_mdeg(old_rot, angle, "text ${id} rotation_mdeg")?
     } else {
         fail PlanError.Unsupported { feature: "drawing.rotate", detail: "rotate does not support entity kind '${kind}'" }
     }
+    let out = plan.clone()
+    set_entity_at(mut out, loc, e)
     validate_plan(out)?
     let id_json = json_quote(id)
     let result = "{\"entity_id\":${id_json}}"
@@ -2184,16 +2692,16 @@ pub fn drawing_extend(plan: Plan, args: view std.json.Value) -> CommandOutcome f
     let boundary_id = arg_token(args, "boundary_id")?
     let pick_v = arg_point(args, "pick_um")?
     point_in_domain(pick_v, "arg 'pick_um'")?
-    let target_index = match find_entity_index(plan, id) {
-        .Some(i) => i,
+    let target_loc = match find_entity_location(plan, id) {
+        .Some(l) => l,
         .None => fail invalid("unknown entity id '${id}'"),
     }
-    let boundary_index = match find_entity_index(plan, boundary_id) {
-        .Some(i) => i,
+    let boundary_loc = match find_entity_location(plan, boundary_id) {
+        .Some(l) => l,
         .None => fail invalid("unknown entity id '${boundary_id}'"),
     }
-    let target = plan.entities[target_index]
-    let boundary = plan.entities[boundary_index]
+    let target = entity_at(plan, target_loc)
+    let boundary = entity_at(plan, boundary_loc)
     if target.kind != "line" {
         fail PlanError.Unsupported { feature: "drawing.extend", detail: "extend supports only line targets; '${id}' is '${target.kind}'" }
     }
@@ -2225,12 +2733,14 @@ pub fn drawing_extend(plan: Plan, args: view std.json.Value) -> CommandOutcome f
     if ix == near_x && iy == near_y {
         fail invalid("extend: target '${id}' already intersects boundary '${boundary_id}' at the pick end")
     }
-    let out = plan.clone()
+    let e = target.clone()
     if near_a {
-        out.entities[target_index].a_um = [ix, iy]
+        e.a_um = [ix, iy]
     } else {
-        out.entities[target_index].b_um = [ix, iy]
+        e.b_um = [ix, iy]
     }
+    let out = plan.clone()
+    set_entity_at(mut out, target_loc, e)
     validate_plan(out)?
     let id_json = json_quote(id)
     let result = "{\"entity_id\":${id_json}}"
@@ -2341,11 +2851,11 @@ pub fn drawing_offset(plan: Plan, args: view std.json.Value) -> CommandOutcome f
     if distance > COORDINATE_LIMIT_UM {
         fail invalid("offset distance_um ${distance} exceeds the bounded coordinate domain +/-1e15 um")
     }
-    let index = match find_entity_index(plan, id) {
-        .Some(i) => i,
+    let loc = match find_entity_location(plan, id) {
+        .Some(l) => l,
         .None => fail invalid("unknown entity id '${id}'"),
     }
-    let source = plan.entities[index]
+    let source = entity_at(plan, loc)
     require_unlocked_layer(plan, source.layer)?
     let kind = source.kind.clone()
     let e = clone_as_declared(plan, source)?
@@ -2391,7 +2901,7 @@ pub fn drawing_offset(plan: Plan, args: view std.json.Value) -> CommandOutcome f
     } else {
         fail PlanError.Unsupported { feature: "drawing.offset", detail: "offset supports line, circle, arc and straight-segment polyline; '${id}' is '${kind}'" }
     }
-    let outcome = finish_created(plan, e)?
+    let outcome = finish_created_in(plan, e, loc.space)?
     outcome
 }
 
@@ -3060,6 +3570,13 @@ pub fn validate_curve_flattening(plan: Plan) -> () fails { PlanError } {
     for e in plan.entities {
         if e.kind == "ellipse" || e.kind == "spline" {
             flatten_entity_points_tol_checked(e, CURVE_FLATTEN_SAGITTA_UM)?
+        }
+    }
+    for s in 0..plan.sheets.len() {
+        for e in plan.sheets[s].entities {
+            if e.kind == "ellipse" || e.kind == "spline" {
+                flatten_entity_points_tol_checked(e, CURVE_FLATTEN_SAGITTA_UM)?
+            }
         }
     }
 }
@@ -3912,20 +4429,20 @@ fn entity_can_overlap_curved(e: Entity) -> bool {
 /// overlapping arcs/ellipses on one support). The report and register then
 /// list `coincident curved overlaps` under `not claimed` and omit finite
 /// intersection rows for those pairs.
-pub fn has_coincident_curved_overlaps(plan: Plan) -> bool {
-    let n = plan.entities.len()
+fn list_has_coincident_curved_overlaps(ents: Vec<Entity>) -> bool {
+    let n = ents.len()
     for i in 0..n {
-        if plan.entities[i].state != STATE_CONFIRMED {
+        if ents[i].state != STATE_CONFIRMED {
             continue
         }
-        if !entity_can_overlap_curved(plan.entities[i]) {
+        if !entity_can_overlap_curved(ents[i]) {
             continue
         }
         for j in i + 1..n {
-            if plan.entities[j].state != STATE_CONFIRMED {
+            if ents[j].state != STATE_CONFIRMED {
                 continue
             }
-            if coincident_curved_pair(plan.entities[i], plan.entities[j]) {
+            if coincident_curved_pair(ents[i], ents[j]) {
                 return true
             }
         }
@@ -3933,14 +4450,38 @@ pub fn has_coincident_curved_overlaps(plan: Plan) -> bool {
     false
 }
 
-fn plan_has_flatten_failure(plan: Plan) -> bool {
-    for e in plan.entities {
+pub fn has_coincident_curved_overlaps(plan: Plan) -> bool {
+    if list_has_coincident_curved_overlaps(plan.entities) {
+        return true
+    }
+    for s in 0..plan.sheets.len() {
+        if list_has_coincident_curved_overlaps(plan.sheets[s].entities) {
+            return true
+        }
+    }
+    false
+}
+
+fn list_has_flatten_failure(ents: Vec<Entity>) -> bool {
+    for e in ents {
         if e.kind == "ellipse" || e.kind == "spline" {
             let outcome = try { flatten_entity_points_tol_checked(e, CURVE_FLATTEN_SAGITTA_UM)? }
             match outcome {
                 .Ok(_) => {},
                 .Err(failure) => return true,
             }
+        }
+    }
+    false
+}
+
+fn plan_has_flatten_failure(plan: Plan) -> bool {
+    if list_has_flatten_failure(plan.entities) {
+        return true
+    }
+    for s in 0..plan.sheets.len() {
+        if list_has_flatten_failure(plan.sheets[s].entities) {
+            return true
         }
     }
     false
@@ -4514,19 +5055,19 @@ fn pair_hits(a_index: u64, b_index: u64, ea: Entity, eb: Entity) -> Vec<Intersec
 /// exact number of hits dropped by that cap so callers can surface it in
 /// `not claimed`; `intersections_checked` refuses typed when flattening
 /// cannot meet the declared tolerance.
-fn intersections_scan(plan: Plan) -> (Vec<Intersection>, u64) fails { PlanError } {
+fn intersections_scan_list(ents: Vec<Entity>, base: u64) -> (Vec<Intersection>, u64) fails { PlanError } {
     let all: Vec<Intersection> = []
     let dropped: u64 = 0
-    let n = plan.entities.len()
+    let n = ents.len()
     if n == 0 {
         return (all, dropped)
     }
     let boxes: Vec<Option<BBox>> = []
-    for e in plan.entities {
+    for e in ents {
         boxes.push(entity_bbox(e))
     }
     for i in 0..n {
-        if plan.entities[i].state != STATE_CONFIRMED {
+        if ents[i].state != STATE_CONFIRMED {
             continue
         }
         let bi = match boxes[i] {
@@ -4534,7 +5075,7 @@ fn intersections_scan(plan: Plan) -> (Vec<Intersection>, u64) fails { PlanError 
             .None => continue,
         }
         for j in i + 1..n {
-            if plan.entities[j].state != STATE_CONFIRMED {
+            if ents[j].state != STATE_CONFIRMED {
                 continue
             }
             let bj = match boxes[j] {
@@ -4544,7 +5085,7 @@ fn intersections_scan(plan: Plan) -> (Vec<Intersection>, u64) fails { PlanError 
             if !bboxes_overlap(bi, bj) {
                 continue
             }
-            let pair = pair_hits(i, j, plan.entities[i], plan.entities[j])?
+            let pair = pair_hits(base + i, base + j, ents[i], ents[j])?
             let pair_len = pair.len()
             if pair_len > INTERSECTION_HIT_CAP {
                 dropped += pair_len - INTERSECTION_HIT_CAP
@@ -4560,6 +5101,49 @@ fn intersections_scan(plan: Plan) -> (Vec<Intersection>, u64) fails { PlanError 
         }
     }
     (all, dropped)
+}
+
+/// Intersection graph computed separately within model space and within each
+/// sheet's paper entities (never across spaces); indices are flattened over
+/// model entities then sheet paper entities in declaration order.
+fn intersections_scan(plan: Plan) -> (Vec<Intersection>, u64) fails { PlanError } {
+    let all: Vec<Intersection> = []
+    let dropped: u64 = 0
+    let base: u64 = 0
+    let model_scan = intersections_scan_list(plan.entities, base)?
+    let model_hits = model_scan.0
+    for hit in move model_hits {
+        all.push(hit)
+    }
+    dropped += model_scan.1
+    base += plan.entities.len()
+    for s in 0..plan.sheets.len() {
+        let ents = plan.sheets[s].entities
+        let scan = intersections_scan_list(ents, base)?
+        let hits = scan.0
+        for hit in move hits {
+            all.push(hit)
+        }
+        dropped += scan.1
+        base += ents.len()
+    }
+    (all, dropped)
+}
+
+fn flat_entity_id(plan: Plan, index: u64) -> str {
+    if index < plan.entities.len() {
+        return plan.entities[index].id.clone()
+    }
+    let target = index - plan.entities.len()
+    let seen: u64 = 0
+    for s in 0..plan.sheets.len() {
+        let n = plan.sheets[s].entities.len()
+        if target < seen + n {
+            return plan.sheets[s].entities[target - seen].id.clone()
+        }
+        seen += n
+    }
+    "".clone()
 }
 
 /// Fallible intersection graph: fails typed Unsupported when a curve cannot
@@ -4613,6 +5197,18 @@ pub fn derived_count(plan: Plan) -> u64 {
             }
         }
     }
+    for s in 0..plan.sheets.len() {
+        for e in plan.sheets[s].entities {
+            if e.state == STATE_CONFIRMED {
+                if entity_length_um(e) is .Some(_) {
+                    n += 1
+                }
+                if entity_area_um2(e) is .Some(_) {
+                    n += 1
+                }
+            }
+        }
+    }
     n + intersections(plan).len()
 }
 
@@ -4623,6 +5219,13 @@ pub fn proposed_count(plan: Plan) -> u64 {
             n += 1
         }
     }
+    for s in 0..plan.sheets.len() {
+        for e in plan.sheets[s].entities {
+            if e.state == STATE_PROPOSED {
+                n += 1
+            }
+        }
+    }
     n
 }
 
@@ -4631,6 +5234,13 @@ pub fn confirmed_count(plan: Plan) -> u64 {
     for e in plan.entities {
         if e.state == STATE_CONFIRMED {
             n += 1
+        }
+    }
+    for s in 0..plan.sheets.len() {
+        for e in plan.sheets[s].entities {
+            if e.state == STATE_CONFIRMED {
+                n += 1
+            }
         }
     }
     n
@@ -4713,7 +5323,7 @@ pub fn command_catalog() -> Vec<CommandDescriptor> {
         command_descriptor(
             "import-sensed",
             "Import sensed geometry as proposed entities.",
-            "Import scarpa.sensed/1 JSON primitives as proposed plan entities and write binary .scarpa (SCMB v1 plan schema 9).",
+            "Import scarpa.sensed/1 JSON primitives as proposed plan entities (model space) with a default full-page 1:1 sheet and write binary .scarpa (SCMB v1 plan schema 10).",
             [
                 command_arg("SENSED.json", "sensed_json_path", true),
                 command_arg("OUT.scarpa", "plan_path", true),
@@ -4802,10 +5412,11 @@ pub fn command_catalog() -> Vec<CommandDescriptor> {
         command_descriptor(
             "render",
             "Render the plan plot as deterministic SVG.",
-            "Read a binary .scarpa plan and render deterministic SVG at the plan paper size or the optional WxH page override (mm).",
+            "Read a binary .scarpa plan and render deterministic SVG for a sheet (default the first sheet, or --sheet ID) at the sheet paper size or the optional WxH page override (mm); viewports are composed and clipped before sheet paper entities and the title/register block.",
             [
                 command_arg("PLAN.scarpa", "plan_path", true),
                 command_arg("OUT.svg", "svg_path", true),
+                command_arg("--sheet", "sheet_id", false),
                 command_arg("--paper", "paper_mm", false),
             ],
             "none",
@@ -4859,6 +5470,7 @@ pub fn command_catalog() -> Vec<CommandDescriptor> {
                 command_arg("layer", "layer_name", true),
                 command_arg("a_um", "point_um", true),
                 command_arg("b_um", "point_um", true),
+                command_arg("sheet_id", "sheet_id", false),
             ],
             "document",
             false,
@@ -4874,6 +5486,7 @@ pub fn command_catalog() -> Vec<CommandDescriptor> {
                 command_arg("points_um", "points_um", true),
                 command_arg("closed", "bool", false),
                 command_arg("bulges_mdeg", "bulge_mdeg_list", false),
+                command_arg("sheet_id", "sheet_id", false),
             ],
             "document",
             false,
@@ -4890,6 +5503,7 @@ pub fn command_catalog() -> Vec<CommandDescriptor> {
                 command_arg("radius_um", "positive_um", true),
                 command_arg("start_mdeg", "angle_mdeg", true),
                 command_arg("sweep_mdeg", "sweep_mdeg", true),
+                command_arg("sheet_id", "sheet_id", false),
             ],
             "document",
             false,
@@ -4904,6 +5518,7 @@ pub fn command_catalog() -> Vec<CommandDescriptor> {
                 command_arg("layer", "layer_name", true),
                 command_arg("center_um", "point_um", true),
                 command_arg("radius_um", "positive_um", true),
+                command_arg("sheet_id", "sheet_id", false),
             ],
             "document",
             false,
@@ -4920,6 +5535,7 @@ pub fn command_catalog() -> Vec<CommandDescriptor> {
                 command_arg("height_um", "positive_um", true),
                 command_arg("rotation_mdeg", "angle_mdeg", false),
                 command_arg("text", "text", true),
+                command_arg("sheet_id", "sheet_id", false),
             ],
             "document",
             false,
@@ -4989,6 +5605,7 @@ pub fn command_catalog() -> Vec<CommandDescriptor> {
                 command_arg("rotation_mdeg", "angle_mdeg", false),
                 command_arg("start_mdeg", "angle_mdeg", false),
                 command_arg("sweep_mdeg", "sweep_mdeg", false),
+                command_arg("sheet_id", "sheet_id", false),
             ],
             "document",
             false,
@@ -5004,6 +5621,7 @@ pub fn command_catalog() -> Vec<CommandDescriptor> {
                 command_arg("control_points_um", "points_um", true),
                 command_arg("degree", "spline_degree", false),
                 command_arg("closed", "bool", false),
+                command_arg("sheet_id", "sheet_id", false),
             ],
             "document",
             false,
@@ -5082,6 +5700,74 @@ pub fn command_catalog() -> Vec<CommandDescriptor> {
             false,
             false,
             ["O".clone()],
+        ),
+        command_descriptor(
+            "sheet.create",
+            "Create a sheet.",
+            "Add an empty sheet to a binary .scarpa plan with a unique id token, optional name token (default the id) and optional positive width_um/height_um (default the plan paper size); duplicate sheet ids are refused typed.",
+            [
+                command_arg("id", "sheet_id", true),
+                command_arg("name", "sheet_name", false),
+                command_arg("width_um", "positive_um", false),
+                command_arg("height_um", "positive_um", false),
+            ],
+            "document",
+            false,
+            false,
+            ["SHEET".clone()],
+        ),
+        command_descriptor(
+            "sheet.viewport.create",
+            "Create a sheet viewport.",
+            "Append a viewport to an existing sheet: paper-space centre, window width_um/height_um and model_center_um, positive 1:N scale_denominator (<= 1e9), optional rotation_mdeg (default 0, |rotation| <= 360000) and locked (default false); viewport ids are unique within the sheet and the viewport rectangle must lie inside the sheet paper.",
+            [
+                command_arg("sheet_id", "sheet_id", true),
+                command_arg("id", "viewport_id", true),
+                command_arg("center_um", "point_um", true),
+                command_arg("width_um", "positive_um", true),
+                command_arg("height_um", "positive_um", true),
+                command_arg("model_center_um", "point_um", true),
+                command_arg("scale_denominator", "scale_denominator", true),
+                command_arg("rotation_mdeg", "angle_mdeg", false),
+                command_arg("locked", "bool", false),
+            ],
+            "document",
+            false,
+            false,
+            ["VPC".clone()],
+        ),
+        command_descriptor(
+            "sheet.viewport.set",
+            "Update a sheet viewport.",
+            "Update one or more fields (center_um, width_um, height_um, model_center_um, scale_denominator, rotation_mdeg, locked) of an existing viewport on an existing sheet and revalidate the sheet.",
+            [
+                command_arg("sheet_id", "sheet_id", true),
+                command_arg("viewport_id", "viewport_id", true),
+                command_arg("center_um", "point_um", false),
+                command_arg("width_um", "positive_um", false),
+                command_arg("height_um", "positive_um", false),
+                command_arg("model_center_um", "point_um", false),
+                command_arg("scale_denominator", "scale_denominator", false),
+                command_arg("rotation_mdeg", "angle_mdeg", false),
+                command_arg("locked", "bool", false),
+            ],
+            "document",
+            false,
+            false,
+            ["VPS".clone()],
+        ),
+        command_descriptor(
+            "sheet.viewport.delete",
+            "Delete a sheet viewport.",
+            "Delete an existing viewport from an existing sheet; unknown sheets and viewports are refused typed.",
+            [
+                command_arg("sheet_id", "sheet_id", true),
+                command_arg("viewport_id", "viewport_id", true),
+            ],
+            "document",
+            false,
+            false,
+            ["VPD".clone()],
         ),
         command_descriptor(
             "exec-batch",
@@ -5367,6 +6053,14 @@ fn dispatch_command(plan: Plan, name: str, args: view std.json.Value) -> Command
         drawing_extend(plan, args)?
     } else if name == "drawing.offset" {
         drawing_offset(plan, args)?
+    } else if name == "sheet.create" {
+        sheet_create(plan, args)?
+    } else if name == "sheet.viewport.create" {
+        sheet_viewport_create(plan, args)?
+    } else if name == "sheet.viewport.set" {
+        sheet_viewport_set(plan, args)?
+    } else if name == "sheet.viewport.delete" {
+        sheet_viewport_delete(plan, args)?
     } else if name == "import-sensed" || name == "accept" || name == "move" || name == "add-line" || name == "trim" || name == "report" || name == "render" || name == "export-json" || name == "commands" || name == "exec-batch" {
         fail invalid("command '${name}' is CLI-only in the envelope")
     } else {
@@ -5758,6 +6452,10 @@ pub fn report(plan: Plan) -> str fails { PlanError } {
     let out: str = ""
     push_line(mut out, "plan ${plan.name}")
     push_line(mut out, "paper ${plan.paper.width_um} ${plan.paper.height_um}")
+    push_line(mut out, "sheets ${plan.sheets.len()}")
+    for sheet in plan.sheets {
+        push_line(mut out, "sheet ${sheet.id} entities=${sheet.entities.len()} viewports=${sheet.viewports.len()} paper=${sheet.paper.width_um} ${sheet.paper.height_um}")
+    }
     let total: u64 = 0
     let confirmed: u64 = 0
     let proposed: u64 = 0
@@ -5780,12 +6478,33 @@ pub fn report(plan: Plan) -> str fails { PlanError } {
         else if e.kind == "spline" { splines += 1 }
         else if e.kind == "text" { texts += 1 }
     }
+    for s in 0..plan.sheets.len() {
+        for e in plan.sheets[s].entities {
+            total += 1
+            if e.state == STATE_CONFIRMED { confirmed += 1 }
+            if e.state == STATE_PROPOSED { proposed += 1 }
+            if e.kind == "line" { lines += 1 }
+            else if e.kind == "polyline" { polylines += 1 }
+            else if e.kind == "arc" { arcs += 1 }
+            else if e.kind == "circle" { circles += 1 }
+            else if e.kind == "ellipse" { ellipses += 1 }
+            else if e.kind == "spline" { splines += 1 }
+            else if e.kind == "text" { texts += 1 }
+        }
+    }
     push_line(mut out, "entities total=${total} confirmed=${confirmed} proposed=${proposed} lines=${lines} polylines=${polylines} arcs=${arcs} circles=${circles} ellipses=${ellipses} splines=${splines} texts=${texts}")
     for layer in plan.layers {
         let count: u64 = 0
         for e in plan.entities {
             if e.layer == layer.name {
                 count += 1
+            }
+        }
+        for s in 0..plan.sheets.len() {
+            for e in plan.sheets[s].entities {
+                if e.layer == layer.name {
+                    count += 1
+                }
             }
         }
         push_line(mut out, "layer ${layer.name} entities=${count} visible=${bool_text(layer.visible)} locked=${bool_text(layer.locked)}")
@@ -5810,13 +6529,34 @@ pub fn report(plan: Plan) -> str fails { PlanError } {
             .None => {},
         }
     }
+    for s in 0..plan.sheets.len() {
+        for e in plan.sheets[s].entities {
+            if e.state != STATE_CONFIRMED {
+                continue
+            }
+            match entity_length_um_checked(e)? {
+                .Some(length) => {
+                    push_line(mut out, "length_um ${e.id} ${fmt3(length)}")
+                    derived += 1
+                },
+                .None => {},
+            }
+            match entity_area_um2_checked(e)? {
+                .Some(area) => {
+                    push_line(mut out, "area_um2 ${e.id} ${fmt3(area)}")
+                    derived += 1
+                },
+                .None => {},
+            }
+        }
+    }
     let scan = intersections_scan(plan)?
     let hits = scan.0
     let dropped = scan.1
     push_line(mut out, "intersections ${hits.len()}")
     for hit in hits {
-        let id_a = plan.entities[hit.a_index].id.clone()
-        let id_b = plan.entities[hit.b_index].id.clone()
+        let id_a = flat_entity_id(plan, hit.a_index)
+        let id_b = flat_entity_id(plan, hit.b_index)
         push_line(mut out, "intersection ${id_a} ${id_b} ${fmt3(hit.x_um.to_f64())} ${fmt3(hit.y_um.to_f64())} ${hit.kind}")
         derived += 1
     }

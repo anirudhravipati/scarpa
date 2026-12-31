@@ -5,7 +5,7 @@
 //! `trim` → deterministic render → typed bad-input rejection (sensed JSON,
 //! JSON plan paths, garbage, corrupted `.scarpa`).
 //!
-//! Plan files are always `.scarpa` (SCMB v1, plan schema 8). `scarpa.plan/1`
+//! Plan files are always `.scarpa` (SCMB v1, plan schema 10). `scarpa.plan/1`
 //! JSON exists only as `export-json` debug output and is never fed to a verb.
 
 use super::{

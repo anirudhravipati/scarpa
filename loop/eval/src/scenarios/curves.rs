@@ -1,13 +1,14 @@
 //! Scenario 8 — `curves_loop`:
-//! schema-9 curve slice end-to-end on binary `.scarpa` plans: blank plan +
-//! `layer.create`, via `exec` one of every entity kind (line, bulge polyline,
-//! closed bulged polyline, arc, circle, full ellipse, elliptical arc, open
-//! cubic spline, closed spline, text), preview predicted id == commit id,
-//! report lengths/areas (exact ellipse area, closed bulge-polyline analytic
-//! area) and curve intersections, DERIVED consistency, SVG curve elements +
-//! byte-identical re-render, deterministic `export-json`, schema-8 fixture
-//! migration to schema 9, invalid curve arg typed errors, and catalog entries
-//! for ellipse/spline/bulge args.
+//! curves slice end-to-end on binary `.scarpa` plans (schema 10 written):
+//! blank plan + `layer.create`, via `exec` one of every entity kind (line,
+//! bulge polyline, closed bulged polyline, arc, circle, full ellipse,
+//! elliptical arc, open cubic spline, closed spline, text), preview predicted
+//! id == commit id, report lengths/areas (exact ellipse area, closed
+//! bulge-polyline analytic area) and curve intersections, DERIVED
+//! consistency, SVG curve elements + byte-identical re-render, deterministic
+//! `export-json`, schema-8 fixture migration (schema 10 re-encode), invalid
+//! curve arg typed errors, and catalog entries for ellipse/spline/bulge args
+//! (plus optional sheet_id).
 
 use super::{
     check_intersection_kinds, check_register_for_plan, ensure, export_plan_json,
@@ -488,8 +489,8 @@ pub fn run(ctx: &mut ScenarioCtx) {
     let mut predicted_id = String::new();
     let mut preview_after_sha = String::new();
 
-    // 1. Blank schema-9 plan via import-sensed with zero entities (layer 0,
-    //    next_id 1), verified through export-json + report.
+    // 1. Blank schema-10 plan via import-sensed with zero entities (layer 0,
+    //    next_id 1, default layout1/vp1 sheet), verified via export-json + report.
     ctx.run_step("setup.blank_plan", |ctx| {
         let text = blank_sensed_json();
         ctx.write_text("blank.sensed.json", &text)?;
@@ -529,7 +530,7 @@ pub fn run(ctx: &mut ScenarioCtx) {
                 rep.intersections_count, rep.register.derived
             ),
         )?;
-        ctx.note("blank schema-9 plan: 0 entities, layer 0, next_id 1, DERIVED 0");
+        ctx.note("blank schema-10 plan: 0 entities, layer 0, next_id 1, default layout1/vp1, DERIVED 0");
         Ok(())
     });
 
@@ -855,7 +856,7 @@ pub fn run(ctx: &mut ScenarioCtx) {
         Ok(())
     });
 
-    // 6. Final plan export-json: deterministic, schema 9 flat fields/kinds.
+    // 6. Final plan export-json: deterministic, schema-10 flat fields/kinds/sheets.
     ctx.run_step("verify.export_json", |ctx| {
         let plan = export_plan_json(ctx, "p13.scarpa", "final.json")?;
         read_scarpa_checked(ctx, "p13.scarpa")?;
@@ -984,7 +985,7 @@ pub fn run(ctx: &mut ScenarioCtx) {
             format!("e13 text drift: {:?} / {:?}", e13.text, e13.height_um),
         )?;
         validate_plan_doc(&plan)?;
-        ctx.note("export-json deterministic schema 9: e1..e13 fields/kinds/bulges/defaults validated");
+        ctx.note("export-json deterministic schema 10: e1..e13 fields/kinds/bulges/defaults validated");
         Ok(())
     });
 
@@ -1322,7 +1323,7 @@ pub fn run(ctx: &mut ScenarioCtx) {
 
     // 10. Schema-8 migration: committed fixture if present (true schema-8 SCMB
     //     bytes), else a genuine harness-encoded schema-8 fixture; report +
-    //     export-json read it, accept --all writes schema 9 preserving entities.
+    //     export-json read it, accept --all writes schema 10 preserving entities.
     ctx.run_step("migration.schema8_fixture", |ctx| {
         let fixture_path = ctx
             .repo_root
@@ -1383,7 +1384,7 @@ pub fn run(ctx: &mut ScenarioCtx) {
         check_report_matches_plan(&rep_after, &plan_after)?;
         check_register_for_plan(&rep_after, 0)?;
         ctx.note(format!(
-            "schema-8 migration via {}: {} entities read (report/export exit 0); accept --all re-encoded schema 9 preserving all {} entities",
+            "schema-8 migration via {}: {} entities read (report/export exit 0); accept --all re-encoded schema 10 preserving all {} entities",
             source,
             plan_before.entities.len(),
             plan_after.entities.len()

@@ -143,24 +143,51 @@ fn geo_bulge_polyline(id: str, points: Vec<Vec<i64>>, bulges: Vec<i64>, closed: 
     e
 }
 
+fn default_viewport(paper: scarpa.loop.plan.Paper) -> scarpa.loop.plan.Viewport {
+    scarpa.loop.plan.Viewport {
+        id: "vp1".clone(),
+        center_um: [paper.width_um / 2, paper.height_um / 2],
+        width_um: paper.width_um,
+        height_um: paper.height_um,
+        model_center_um: [paper.width_um / 2, paper.height_um / 2],
+        scale_denominator: 1,
+        rotation_mdeg: 0,
+        locked: false,
+    }
+}
+
+fn default_sheet(paper: scarpa.loop.plan.Paper) -> scarpa.loop.plan.Sheet {
+    scarpa.loop.plan.Sheet {
+        id: "layout1".clone(),
+        name: "Layout1".clone(),
+        paper: paper.clone(),
+        entities: [],
+        viewports: [default_viewport(paper)],
+    }
+}
+
 fn raw_plan_with(entities: Vec<scarpa.loop.plan.Entity>) -> scarpa.loop.plan.Plan {
+    let paper = scarpa.loop.plan.Paper { width_um: 420000, height_um: 297000 }
     scarpa.loop.plan.Plan {
         schema: "scarpa.plan/1".clone(),
         name: "geo".clone(),
-        paper: scarpa.loop.plan.Paper { width_um: 420000, height_um: 297000 },
+        paper: paper,
         layers: [scarpa.loop.plan.default_layer()],
         entities: entities.clone(),
+        sheets: [default_sheet(paper)],
         next_id: 1000,
     }
 }
 
 fn geo_plan(entities: Vec<scarpa.loop.plan.Entity>) -> scarpa.loop.plan.Plan fails { scarpa.loop.plan.PlanError } {
+    let paper = scarpa.loop.plan.Paper { width_um: 420000, height_um: 297000 }
     let plan = scarpa.loop.plan.Plan {
         schema: "scarpa.plan/1".clone(),
         name: "geo".clone(),
-        paper: scarpa.loop.plan.Paper { width_um: 420000, height_um: 297000 },
+        paper: paper,
         layers: [scarpa.loop.plan.default_layer()],
         entities: entities.clone(),
+        sheets: [default_sheet(paper)],
         next_id: 1000,
     }
     scarpa.loop.plan.validate_plan(plan)?
@@ -313,6 +340,16 @@ fn sections_2_to_7(bytes: [u8]) -> Vec<Vec<u8>> {
     out
 }
 
+fn sections_2_to_8(bytes: [u8]) -> Vec<Vec<u8>> {
+    let out: Vec<Vec<u8>> = []
+    let id: u16 = 2u16
+    while id <= 8u16 {
+        out.push(section_bytes(bytes, id))
+        id += 1u16
+    }
+    out
+}
+
 fn raw_string_table(strings: Vec<str>) -> Vec<u8> {
     let st = std.bytes.Bytes.with_capacity(4u64 + 4u64 * (strings.len() + 1u64) + 1u64)
     st.push_u32_le(strings.len().to_u32())
@@ -363,8 +400,9 @@ fn push_i64_varint(mut out: Vec<u8>, value: i64) {
     push_varint(mut out, zz_test(value))
 }
 
-fn raw_plan_file(schema_version: u16, flags: u16, sections: Vec<Vec<u8>>, string_table: Vec<u8>) -> Vec<u8> {
-    let table_bytes: u64 = 84u64
+fn raw_plan_file_n(schema_version: u16, flags: u16, sections: Vec<Vec<u8>>, string_table: Vec<u8>) -> Vec<u8> {
+    let row_count = sections.len() + 1u64
+    let table_bytes: u64 = row_count * 12u64
     let table_end: u64 = 32u64 + table_bytes
     let payload_length: u64 = table_bytes + string_table.len()
     for s in sections {
@@ -397,10 +435,14 @@ fn raw_plan_file(schema_version: u16, flags: u16, sections: Vec<Vec<u8>>, string
     file.put_u16_le(10u64, 32u16)
     file.put_u32_le(12u64, payload_length.to_u32())
     file.put_u32_le(16u64, crc)
-    file.put_u32_le(20u64, 7u32)
+    file.put_u32_le(20u64, row_count.to_u32())
     file.put_u64_le(24u64, 32u64 + payload_length)
     file.push_bytes(payload.view_of())
     file.into_vec()
+}
+
+fn raw_plan_file(schema_version: u16, flags: u16, sections: Vec<Vec<u8>>, string_table: Vec<u8>) -> Vec<u8> {
+    raw_plan_file_n(schema_version, flags, sections, string_table)
 }
 
 fn probe_prefix_sections() -> Vec<Vec<u8>> {
@@ -662,7 +704,7 @@ test "trim cuts a line at its intersection keeping the pick side" {
 test "report counts, measurements, intersections and register honesty" {
     let imported = sample_imported()?
     let proposed_report = scarpa.loop.plan.report(imported)?
-    assert proposed_report.starts_with("plan paper-loop\npaper 420000 297000\n")
+    assert proposed_report.starts_with("plan paper-loop\npaper 420000 297000\nsheets 1\nsheet layout1 entities=0 viewports=1 paper=420000 297000\n")
     assert proposed_report.contains("entities total=5 confirmed=0 proposed=5 lines=1 polylines=1 arcs=1 circles=1 ellipses=0 splines=0 texts=1\n")
     assert proposed_report.contains("layer 0 entities=4 visible=true locked=false\n")
     assert proposed_report.contains("layer walls entities=1 visible=true locked=false\n")
@@ -676,7 +718,7 @@ test "report counts, measurements, intersections and register honesty" {
 
     let accepted = sample_accepted()?
     let accepted_report = scarpa.loop.plan.report(accepted)?
-    assert accepted_report.contains("entities total=5 confirmed=5 proposed=0 lines=1 polylines=1 arcs=1 circles=1 ellipses=0 splines=0 texts=1\n")
+    assert accepted_report.contains("paper 420000 297000\nsheets 1\nsheet layout1 entities=0 viewports=1 paper=420000 297000\nentities total=5 confirmed=5 proposed=0 lines=1 polylines=1 arcs=1 circles=1 ellipses=0 splines=0 texts=1\n")
     assert accepted_report.contains("length_um e1 100000.000\n")
     assert accepted_report.contains("length_um e2 150000.000\n")
     assert accepted_report.contains("length_um e3 31415.927\n")
@@ -719,6 +761,10 @@ test "JSON validation rejects missing, unknown, duplicate and invalid data" {
     assert missing_key.contains("unknown key 'ignored_next'")
     let missing_entity_key = plan_json_reason(text.replace("\"text\": \"KITCHEN\"", "\"ignored\": \"KITCHEN\""))
     assert missing_entity_key.contains("unknown key 'ignored'")
+    let sheet_extra = plan_json_reason(text.replace("\"id\": \"layout1\"", "\"id\": \"layout1\", \"extra\": true"))
+    assert sheet_extra.contains("unknown key 'extra'")
+    let vp_extra = plan_json_reason(text.replace("\"scale_denominator\": 1", "\"scale_denominator\": 1, \"extra\": 1"))
+    assert vp_extra.contains("unknown key 'extra'")
     assert plan_json_reason("{ not json") == "bad-json"
     let wrong_type = plan_json_reason(text.replace("\"width_um\": 420000", "\"width_um\": \"wide\""))
     assert wrong_type == "bad-json"
@@ -870,12 +916,18 @@ test "SVG render is deterministic, ordered, escaped and keeps ghosts distinct" {
     assert confirmed_svg.contains("data-derived=\"8\" data-proposed=\"0\"")
     assert scarpa.loop.svg.render(with_line)? == confirmed_svg
 
-    // page override
-    let a4 = scarpa.loop.plan.Paper { width_um: 297000, height_um: 210000 }
-    let a4_svg = scarpa.loop.svg.render_with_paper(imported, a4)?
-    assert a4_svg.contains("width=\"297.000mm\" height=\"210.000mm\"")
-    assert a4_svg.contains("viewBox=\"0 0 1122.512 793.695\"")
-    assert a4_svg.contains("paper 297.000 x 210.000 mm")
+    // page override: the full-page viewport rect must fit the override page
+    let small_override = scarpa.loop.plan.Paper { width_um: 297000, height_um: 210000 }
+    let a4_refusal = try { scarpa.loop.svg.render_with_paper(imported, small_override)? }
+    match a4_refusal {
+        .Ok(_) => assert false,
+        .Err(e) => assert scarpa.loop.plan.error_reason(e).contains("geometry outside paper"),
+    }
+    let big_override = scarpa.loop.plan.Paper { width_um: 600000, height_um: 400000 }
+    let big_svg = scarpa.loop.svg.render_with_paper(imported, big_override)?
+    assert big_svg.contains("width=\"600.000mm\" height=\"400.000mm\"")
+    assert big_svg.contains("viewBox=\"0 0 2267.700 1511.800\"")
+    assert big_svg.contains("paper 600.000 x 400.000 mm")
 
     // text escaping, dashed layer linetype, hidden layer
     let styled = sample_accepted()?
@@ -896,7 +948,7 @@ test "SVG render is deterministic, ordered, escaped and keeps ghosts distinct" {
 
 test "command catalog enumerates the operations deterministically" {
     let catalog = scarpa.loop.plan.command_catalog()
-    assert catalog.len() == 27
+    assert catalog.len() == 31
     assert catalog[0].name == "import-sensed"
     assert catalog[1].name == "accept"
     assert catalog[2].name == "move"
@@ -955,10 +1007,13 @@ test "command catalog enumerates the operations deterministically" {
     assert catalog[3].args[1].type == "layer_name"
     assert catalog[4].args.len() == 6
     assert catalog[4].args[1].type == "entity_id"
-    assert catalog[6].args.len() == 3
-    assert catalog[6].args[2].name == "--paper"
-    assert catalog[6].args[2].type == "paper_mm"
+    assert catalog[6].args.len() == 4
+    assert catalog[6].args[2].name == "--sheet"
+    assert catalog[6].args[2].type == "sheet_id"
     assert !catalog[6].args[2].required
+    assert catalog[6].args[3].name == "--paper"
+    assert catalog[6].args[3].type == "paper_mm"
+    assert !catalog[6].args[3].required
     assert catalog[7].args.len() == 2
     assert catalog[7].args[1].name == "OUT.json"
     assert catalog[7].args[1].type == "json_path"
@@ -1003,19 +1058,19 @@ test "binary .scarpa round-trip is canonical and deterministic" {
     assert bytes[0] == 83u8 && bytes[1] == 67u8 && bytes[2] == 77u8 && bytes[3] == 66u8
     let v = bytes.view_of()
     assert std.bytes.load_u16_le(v, 4u64) == 1u16
-    assert std.bytes.load_u16_le(v, 6u64) == 9u16
+    assert std.bytes.load_u16_le(v, 6u64) == 10u16
     assert std.bytes.load_u16_le(v, 8u64) == 0u16
     assert std.bytes.load_u16_le(v, 10u64) == 32u16
     let payload_len = std.bytes.load_u32_le(v, 12u64).to_u64()
     assert payload_len == bytes.len() - 32u64
-    assert std.bytes.load_u32_le(v, 20u64) == 7u32
+    assert std.bytes.load_u32_le(v, 20u64) == 8u32
     assert std.bytes.load_u64_le(v, 24u64) == bytes.len()
     let checksum = std.bytes.load_u32_le(v, 16u64)
     assert checksum == std.hash.crc32c(v[32u64..bytes.len()])
-    // section table: ids 1..7 ascending, contiguous from byte 116, length >= 1
-    let prev_end: u64 = 116u64
+    // section table: ids 1..8 ascending, contiguous from byte 128, length >= 1
+    let prev_end: u64 = 128u64
     let id: u16 = 1u16
-    while id <= 7u16 {
+    while id <= 8u16 {
         let at = 32u64 + (id.to_u64() - 1u64) * 12u64
         assert std.bytes.load_u16_le(v, at) == id
         assert std.bytes.load_u16_le(v, at + 2u64) == 0u16
@@ -1027,8 +1082,11 @@ test "binary .scarpa round-trip is canonical and deterministic" {
         id += 1u16
     }
     assert prev_end == bytes.len()
+    // section 8 is the sheets section; default migrated sheet has 1 sheet
+    let s8 = section_bytes(v, 8u16)
+    assert s8.len() >= 1u64 && s8[0] == 1u8
     let s2 = section_bytes(v, 2u16)
-    assert s2.len() == 1u64 && s2[0] == 9u8
+    assert s2.len() == 1u64 && s2[0] == 10u8
     let st_section = section_bytes(v, 1u16)
     let st_strings = strings_of_table(st_section.view_of())
     assert st_strings[0] == ""
@@ -1071,14 +1129,17 @@ test "binary .scarpa decoder refuses corrupt headers and sections typed" {
     let tiny: Vec<u8> = [1u8, 2u8, 3u8]
     assert decode_kind(tiny.view_of()) == "NotPlanFile"
 
-    // schema 7 (Building) is not a plan file; schema 10 is Unsupported
+    // schema 7 (Building) is not a plan file; schema > 10 is Unsupported
     let schema7 = patched_u16_sealed(vb, 6u64, 7u16)
     assert decode_kind(schema7.view_of()) == "NotPlanFile"
     assert decode_reason(schema7.view_of()).contains("not a plan file")
-    let schema10 = patched_u16_sealed(vb, 6u64, 10u16)
-    assert decode_kind(schema10.view_of()) == "Unsupported"
-    assert decode_reason(schema10.view_of()).contains("Unsupported")
-    assert decode_reason(schema10.view_of()).contains("schema_version 10")
+    let schema11 = patched_u16_sealed(vb, 6u64, 11u16)
+    assert decode_kind(schema11.view_of()) == "Unsupported"
+    assert decode_reason(schema11.view_of()).contains("Unsupported")
+    assert decode_reason(schema11.view_of()).contains("schema_version 11")
+    let schema12 = patched_u16_sealed(vb, 6u64, 12u16)
+    assert decode_kind(schema12.view_of()) == "Unsupported"
+    assert decode_reason(schema12.view_of()).contains("schema_version 12")
     let fmt2 = patched_u16_sealed(vb, 4u64, 2u16)
     assert decode_kind(fmt2.view_of()) == "Unsupported"
     let hdr_flags = patched_u16_sealed(vb, 8u64, 1u16)
@@ -1107,10 +1168,10 @@ test "binary .scarpa decoder refuses corrupt headers and sections typed" {
     assert decode_reason(bad_offset.view_of()).contains("not contiguous")
     let bad_sflags = patched_u16_sealed(vb, 32u64 + 12u64 + 2u64, 1u16)
     assert decode_reason(bad_sflags.view_of()).contains("section flags must be 0")
-    let bad_section = patched_u16_sealed(vb, 32u64 + 6u64 * 12u64, 8u16)
+    let bad_section = patched_u16_sealed(vb, 32u64 + 7u64 * 12u64, 9u16)
     assert decode_kind(bad_section.view_of()) == "Unsupported"
-    assert decode_reason(bad_section.view_of()).contains("unknown section id 8")
-    let bad_len = patched_u32_sealed(vb, 32u64 + 6u64 * 12u64 + 8u64, 0u32)
+    assert decode_reason(bad_section.view_of()).contains("unknown section id 9")
+    let bad_len = patched_u32_sealed(vb, 32u64 + 7u64 * 12u64 + 8u64, 0u32)
     assert decode_reason(bad_len.view_of()).contains("length 0")
 
     // overlong varint in section 2 (8 encoded as 0x88 0x00)
@@ -1154,7 +1215,7 @@ test "binary .scarpa decoder refuses corrupt headers and sections typed" {
         repeated.push(s.clone())
     }
     repeated.push(base_strings[1].clone())
-    let rep_file = raw_plan_file(9u16, 0u16, sections_2_to_7(vb), raw_string_table(repeated))
+    let rep_file = raw_plan_file_n(10u16, 0u16, sections_2_to_8(vb), raw_string_table(repeated))
     assert decode_kind(rep_file.view_of()) == "InvalidModel"
     assert decode_reason(rep_file.view_of()).contains("repeats the text")
     let unused: Vec<str> = []
@@ -1162,7 +1223,7 @@ test "binary .scarpa decoder refuses corrupt headers and sections typed" {
         unused.push(s.clone())
     }
     unused.push("UNREFERENCED".clone())
-    let unused_file = raw_plan_file(9u16, 0u16, sections_2_to_7(vb), raw_string_table(unused))
+    let unused_file = raw_plan_file_n(10u16, 0u16, sections_2_to_8(vb), raw_string_table(unused))
     assert decode_kind(unused_file.view_of()) == "InvalidModel"
     assert decode_reason(unused_file.view_of()).contains("are listed but only")
 }
@@ -1177,12 +1238,17 @@ test "JSON debug export keeps scarpa.plan/1 keys and round-trips" {
         "kind", "layer", "state", "provenance", "sensed_id", "residual_um",
         "confidence", "a_um", "b_um", "points_um", "closed", "center_um",
         "radius_um", "start_mdeg", "sweep_mdeg", "position_um", "height_um",
-        "rotation_mdeg", "text", "next_id",
+        "rotation_mdeg", "text", "next_id", "sheets", "viewports",
+        "model_center_um", "scale_denominator",
     ] {
         assert text.contains("\"${key}\":")
     }
+    assert text.contains("\"id\": \"layout1\"")
+    assert text.contains("\"name\": \"Layout1\"")
+    assert text.contains("\"id\": \"vp1\"")
     let parsed = scarpa.loop.plan.plan_from_json(text)?
     assert parsed == plan
+    assert parsed.sheets.len() == 1u64 && parsed.sheets[0].viewports.len() == 1u64
     let bytes = scarpa.loop.plan.encode_scmb(plan)?
     let again = scarpa.loop.plan.encode_scmb(parsed)?
     assert bytes_same(bytes.view_of(), again.view_of())
@@ -1361,10 +1427,11 @@ test "out-of-page geometry imports, reports and renders; override validates page
     assert imported.entities[0].a_um == [500000, 100000]
     assert imported.entities[0].b_um == [600000, 100000]
     assert validate_plan_reason(imported) == "ok"
-    // Proposed out-of-page geometry still renders; default plot clips via viewBox.
+    // Proposed out-of-page model geometry still renders; the full-page viewport
+    // clips it to the page rectangle.
     let proposed_svg = scarpa.loop.svg.render(imported)?
     assert proposed_svg.contains("viewBox=\"0 0 1587.390 1122.512\"")
-    assert proposed_svg.contains("clip-path=\"url(#page-clip)\"")
+    assert proposed_svg.contains("clip-path=")
     assert proposed_svg.contains("data-entity=\"e1\"")
     // Imported report is valid too.
     let proposed_report = scarpa.loop.plan.report(imported)?
@@ -1376,29 +1443,21 @@ test "out-of-page geometry imports, reports and renders; override validates page
     assert accepted_report.contains("length_um e1 100000.000\n")
     let accepted_svg = scarpa.loop.svg.render(accepted)?
     assert accepted_svg.contains("data-entity=\"e1\" data-kind=\"line\" data-state=\"confirmed\"")
+    // Model geometry at true size through a 1:1 full-page viewport keeps its
+    // paper coordinate (500000 um -> 1889.750 px) even outside the page clip.
     assert accepted_svg.contains("x1=\"1889.750\"")
 
-    // Explicit page-fit helper refuses both proposed and confirmed out-of-page geometry.
-    let fit_proposed = try { scarpa.loop.plan.validate_page_fit(imported, imported.paper)? }
-    match fit_proposed {
-        .Ok(_) => assert false,
-        .Err(e) => {
-            let reason = scarpa.loop.plan.error_reason(e)
-            assert reason.contains("geometry outside paper")
-            assert reason.contains("line e1")
-        },
-    }
-    let fit_confirmed = try { scarpa.loop.plan.validate_page_fit(accepted, accepted.paper)? }
-    match fit_confirmed {
-        .Ok(_) => assert false,
-        .Err(e) => assert scarpa.loop.plan.error_reason(e).contains("geometry outside paper"),
-    }
-    // A larger explicit page that contains the geometry passes and renders.
-    let large_page = scarpa.loop.plan.Paper { width_um: 600000, height_um: 200000 }
+    // Explicit page-fit helper validates the rendered sheet's viewport rects
+    // and paper entities: the default full-page viewport fits its own paper.
+    scarpa.loop.plan.validate_page_fit(imported, imported.paper)?
+    scarpa.loop.plan.validate_page_fit(accepted, accepted.paper)?
+    // A larger explicit page that contains the full-page viewport passes.
+    let large_page = scarpa.loop.plan.Paper { width_um: 600000, height_um: 400000 }
     scarpa.loop.plan.validate_page_fit(accepted, large_page)?
     let large_svg = scarpa.loop.svg.render_with_paper(accepted, large_page)?
-    assert large_svg.contains("width=\"600.000mm\" height=\"200.000mm\"")
-    // An explicit smaller override refuses typed and produces no SVG text.
+    assert large_svg.contains("width=\"600.000mm\" height=\"400.000mm\"")
+    // An explicit smaller override refuses typed because the viewport rect
+    // does not fit the override page; no SVG text is produced.
     let small_page = scarpa.loop.plan.Paper { width_um: 100000, height_um: 100000 }
     let override_refusal = try { scarpa.loop.svg.render_with_paper(accepted, small_page)? }
     match override_refusal {
@@ -1710,8 +1769,8 @@ test "CLI help, version, option-like output slots, override refusal and catalog 
         assert scarpa.loop.cli.dispatch(["render", "/out-accepted.scarpa", "/override-refused.svg", "--paper", "100x100"]) == 1
         assert std.sys.Stdio.Capture.stderr_text()?.contains("geometry outside paper")
         assert !(std.sys.Fs.exists("/override-refused.svg")?)
-        assert scarpa.loop.cli.dispatch(["render", "/out-accepted.scarpa", "/override-ok.svg", "--paper", "600x200"]) == 0
-        assert std.sys.Fs.read_text("/override-ok.svg")?.contains("width=\"600.000mm\" height=\"200.000mm\"")
+        assert scarpa.loop.cli.dispatch(["render", "/out-accepted.scarpa", "/override-ok.svg", "--paper", "600x400"]) == 0
+        assert std.sys.Fs.read_text("/override-ok.svg")?.contains("width=\"600.000mm\" height=\"400.000mm\"")
 
         // Catalog JSON carries the enriched structured fields; text is readable.
         std.sys.Stdio.Capture.clear_stdout()
@@ -1778,6 +1837,26 @@ fn make_envelope(actor_kind: str, actor_id: str, mode: str, name: str, args_json
 
 fn make_envelope_with_base(actor_kind: str, actor_id: str, mode: str, name: str, args_json: str, base: str) -> str {
     "{\"schema\":\"scarpa.command/1\",\"actor\":{\"kind\":\"${actor_kind}\",\"id\":\"${actor_id}\"},\"mode\":\"${mode}\",\"name\":\"${name}\",\"version\":1,\"args\":${args_json},\"base_sha256\":\"${base}\"}"
+}
+
+fn run_cmd(plan: scarpa.loop.plan.Plan, name: str, args_json: str, mode: str) -> scarpa.loop.plan.CommandExecution fails { std.json.Bad, scarpa.loop.plan.PlanError } {
+    let bytes = scarpa.loop.plan.encode_scmb(plan)?
+    let env = scarpa.loop.plan.parse_command_envelope(make_envelope("agent", "tester", mode, name, args_json))?
+    scarpa.loop.plan.execute_command(plan, bytes.view_of(), env, mode)?
+}
+
+fn run_cmd_reason(plan: scarpa.loop.plan.Plan, name: str, args_json: str, mode: str) -> str {
+    let outcome = run_cmd(plan, name, args_json, mode) catch {
+        std.json.Bad { .. } => { return "bad-json".clone() },
+        e => { return scarpa.loop.plan.error_reason(e) },
+    }
+    let n = outcome.affected_ids.len()
+    if n >= 0 { "ok".clone() } else { "ok".clone() }
+}
+
+fn created_plan(plan: scarpa.loop.plan.Plan, name: str, args_json: str) -> scarpa.loop.plan.Plan fails { std.json.Bad, scarpa.loop.plan.PlanError } {
+    let out = run_cmd(plan, name, args_json, "commit")?
+    out.plan
 }
 
 // ------------------------------------------- command slice pure tests ----
@@ -2082,7 +2161,7 @@ test "drawing.trim trims a line at its intersection and validates" {
 
 test "command catalog includes typed document commands and aliases" {
     let catalog = scarpa.loop.plan.command_catalog()
-    assert catalog.len() == 27
+    assert catalog.len() == 31
     assert catalog[0].name == "import-sensed"
     assert catalog[8].name == "commands"
     assert catalog[9].name == "layer.create"
@@ -2144,8 +2223,8 @@ test "command catalog includes typed document commands and aliases" {
     assert catalog[9].args[3].name == "linetype"
     assert catalog[9].args[3].type == "linetype"
     assert !catalog[9].args[3].required
-    // line.create
-    assert catalog[10].args.len() == 3
+    // line.create (with optional sheet_id dimension)
+    assert catalog[10].args.len() == 4
     assert catalog[10].args[0].name == "layer"
     assert catalog[10].args[0].type == "layer_name"
     assert catalog[10].args[0].required
@@ -2155,8 +2234,10 @@ test "command catalog includes typed document commands and aliases" {
     assert catalog[10].args[2].name == "b_um"
     assert catalog[10].args[2].type == "point_um"
     assert catalog[10].args[2].required
+    assert catalog[10].args[3].name == "sheet_id"
+    assert !catalog[10].args[3].required
     // polyline.create
-    assert catalog[11].args.len() == 4
+    assert catalog[11].args.len() == 5
     assert catalog[11].args[1].name == "points_um"
     assert catalog[11].args[1].type == "points_um"
     assert catalog[11].args[1].required
@@ -2166,20 +2247,26 @@ test "command catalog includes typed document commands and aliases" {
     assert catalog[11].args[3].name == "bulges_mdeg"
     assert catalog[11].args[3].type == "bulge_mdeg_list"
     assert !catalog[11].args[3].required
+    assert catalog[11].args[4].name == "sheet_id"
+    assert !catalog[11].args[4].required
     // arc.create
-    assert catalog[12].args.len() == 5
+    assert catalog[12].args.len() == 6
     assert catalog[12].args[2].name == "radius_um"
     assert catalog[12].args[2].type == "positive_um"
     assert catalog[12].args[3].name == "start_mdeg"
     assert catalog[12].args[3].type == "angle_mdeg"
     assert catalog[12].args[4].name == "sweep_mdeg"
     assert catalog[12].args[4].type == "sweep_mdeg"
+    assert catalog[12].args[5].name == "sheet_id"
+    assert !catalog[12].args[5].required
     // circle.create
-    assert catalog[13].args.len() == 3
+    assert catalog[13].args.len() == 4
     assert catalog[13].args[2].name == "radius_um"
     assert catalog[13].args[2].type == "positive_um"
+    assert catalog[13].args[3].name == "sheet_id"
+    assert !catalog[13].args[3].required
     // text.create
-    assert catalog[14].args.len() == 5
+    assert catalog[14].args.len() == 6
     assert catalog[14].args[2].name == "height_um"
     assert catalog[14].args[2].type == "positive_um"
     assert catalog[14].args[3].name == "rotation_mdeg"
@@ -2188,6 +2275,8 @@ test "command catalog includes typed document commands and aliases" {
     assert catalog[14].args[4].name == "text"
     assert catalog[14].args[4].type == "text"
     assert catalog[14].args[4].required
+    assert catalog[14].args[5].name == "sheet_id"
+    assert !catalog[14].args[5].required
     // move
     assert catalog[15].args.len() == 3
     assert catalog[15].args[0].name == "id"
@@ -2220,22 +2309,26 @@ test "command catalog includes typed document commands and aliases" {
     assert catalog[19].name == "drawing.ellipse.create"
     assert catalog[19].aliases[0] == "EL"
     assert !catalog[19].requires_confirm
-    assert catalog[19].args.len() == 7
+    assert catalog[19].args.len() == 8
     assert catalog[19].args[2].name == "major_radius_um"
     assert catalog[19].args[2].type == "positive_um"
     assert catalog[19].args[3].name == "minor_radius_um"
     assert catalog[19].args[3].required
     assert !catalog[19].args[4].required
+    assert catalog[19].args[7].name == "sheet_id"
+    assert !catalog[19].args[7].required
     assert catalog[20].name == "drawing.spline.create"
     assert catalog[20].aliases[0] == "SPL"
     assert !catalog[20].requires_confirm
-    assert catalog[20].args.len() == 4
+    assert catalog[20].args.len() == 5
     assert catalog[20].args[1].name == "control_points_um"
     assert catalog[20].args[1].type == "points_um"
     assert catalog[20].args[2].name == "degree"
     assert catalog[20].args[2].type == "spline_degree"
     assert !catalog[20].args[2].required
     assert !catalog[20].args[3].required
+    assert catalog[20].args[4].name == "sheet_id"
+    assert !catalog[20].args[4].required
 
     let json_text = scarpa.loop.plan.command_catalog_json()
     assert json_text.contains("\"name\": \"drawing.line.create\"")
@@ -2653,9 +2746,10 @@ test "schema 9 round-trips every entity kind deterministically" {
     let v = bytes.view_of()
     assert bytes[0] == 83u8 && bytes[1] == 67u8 && bytes[2] == 77u8 && bytes[3] == 66u8
     assert std.bytes.load_u16_le(v, 4u64) == 1u16
-    assert std.bytes.load_u16_le(v, 6u64) == 9u16
+    assert std.bytes.load_u16_le(v, 6u64) == 10u16
+    assert std.bytes.load_u32_le(v, 20u64) == 8u32
     let s2 = section_bytes(v, 2u16)
-    assert s2.len() == 1u64 && s2[0] == 9u8
+    assert s2.len() == 1u64 && s2[0] == 10u8
     let decoded = scarpa.loop.plan.decode_scmb(v)?
     assert decoded == plan
     let again = scarpa.loop.plan.encode_scmb(decoded)?
@@ -2666,7 +2760,7 @@ test "schema 9 round-trips every entity kind deterministically" {
     assert bytes_same(v, checked.view_of())
 
     let json = scarpa.loop.plan.debug_json(plan)?
-    for key in ["bulges_mdeg", "major_radius_um", "minor_radius_um", "control_points_um", "degree"] {
+    for key in ["bulges_mdeg", "major_radius_um", "minor_radius_um", "control_points_um", "degree", "sheets", "viewports"] {
         assert json.contains("\"${key}\":")
     }
     let from_json = scarpa.loop.plan.plan_from_json(json)?
@@ -2674,7 +2768,7 @@ test "schema 9 round-trips every entity kind deterministically" {
     assert bytes_same(scarpa.loop.plan.encode_scmb(from_json)?.view_of(), v)
 }
 
-test "schema 8 fixture decodes and re-encodes to schema 9" {
+test "schema 8 fixture decodes and re-encodes to schema 10" {
     provide { std.sys.Host } {
         let bytes = std.sys.Fs.read("tests/fixtures/plan-schema8.scarpa")?
         let v = bytes.view_of()
@@ -2690,17 +2784,116 @@ test "schema 8 fixture decodes and re-encodes to schema 9" {
         assert plan.entities[3].kind == "circle"
         assert plan.entities[4].kind == "text" && plan.entities[4].text == "KITCHEN"
         assert plan.next_id == 6
+        // Migration creates the default full-page 1:1 viewport sheet.
+        assert plan.sheets.len() == 1u64
+        let sheet = plan.sheets[0]
+        assert sheet.id == "layout1" && sheet.name == "Layout1"
+        assert sheet.paper.width_um == 420000 && sheet.paper.height_um == 297000
+        assert sheet.entities.len() == 0
+        assert sheet.viewports.len() == 1u64
+        let vp = sheet.viewports[0]
+        assert vp.id == "vp1"
+        assert vp.center_um == [210000, 148500]
+        assert vp.width_um == 420000 && vp.height_um == 297000
+        assert vp.model_center_um == [210000, 148500]
+        assert vp.scale_denominator == 1 && vp.rotation_mdeg == 0 && !vp.locked
+        // Old report counts/lengths/areas/derived/intersections stay the same.
+        let rep = scarpa.loop.plan.report(plan)?
+        assert rep.starts_with("plan schema8-fixture\npaper 420000 297000\nsheets 1\nsheet layout1 entities=0 viewports=1 paper=420000 297000\n")
+        assert rep.contains("entities total=5 confirmed=5 proposed=0 lines=1 polylines=1 arcs=1 circles=1 ellipses=0 splines=0 texts=1\n")
+        assert rep.contains("length_um e1 90000.000\n")
+        assert rep.contains("length_um e2 90000.000\n")
+        assert rep.contains("length_um e3 31415.927\n")
+        assert rep.contains("length_um e4 125663.706\n")
+        assert rep.contains("area_um2 e4 1256637061.436\n")
+        assert rep.contains("intersections 0\n")
+        assert rep.contains("register FACTS 0 / DERIVED 5 / ESTIMATES 0 / PROPOSED 0 / not claimed: semantic labels, material properties, code compliance\n")
+        assert scarpa.loop.plan.derived_count(plan) == 5
+        // Render still works and shows the same geometry (clip wrapper allowed).
+        let svg = scarpa.loop.svg.render(plan)?
+        assert svg == scarpa.loop.svg.render(plan)?
+        assert svg.contains("viewBox=\"0 0 1587.390 1122.512\"")
+        assert svg.contains("data-entity=\"e1\" data-kind=\"line\" data-state=\"confirmed\"")
+        assert svg.contains("data-entity=\"e5\" data-kind=\"text\" data-state=\"confirmed\"")
+        // The full-page 1:1 viewport reproduces the old entity positions.
+        assert svg.contains("x1=\"37.795\"")
+        assert svg.contains("x2=\"377.950\"")
         let encoded = scarpa.loop.plan.encode_scmb(plan)?
         let ev = encoded.view_of()
-        assert std.bytes.load_u16_le(ev, 6u64) == 9u16
+        assert std.bytes.load_u16_le(ev, 6u64) == 10u16
+        assert std.bytes.load_u32_le(ev, 20u64) == 8u32
         let s2 = section_bytes(ev, 2u16)
-        assert s2.len() == 1u64 && s2[0] == 9u8
+        assert s2.len() == 1u64 && s2[0] == 10u8
         let reread = scarpa.loop.plan.decode_scmb(ev)?
         assert reread == plan
         let reencoded = scarpa.loop.plan.encode_scmb(reread)?
         assert bytes_same(ev, reencoded.view_of())
         // Migration is deterministic across the original legacy bytes too.
         let plan_again = scarpa.loop.plan.decode_scmb(v)?
+        assert plan_again == plan
+        assert bytes_same(scarpa.loop.plan.encode_scmb(plan_again)?.view_of(), ev)
+    }
+}
+
+test "schema 9 fixture decodes and re-encodes to schema 10 with default sheet" {
+    provide { std.sys.Host } {
+        let bytes = std.sys.Fs.read("tests/fixtures/plan-schema9.scarpa")?
+        let v = bytes.view_of()
+        assert bytes.len() > 116u64
+        assert bytes[0] == 83u8 && bytes[1] == 67u8 && bytes[2] == 77u8 && bytes[3] == 66u8
+        assert std.bytes.load_u16_le(v, 6u64) == 9u16
+        let plan = scarpa.loop.plan.decode_scmb(v)?
+        assert plan.name == "ui0-curves-demo"
+        assert plan.paper.width_um == 420000 && plan.paper.height_um == 297000
+        assert plan.layers.len() == 3u64
+        assert plan.entities.len() == 12u64
+        assert plan.next_id == 13
+        for e in plan.entities {
+            assert e.state == "confirmed"
+        }
+        assert plan.entities[0].kind == "polyline" && plan.entities[0].id == "e1"
+        assert plan.entities[2].kind == "ellipse" && plan.entities[3].kind == "ellipse"
+        assert plan.entities[4].kind == "spline" && plan.entities[5].kind == "spline"
+        assert plan.entities[6].kind == "text" && plan.entities[6].text == "CLOSED BULGED POLYLINE"
+        assert plan.sheets.len() == 1u64
+        let sheet = plan.sheets[0]
+        assert sheet.id == "layout1" && sheet.name == "Layout1"
+        assert sheet.paper.width_um == 420000 && sheet.paper.height_um == 297000
+        assert sheet.entities.len() == 0
+        assert sheet.viewports.len() == 1u64
+        let vp = sheet.viewports[0]
+        assert vp.id == "vp1"
+        assert vp.center_um == [210000, 148500]
+        assert vp.width_um == 420000 && vp.height_um == 297000
+        assert vp.model_center_um == [210000, 148500]
+        assert vp.scale_denominator == 1 && vp.rotation_mdeg == 0 && !vp.locked
+        let rep = scarpa.loop.plan.report(plan)?
+        assert rep.starts_with("plan ui0-curves-demo\npaper 420000 297000\nsheets 1\nsheet layout1 entities=0 viewports=1 paper=420000 297000\n")
+        assert rep.contains("entities total=12 confirmed=12 proposed=0 lines=0 polylines=2 arcs=0 circles=0 ellipses=2 splines=2 texts=6\n")
+        assert rep.contains("length_um e1 299885.347\n")
+        assert rep.contains("area_um2 e1 5615137450.129\n")
+        assert rep.contains("length_um e6 244468.692\n")
+        assert rep.contains("area_um2 e6 4688372091.505\n")
+        assert rep.contains("intersections 2\n")
+        assert rep.contains("intersection e3 e4 247032.000 104726.000 proper\n")
+        assert rep.contains("register FACTS 0 / DERIVED 11 / ESTIMATES 0 / PROPOSED 0 / not claimed: semantic labels, material properties, code compliance\n")
+        assert scarpa.loop.plan.derived_count(plan) == 11
+        let svg = scarpa.loop.svg.render(plan)?
+        assert svg == scarpa.loop.svg.render(plan)?
+        assert svg.contains("data-entity=\"e1\" data-kind=\"polyline\"")
+        assert svg.contains("data-entity=\"e12\" data-kind=\"text\"")
+        let encoded = scarpa.loop.plan.encode_scmb(plan)?
+        let ev = encoded.view_of()
+        assert std.bytes.load_u16_le(ev, 6u64) == 10u16
+        assert std.bytes.load_u32_le(ev, 20u64) == 8u32
+        let s2 = section_bytes(ev, 2u16)
+        assert s2.len() == 1u64 && s2[0] == 10u8
+        let reread = scarpa.loop.plan.decode_scmb(ev)?
+        assert reread == plan
+        let reencoded = scarpa.loop.plan.encode_scmb(reread)?
+        assert bytes_same(ev, reencoded.view_of())
+        let plan_again = scarpa.loop.plan.decode_scmb(v)?
+        assert plan_again == plan
         assert bytes_same(scarpa.loop.plan.encode_scmb(plan_again)?.view_of(), ev)
     }
 }
@@ -3506,7 +3699,7 @@ test "drawing.offset offsets line circle arc and straight polyline with miters" 
 
 test "command catalog includes layer.set modify commands and exec-batch" {
     let catalog = scarpa.loop.plan.command_catalog()
-    assert catalog.len() == 27
+    assert catalog.len() == 31
     assert catalog[21].name == "layer.set"
     assert catalog[21].aliases[0] == "LS"
     assert catalog[21].args.len() == 6
@@ -3541,15 +3734,46 @@ test "command catalog includes layer.set modify commands and exec-batch" {
     assert catalog[25].args[1].name == "distance_um" && catalog[25].args[1].type == "positive_um"
     assert catalog[25].args[2].name == "side" && catalog[25].args[2].type == "offset_side"
 
-    assert catalog[26].name == "exec-batch" && catalog[26].aliases[0] == "EB"
+    assert catalog[26].name == "sheet.create" && catalog[26].aliases[0] == "SHEET"
     assert catalog[26].mutates == "document" && !catalog[26].undoable && !catalog[26].requires_confirm
     assert catalog[26].args.len() == 4
-    assert catalog[26].args[0].name == "PLAN.scarpa" && catalog[26].args[0].type == "plan_path" && catalog[26].args[0].required
-    assert catalog[26].args[1].name == "BATCH.json" && catalog[26].args[1].type == "batch_json_path" && catalog[26].args[1].required
-    assert catalog[26].args[2].name == "--out" && catalog[26].args[2].type == "plan_path" && !catalog[26].args[2].required
-    assert catalog[26].args[3].name == "--preview" && catalog[26].args[3].type == "flag" && !catalog[26].args[3].required
+    assert catalog[26].args[0].name == "id" && catalog[26].args[0].type == "sheet_id" && catalog[26].args[0].required
+    assert catalog[26].args[1].name == "name" && !catalog[26].args[1].required
+    assert catalog[26].args[2].name == "width_um" && !catalog[26].args[2].required
+    assert catalog[26].args[3].name == "height_um" && !catalog[26].args[3].required
 
-    for i in 21..27 {
+    assert catalog[27].name == "sheet.viewport.create" && catalog[27].aliases[0] == "VPC"
+    assert catalog[27].args.len() == 9
+    assert catalog[27].args[0].name == "sheet_id" && catalog[27].args[0].required
+    assert catalog[27].args[1].name == "id" && catalog[27].args[1].type == "viewport_id" && catalog[27].args[1].required
+    assert catalog[27].args[2].name == "center_um" && catalog[27].args[2].type == "point_um"
+    assert catalog[27].args[3].name == "width_um" && catalog[27].args[3].type == "positive_um"
+    assert catalog[27].args[4].name == "height_um" && catalog[27].args[4].type == "positive_um"
+    assert catalog[27].args[5].name == "model_center_um" && catalog[27].args[5].type == "point_um"
+    assert catalog[27].args[6].name == "scale_denominator" && catalog[27].args[6].type == "scale_denominator"
+    assert catalog[27].args[7].name == "rotation_mdeg" && !catalog[27].args[7].required
+    assert catalog[27].args[8].name == "locked" && !catalog[27].args[8].required
+
+    assert catalog[28].name == "sheet.viewport.set" && catalog[28].aliases[0] == "VPS"
+    assert catalog[28].args.len() == 9
+    assert catalog[28].args[0].name == "sheet_id" && catalog[28].args[0].required
+    assert catalog[28].args[1].name == "viewport_id" && catalog[28].args[1].type == "viewport_id"
+    assert !catalog[28].args[2].required
+
+    assert catalog[29].name == "sheet.viewport.delete" && catalog[29].aliases[0] == "VPD"
+    assert catalog[29].args.len() == 2
+    assert catalog[29].args[0].name == "sheet_id" && catalog[29].args[0].required
+    assert catalog[29].args[1].name == "viewport_id" && catalog[29].args[1].required
+
+    assert catalog[30].name == "exec-batch" && catalog[30].aliases[0] == "EB"
+    assert catalog[30].mutates == "document" && !catalog[30].undoable && !catalog[30].requires_confirm
+    assert catalog[30].args.len() == 4
+    assert catalog[30].args[0].name == "PLAN.scarpa" && catalog[30].args[0].type == "plan_path" && catalog[30].args[0].required
+    assert catalog[30].args[1].name == "BATCH.json" && catalog[30].args[1].type == "batch_json_path" && catalog[30].args[1].required
+    assert catalog[30].args[2].name == "--out" && catalog[30].args[2].type == "plan_path" && !catalog[30].args[2].required
+    assert catalog[30].args[3].name == "--preview" && catalog[30].args[3].type == "flag" && !catalog[30].args[3].required
+
+    for i in 21..31 {
         assert catalog[i].version == 1
         assert catalog[i].mutates == "document"
         assert !catalog[i].undoable
@@ -3574,18 +3798,31 @@ test "command catalog includes layer.set modify commands and exec-batch" {
     assert json_text.contains("\"name\": \"drawing.rotate\"")
     assert json_text.contains("\"name\": \"drawing.extend\"")
     assert json_text.contains("\"name\": \"drawing.offset\"")
+    assert json_text.contains("\"name\": \"sheet.create\"")
+    assert json_text.contains("\"name\": \"sheet.viewport.create\"")
+    assert json_text.contains("\"name\": \"sheet.viewport.set\"")
+    assert json_text.contains("\"name\": \"sheet.viewport.delete\"")
     assert json_text.contains("\"name\": \"exec-batch\"")
     assert json_text.contains("\"type\": \"offset_side\"")
     assert json_text.contains("\"type\": \"batch_json_path\"")
+    assert json_text.contains("\"type\": \"sheet_id\"")
+    assert json_text.contains("\"type\": \"viewport_id\"")
+    assert json_text.contains("\"type\": \"scale_denominator\"")
     let text = scarpa.loop.plan.command_catalog_text()
     assert text.contains("layer.set v1")
     assert text.contains("drawing.copy v1")
     assert text.contains("drawing.rotate v1")
     assert text.contains("drawing.extend v1")
     assert text.contains("drawing.offset v1")
+    assert text.contains("sheet.create v1")
+    assert text.contains("sheet.viewport.create v1")
+    assert text.contains("sheet.viewport.set v1")
+    assert text.contains("sheet.viewport.delete v1")
     assert text.contains("exec-batch v1")
     assert text.contains("args: name:layer_name (required); color:hex_color (optional)")
     assert text.contains("aliases=CO")
+    assert text.contains("aliases=SHEET")
+    assert text.contains("aliases=VPC")
 
     // New commands are reachable through the single command envelope too.
     let base = sample_accepted()?
@@ -4334,4 +4571,953 @@ test "plan spline flattening proves the sagitta bound on the cubic counterexampl
         .Err(e) => assert scarpa.loop.plan.error_reason(e).contains("Unsupported (curve flatten)"),
     }
     assert scarpa.loop.plan.not_claimed(hplan).contains("flatten tolerance not achieved")
+}
+
+// ------------------------------------------- schema 10 model space / sheets tests ----
+
+test "sheet.create defaults names paper and refuses duplicates and invalid shapes" {
+    let base = sample_accepted()?
+    let base_bytes = scarpa.loop.plan.encode_scmb(base)?
+    let preview = run_cmd(base, "sheet.create", r#"{"id":"s2"}"#, "preview")?
+    let commit = run_cmd(base, "sheet.create", r#"{"id":"s2"}"#, "commit")?
+    assert preview.plan == commit.plan
+    assert bytes_same(preview.bytes.view_of(), commit.bytes.view_of())
+    assert preview.affected_ids == ["s2"]
+    assert preview.result_json.contains("s2")
+    let p = preview.plan
+    assert p.sheets.len() == 2u64
+    assert p.sheets[0] == base.sheets[0]
+    let s2 = p.sheets[1]
+    assert s2.id == "s2" && s2.name == "s2"
+    assert s2.paper.width_um == base.paper.width_um && s2.paper.height_um == base.paper.height_um
+    assert s2.entities.len() == 0u64 && s2.viewports.len() == 0u64
+    assert p.entities == base.entities
+    assert p.layers == base.layers
+    assert p.next_id == base.next_id
+    assert p.paper == base.paper
+    assert validate_plan_reason(p) == "ok"
+    assert scarpa.loop.plan.encode_scmb(p)? == scarpa.loop.plan.encode_scmb(p)?
+    let decoded = scarpa.loop.plan.decode_scmb(scarpa.loop.plan.encode_scmb(p)?.view_of())?
+    assert decoded == p
+
+    let custom = created_plan(base, "sheet.create", r#"{"id":"cover","name":"Cover","width_um":300000,"height_um":200000}"#)?
+    assert custom.sheets.len() == 2u64
+    assert custom.sheets[1].id == "cover" && custom.sheets[1].name == "Cover"
+    assert custom.sheets[1].paper.width_um == 300000 && custom.sheets[1].paper.height_um == 200000
+    assert custom.sheets[1].entities.len() == 0u64 && custom.sheets[1].viewports.len() == 0u64
+    assert custom.paper == base.paper
+
+    let dup = run_cmd_reason(base, "sheet.create", r#"{"id":"layout1"}"#, "commit")
+    assert dup != "ok" && dup.contains("duplicate sheet")
+    let dup2 = run_cmd_reason(p, "sheet.create", r#"{"id":"s2"}"#, "commit")
+    assert dup2 != "ok" && dup2.contains("duplicate sheet")
+    assert run_cmd_reason(base, "sheet.create", r#"{"id":""}"#, "commit") != "ok"
+    assert run_cmd_reason(base, "sheet.create", r#"{"id":"bad id"}"#, "commit") != "ok"
+    let long_id = repeat_text("s", 65)
+    let long_id_args = "{\"id\":\"${long_id}\"}"
+    assert run_cmd_reason(base, "sheet.create", long_id_args, "commit") != "ok"
+    assert run_cmd_reason(base, "sheet.create", r#"{"name":"X"}"#, "commit") != "ok"
+    assert run_cmd_reason(base, "sheet.create", r#"{"id":"x","extra":1}"#, "commit") != "ok"
+    assert run_cmd_reason(base, "sheet.create", r#"{"id":"x","width_um":0}"#, "commit") != "ok"
+    assert run_cmd_reason(base, "sheet.create", r#"{"id":"x","width_um":-10}"#, "commit") != "ok"
+    assert run_cmd_reason(base, "sheet.create", r#"{"id":"x","height_um":0}"#, "commit") != "ok"
+    assert run_cmd_reason(base, "sheet.create", r#"{"id":"x","height_um":1000000000000001}"#, "commit") != "ok"
+    assert run_cmd_reason(base, "sheet.create", r#"{"id":"x","name":"bad name"}"#, "commit") != "ok"
+    assert run_cmd_reason(base, "sheet.create", r#"{"id":"x","name":""}"#, "commit") != "ok"
+    assert run_cmd_reason(base, "sheet.create", r#"{"id":"x","width_um":"wide"}"#, "commit") != "ok"
+    // Failures leave the input plan bytes untouched.
+    assert bytes_same(scarpa.loop.plan.encode_scmb(base)?.view_of(), base_bytes.view_of())
+}
+
+test "sheet.viewport.create set delete validate geometry and stay atomic on failure" {
+    let base = sample_accepted()?
+    let p = created_plan(base, "sheet.create", r#"{"id":"s2","name":"S2"}"#)?
+    let p = created_plan(p, "sheet.create", r#"{"id":"s3","name":"S3"}"#)?
+    let p_bytes = scarpa.loop.plan.encode_scmb(p)?
+    let create_args = r#"{"sheet_id":"s2","id":"vp1","center_um":[100000,100000],"width_um":200000,"height_um":100000,"model_center_um":[500000,250000],"scale_denominator":100}"#
+    let create_preview = run_cmd(p, "sheet.viewport.create", create_args, "preview")?
+    let create_commit = run_cmd(p, "sheet.viewport.create", create_args, "commit")?
+    assert create_preview.plan == create_commit.plan
+    assert bytes_same(create_preview.bytes.view_of(), create_commit.bytes.view_of())
+    assert create_preview.affected_ids == ["vp1"]
+    assert create_preview.result_json.contains("vp1")
+    let with_vp = create_preview.plan
+    assert with_vp.sheets.len() == 3u64
+    assert with_vp.sheets[1].viewports.len() == 1u64
+    let vp = with_vp.sheets[1].viewports[0]
+    assert vp.id == "vp1"
+    assert vp.center_um == [100000, 100000]
+    assert vp.width_um == 200000 && vp.height_um == 100000
+    assert vp.model_center_um == [500000, 250000]
+    assert vp.scale_denominator == 100
+    assert vp.rotation_mdeg == 0 && !vp.locked
+    assert with_vp.sheets[0] == p.sheets[0]
+    assert with_vp.sheets[2] == p.sheets[2]
+    assert with_vp.entities == p.entities && with_vp.next_id == p.next_id
+    assert validate_plan_reason(with_vp) == "ok"
+
+    // Boundary-touching rect allowed; explicit rotation/scale/locked bounds.
+    let edge = created_plan(with_vp, "sheet.viewport.create", r#"{"sheet_id":"s2","id":"vpEdge","center_um":[100000,50000],"width_um":200000,"height_um":100000,"model_center_um":[0,0],"scale_denominator":1000000000,"rotation_mdeg":360000,"locked":true}"#)?
+    let evp = edge.sheets[1].viewports[1]
+    assert evp.id == "vpEdge" && evp.scale_denominator == 1000000000 && evp.rotation_mdeg == 360000 && evp.locked
+    let neg_rot = created_plan(with_vp, "sheet.viewport.create", r#"{"sheet_id":"s2","id":"vpNeg","center_um":[100000,50000],"width_um":200000,"height_um":100000,"model_center_um":[0,0],"scale_denominator":1,"rotation_mdeg":-360000}"#)?
+    assert neg_rot.sheets[1].viewports[1].rotation_mdeg == -360000
+    // Same viewport id is allowed on a different sheet but not twice in one sheet.
+    let same_other = created_plan(with_vp, "sheet.viewport.create", r#"{"sheet_id":"s3","id":"vp1","center_um":[100000,100000],"width_um":100000,"height_um":100000,"model_center_um":[0,0],"scale_denominator":50}"#)?
+    assert same_other.sheets[2].viewports[0].id == "vp1"
+    let dup_vp = run_cmd_reason(with_vp, "sheet.viewport.create", r#"{"sheet_id":"s2","id":"vp1","center_um":[100000,100000],"width_um":100000,"height_um":100000,"model_center_um":[0,0],"scale_denominator":50}"#, "commit")
+    assert dup_vp != "ok" && dup_vp.contains("duplicate viewport")
+    // Rect must stay inside sheet paper.
+    let outside_x = run_cmd_reason(with_vp, "sheet.viewport.create", r#"{"sheet_id":"s2","id":"bad","center_um":[400000,100000],"width_um":100000,"height_um":50000,"model_center_um":[0,0],"scale_denominator":50}"#, "commit")
+    assert outside_x != "ok" && outside_x.contains("outside paper")
+    let outside_neg = run_cmd_reason(with_vp, "sheet.viewport.create", r#"{"sheet_id":"s2","id":"bad","center_um":[50000,100000],"width_um":200000,"height_um":50000,"model_center_um":[0,0],"scale_denominator":50}"#, "commit")
+    assert outside_neg != "ok" && outside_neg.contains("outside paper")
+    let outside_y = run_cmd_reason(with_vp, "sheet.viewport.create", r#"{"sheet_id":"s2","id":"bad","center_um":[100000,10000],"width_um":100000,"height_um":50000,"model_center_um":[0,0],"scale_denominator":50}"#, "commit")
+    assert outside_y != "ok" && outside_y.contains("outside paper")
+    let zero_w = run_cmd_reason(with_vp, "sheet.viewport.create", r#"{"sheet_id":"s2","id":"bad","center_um":[100000,100000],"width_um":0,"height_um":50000,"model_center_um":[0,0],"scale_denominator":50}"#, "commit")
+    assert zero_w != "ok"
+    let zero_h = run_cmd_reason(with_vp, "sheet.viewport.create", r#"{"sheet_id":"s2","id":"bad","center_um":[100000,100000],"width_um":50000,"height_um":0,"model_center_um":[0,0],"scale_denominator":50}"#, "commit")
+    assert zero_h != "ok"
+    assert run_cmd_reason(with_vp, "sheet.viewport.create", r#"{"sheet_id":"s2","id":"bad","center_um":[100000,100000],"width_um":50000,"height_um":50000,"model_center_um":[0,0],"scale_denominator":0}"#, "commit") != "ok"
+    assert run_cmd_reason(with_vp, "sheet.viewport.create", r#"{"sheet_id":"s2","id":"bad","center_um":[100000,100000],"width_um":50000,"height_um":50000,"model_center_um":[0,0],"scale_denominator":-5}"#, "commit") != "ok"
+    let big_scale = run_cmd_reason(with_vp, "sheet.viewport.create", r#"{"sheet_id":"s2","id":"bad","center_um":[100000,100000],"width_um":50000,"height_um":50000,"model_center_um":[0,0],"scale_denominator":1000000001}"#, "commit")
+    assert big_scale != "ok" && big_scale.contains("1000000000")
+    assert run_cmd_reason(with_vp, "sheet.viewport.create", r#"{"sheet_id":"s2","id":"bad","center_um":[100000,100000],"width_um":50000,"height_um":50000,"model_center_um":[0,0],"scale_denominator":50,"rotation_mdeg":360001}"#, "commit") != "ok"
+    assert run_cmd_reason(with_vp, "sheet.viewport.create", r#"{"sheet_id":"s2","id":"bad","center_um":[100000,100000],"width_um":50000,"height_um":50000,"model_center_um":[0,0],"scale_denominator":50,"rotation_mdeg":-360001}"#, "commit") != "ok"
+    assert run_cmd_reason(with_vp, "sheet.viewport.create", r#"{"sheet_id":"s2","id":"bad","center_um":[100000,100000],"width_um":50000,"height_um":50000,"model_center_um":[0,0],"scale_denominator":50,"locked":"yes"}"#, "commit") != "ok"
+    assert run_cmd_reason(with_vp, "sheet.viewport.create", r#"{"sheet_id":"nope","id":"bad","center_um":[100000,100000],"width_um":50000,"height_um":50000,"model_center_um":[0,0],"scale_denominator":50}"#, "commit") != "ok"
+    assert run_cmd_reason(with_vp, "sheet.viewport.create", r#"{"sheet_id":"s2","id":"","center_um":[100000,100000],"width_um":50000,"height_um":50000,"model_center_um":[0,0],"scale_denominator":50}"#, "commit") != "ok"
+    assert run_cmd_reason(with_vp, "sheet.viewport.create", r#"{"sheet_id":"s2","id":"bad id","center_um":[100000,100000],"width_um":50000,"height_um":50000,"model_center_um":[0,0],"scale_denominator":50}"#, "commit") != "ok"
+    assert run_cmd_reason(with_vp, "sheet.viewport.create", r#"{"sheet_id":"s2","id":"bad","center_um":[100000,100000],"width_um":50000,"height_um":50000,"model_center_um":[1000000000000001,0],"scale_denominator":50}"#, "commit") != "ok"
+    assert run_cmd_reason(with_vp, "sheet.viewport.create", r#"{"sheet_id":"s2","id":"bad","center_um":[100000],"width_um":50000,"height_um":50000,"model_center_um":[0,0],"scale_denominator":50}"#, "commit") != "ok"
+    assert run_cmd_reason(with_vp, "sheet.viewport.create", r#"{"sheet_id":"s2","id":"bad","center_um":[100000,100000],"width_um":50000,"height_um":50000,"model_center_um":[0,0],"scale_denominator":50,"extra":1}"#, "commit") != "ok"
+    assert run_cmd_reason(with_vp, "sheet.viewport.create", r#"{"sheet_id":"s2","id":"bad","center_um":[100000,100000],"width_um":50000,"height_um":50000,"scale_denominator":50}"#, "commit") != "ok"
+    // Every failed create leaves the plan bytes and viewport lists untouched.
+    assert bytes_same(scarpa.loop.plan.encode_scmb(p)?.view_of(), p_bytes.view_of())
+    assert with_vp.sheets[1].viewports.len() == 1u64
+
+    // set updates only requested fields.
+    let set_center_args = r#"{"sheet_id":"s2","viewport_id":"vp1","center_um":[150000,120000]}"#
+    let set_preview = run_cmd(with_vp, "sheet.viewport.set", set_center_args, "preview")?
+    let set_commit = run_cmd(with_vp, "sheet.viewport.set", set_center_args, "commit")?
+    assert set_preview.plan == set_commit.plan
+    assert bytes_same(set_preview.bytes.view_of(), set_commit.bytes.view_of())
+    assert set_preview.affected_ids == ["vp1"]
+    let moved_vp = set_preview.plan
+    let mvp = moved_vp.sheets[1].viewports[0]
+    assert mvp.center_um == [150000, 120000]
+    assert mvp.width_um == 200000 && mvp.height_um == 100000
+    assert mvp.model_center_um == [500000, 250000]
+    assert mvp.scale_denominator == 100 && mvp.rotation_mdeg == 0 && !mvp.locked
+    assert moved_vp.sheets[0] == with_vp.sheets[0]
+    assert moved_vp.sheets[2] == with_vp.sheets[2]
+    let all_fields_plan = created_plan(with_vp, "sheet.viewport.set", r#"{"sheet_id":"s2","viewport_id":"vp1","center_um":[120000,110000],"width_um":100000,"height_um":80000,"model_center_um":[250000,150000],"scale_denominator":50,"rotation_mdeg":-45000,"locked":true}"#)?
+    let afp = all_fields_plan.sheets[1].viewports[0]
+    assert afp.center_um == [120000, 110000] && afp.width_um == 100000 && afp.height_um == 80000
+    assert afp.model_center_um == [250000, 150000] && afp.scale_denominator == 50 && afp.rotation_mdeg == -45000 && afp.locked
+    assert validate_plan_reason(all_fields_plan) == "ok"
+    // Failure cases revalidate and stay atomic.
+    let with_vp_bytes = scarpa.loop.plan.encode_scmb(with_vp)?
+    let set_bad_out = run_cmd_reason(with_vp, "sheet.viewport.set", r#"{"sheet_id":"s2","viewport_id":"vp1","width_um":400000}"#, "commit")
+    assert set_bad_out != "ok" && set_bad_out.contains("outside paper")
+    assert run_cmd_reason(with_vp, "sheet.viewport.set", r#"{"sheet_id":"s2","viewport_id":"vp1","center_um":[400000,100000]}"#, "commit") != "ok"
+    assert run_cmd_reason(with_vp, "sheet.viewport.set", r#"{"sheet_id":"s2","viewport_id":"vp1","scale_denominator":0}"#, "commit") != "ok"
+    assert run_cmd_reason(with_vp, "sheet.viewport.set", r#"{"sheet_id":"s2","viewport_id":"vp1","scale_denominator":1000000001}"#, "commit") != "ok"
+    assert run_cmd_reason(with_vp, "sheet.viewport.set", r#"{"sheet_id":"s2","viewport_id":"vp1","rotation_mdeg":360001}"#, "commit") != "ok"
+    assert run_cmd_reason(with_vp, "sheet.viewport.set", r#"{"sheet_id":"s2","viewport_id":"vp1"}"#, "commit") != "ok"
+    assert run_cmd_reason(with_vp, "sheet.viewport.set", r#"{"sheet_id":"s2","viewport_id":"vp1","extra":1}"#, "commit") != "ok"
+    assert run_cmd_reason(with_vp, "sheet.viewport.set", r#"{"sheet_id":"s2","viewport_id":"nope","locked":true}"#, "commit") != "ok"
+    assert run_cmd_reason(with_vp, "sheet.viewport.set", r#"{"sheet_id":"nope","viewport_id":"vp1","locked":true}"#, "commit") != "ok"
+    assert run_cmd_reason(with_vp, "sheet.viewport.set", r#"{"sheet_id":"s2","viewport_id":"vp1","locked":"yes"}"#, "commit") != "ok"
+    assert bytes_same(scarpa.loop.plan.encode_scmb(with_vp)?.view_of(), with_vp_bytes.view_of())
+    assert with_vp.sheets[1].viewports[0].center_um == [100000, 100000]
+
+    // delete removes only that viewport.
+    let del_preview = run_cmd(with_vp, "sheet.viewport.delete", r#"{"sheet_id":"s2","viewport_id":"vp1"}"#, "preview")?
+    let del_commit = run_cmd(with_vp, "sheet.viewport.delete", r#"{"sheet_id":"s2","viewport_id":"vp1"}"#, "commit")?
+    assert del_preview.plan == del_commit.plan && bytes_same(del_preview.bytes.view_of(), del_commit.bytes.view_of())
+    assert del_preview.affected_ids == ["vp1"]
+    let deleted = del_preview.plan
+    assert deleted.sheets[1].viewports.len() == 0u64
+    assert deleted.sheets[0] == with_vp.sheets[0]
+    assert deleted.entities == with_vp.entities && deleted.next_id == with_vp.next_id
+    assert validate_plan_reason(deleted) == "ok"
+    assert run_cmd_reason(with_vp, "sheet.viewport.delete", r#"{"sheet_id":"s2","viewport_id":"nope"}"#, "commit") != "ok"
+    assert run_cmd_reason(with_vp, "sheet.viewport.delete", r#"{"sheet_id":"nope","viewport_id":"vp1"}"#, "commit") != "ok"
+    assert run_cmd_reason(with_vp, "sheet.viewport.delete", r#"{"sheet_id":"s2"}"#, "commit") != "ok"
+    assert run_cmd_reason(with_vp, "sheet.viewport.delete", r#"{"sheet_id":"s2","viewport_id":"vp1","extra":1}"#, "commit") != "ok"
+}
+
+test "drawing create with sheet_id targets paper space and validates page fit" {
+    let base = sample_accepted()?
+    let base_bytes = scarpa.loop.plan.encode_scmb(base)?
+    // One of every kind on default sheet layout1 within the paper.
+    let p = created_plan(base, "drawing.line.create", r#"{"layer":"0","a_um":[1000,1000],"b_um":[5000,1000],"sheet_id":"layout1"}"#)?
+    assert p.entities.len() == 5u64
+    assert p.sheets[0].entities.len() == 1u64
+    assert p.sheets[0].entities[0].id == "e6" && p.sheets[0].entities[0].kind == "line"
+    assert p.sheets[0].entities[0].a_um == [1000, 1000] && p.sheets[0].entities[0].b_um == [5000, 1000]
+    assert p.sheets[0].entities[0].state == "confirmed" && p.sheets[0].entities[0].provenance == "declared"
+    assert p.next_id == 7
+    let p = created_plan(p, "drawing.polyline.create", r#"{"layer":"0","points_um":[[1000,3000],[5000,3000],[5000,5000]],"closed":true,"sheet_id":"layout1"}"#)?
+    assert p.sheets[0].entities[1].id == "e7" && p.sheets[0].entities[1].kind == "polyline" && p.sheets[0].entities[1].closed
+    let p = created_plan(p, "drawing.arc.create", r#"{"layer":"0","center_um":[10000,10000],"radius_um":2000,"start_mdeg":0,"sweep_mdeg":90000,"sheet_id":"layout1"}"#)?
+    assert p.sheets[0].entities[2].id == "e8" && p.sheets[0].entities[2].kind == "arc"
+    let p = created_plan(p, "drawing.circle.create", r#"{"layer":"0","center_um":[20000,10000],"radius_um":2000,"sheet_id":"layout1"}"#)?
+    assert p.sheets[0].entities[3].id == "e9" && p.sheets[0].entities[3].kind == "circle"
+    let p = created_plan(p, "drawing.ellipse.create", r#"{"layer":"0","center_um":[30000,10000],"major_radius_um":3000,"minor_radius_um":1000,"sweep_mdeg":360000,"sheet_id":"layout1"}"#)?
+    assert p.sheets[0].entities[4].id == "e10" && p.sheets[0].entities[4].kind == "ellipse"
+    let p = created_plan(p, "drawing.spline.create", r#"{"layer":"0","control_points_um":[[1000,20000],[5000,25000],[9000,20000]],"degree":2,"sheet_id":"layout1"}"#)?
+    assert p.sheets[0].entities[5].id == "e11" && p.sheets[0].entities[5].kind == "spline"
+    let p = created_plan(p, "drawing.text.create", r#"{"layer":"0","position_um":[1000,30000],"height_um":2000,"text":"TITLE","sheet_id":"layout1"}"#)?
+    assert p.sheets[0].entities[6].id == "e12" && p.sheets[0].entities[6].kind == "text" && p.sheets[0].entities[6].text == "TITLE"
+    assert p.sheets[0].entities.len() == 7u64
+    assert p.entities.len() == 5u64
+    assert p.next_id == 13
+    assert validate_plan_reason(p) == "ok"
+    let dec = scarpa.loop.plan.decode_scmb(scarpa.loop.plan.encode_scmb(p)?.view_of())?
+    assert dec == p
+
+    // Second sheet custom paper; entities go to that sheet only.
+    let p2 = created_plan(p, "sheet.create", r#"{"id":"s2","name":"S2","width_um":100000,"height_um":80000}"#)?
+    let p2 = created_plan(p2, "drawing.line.create", r#"{"layer":"0","a_um":[1000,1000],"b_um":[5000,1000],"sheet_id":"s2"}"#)?
+    assert p2.sheets.len() == 2u64
+    assert p2.sheets[0].entities.len() == 7u64
+    assert p2.sheets[1].entities.len() == 1u64 && p2.sheets[1].entities[0].id == "e13"
+    assert p2.entities.len() == 5u64
+
+    // Paper entities outside sheet paper are refused typed; nothing changes.
+    let out_line = run_cmd_reason(base, "drawing.line.create", r#"{"layer":"0","a_um":[1000,1000],"b_um":[500000,1000],"sheet_id":"layout1"}"#, "commit")
+    assert out_line != "ok" && out_line.contains("outside paper")
+    let out_text = run_cmd_reason(base, "drawing.text.create", r#"{"layer":"0","position_um":[430000,1000],"height_um":1000,"text":"X","sheet_id":"layout1"}"#, "commit")
+    assert out_text != "ok" && out_text.contains("outside paper")
+    let out_circle = run_cmd_reason(base, "drawing.circle.create", r#"{"layer":"0","center_um":[410000,10000],"radius_um":20000,"sheet_id":"layout1"}"#, "commit")
+    assert out_circle != "ok" && out_circle.contains("outside paper")
+    assert run_cmd_reason(base, "drawing.line.create", r#"{"layer":"0","a_um":[1000,1000],"b_um":[5000,1000],"sheet_id":"nope"}"#, "commit") != "ok"
+    assert run_cmd_reason(base, "drawing.line.create", r#"{"layer":"0","a_um":[1000,1000],"b_um":[5000,1000],"sheet_id":"bad id"}"#, "commit") != "ok"
+    assert run_cmd_reason(base, "drawing.line.create", r#"{"layer":"0","a_um":[1000,1000],"b_um":[5000,1000],"sheet_id":123}"#, "commit") != "ok"
+    assert bytes_same(scarpa.loop.plan.encode_scmb(base)?.view_of(), base_bytes.view_of())
+
+    // Absent, empty string and null sheet_id all mean model space (may exceed paper).
+    let m1 = created_plan(base, "drawing.line.create", r#"{"layer":"0","a_um":[500000,100000],"b_um":[600000,100000]}"#)?
+    assert m1.entities.len() == 6u64 && m1.entities[5].id == "e6"
+    assert m1.sheets[0].entities.len() == 0u64
+    assert validate_plan_reason(m1) == "ok"
+    let m2 = created_plan(m1, "drawing.line.create", r#"{"layer":"0","a_um":[0,0],"b_um":[1000,0],"sheet_id":""}"#)?
+    assert m2.entities.len() == 7u64 && m2.entities[6].id == "e7"
+    assert m2.sheets[0].entities.len() == 0u64
+    let m3 = created_plan(m2, "drawing.line.create", r#"{"layer":"0","a_um":[0,0],"b_um":[0,1000],"sheet_id":null}"#)?
+    assert m3.entities.len() == 8u64 && m3.entities[7].id == "e8"
+    assert m3.sheets[0].entities.len() == 0u64
+    assert validate_plan_reason(m3) == "ok"
+
+    // Locked layer blocks paper creation too.
+    let locked = base.clone()
+    locked.layers[0].locked = true
+    let locked_reason = run_cmd_reason(locked, "drawing.line.create", r#"{"layer":"0","a_um":[1000,1000],"b_um":[5000,1000],"sheet_id":"layout1"}"#, "commit")
+    assert locked_reason != "ok" && locked_reason.contains("locked")
+}
+
+test "cross-space move rotate copy erase accept trim find entities in model and sheets" {
+    let base = sample_accepted()?
+    let p = created_plan(base, "sheet.create", r#"{"id":"s2","name":"S2"}"#)?
+    // e6 target and e7 cutter in layout1 paper space.
+    let p = created_plan(p, "drawing.line.create", r#"{"layer":"0","a_um":[10000,10000],"b_um":[100000,10000],"sheet_id":"layout1"}"#)?
+    let p = created_plan(p, "drawing.line.create", r#"{"layer":"0","a_um":[50000,0],"b_um":[50000,20000],"sheet_id":"layout1"}"#)?
+    assert p.next_id == 8
+    assert p.sheets[0].entities.len() == 2u64 && p.sheets[1].entities.len() == 0u64
+    assert p.entities.len() == 5u64
+
+    // Trim paper target by paper cutter.
+    let trimmed = run_cmd(p, "drawing.trim", r#"{"target_id":"e6","cutter_id":"e7","pick_um":[10000,10000]}"#, "commit")?
+    let tp = trimmed.plan
+    assert tp.sheets[0].entities[0].a_um == [10000, 10000] && tp.sheets[0].entities[0].b_um == [50000, 10000]
+    assert tp.sheets[0].entities[1].a_um == [50000, 0] && tp.sheets[0].entities[1].b_um == [50000, 20000]
+    assert tp.entities == p.entities
+    assert validate_plan_reason(tp) == "ok"
+    // Trim model target by model cutter while paper entities exist.
+    let with_cutter = created_plan(tp, "drawing.line.create", r#"{"layer":"0","a_um":[25000,-5000],"b_um":[25000,5000]}"#)?
+    assert with_cutter.entities.len() == 6u64 && with_cutter.entities[5].id == "e8"
+    let model_trim = run_cmd(with_cutter, "drawing.trim", r#"{"target_id":"e1","cutter_id":"e8","pick_um":[5000,0]}"#, "commit")?
+    assert model_trim.plan.entities[0].a_um == [0, 0] && model_trim.plan.entities[0].b_um == [25000, 0]
+    assert model_trim.plan.sheets[0].entities == with_cutter.sheets[0].entities
+    assert validate_plan_reason(model_trim.plan) == "ok"
+
+    // Move paper entity in its own space; model unchanged.
+    let moved = created_plan(tp, "drawing.move", r#"{"id":"e6","dx_um":1000,"dy_um":500}"#)?
+    assert moved.sheets[0].entities[0].a_um == [11000, 10500]
+    assert moved.sheets[0].entities[0].b_um == [51000, 10500]
+    assert moved.entities == tp.entities
+    assert moved.sheets[0].viewports == tp.sheets[0].viewports
+    assert validate_plan_reason(moved) == "ok"
+    let tp_bytes = scarpa.loop.plan.encode_scmb(tp)?
+    let move_out = run_cmd_reason(tp, "drawing.move", r#"{"id":"e6","dx_um":1000000,"dy_um":0}"#, "commit")
+    assert move_out != "ok" && move_out.contains("outside paper")
+    assert bytes_same(scarpa.loop.plan.encode_scmb(tp)?.view_of(), tp_bytes.view_of())
+
+    // Rotate paper entity a quarter turn; exact integer geometry in sheet space.
+    let rotated = created_plan(tp, "drawing.rotate", r#"{"id":"e6","center_um":[10000,10000],"angle_mdeg":90000}"#)?
+    assert rotated.sheets[0].entities[0].a_um == [10000, 10000]
+    assert rotated.sheets[0].entities[0].b_um == [10000, 50000]
+    assert rotated.entities == tp.entities
+    assert validate_plan_reason(rotated) == "ok"
+    let rot_out = run_cmd_reason(tp, "drawing.rotate", r#"{"id":"e6","center_um":[400000,10000],"angle_mdeg":90000}"#, "commit")
+    assert rot_out != "ok" && rot_out.contains("outside paper")
+
+    // Copy paper entity appends to the same sheet; copy model entity appends to model.
+    let copied_paper_out = run_cmd(tp, "drawing.copy", r#"{"id":"e6","dx_um":1000,"dy_um":2000}"#, "commit")?
+    let cp = copied_paper_out.plan
+    assert copied_paper_out.affected_ids == ["e8"]
+    assert cp.sheets[0].entities.len() == 3u64 && cp.sheets[0].entities[2].id == "e8"
+    assert cp.sheets[0].entities[2].a_um == [11000, 12000] && cp.sheets[0].entities[2].b_um == [51000, 12000]
+    assert cp.sheets[0].entities[2].state == "confirmed" && cp.sheets[0].entities[2].provenance == "declared"
+    assert cp.entities == tp.entities && cp.next_id == 9
+    let copied_model_out = run_cmd(cp, "drawing.copy", r#"{"id":"e1","dx_um":100,"dy_um":200}"#, "commit")?
+    let cm = copied_model_out.plan
+    assert copied_model_out.affected_ids == ["e9"]
+    assert cm.entities.len() == 6u64 && cm.entities[5].id == "e9"
+    assert cm.entities[5].a_um == [100, 200] && cm.entities[5].b_um == [100100, 200]
+    assert cm.sheets[0].entities.len() == 3u64 && cm.sheets[1].entities.len() == 0u64
+    assert cm.next_id == 10
+    assert validate_plan_reason(cm) == "ok"
+
+    // Erase paper and model entities by id across spaces.
+    let erased_paper = run_cmd(cm, "drawing.erase", r#"{"id":"e8"}"#, "commit")?
+    assert erased_paper.plan.sheets[0].entities.len() == 2u64
+    assert erased_paper.plan.entities.len() == 6u64
+    assert erased_paper.plan.next_id == 10
+    let erased_model = run_cmd(erased_paper.plan, "drawing.erase", r#"{"id":"e9"}"#, "commit")?
+    assert erased_model.plan.entities.len() == 5u64
+    assert erased_model.plan.sheets[0].entities.len() == 2u64
+
+    // Accept paper proposed ids alone and all across spaces; counts span spaces.
+    let proposed = tp.clone()
+    proposed.entities[0].state = "proposed".clone()
+    proposed.sheets[0].entities[0].state = "proposed".clone()
+    assert validate_plan_reason(proposed) == "ok"
+    assert scarpa.loop.plan.proposed_count(proposed) == 2u64
+    assert scarpa.loop.plan.confirmed_count(proposed) == 5u64
+    let accept_one = run_cmd(proposed, "drawing.accept", r#"{"ids":["e6"]}"#, "commit")?
+    assert accept_one.plan.sheets[0].entities[0].state == "confirmed"
+    assert accept_one.plan.entities[0].state == "proposed"
+    assert accept_one.affected_ids == ["e6"]
+    let accept_all = run_cmd(proposed, "drawing.accept", r#"{"all":true}"#, "commit")?
+    assert accept_all.plan.sheets[0].entities[0].state == "confirmed"
+    assert accept_all.plan.entities[0].state == "confirmed"
+    assert scarpa.loop.plan.proposed_count(accept_all.plan) == 0u64
+    assert scarpa.loop.plan.confirmed_count(accept_all.plan) == 7u64
+    let accept_both = run_cmd(proposed, "drawing.accept", r#"{"ids":["e1","e6"]}"#, "commit")?
+    assert accept_both.plan.entities[0].state == "confirmed"
+    assert accept_both.plan.sheets[0].entities[0].state == "confirmed"
+    assert accept_both.affected_ids.len() == 2u64
+    assert accept_both.plan == accept_all.plan
+    let none: Vec<str> = []
+    let pure_accept = scarpa.loop.plan.accept(proposed, none)?
+    assert pure_accept.entities[0].state == "confirmed" && pure_accept.sheets[0].entities[0].state == "confirmed"
+    let pure_one = scarpa.loop.plan.accept(proposed, ["e6".clone()])?
+    assert pure_one.entities[0].state == "proposed" && pure_one.sheets[0].entities[0].state == "confirmed"
+
+    // Locked layer blocks modify commands on paper entities too.
+    let locked = tp.clone()
+    locked.layers[0].locked = true
+    assert run_cmd_reason(locked, "drawing.move", r#"{"id":"e6","dx_um":1,"dy_um":1}"#, "commit").contains("locked")
+    assert run_cmd_reason(locked, "drawing.rotate", r#"{"id":"e6","center_um":[10000,10000],"angle_mdeg":90000}"#, "commit").contains("locked")
+    assert run_cmd_reason(locked, "drawing.copy", r#"{"id":"e6","dx_um":1,"dy_um":1}"#, "commit").contains("locked")
+    assert run_cmd_reason(locked, "drawing.erase", r#"{"id":"e6"}"#, "commit").contains("locked")
+}
+
+test "schema 10 validation refuses malformed sheets viewports and paper entities" {
+    let base = sample_accepted()?
+    assert validate_plan_reason(base) == "ok"
+    // No sheets are representable.
+    let no_sheets = sample_accepted()?
+    no_sheets.sheets = []
+    assert validate_plan_reason(no_sheets) != "ok"
+    // Duplicate sheet id.
+    let dup_sheet = sample_accepted()?
+    let extra = dup_sheet.sheets[0].clone()
+    dup_sheet.sheets.push(extra)
+    let dup_reason = validate_plan_reason(dup_sheet)
+    assert dup_reason != "ok" && dup_reason.contains("duplicate sheet")
+    // Bad sheet id/name/paper.
+    let bad_id = sample_accepted()?
+    bad_id.sheets[0].id = "".clone()
+    assert validate_plan_reason(bad_id) != "ok"
+    let bad_id2 = sample_accepted()?
+    bad_id2.sheets[0].id = "bad id".clone()
+    assert validate_plan_reason(bad_id2) != "ok"
+    let bad_name = sample_accepted()?
+    bad_name.sheets[0].name = "".clone()
+    assert validate_plan_reason(bad_name) != "ok"
+    let bad_name2 = sample_accepted()?
+    bad_name2.sheets[0].name = "bad name".clone()
+    assert validate_plan_reason(bad_name2) != "ok"
+    let bad_paper_w = sample_accepted()?
+    bad_paper_w.sheets[0].paper.width_um = 0
+    assert validate_plan_reason(bad_paper_w) != "ok"
+    let bad_paper_h = sample_accepted()?
+    bad_paper_h.sheets[0].paper.height_um = -5
+    assert validate_plan_reason(bad_paper_h) != "ok"
+    let bad_paper_big = sample_accepted()?
+    bad_paper_big.sheets[0].paper.width_um = 1000000000000001
+    assert validate_plan_reason(bad_paper_big) != "ok"
+    // Viewport id rules: empty, invalid token, duplicate within a sheet.
+    let bad_vp_id = sample_accepted()?
+    bad_vp_id.sheets[0].viewports[0].id = "".clone()
+    assert validate_plan_reason(bad_vp_id) != "ok"
+    let bad_vp_id2 = sample_accepted()?
+    bad_vp_id2.sheets[0].viewports[0].id = "bad id".clone()
+    assert validate_plan_reason(bad_vp_id2) != "ok"
+    let dup_vp = sample_accepted()?
+    let vp_extra = dup_vp.sheets[0].viewports[0].clone()
+    dup_vp.sheets[0].viewports.push(vp_extra)
+    let dup_vp_reason = validate_plan_reason(dup_vp)
+    assert dup_vp_reason != "ok" && dup_vp_reason.contains("duplicate viewport")
+    // Same viewport id on a different sheet is valid.
+    let same_other = sample_accepted()?
+    let other_sheet = scarpa.loop.plan.Sheet {
+        id: "s2".clone(),
+        name: "S2".clone(),
+        paper: same_other.paper.clone(),
+        entities: [],
+        viewports: [default_viewport(same_other.paper)],
+    }
+    same_other.sheets.push(other_sheet)
+    assert validate_plan_reason(same_other) == "ok"
+    // Viewport geometry rules.
+    let vp_out = sample_accepted()?
+    vp_out.sheets[0].viewports[0].center_um = [0, 100000]
+    vp_out.sheets[0].viewports[0].width_um = 100000
+    let vp_out_reason = validate_plan_reason(vp_out)
+    assert vp_out_reason != "ok" && vp_out_reason.contains("outside paper")
+    let vp_out_top = sample_accepted()?
+    vp_out_top.sheets[0].viewports[0].height_um = 100000
+    vp_out_top.sheets[0].viewports[0].center_um = [210000, 290000]
+    assert validate_plan_reason(vp_out_top) != "ok"
+    let vp_zero_w = sample_accepted()?
+    vp_zero_w.sheets[0].viewports[0].width_um = 0
+    assert validate_plan_reason(vp_zero_w) != "ok"
+    let vp_zero_h = sample_accepted()?
+    vp_zero_h.sheets[0].viewports[0].height_um = 0
+    assert validate_plan_reason(vp_zero_h) != "ok"
+    let vp_scale0 = sample_accepted()?
+    vp_scale0.sheets[0].viewports[0].scale_denominator = 0
+    assert validate_plan_reason(vp_scale0) != "ok"
+    let vp_scale_neg = sample_accepted()?
+    vp_scale_neg.sheets[0].viewports[0].scale_denominator = -1
+    assert validate_plan_reason(vp_scale_neg) != "ok"
+    let vp_scale_big = sample_accepted()?
+    vp_scale_big.sheets[0].viewports[0].scale_denominator = 1000000001
+    let vp_scale_reason = validate_plan_reason(vp_scale_big)
+    assert vp_scale_reason != "ok" && vp_scale_reason.contains("1000000000")
+    let vp_rot_hi = sample_accepted()?
+    vp_rot_hi.sheets[0].viewports[0].rotation_mdeg = 360001
+    assert validate_plan_reason(vp_rot_hi) != "ok"
+    let vp_rot_lo = sample_accepted()?
+    vp_rot_lo.sheets[0].viewports[0].rotation_mdeg = -360001
+    assert validate_plan_reason(vp_rot_lo) != "ok"
+    let vp_rot_ok = sample_accepted()?
+    vp_rot_ok.sheets[0].viewports[0].rotation_mdeg = -360000
+    assert validate_plan_reason(vp_rot_ok) == "ok"
+    let vp_model_out = sample_accepted()?
+    vp_model_out.sheets[0].viewports[0].model_center_um = [1000000000000001, 0]
+    assert validate_plan_reason(vp_model_out) != "ok"
+    let vp_model_bad = sample_accepted()?
+    vp_model_bad.sheets[0].viewports[0].model_center_um = [0]
+    assert validate_plan_reason(vp_model_bad) != "ok"
+    // Paper entity rules: inside page ok, outside page refused, ids unique globally, layer shared.
+    let paper_ok = sample_accepted()?
+    let pe = geo_line("p1", 1000, 1000, 5000, 1000)
+    paper_ok.sheets[0].entities.push(pe.clone())
+    assert validate_plan_reason(paper_ok) == "ok"
+    let paper_out = sample_accepted()?
+    paper_out.sheets[0].entities.push(geo_line("p1", 500000, 100000, 600000, 100000))
+    let paper_out_reason = validate_plan_reason(paper_out)
+    assert paper_out_reason != "ok" && paper_out_reason.contains("outside paper")
+    let paper_dup_model = sample_accepted()?
+    paper_dup_model.sheets[0].entities.push(geo_line("e1", 1000, 1000, 5000, 1000))
+    let dup_ent_reason = validate_plan_reason(paper_dup_model)
+    assert dup_ent_reason != "ok" && dup_ent_reason.contains("unique")
+    let paper_dup_sheets = sample_accepted()?
+    paper_dup_sheets.sheets[0].entities.push(pe.clone())
+    let other = scarpa.loop.plan.Sheet {
+        id: "s2".clone(),
+        name: "S2".clone(),
+        paper: paper_dup_sheets.paper.clone(),
+        entities: [pe.clone()],
+        viewports: [],
+    }
+    paper_dup_sheets.sheets.push(other)
+    assert validate_plan_reason(paper_dup_sheets) != "ok"
+    let paper_layer = sample_accepted()?
+    let bad_layer_ent = geo_line("p1", 1000, 1000, 5000, 1000)
+    bad_layer_ent.layer = "nope".clone()
+    paper_layer.sheets[0].entities.push(bad_layer_ent)
+    let layer_reason = validate_plan_reason(paper_layer)
+    assert layer_reason != "ok" && layer_reason.contains("unknown layer")
+}
+
+test "report lengths areas and intersections span spaces without cross-space hits" {
+    let paper = scarpa.loop.plan.Paper { width_um: 420000, height_um: 297000 }
+    let plan = geo_plan([
+        geo_line("m1", 0, 10000, 100000, 10000),
+        geo_line("m2", 50000, 0, 50000, 20000),
+    ])?
+    let s1 = scarpa.loop.plan.Sheet {
+        id: "s1".clone(),
+        name: "S1".clone(),
+        paper: paper.clone(),
+        entities: [
+            geo_line("p1", 0, 10000, 100000, 10000),
+            geo_line("p2", 50000, 0, 50000, 20000),
+            geo_line("p3", 0, 50000, 100000, 50000),
+            geo_circle("pc1", 300000, 200000, 10000),
+        ],
+        viewports: [default_viewport(paper)],
+    }
+    let s2 = scarpa.loop.plan.Sheet {
+        id: "s2".clone(),
+        name: "S2".clone(),
+        paper: paper.clone(),
+        entities: [geo_line("q1", 0, 50000, 100000, 50000)],
+        viewports: [],
+    }
+    plan.sheets = [s1, s2]
+    assert validate_plan_reason(plan) == "ok"
+    assert plan.entities.len() == 2u64
+    assert plan.sheets.len() == 2u64
+    let rep = scarpa.loop.plan.report(plan)?
+    assert rep.starts_with("plan geo\npaper 420000 297000\nsheets 2\nsheet s1 entities=4 viewports=1 paper=420000 297000\nsheet s2 entities=1 viewports=0 paper=420000 297000\n")
+    assert rep.contains("entities total=7 confirmed=7 proposed=0 lines=6 polylines=0 arcs=0 circles=1 ellipses=0 splines=0 texts=0\n")
+    assert rep.contains("layer 0 entities=7 visible=true locked=false\n")
+    assert count_substring(rep, "length_um ") == 7
+    assert rep.contains("length_um m1 100000.000\n")
+    assert rep.contains("length_um m2 20000.000\n")
+    assert rep.contains("length_um p1 100000.000\n")
+    assert rep.contains("length_um p2 20000.000\n")
+    assert rep.contains("length_um p3 100000.000\n")
+    assert rep.contains("length_um pc1 62831.853\n")
+    assert count_substring(rep, "area_um2 ") == 1
+    assert rep.contains("area_um2 pc1 314159265.359\n")
+    assert rep.contains("length_um q1 100000.000\n")
+    assert rep.contains("intersections 2\n")
+    assert count_substring(rep, "intersection ") == 2
+    assert rep.contains("intersection m1 m2 50000.000 10000.000 proper\n")
+    assert rep.contains("intersection p1 p2 50000.000 10000.000 proper\n")
+    // No cross-space pair is ever reported.
+    assert !rep.contains("intersection m1 p1")
+    assert !rep.contains("intersection m1 p2")
+    assert !rep.contains("intersection m2 p1")
+    assert !rep.contains("intersection m2 p2")
+    assert !rep.contains("intersection p3 q1")
+    assert !rep.contains("intersection p1 p3")
+    assert scarpa.loop.plan.derived_count(plan) == 10
+    assert scarpa.loop.plan.intersections(plan).len() == 2
+
+    // Proposed paper entity counts as PROPOSED but contributes no lengths/areas/hits.
+    let mixed = plan.clone()
+    mixed.sheets[1].entities[0].state = "proposed".clone()
+    assert validate_plan_reason(mixed) == "ok"
+    let mrep = scarpa.loop.plan.report(mixed)?
+    assert mrep.contains("entities total=7 confirmed=6 proposed=1 lines=6 polylines=0 arcs=0 circles=1")
+    assert !mrep.contains("length_um q1 ")
+    assert count_substring(mrep, "length_um ") == 6
+    assert mrep.contains("area_um2 pc1 314159265.359\n")
+    assert mrep.contains("intersections 2\n")
+    assert mrep.ends_with("register FACTS 0 / DERIVED 9 / ESTIMATES 0 / PROPOSED 1 / not claimed: semantic labels, material properties, code compliance\n")
+    assert scarpa.loop.plan.derived_count(mixed) == 9
+    assert scarpa.loop.plan.proposed_count(mixed) == 1u64
+    assert scarpa.loop.plan.confirmed_count(mixed) == 6u64
+}
+
+fn geo_text(id: str, layer: str, x: i64, y: i64, height: i64, rot: i64, text: str) -> scarpa.loop.plan.Entity {
+    let e = base_entity(id, "text")
+    e.layer = layer.clone()
+    e.position_um = [x, y]
+    e.height_um = height
+    e.rotation_mdeg = rot
+    e.text = text.clone()
+    e
+}
+
+fn svg_expected_x(um: f64) -> str {
+    scarpa.loop.plan.fmt3(um * 0.001 * 3.7795)
+}
+
+fn svg_expected_y(um_y: f64, page_h_um: i64) -> str {
+    scarpa.loop.plan.fmt3((page_h_um.to_f64() - um_y) * 0.001 * 3.7795)
+}
+
+test "render composes viewports at scale with rotation clipping and paper entities on top" {
+    let page = scarpa.loop.plan.Paper { width_um: 420000, height_um: 297000 }
+    let vp1 = scarpa.loop.plan.Viewport {
+        id: "vp1".clone(),
+        center_um: [100000, 100000],
+        width_um: 40000,
+        height_um: 30000,
+        model_center_um: [0, 0],
+        scale_denominator: 100,
+        rotation_mdeg: 0,
+        locked: false,
+    }
+    let t1 = geo_text("t1", "0", 200000, 200000, 5000, 0, "TITLE")
+    let p1 = geo_line("p1", 150000, 50000, 250000, 50000)
+    let s1 = scarpa.loop.plan.Sheet {
+        id: "layout1".clone(),
+        name: "Layout1".clone(),
+        paper: page.clone(),
+        entities: [t1, p1],
+        viewports: [vp1],
+    }
+    let plan = scarpa.loop.plan.Plan {
+        schema: scarpa.loop.plan.PLAN_SCHEMA,
+        name: "compose".clone(),
+        paper: page.clone(),
+        layers: [scarpa.loop.plan.default_layer()],
+        entities: [
+            geo_line("m1", 0, 0, 1000000, 0),
+            geo_line("m2", -3000000, 0, 3000000, 0),
+        ],
+        sheets: [s1],
+        next_id: 10,
+    }
+    assert validate_plan_reason(plan) == "ok"
+    let svg1 = scarpa.loop.svg.render(plan)?
+    let svg2 = scarpa.loop.svg.render(plan)?
+    assert svg1 == svg2
+    assert svg1.contains("data-sheet=\"layout1\"")
+    assert svg1.contains("<g class=\"viewport\" data-viewport=\"vp1\" data-sheet=\"layout1\" data-scale=\"100\" data-rotation-mdeg=\"0\" data-locked=\"false\">")
+    // Viewport clipPath matches the paper rect (center 100000,100000; 40000x30000).
+    let clip = "<clipPath id=\"vp-clip-0\"><rect x=\"${svg_expected_x(80000.0)}\" y=\"${svg_expected_y(115000.0, 297000)}\" width=\"${svg_expected_x(40000.0)}\" height=\"${svg_expected_x(30000.0)}\"/></clipPath>"
+    assert svg1.contains(clip)
+    assert svg1.contains("<g clip-path=\"url(#vp-clip-0)\">")
+    // Viewport frames are not plotted inside the viewport group.
+    let vp_at = at(svg1, "<g class=\"viewport\"")
+    let paper_at = at(svg1, "<g id=\"sheet-paper\"")
+    assert vp_at < paper_at
+    let vp_slice = svg1[vp_at..paper_at].clone()
+    assert !vp_slice.contains("<rect ")
+    // Model line m1 at 1:100: (0,0)->(1e6,0) maps to paper (100000,100000)->(110000,100000).
+    let m1_flat = "data-entity=\"m1\" data-kind=\"line\" data-state=\"confirmed\" x1=\"${svg_expected_x(100000.0)}\" y1=\"${svg_expected_y(100000.0, 297000)}\" x2=\"${svg_expected_x(110000.0)}\" y2=\"${svg_expected_y(100000.0, 297000)}\""
+    assert svg1.contains(m1_flat)
+    // Clipping: m2 spans model +/-3e6 -> paper 70000..130000, beyond the clip rect,
+    // rendered with its full transformed geometry inside the clipPath group.
+    let m2_flat = "data-entity=\"m2\" data-kind=\"line\" data-state=\"confirmed\" x1=\"${svg_expected_x(70000.0)}\" y1=\"${svg_expected_y(100000.0, 297000)}\" x2=\"${svg_expected_x(130000.0)}\" y2=\"${svg_expected_y(100000.0, 297000)}\""
+    assert svg1.contains(m2_flat)
+    assert at(svg1, "data-entity=\"m1\"") < paper_at
+    assert at(svg1, "data-entity=\"m2\"") < paper_at
+    // Paper entities are drawn untransformed after the viewport, on top.
+    assert paper_at < at(svg1, "data-entity=\"t1\"")
+    assert paper_at < at(svg1, "data-entity=\"p1\"")
+    assert paper_at < at(svg1, "id=\"titleblock\"")
+    let t1_paper = "data-entity=\"t1\" data-kind=\"text\" data-state=\"confirmed\" x=\"${svg_expected_x(200000.0)}\" y=\"${svg_expected_y(200000.0, 297000)}\" fill=\"#1B222A\" font-size=\"${svg_expected_x(5000.0)}\" font-family=\"sans-serif\">TITLE</text>"
+    assert svg1.contains(t1_paper)
+    let p1_paper = "data-entity=\"p1\" data-kind=\"line\" data-state=\"confirmed\" x1=\"${svg_expected_x(150000.0)}\" y1=\"${svg_expected_y(50000.0, 297000)}\" x2=\"${svg_expected_x(250000.0)}\" y2=\"${svg_expected_y(50000.0, 297000)}\""
+    assert svg1.contains(p1_paper)
+
+    // Rotation 90 deg CCW maps model (1e6,0) to paper (0,+10000) about centre.
+    let rotated = plan.clone()
+    rotated.sheets[0].viewports[0].rotation_mdeg = 90000
+    assert validate_plan_reason(rotated) == "ok"
+    let rot_svg = scarpa.loop.svg.render(rotated)?
+    assert rot_svg == scarpa.loop.svg.render(rotated)?
+    assert rot_svg.contains("data-rotation-mdeg=\"90000\"")
+    let m1_rot = "data-entity=\"m1\" data-kind=\"line\" data-state=\"confirmed\" x1=\"${svg_expected_x(100000.0)}\" y1=\"${svg_expected_y(100000.0, 297000)}\" x2=\"${svg_expected_x(100000.0)}\" y2=\"${svg_expected_y(110000.0, 297000)}\""
+    assert rot_svg.contains(m1_rot)
+    assert !rot_svg.contains(m1_flat)
+    // Proposed model geometry stays a dashed purple ghost through the viewport.
+    let ghost = plan.clone()
+    ghost.entities[0].state = "proposed".clone()
+    let ghost_svg = scarpa.loop.svg.render(ghost)?
+    assert ghost_svg.contains("data-entity=\"m1\" data-kind=\"line\" data-state=\"proposed\"")
+    assert ghost_svg.contains("stroke=\"#7C3AED\"")
+    assert ghost_svg.contains("stroke-dasharray=\"6 4\"")
+    assert ghost_svg.contains("class=\"proposed-marker\" data-marker=\"PROPOSED\">PROPOSED</text>")
+}
+
+test "render --sheet selection unknown sheet and --paper overrides validate the rendered sheet" {
+    let page1 = scarpa.loop.plan.Paper { width_um: 420000, height_um: 297000 }
+    let page2 = scarpa.loop.plan.Paper { width_um: 200000, height_um: 150000 }
+    let vp1 = scarpa.loop.plan.Viewport {
+        id: "vp1".clone(),
+        center_um: [100000, 100000],
+        width_um: 40000,
+        height_um: 30000,
+        model_center_um: [0, 0],
+        scale_denominator: 100,
+        rotation_mdeg: 0,
+        locked: false,
+    }
+    let vpA = scarpa.loop.plan.Viewport {
+        id: "vpA".clone(),
+        center_um: [50000, 50000],
+        width_um: 30000,
+        height_um: 20000,
+        model_center_um: [123456, 654321],
+        scale_denominator: 50,
+        rotation_mdeg: 0,
+        locked: false,
+    }
+    let vpB = scarpa.loop.plan.Viewport {
+        id: "vpB".clone(),
+        center_um: [100000, 100000],
+        width_um: 100000,
+        height_um: 60000,
+        model_center_um: [0, 0],
+        scale_denominator: 1000,
+        rotation_mdeg: 0,
+        locked: true,
+    }
+    let s1 = scarpa.loop.plan.Sheet {
+        id: "layout1".clone(),
+        name: "Layout1".clone(),
+        paper: page1.clone(),
+        entities: [geo_text("t1", "0", 200000, 200000, 5000, 0, "TITLE")],
+        viewports: [vp1],
+    }
+    let s2 = scarpa.loop.plan.Sheet {
+        id: "s2".clone(),
+        name: "Cover".clone(),
+        paper: page2.clone(),
+        entities: [geo_text("t2", "0", 160000, 120000, 3000, 0, "SECOND")],
+        viewports: [vpA],
+    }
+    let s3 = scarpa.loop.plan.Sheet {
+        id: "s3".clone(),
+        name: "ViewportOnly".clone(),
+        paper: page2.clone(),
+        entities: [],
+        viewports: [vpB],
+    }
+    let plan = scarpa.loop.plan.Plan {
+        schema: scarpa.loop.plan.PLAN_SCHEMA,
+        name: "sheetselect".clone(),
+        paper: page1.clone(),
+        layers: [scarpa.loop.plan.default_layer()],
+        entities: [geo_line("m1", 0, 0, 1000000, 0)],
+        sheets: [s1, s2, s3],
+        next_id: 10,
+    }
+    assert validate_plan_reason(plan) == "ok"
+    let default_svg = scarpa.loop.svg.render(plan)?
+    assert default_svg.contains("data-sheet=\"layout1\"")
+    assert default_svg.contains("TITLE")
+    assert !default_svg.contains("SECOND")
+    assert scarpa.loop.svg.render_sheet(plan, "layout1")? == default_svg
+    let s2_svg = scarpa.loop.svg.render_sheet(plan, "s2")?
+    assert s2_svg == scarpa.loop.svg.render_sheet(plan, "s2")?
+    assert s2_svg.contains("data-sheet=\"s2\"")
+    assert s2_svg.contains("width=\"200.000mm\" height=\"150.000mm\"")
+    assert s2_svg.contains("data-viewport=\"vpA\"")
+    assert s2_svg.contains("data-scale=\"50\"")
+    assert s2_svg.contains("SECOND")
+    assert !s2_svg.contains("TITLE")
+    let unknown = try { scarpa.loop.svg.render_sheet(plan, "nope")? }
+    match unknown {
+        .Ok(_) => assert false,
+        .Err(e) => {
+            let reason = scarpa.loop.plan.error_reason(e)
+            assert reason.contains("unknown sheet 'nope'")
+        },
+    }
+    // Override fits this sheet's paper entities and viewport rects and uses the override size.
+    let big = scarpa.loop.plan.Paper { width_um: 300000, height_um: 200000 }
+    let big_svg = scarpa.loop.svg.render_sheet_with_paper(plan, "s2", big)?
+    assert big_svg.contains("width=\"300.000mm\" height=\"200.000mm\"")
+    assert big_svg.contains("paper 300.000 x 200.000 mm")
+    assert big_svg.contains("SECOND")
+    // Paper entity outside the override page refuses even though viewport rect fits.
+    let paper_refuse = scarpa.loop.plan.Paper { width_um: 100000, height_um: 120000 }
+    let paper_err = try { scarpa.loop.svg.render_sheet_with_paper(plan, "s2", paper_refuse)? }
+    match paper_err {
+        .Ok(_) => assert false,
+        .Err(e) => assert scarpa.loop.plan.error_reason(e).contains("geometry outside paper"),
+    }
+    // Viewport rect outside the override page refuses with no paper-entity reason.
+    let vp_refuse = scarpa.loop.plan.Paper { width_um: 120000, height_um: 150000 }
+    let vp_err = try { scarpa.loop.svg.render_sheet_with_paper(plan, "s3", vp_refuse)? }
+    match vp_err {
+        .Ok(_) => assert false,
+        .Err(e) => assert scarpa.loop.plan.error_reason(e).contains("geometry outside paper"),
+    }
+
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        let bytes = scarpa.loop.plan.encode_scmb(plan)?
+        std.sys.Fs.write_atomic("/sheets.scarpa", bytes.view_of())?
+        assert scarpa.loop.cli.dispatch(["render", "/sheets.scarpa", "/default.svg"]) == 0
+        let cli_default = std.sys.Fs.read_text("/default.svg")?
+        assert cli_default.contains("data-sheet=\"layout1\"")
+        assert cli_default.contains("TITLE")
+        assert scarpa.loop.cli.dispatch(["render", "/sheets.scarpa", "/s2.svg", "--sheet", "s2"]) == 0
+        let cli_s2 = std.sys.Fs.read_text("/s2.svg")?
+        assert cli_s2.contains("data-sheet=\"s2\"")
+        assert cli_s2.contains("SECOND")
+        assert cli_s2.contains("width=\"200.000mm\" height=\"150.000mm\"")
+        assert !cli_s2.contains("TITLE")
+        std.sys.Stdio.Capture.clear_stderr()
+        assert scarpa.loop.cli.dispatch(["render", "/sheets.scarpa", "/nope.svg", "--sheet", "nope"]) == 1
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("unknown sheet 'nope'")
+        assert !(std.sys.Fs.exists("/nope.svg")?)
+        std.sys.Stdio.Capture.clear_stderr()
+        assert scarpa.loop.cli.dispatch(["render", "/sheets.scarpa", "/refused.svg", "--sheet", "s2", "--paper", "100x120"]) == 1
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("geometry outside paper")
+        assert !(std.sys.Fs.exists("/refused.svg")?)
+        assert scarpa.loop.cli.dispatch(["render", "/sheets.scarpa", "/ok.svg", "--sheet", "s2", "--paper", "300x200"]) == 0
+        let cli_ok = std.sys.Fs.read_text("/ok.svg")?
+        assert cli_ok.contains("width=\"300.000mm\" height=\"200.000mm\"")
+        // Option order is independent.
+        std.sys.Stdio.Capture.clear_stderr()
+        assert scarpa.loop.cli.dispatch(["render", "/sheets.scarpa", "/vp-refused.svg", "--paper", "120x150", "--sheet", "s3"]) == 1
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("geometry outside paper")
+        assert !(std.sys.Fs.exists("/vp-refused.svg")?)
+    }
+}
+
+test "preview and commit predict entity ids across model and paper spaces" {
+    let base = sample_accepted()?
+    let base_bytes = scarpa.loop.plan.encode_scmb(base)?
+    let paper_text = r#"{"layer":"0","position_um":[1000,1000],"height_um":2000,"text":"NOTE","sheet_id":"layout1"}"#
+    let p1 = run_cmd(base, "drawing.text.create", paper_text, "preview")?
+    let c1 = run_cmd(base, "drawing.text.create", paper_text, "commit")?
+    assert p1.plan == c1.plan
+    assert bytes_same(p1.bytes.view_of(), c1.bytes.view_of())
+    assert p1.affected_ids == ["e6".clone()]
+    assert p1.result_json.contains("\"entity_id\":\"e6\"")
+    assert p1.result_json.contains("\"mode\":\"preview\"")
+    assert c1.result_json.contains("\"mode\":\"commit\"")
+    assert bytes_same(scarpa.loop.plan.encode_scmb(base)?.view_of(), base_bytes.view_of())
+    assert c1.plan.entities.len() == 5u64
+    assert c1.plan.sheets[0].entities.len() == 1u64 && c1.plan.sheets[0].entities[0].id == "e6"
+    assert c1.plan.next_id == 7
+
+    let after_paper = c1.plan
+    let sheet_json = scarpa.loop.plan.debug_json(after_paper)?
+    assert sheet_json.contains("\"sheets\":")
+    assert sheet_json.contains("\"viewports\":")
+    assert sheet_json.contains("\"id\": \"layout1\"")
+    assert sheet_json.contains("\"id\": \"e6\"")
+    assert sheet_json.contains("\"kind\": \"text\"")
+    assert scarpa.loop.plan.plan_from_json(sheet_json)? == after_paper
+    let model_line = r#"{"layer":"0","a_um":[0,0],"b_um":[1000,0]}"#
+    let p2 = run_cmd(after_paper, "drawing.line.create", model_line, "preview")?
+    let c2 = run_cmd(after_paper, "drawing.line.create", model_line, "commit")?
+    assert p2.plan == c2.plan && bytes_same(p2.bytes.view_of(), c2.bytes.view_of())
+    assert p2.affected_ids == ["e7".clone()]
+    assert c2.plan.entities.len() == 6u64 && c2.plan.entities[5].id == "e7"
+    assert c2.plan.sheets[0].entities.len() == 1u64 && c2.plan.sheets[0].entities[0].id == "e6"
+    assert c2.plan.next_id == 8
+
+    let after_model = c2.plan
+    let paper_line = r#"{"layer":"0","a_um":[2000,2000],"b_um":[6000,2000],"sheet_id":"layout1"}"#
+    let p3 = run_cmd(after_model, "drawing.line.create", paper_line, "preview")?
+    let c3 = run_cmd(after_model, "drawing.line.create", paper_line, "commit")?
+    assert p3.plan == c3.plan && bytes_same(p3.bytes.view_of(), c3.bytes.view_of())
+    assert p3.affected_ids == ["e8".clone()]
+    assert c3.plan.sheets[0].entities.len() == 2u64 && c3.plan.sheets[0].entities[1].id == "e8"
+    assert c3.plan.entities.len() == 6u64 && c3.plan.entities[5].id == "e7"
+    assert c3.plan.next_id == 9
+    assert validate_plan_reason(c3.plan) == "ok"
+
+    // sheet.create / viewport.create also preview==commit with predicted results.
+    let sp = run_cmd(base, "sheet.create", r#"{"id":"s2"}"#, "preview")?
+    let sc = run_cmd(base, "sheet.create", r#"{"id":"s2"}"#, "commit")?
+    assert sp.plan == sc.plan && bytes_same(sp.bytes.view_of(), sc.bytes.view_of())
+    assert sp.affected_ids == ["s2".clone()]
+    let vp_args = r#"{"sheet_id":"layout1","id":"vp2","center_um":[100000,100000],"width_um":100000,"height_um":50000,"model_center_um":[0,0],"scale_denominator":100}"#
+    let vp_plan = created_plan(base, "sheet.viewport.create", r#"{"sheet_id":"layout1","id":"vp2","center_um":[100000,100000],"width_um":100000,"height_um":50000,"model_center_um":[0,0],"scale_denominator":100}"#)?
+    let vpp = run_cmd(base, "sheet.viewport.create", vp_args, "preview")?
+    let vpc = run_cmd(base, "sheet.viewport.create", vp_args, "commit")?
+    assert vpp.plan == vpc.plan && bytes_same(vpp.bytes.view_of(), vpc.bytes.view_of())
+    assert vpp.affected_ids == ["vp2".clone()]
+    assert vpp.plan == vp_plan
+}
+
+test "exec-batch applies sheet commands and cross-space drawing atomically" {
+    let base = sample_accepted()?
+    let base_bytes = scarpa.loop.plan.encode_scmb(base)?
+    let base_hash = scarpa.loop.plan.sha256_hex(base_bytes.view_of())
+    let c0 = batch_cmd("human", "architect", "sheet.create", r#"{"id":"s2","name":"Cover","width_um":420000,"height_um":297000}"#)
+    let c1 = batch_cmd("agent", "agent-1", "sheet.viewport.create", r#"{"sheet_id":"s2","id":"vp1","center_um":[210000,148500],"width_um":420000,"height_um":297000,"model_center_um":[0,0],"scale_denominator":100}"#)
+    let c2 = batch_cmd("agent", "agent-1", "drawing.line.create", r#"{"layer":"0","a_um":[1000,1000],"b_um":[5000,1000],"sheet_id":"s2"}"#)
+    let c3 = batch_cmd("script", "runner", "drawing.move", r#"{"id":"e6","dx_um":500,"dy_um":250}"#)
+    let c4 = batch_cmd("agent", "agent-2", "sheet.viewport.set", r#"{"sheet_id":"s2","viewport_id":"vp1","locked":true,"rotation_mdeg":90000}"#)
+    let c5 = batch_cmd("human", "architect", "drawing.text.create", r#"{"layer":"0","position_um":[10000,20000],"height_um":2000,"text":"COVER","sheet_id":"s2"}"#)
+    let c6 = batch_cmd("script", "runner", "sheet.viewport.delete", r#"{"sheet_id":"layout1","viewport_id":"vp1"}"#)
+    let commands = "${c0},${c1},${c2},${c3},${c4},${c5},${c6}"
+    let batch_text = make_batch_json(commands)
+    let batch = scarpa.loop.plan.parse_command_batch(batch_text)?
+    assert batch.commands.len() == 7u64
+    let exec = scarpa.loop.plan.execute_batch(base, base_bytes.view_of(), batch, "commit")?
+    let out = exec.plan
+    assert out.sheets.len() == 2u64
+    assert out.sheets[0].id == "layout1" && out.sheets[0].viewports.len() == 0u64 && out.sheets[0].entities.len() == 0u64
+    let s2 = out.sheets[1]
+    assert s2.id == "s2" && s2.name == "Cover"
+    assert s2.viewports.len() == 1u64
+    let s2vp = s2.viewports[0]
+    assert s2vp.id == "vp1" && s2vp.locked && s2vp.rotation_mdeg == 90000 && s2vp.scale_denominator == 100
+    assert s2.entities.len() == 2u64
+    assert s2.entities[0].id == "e6" && s2.entities[0].a_um == [1500, 1250] && s2.entities[0].b_um == [5500, 1250]
+    assert s2.entities[1].id == "e7" && s2.entities[1].kind == "text" && s2.entities[1].text == "COVER"
+    assert out.entities == base.entities
+    assert out.next_id == 8
+    assert validate_plan_reason(out) == "ok"
+    assert exec.affected_ids == ["s2".clone(), "vp1".clone(), "e6".clone(), "e7".clone()]
+    let after_hash = scarpa.loop.plan.sha256_hex(exec.bytes.view_of())
+    assert exec.result_json.contains("\"schema\":\"scarpa.command.batch.result/1\"")
+    assert exec.result_json.contains("\"before_sha256\":\"${base_hash}\"")
+    assert exec.result_json.contains("\"after_sha256\":\"${after_hash}\"")
+    assert exec.result_json.contains("\"affected_ids\":[\"s2\",\"vp1\",\"e6\",\"e7\"]")
+    assert exec.result_json.contains("{\"ok\":true,\"name\":\"sheet.create\"")
+    assert exec.result_json.contains("{\"ok\":true,\"name\":\"sheet.viewport.create\"")
+    assert exec.result_json.contains("{\"ok\":true,\"name\":\"sheet.viewport.set\"")
+    assert exec.result_json.contains("{\"ok\":true,\"name\":\"sheet.viewport.delete\"")
+    assert scarpa.loop.plan.decode_scmb(exec.bytes.view_of())? == out
+    // Determinism and preview equivalence.
+    let batch2 = scarpa.loop.plan.parse_command_batch(batch_text)?
+    let exec2 = scarpa.loop.plan.execute_batch(base, base_bytes.view_of(), batch2, "commit")?
+    assert exec2.plan == out && bytes_same(exec2.bytes.view_of(), exec.bytes.view_of())
+    assert exec2.result_json == exec.result_json
+    let batch3 = scarpa.loop.plan.parse_command_batch(batch_text)?
+    let preview = scarpa.loop.plan.execute_batch(base, base_bytes.view_of(), batch3, "preview")?
+    assert preview.plan == out && bytes_same(preview.bytes.view_of(), exec.bytes.view_of())
+    assert preview.result_json.contains("\"mode\":\"preview\"")
+    // Failure mid-batch on an invalid sheet viewport aborts with no candidate.
+    let bad = batch_cmd("agent", "agent-1", "sheet.viewport.create", r#"{"sheet_id":"s2","id":"vpOut","center_um":[10,10],"width_um":1000,"height_um":1000,"model_center_um":[0,0],"scale_denominator":10}"#)
+    let bad_batch = scarpa.loop.plan.parse_command_batch(make_batch_json("${c0},${bad}"))?
+    let res = try { scarpa.loop.plan.execute_batch(base, base_bytes.view_of(), bad_batch, "commit")? }
+    match res {
+        .Ok(_) => assert false,
+        .Err(e) => {
+            let reason = scarpa.loop.plan.error_reason(e)
+            assert reason.contains("command index 1")
+            assert reason.contains("sheet.viewport.create")
+            assert reason.contains("outside paper")
+        },
+    }
+    assert bytes_same(scarpa.loop.plan.encode_scmb(base)?.view_of(), base_bytes.view_of())
+
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.write_text("/in.sensed.json", sample_sensed_json())?
+        assert scarpa.loop.cli.dispatch(["import-sensed", "/in.sensed.json", "/base.scarpa"]) == 0
+        std.sys.write_text("/sheet-batch.json", batch_text)?
+        std.sys.Stdio.Capture.clear_stdout()
+        assert scarpa.loop.cli.dispatch(["exec-batch", "/base.scarpa", "/sheet-batch.json", "--preview"]) == 0
+        let preview_text = std.sys.Stdio.Capture.stdout_text()?
+        assert preview_text.contains("\"affected_ids\":[\"s2\",\"vp1\",\"e6\",\"e7\"]")
+        assert preview_text.contains("\"name\":\"sheet.viewport.create\"")
+        assert !(std.sys.Fs.exists("/sheet-out.scarpa")?)
+        std.sys.Stdio.Capture.clear_stdout()
+        assert scarpa.loop.cli.dispatch(["exec-batch", "/base.scarpa", "/sheet-batch.json", "--out", "/sheet-out.scarpa"]) == 0
+        let out_bytes = std.sys.Fs.read("/sheet-out.scarpa")?
+        let cli_plan = scarpa.loop.plan.decode_scmb(out_bytes.view_of())?
+        assert cli_plan.sheets.len() == 2u64
+        assert cli_plan.sheets[1].entities.len() == 2u64
+        assert cli_plan.sheets[0].viewports.len() == 0u64
+        std.sys.Stdio.Capture.clear_stderr()
+        std.sys.write_text("/bad-sheet-batch.json", make_batch_json("${c0},${bad}"))?
+        assert scarpa.loop.cli.dispatch(["exec-batch", "/base.scarpa", "/bad-sheet-batch.json", "--out", "/bad-out.scarpa"]) == 1
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("command index 1")
+        assert !(std.sys.Fs.exists("/bad-out.scarpa")?)
+    }
 }
