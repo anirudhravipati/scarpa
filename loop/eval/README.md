@@ -22,7 +22,7 @@ the sensor → Blood interchange artifact.
 ```powershell
 . .\scripts\env.ps1              # CARGO_TARGET_DIR etc.
 cd loop\eval
-cargo test --offline             # harness self-tests (50 tests, fake data only)
+cargo test --offline             # harness self-tests (61 tests, fake data only)
 cargo build --release --offline
 cd ..\..
 # copy target\release\scarpa-eval.exe to build\, or use scripts\eval.ps1
@@ -85,7 +85,7 @@ missing binaries), `2` usage error.
       "metrics": {} }
   ],
   "totals": {
-    "scenarios": 6, "passed": 6, "failed": 0, "steps": 60,
+    "scenarios": 7, "passed": 7, "failed": 0, "steps": 80,
     "duration_ms": 0, "sanity_ceiling_ms": 30000, "within_sanity_ceiling": true
   }
 }
@@ -369,6 +369,99 @@ Publishes `metrics` (`report_100_ms`, `render_500_ms`, `budget_report_ms=50`,
 correctness: over-budget emits `WARNING perf over budget: ...` notes and sets
 the corresponding `within*`/`within` false.
 
+### 7. `command_envelope_loop` (needs loop only, 20 steps)
+
+Drives `scarpa-loop exec PLAN.scarpa COMMAND.json [--preview | --out OUT.scarpa]`
+(`scarpa.command/1`) and the command-slice document commands on binary
+`.scarpa` plans. All plans start from a harness-written `scarpa.sensed/1` JSON
+imported via `import-sensed`; JSON plans are never inputs. Stdout is parsed as
+`scarpa.command.result/1` (`src/command.rs`): schema, `ok`, name/version,
+actor, mode, `result`, `change` (command, args echo, actor, mode,
+`affected_ids`, `before_sha256`, `after_sha256`) and register honesty
+(`FACTS 0`, `ESTIMATES 0`, `PROPOSED <n>`, non-empty `not claimed`). SHA-256
+values are checked against actual `.scarpa` file bytes. A minimal SCMB v1
+fixture encoder (`src/command.rs`, self-tested header/CRC/string table) builds
+a plan with a locked layer because this slice has no command that sets
+`locked`.
+
+Steps:
+
+1. `setup.base_plan` — write `base.sensed.json` (one proposed line on layer
+   `0`) → `import-sensed base.sensed.json base.scarpa` (byte-identical
+   re-run) → `export-json` (deterministic) → `report` (proposed=1).
+2. `exec.layer_create` — `layer.create` `walls` (defaults: `#1B222A`,
+   0.25 mm, continuous, visible, unlocked) and a custom-styled `annotation`
+   layer (`#FF3B30`, 0.5 mm, dashed); plan delta, hashes, actor and register
+   checked.
+3. `exec.preview_line_create` — `exec with-walls.scarpa line-create.json
+   --preview`: exit 0, result `mode=preview`, `ok=true`, predicted
+   `result.entity_id=e2`, `affected_ids=["e2"]`, before hash equals input
+   sha256, candidate after hash differs and is 64-hex; directory snapshot is
+   unchanged (no OUT or temp file) and input `.scarpa` bytes/sha256 are
+   unchanged.
+4. `exec.commit_matches_preview` — commit the same envelope `--out
+   step-line.scarpa`: created id equals predicted `e2`, output sha256 equals
+   preview `after_sha256`, before hash equals input; entity is a confirmed
+   declared line on `walls` (`sensed_id=""`, residual 0, confidence 1),
+   `next_id` advances 2→3 and only the one entity is added; report matches.
+5. `exec.human_agent_parity` — same command/args from the same starting plan
+   with actor `human:architect` and `agent:agent-42`: both `.scarpa` outputs
+   byte-identical, both export-json outputs byte-identical, results identical
+   after masking top-level `actor` and `change.actor`, actors recorded.
+6. `exec.create_polyline` — `drawing.polyline.create` (agent) 3-point open
+   polyline, default `closed=false`, id `e3`.
+7. `exec.create_arc` — `drawing.arc.create` (script) center (250000,100000),
+   radius 20000, start 0°, sweep 90°, id `e4`.
+8. `exec.create_circle` — `drawing.circle.create` (human `surveyor`) center
+   (300000,100000), radius 15000, id `e5`.
+9. `exec.create_text` — `drawing.text.create` (agent) `KITCHEN` at
+   (10000,200000), height 3500, default rotation 0, id `e6`.
+10. `verify.report_and_export` — final plan: 6 entities (1 proposed sensed
+    `e1` on layer `0`, 5 confirmed declared on `walls`), counts, layer counts,
+    line/polyline/arc/circle lengths and circle area within 0.01 / 0.05, text
+    has no length, 0 intersections, report/register consistency.
+11. `exec.move_all_kinds` — `drawing.move` shifts line, polyline, arc, circle
+    and text exactly (`check_shift`); hashes, `affected_ids`, header checks.
+12. `exec.accept_idempotent` — `drawing.accept` ids `["e1"]` confirms (state
+    only); identical repeat exits 0 and is a byte-identical no-op; `all:true`
+    confirms all proposed.
+13. `exec.erase_known` — `drawing.erase` removes proposed `e1` and confirmed
+    `e2` (other entities, layers and `next_id` untouched); reports consistent.
+14. `exec.trim_and_move_intersections` — create intersecting confirmed lines
+    via exec (`e2` horizontal, `e3` vertical cutter) → `drawing.trim` keeps the
+    pick side: `e2` becomes (10000,120000)–(60000,120000), length 50000, cutter
+    unchanged, endpoint intersection at (60000,120000); then
+    `drawing.move e2 (0,+10000)` moves the intersection to (60000,130000).
+15. `exec.base_sha256` — envelope with input file sha256 commits; wrong
+    64-hex hash exits 1 typed `stale base revision`, no output, input
+    untouched.
+16. `exec.envelope_errors` — 27 negative cases, each exit 1 typed
+    `scarpa-loop for <path>: <reason>`, stdout empty, no output file, input
+    bytes unchanged: unknown command, wrong version, unknown arg, missing arg,
+    wrong schema, bad actor kind/id, bad mode, unknown top-level key, unknown
+    erase id, duplicate layer, unknown layer, degenerate line, circle/arc bad
+    radius, arc sweep 0 / +full / −full turn, polyline <2 points, closed
+    polyline with 2 points, empty/control text, zero text height, accept with
+    no selection, accept unknown id, move unknown id, move outside the
+    ±1e15 µm bounded domain.
+17. `exec.usage_errors` — preview envelope + `--out` without `--preview` exits
+    2 with no output/input change; `--preview --out X` on a commit envelope
+    exits 2; preview envelope + `--preview` exits 0 as preview with predicted
+    `e2`, no files and input unchanged.
+18. `catalog.new_commands` — `commands --json` deterministic and includes all 9
+    v0 commands + all 10 new commands; each new entry has `version` 1,
+    `summary`/`description`, `mutates="document"`, `undoable=false`,
+    `requires_confirm` bool, `aliases` strings, and typed arg objects
+    `{name,type,required}` matching the slice's arg sets and required flags.
+19. `exec.locked_layer_blocked` — harness SCMB fixture with unlocked `0` and
+    locked `locked` layers (decoded/validated via `export-json` + `report`);
+    `drawing.line.create`, `drawing.move`, and `drawing.erase` (confirmed and
+    proposed) on the locked layer each exit 1 typed with a reason naming
+    `layer`/`locked`, no output.
+20. `determinism.rerun_commit` — two commits of the same envelope from the
+    same input to different outputs produce identical stdout JSON and
+    byte-identical `.scarpa`; hashes match actual bytes and input is untouched.
+
 ## Cross-cutting checks
 
 - **Report parser invariants** (`src/report.rs`): required lines present,
@@ -388,7 +481,7 @@ the corresponding `within*`/`within` false.
 
 ## Self-tests
 
-`cargo test --offline` runs 50 unit tests (47 lib + 3 CLI) with fake data only
+`cargo test --offline` runs 61 unit tests (58 lib + 3 CLI) with fake data only
 (no product binaries needed): line matching/tolerances (3 mm inclusive, angle
 `< 3°` strict, reversed lines, recall/precision), truth/sensed/plan JSON
 parsing and invariants (`check_shift` for all five kinds, `check_accept_only`,
@@ -402,7 +495,13 @@ flags, required metric keys and deterministic key order, generated 100/500
 plans inside A3), binary discovery precedence/fallbacks, typed-failure checks
 (incl. `not a plan file` reason wording), re-run argument rewriting and
 single-byte corruption helper, process runner, eval-report schema/ordering
-(including deterministic `metrics` map), CLI parsing.
+(including deterministic `metrics` map), CLI parsing. The command-slice
+helpers add 11 lib tests: SHA-256 known vectors, CRC-32C known vector,
+`scarpa.command.result/1` valid/malformed parsing, register honesty,
+human/agent actor masking, strict catalog parsing (typed args, wrappers,
+malformed/missing/duplicate/undoable rejection), envelope builder shape, and
+the SCMB v1 fixture encoder header/CRC/contiguity/determinism; the registry
+test pins the new scenario name.
 
 ## Place in the tiered test plan
 
@@ -411,11 +510,12 @@ See `docs/research/testing-harness.md` and `docs/paper-loop/team-process.md`:
 - **Unit tier** (`cargo test --offline` in `loop/eval`, Blood tests in `loop/`):
   seconds, no binaries needed for the harness self-tests.
 - **PR / fast regression gate** (`scripts/eval.ps1` or `build/scarpa-eval.exe`,
-  also invoked by `scripts/loop-test.ps1`): all six scenarios, well under
+  also invoked by `scripts/loop-test.ps1`): all seven scenarios, well under
   the 30 s budget, exit 0 + `build/eval-report.json`. This is the fast
   end-to-end regression gate for sense → import → report → accept → move →
-  render on binary `.scarpa` plans, plus skew/noise, calibration/sensor edges
-  and reported performance budgets.
+  render on binary `.scarpa` plans, plus skew/noise, calibration/sensor edges,
+  reported performance budgets, and the `scarpa.command/1` envelope + drawing
+  command slice.
 - **Full / nightly tier**: add property sweeps, sensor skew/noise grids,
   flake repeat and benchmarks outside the PR gate; this harness records
   timings so regressions are visible without gating on noisy wall clocks.

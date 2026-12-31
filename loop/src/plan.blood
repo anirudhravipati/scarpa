@@ -927,7 +927,7 @@ fn require_unlocked_layer(plan: Plan, layer_name: str) -> () fails { PlanError }
     match find_layer_index(plan, layer_name) {
         .Some(index) => {
             if plan.layers[index].locked {
-                fail invalid("layer '${layer_name}' is locked")
+                fail invalid("layer locked: '${layer_name}'")
             }
         },
         .None => fail invalid("unknown layer '${layer_name}'"),
@@ -1051,6 +1051,572 @@ pub fn trim_entity(plan: Plan, target_id: str, cutter_id: str, pick_x: i64, pick
         },
         .None => fail invalid("trim found no single intersection between '${target_id}' and '${cutter_id}'"),
     }
+}
+
+// ------------------------------------------------- document commands ----
+
+/// Result of a pure document command: the candidate plan, the ids that would
+/// change (a newly created entity's predicted id, or the modified/erased id)
+/// and a small deterministic JSON object describing the outcome.
+pub struct CommandOutcome {
+    pub plan: Plan,
+    pub affected_ids: Vec<str>,
+    pub result_json: str,
+}
+
+fn json_quote(text: str) -> str {
+    let v = std.json.Value.Str { value: text.clone() }
+    std.json.Value.encode(v)
+}
+
+fn json_string_array(items: Vec<str>) -> str {
+    let out = "["
+    for i in 0..items.len() {
+        if i > 0 { out.push(",") }
+        out.push(json_quote(items[i]))
+    }
+    out.push("]")
+    out
+}
+
+fn object_get(value: view std.json.Value, key: str) -> Option<view std.json.Value> {
+    match value {
+        .Object { keys, values } => {
+            let n = std.num.min<u64>(keys.len(), values.len())
+            for i in 0..n {
+                if keys[i] == key {
+                    return .Some(values[i])
+                }
+            }
+            .None
+        },
+        _ => .None,
+    }
+}
+
+fn check_args(args: view std.json.Value, allowed: [str], required: [str]) -> () fails { PlanError } {
+    match args {
+        .Object { keys, values } => {
+            let n = std.num.min<u64>(keys.len(), values.len())
+            let seen = Set.new<str>()
+            for i in 0..n {
+                let key = keys[i]
+                if !seen.insert(key.clone()) {
+                    fail invalid("duplicate arg '${key}'")
+                }
+                let known = false
+                for a in allowed {
+                    if key == a { known = true }
+                }
+                if !known {
+                    fail invalid("unknown arg '${key}'")
+                }
+            }
+            for req in required {
+                let found = false
+                for i in 0..n {
+                    if keys[i] == req { found = true }
+                }
+                if !found {
+                    fail invalid("missing arg '${req}'")
+                }
+            }
+        },
+        _ => fail invalid("args must be a JSON object"),
+    }
+}
+
+fn arg_has(args: view std.json.Value, name: str) -> bool {
+    match object_get(args, name) {
+        .Some(_) => true,
+        .None => false,
+    }
+}
+
+fn value_str(value: view std.json.Value, what: str) -> str fails { PlanError } {
+    match value {
+        .Str { value } => value.clone(),
+        _ => fail invalid("${what} must be a JSON string"),
+    }
+}
+
+fn value_i64(value: view std.json.Value, what: str) -> i64 fails { PlanError } {
+    match value {
+        .Number { value } => {
+            let text = value.text.clone()
+            let number = std.num.parse_i64(text) catch {
+                std.Malformed { .. } => { fail invalid("${what} must be an integer") },
+                std.Overflow { .. } => { fail invalid("${what} is out of range") },
+            }
+            number
+        },
+        _ => fail invalid("${what} must be an integer"),
+    }
+}
+
+fn value_f64(value: view std.json.Value, what: str) -> f64 fails { PlanError } {
+    match value {
+        .Number { value } => {
+            let text = value.text.clone()
+            let number = std.num.parse_f64(text) catch {
+                std.Malformed { .. } => { fail invalid("${what} must be a number") },
+            }
+            if !std.f64.is_finite(number) {
+                fail invalid("${what} must be a finite number")
+            }
+            number
+        },
+        _ => fail invalid("${what} must be a number"),
+    }
+}
+
+fn value_bool(value: view std.json.Value, what: str) -> bool fails { PlanError } {
+    match value {
+        .Bool { value } => value,
+        _ => fail invalid("${what} must be a boolean"),
+    }
+}
+
+fn value_token(value: view std.json.Value, what: str) -> str fails { PlanError } {
+    let text = value_str(value, what)?
+    if !valid_name_token(text) {
+        fail invalid("${what} must be an ASCII token (letters, digits, _ - . #) of at most 64 characters")
+    }
+    text
+}
+
+fn value_point(value: view std.json.Value, what: str) -> Vec<i64> fails { PlanError } {
+    match value {
+        .List { items } => {
+            if items.len() != 2 {
+                fail invalid("${what} must be [x, y]")
+            }
+            let x = value_i64(items[0], "${what}[0]")?
+            let y = value_i64(items[1], "${what}[1]")?
+            [x, y]
+        },
+        _ => fail invalid("${what} must be [x, y]"),
+    }
+}
+
+fn arg_str(args: view std.json.Value, name: str) -> str fails { PlanError } {
+    match object_get(args, name) {
+        .Some(v) => value_str(v, "arg '${name}'")?,
+        .None => fail invalid("missing arg '${name}'"),
+    }
+}
+
+fn arg_opt_str(args: view std.json.Value, name: str, default: str) -> str fails { PlanError } {
+    match object_get(args, name) {
+        .Some(v) => value_str(v, "arg '${name}'")?,
+        .None => default.clone(),
+    }
+}
+
+fn arg_token(args: view std.json.Value, name: str) -> str fails { PlanError } {
+    let text = arg_str(args, name)?
+    if !valid_name_token(text) {
+        fail invalid("arg '${name}' must be an ASCII token (letters, digits, _ - . #) of at most 64 characters")
+    }
+    text
+}
+
+fn arg_i64(args: view std.json.Value, name: str) -> i64 fails { PlanError } {
+    match object_get(args, name) {
+        .Some(v) => value_i64(v, "arg '${name}'")?,
+        .None => fail invalid("missing arg '${name}'"),
+    }
+}
+
+fn arg_opt_i64(args: view std.json.Value, name: str, default: i64) -> i64 fails { PlanError } {
+    match object_get(args, name) {
+        .Some(v) => value_i64(v, "arg '${name}'")?,
+        .None => default,
+    }
+}
+
+fn arg_f64(args: view std.json.Value, name: str) -> f64 fails { PlanError } {
+    match object_get(args, name) {
+        .Some(v) => value_f64(v, "arg '${name}'")?,
+        .None => fail invalid("missing arg '${name}'"),
+    }
+}
+
+fn arg_opt_f64(args: view std.json.Value, name: str, default: f64) -> f64 fails { PlanError } {
+    match object_get(args, name) {
+        .Some(v) => value_f64(v, "arg '${name}'")?,
+        .None => default,
+    }
+}
+
+fn arg_bool(args: view std.json.Value, name: str) -> bool fails { PlanError } {
+    match object_get(args, name) {
+        .Some(v) => value_bool(v, "arg '${name}'")?,
+        .None => fail invalid("missing arg '${name}'"),
+    }
+}
+
+fn arg_opt_bool(args: view std.json.Value, name: str, default: bool) -> bool fails { PlanError } {
+    match object_get(args, name) {
+        .Some(v) => value_bool(v, "arg '${name}'")?,
+        .None => default,
+    }
+}
+
+fn arg_point(args: view std.json.Value, name: str) -> Vec<i64> fails { PlanError } {
+    match object_get(args, name) {
+        .Some(v) => value_point(v, "arg '${name}'")?,
+        .None => fail invalid("missing arg '${name}'"),
+    }
+}
+
+fn arg_points(args: view std.json.Value, name: str) -> Vec<Vec<i64>> fails { PlanError } {
+    match object_get(args, name) {
+        .Some(v) => match v {
+            .List { items } => {
+                let points: Vec<Vec<i64>> = []
+                for i in 0..items.len() {
+                    points.push(value_point(items[i], "arg '${name}' point ${i}")?)
+                }
+                points
+            },
+            _ => fail invalid("arg '${name}' must be an array of [x, y] points"),
+        },
+        .None => fail invalid("missing arg '${name}'"),
+    }
+}
+
+fn has_control_chars(text: str) -> bool {
+    let i: u64 = 0
+    while i < text.len() {
+        let b = text.byte(i)
+        if b < 32u8 || b == 127u8 {
+            return true
+        }
+        if b == 194u8 && i + 1u64 < text.len() {
+            let next = text.byte(i + 1u64)
+            if next >= 128u8 && next <= 159u8 {
+                return true
+            }
+        }
+        i += 1u64
+    }
+    false
+}
+
+fn next_entity_id(plan: Plan) -> str fails { PlanError } {
+    let id = "e${plan.next_id}"
+    if find_entity_index(plan, id) is .Some(_) {
+        fail invalid("next entity id '${id}' already exists")
+    }
+    id
+}
+
+fn new_declared_entity(plan: Plan, kind: str, layer: str) -> Entity fails { PlanError } {
+    let id = next_entity_id(plan)?
+    empty_entity(id, kind, layer, STATE_CONFIRMED, "declared")
+}
+
+fn finish_created(plan: Plan, e: Entity) -> CommandOutcome fails { PlanError } {
+    let id = e.id.clone()
+    let out = plan.clone()
+    out.entities.push(e.clone())
+    out.next_id = checked_add_i64(plan.next_id, 1, "next_id")?
+    validate_plan(out)?
+    let id_json = json_quote(id)
+    let result = "{\"entity_id\":${id_json}}"
+    CommandOutcome { plan: out, affected_ids: [id], result_json: result }
+}
+
+/// `layer.create`: add a layer with default style or validated color,
+/// lineweight and linetype. Duplicate layer names are refused typed.
+pub fn layer_create(plan: Plan, args: view std.json.Value) -> CommandOutcome fails { PlanError } {
+    validate_plan(plan)?
+    check_args(args, ["name", "color", "lineweight_mm", "linetype"], ["name"])?
+    let name = arg_token(args, "name")?
+    if find_layer_index(plan, name) is .Some(_) {
+        fail invalid("duplicate layer '${name}'")
+    }
+    let color = arg_opt_str(args, "color", DEFAULT_LAYER_COLOR)?
+    if !is_hex_color(color) {
+        fail invalid("layer color must be #RRGGBB hex, found '${color}'")
+    }
+    let lineweight = arg_opt_f64(args, "lineweight_mm", DEFAULT_LINEWEIGHT_MM)?
+    if lineweight < 0.0 || lineweight > 10.0 {
+        fail invalid("layer lineweight_mm must be between 0 and 10 mm")
+    }
+    let linetype = arg_opt_str(args, "linetype", DEFAULT_LINETYPE)?
+    if !is_known_linetype(linetype) {
+        fail invalid("layer linetype '${linetype}' is not known (continuous|dashed|center|hidden|dotted)")
+    }
+    let layer = Layer {
+        name: name.clone(),
+        color,
+        lineweight_mm: lineweight,
+        linetype,
+        visible: true,
+        locked: false,
+    }
+    let out = plan.clone()
+    out.layers.push(layer)
+    validate_plan(out)?
+    let name_json = json_quote(name)
+    let result = "{\"layer\":${name_json}}"
+    CommandOutcome { plan: out, affected_ids: [], result_json: result }
+}
+
+/// `drawing.line.create`: append a confirmed declared line entity.
+pub fn drawing_line_create(plan: Plan, args: view std.json.Value) -> CommandOutcome fails { PlanError } {
+    validate_plan(plan)?
+    check_args(args, ["layer", "a_um", "b_um"], ["layer", "a_um", "b_um"])?
+    let layer = arg_token(args, "layer")?
+    let a = arg_point(args, "a_um")?
+    let b = arg_point(args, "b_um")?
+    if a[0] == b[0] && a[1] == b[1] {
+        fail invalid("degenerate line: a_um equals b_um")
+    }
+    point_in_domain(a, "arg 'a_um'")?
+    point_in_domain(b, "arg 'b_um'")?
+    require_unlocked_layer(plan, layer)?
+    let e = new_declared_entity(plan, "line", layer)?
+    e.a_um = a
+    e.b_um = b
+    let outcome = finish_created(plan, e)?
+    outcome
+}
+
+/// `drawing.polyline.create`: append a confirmed declared polyline entity.
+pub fn drawing_polyline_create(plan: Plan, args: view std.json.Value) -> CommandOutcome fails { PlanError } {
+    validate_plan(plan)?
+    check_args(args, ["layer", "points_um", "closed"], ["layer", "points_um"])?
+    let layer = arg_token(args, "layer")?
+    let points = arg_points(args, "points_um")?
+    let closed = arg_opt_bool(args, "closed", false)?
+    if points.len() < 2 {
+        fail invalid("polyline requires at least 2 points")
+    }
+    if closed && points.len() < 3 {
+        fail invalid("closed polyline requires at least three points")
+    }
+    for i in 0..points.len() {
+        point_in_domain(points[i], "arg 'points_um' point ${i}")?
+    }
+    require_unlocked_layer(plan, layer)?
+    let e = new_declared_entity(plan, "polyline", layer)?
+    e.points_um = points
+    e.closed = closed
+    let outcome = finish_created(plan, e)?
+    outcome
+}
+
+/// `drawing.arc.create`: append a confirmed declared arc entity.
+pub fn drawing_arc_create(plan: Plan, args: view std.json.Value) -> CommandOutcome fails { PlanError } {
+    validate_plan(plan)?
+    check_args(
+        args,
+        ["layer", "center_um", "radius_um", "start_mdeg", "sweep_mdeg"],
+        ["layer", "center_um", "radius_um", "start_mdeg", "sweep_mdeg"],
+    )?
+    let layer = arg_token(args, "layer")?
+    let center = arg_point(args, "center_um")?
+    let radius = arg_i64(args, "radius_um")?
+    let start = arg_i64(args, "start_mdeg")?
+    let sweep = arg_i64(args, "sweep_mdeg")?
+    if radius <= 0 {
+        fail invalid("arc radius_um must be positive")
+    }
+    if radius > COORDINATE_LIMIT_UM {
+        fail invalid("arc radius_um exceeds the coordinate domain")
+    }
+    if sweep == 0 || sweep <= -360_000 || sweep >= 360_000 {
+        fail invalid("arc sweep_mdeg must be nonzero and strictly less than a full turn")
+    }
+    point_in_domain(center, "arg 'center_um'")?
+    require_unlocked_layer(plan, layer)?
+    let e = new_declared_entity(plan, "arc", layer)?
+    e.center_um = center
+    e.radius_um = radius
+    e.start_mdeg = start
+    e.sweep_mdeg = sweep
+    let outcome = finish_created(plan, e)?
+    outcome
+}
+
+/// `drawing.circle.create`: append a confirmed declared circle entity.
+pub fn drawing_circle_create(plan: Plan, args: view std.json.Value) -> CommandOutcome fails { PlanError } {
+    validate_plan(plan)?
+    check_args(args, ["layer", "center_um", "radius_um"], ["layer", "center_um", "radius_um"])?
+    let layer = arg_token(args, "layer")?
+    let center = arg_point(args, "center_um")?
+    let radius = arg_i64(args, "radius_um")?
+    if radius <= 0 {
+        fail invalid("circle radius_um must be positive")
+    }
+    if radius > COORDINATE_LIMIT_UM {
+        fail invalid("circle radius_um exceeds the coordinate domain")
+    }
+    point_in_domain(center, "arg 'center_um'")?
+    require_unlocked_layer(plan, layer)?
+    let e = new_declared_entity(plan, "circle", layer)?
+    e.center_um = center
+    e.radius_um = radius
+    let outcome = finish_created(plan, e)?
+    outcome
+}
+
+/// `drawing.text.create`: append a confirmed declared text entity.
+pub fn drawing_text_create(plan: Plan, args: view std.json.Value) -> CommandOutcome fails { PlanError } {
+    validate_plan(plan)?
+    check_args(
+        args,
+        ["layer", "position_um", "height_um", "rotation_mdeg", "text"],
+        ["layer", "position_um", "height_um", "text"],
+    )?
+    let layer = arg_token(args, "layer")?
+    let position = arg_point(args, "position_um")?
+    let height = arg_i64(args, "height_um")?
+    let rotation = arg_opt_i64(args, "rotation_mdeg", 0)?
+    let text = arg_str(args, "text")?
+    if height <= 0 {
+        fail invalid("text height_um must be positive")
+    }
+    if height > COORDINATE_LIMIT_UM {
+        fail invalid("text height_um exceeds the coordinate domain")
+    }
+    if text.is_empty() {
+        fail invalid("text must be nonempty")
+    }
+    if text.len() > 1024u64 {
+        fail invalid("text must be at most 1024 UTF-8 bytes")
+    }
+    if has_control_chars(text) {
+        fail invalid("text must not contain control characters")
+    }
+    point_in_domain(position, "arg 'position_um'")?
+    require_unlocked_layer(plan, layer)?
+    let e = new_declared_entity(plan, "text", layer)?
+    e.position_um = position
+    e.height_um = height
+    e.rotation_mdeg = rotation
+    e.text = text
+    let outcome = finish_created(plan, e)?
+    outcome
+}
+
+/// `drawing.move`: move one entity by an exact micrometre delta. Locked
+/// layers block the move; the moved geometry must stay in the bounded domain.
+pub fn drawing_move(plan: Plan, args: view std.json.Value) -> CommandOutcome fails { PlanError } {
+    validate_plan(plan)?
+    check_args(args, ["id", "dx_um", "dy_um"], ["id", "dx_um", "dy_um"])?
+    let id = arg_token(args, "id")?
+    let dx = arg_i64(args, "dx_um")?
+    let dy = arg_i64(args, "dy_um")?
+    let updated = move_entity(plan, id, dx, dy)?
+    let id_json = json_quote(id)
+    let result = "{\"entity_id\":${id_json}}"
+    CommandOutcome { plan: updated, affected_ids: [id], result_json: result }
+}
+
+/// `drawing.erase`: delete a proposed or confirmed entity. Locked layers
+/// block erase; unknown ids are refused typed.
+pub fn drawing_erase(plan: Plan, args: view std.json.Value) -> CommandOutcome fails { PlanError } {
+    validate_plan(plan)?
+    check_args(args, ["id"], ["id"])?
+    let id = arg_token(args, "id")?
+    let index = match find_entity_index(plan, id) {
+        .Some(i) => i,
+        .None => fail invalid("unknown entity id '${id}'"),
+    }
+    require_unlocked_layer(plan, plan.entities[index].layer)?
+    let out = plan.clone()
+    let kept: Vec<Entity> = []
+    for i in 0..out.entities.len() {
+        if i != index {
+            kept.push(out.entities[i].clone())
+        }
+    }
+    out.entities = kept
+    validate_plan(out)?
+    let id_json = json_quote(id)
+    let result = "{\"entity_id\":${id_json}}"
+    CommandOutcome { plan: out, affected_ids: [id], result_json: result }
+}
+
+/// `drawing.accept`: confirm proposed entities by ids or `all: true`.
+/// Already-confirmed ids are idempotent; affected_ids lists only entities
+/// whose state actually changed.
+pub fn drawing_accept(plan: Plan, args: view std.json.Value) -> CommandOutcome fails { PlanError } {
+    validate_plan(plan)?
+    check_args(args, ["ids", "all"], [])?
+    let has_ids = arg_has(args, "ids")
+    let has_all = arg_has(args, "all")
+    let all = if has_all { arg_bool(args, "all")? } else { false }
+    let ids: Vec<str> = []
+    if has_ids {
+        match object_get(args, "ids") {
+            .Some(v) => match v {
+                .List { items } => {
+                    for i in 0..items.len() {
+                        let id = value_token(items[i], "arg 'ids'[${i}]")?
+                        ids.push(id)
+                    }
+                },
+                _ => fail invalid("arg 'ids' must be an array of entity ids"),
+            },
+            .None => {},
+        }
+    }
+    if !all && ids.len() == 0 {
+        fail invalid("drawing.accept requires ids or all:true")
+    }
+    let selected = Set.new<str>()
+    if all {
+        for e in plan.entities {
+            if e.state == STATE_PROPOSED {
+                selected.insert(e.id.clone())
+            }
+        }
+    }
+    for k in 0..ids.len() {
+        let id = ids[k].clone()
+        match find_entity_index(plan, id) {
+            .Some(index) => {
+                if plan.entities[index].state == STATE_PROPOSED {
+                    selected.insert(id.clone())
+                }
+            },
+            .None => fail invalid("unknown entity id '${id}'"),
+        }
+    }
+    let affected: Vec<str> = []
+    for e in plan.entities {
+        if e.state == STATE_PROPOSED && selected.contains(e.id.clone()) {
+            affected.push(e.id.clone())
+        }
+    }
+    let updated = if all {
+        let none: Vec<str> = []
+        accept(plan, none)?
+    } else {
+        accept(plan, ids)?
+    }
+    let ids_json = json_string_array(affected)
+    let result = "{\"accepted_ids\":${ids_json}}"
+    CommandOutcome { plan: updated, affected_ids: affected, result_json: result }
+}
+
+/// `drawing.trim`: trim a line target at its single exact intersection with
+/// a line cutter, keeping the pick side (exact2d.trim).
+pub fn drawing_trim(plan: Plan, args: view std.json.Value) -> CommandOutcome fails { PlanError } {
+    validate_plan(plan)?
+    check_args(args, ["target_id", "cutter_id", "pick_um"], ["target_id", "cutter_id", "pick_um"])?
+    let target_id = arg_token(args, "target_id")?
+    let cutter_id = arg_token(args, "cutter_id")?
+    let pick = arg_point(args, "pick_um")?
+    let updated = trim_entity(plan, target_id, cutter_id, pick[0], pick[1])?
+    let id_json = json_quote(target_id)
+    let result = "{\"entity_id\":${id_json}}"
+    CommandOutcome { plan: updated, affected_ids: [target_id], result_json: result }
 }
 
 // ------------------------------------------------------- measurements ----
@@ -1845,6 +2411,146 @@ pub fn command_catalog() -> Vec<CommandDescriptor> {
             false,
             ["catalog".clone()],
         ),
+        command_descriptor(
+            "layer.create",
+            "Create a layer.",
+            "Add a plan layer with default style or validated #RRGGBB color, lineweight 0..10 mm and known linetype; duplicate layer names are refused typed.",
+            [
+                command_arg("name", "layer_name", true),
+                command_arg("color", "hex_color", false),
+                command_arg("lineweight_mm", "millimetre", false),
+                command_arg("linetype", "linetype", false),
+            ],
+            "document",
+            false,
+            false,
+            ["LA".clone()],
+        ),
+        command_descriptor(
+            "drawing.line.create",
+            "Create a line.",
+            "Append a confirmed declared line on an existing unlocked layer; coordinates are integer micrometres in the bounded domain and the endpoints must differ.",
+            [
+                command_arg("layer", "layer_name", true),
+                command_arg("a_um", "point_um", true),
+                command_arg("b_um", "point_um", true),
+            ],
+            "document",
+            false,
+            false,
+            ["L".clone()],
+        ),
+        command_descriptor(
+            "drawing.polyline.create",
+            "Create a polyline.",
+            "Append a confirmed declared polyline on an existing unlocked layer; at least two bounded points are required and a closed polyline needs at least three.",
+            [
+                command_arg("layer", "layer_name", true),
+                command_arg("points_um", "points_um", true),
+                command_arg("closed", "bool", false),
+            ],
+            "document",
+            false,
+            false,
+            ["PL".clone()],
+        ),
+        command_descriptor(
+            "drawing.arc.create",
+            "Create an arc.",
+            "Append a confirmed declared arc on an existing unlocked layer; the radius is positive and the sweep is nonzero with magnitude strictly below a full turn.",
+            [
+                command_arg("layer", "layer_name", true),
+                command_arg("center_um", "point_um", true),
+                command_arg("radius_um", "positive_um", true),
+                command_arg("start_mdeg", "angle_mdeg", true),
+                command_arg("sweep_mdeg", "sweep_mdeg", true),
+            ],
+            "document",
+            false,
+            false,
+            ["A".clone()],
+        ),
+        command_descriptor(
+            "drawing.circle.create",
+            "Create a circle.",
+            "Append a confirmed declared circle on an existing unlocked layer with a bounded centre and a positive radius.",
+            [
+                command_arg("layer", "layer_name", true),
+                command_arg("center_um", "point_um", true),
+                command_arg("radius_um", "positive_um", true),
+            ],
+            "document",
+            false,
+            false,
+            ["C".clone()],
+        ),
+        command_descriptor(
+            "drawing.text.create",
+            "Create a text entity.",
+            "Append a confirmed declared text on an existing unlocked layer; height is positive, rotation defaults to 0, and text is nonempty, at most 1024 UTF-8 bytes with no control characters.",
+            [
+                command_arg("layer", "layer_name", true),
+                command_arg("position_um", "point_um", true),
+                command_arg("height_um", "positive_um", true),
+                command_arg("rotation_mdeg", "angle_mdeg", false),
+                command_arg("text", "text", true),
+            ],
+            "document",
+            false,
+            false,
+            ["TXT".clone()],
+        ),
+        command_descriptor(
+            "drawing.move",
+            "Move an entity.",
+            "Move any entity kind by an exact micrometre delta; locked layers refuse the move and the moved geometry must stay in the bounded coordinate domain.",
+            [
+                command_arg("id", "entity_id", true),
+                command_arg("dx_um", "integer_um", true),
+                command_arg("dy_um", "integer_um", true),
+            ],
+            "document",
+            false,
+            false,
+            ["M".clone()],
+        ),
+        command_descriptor(
+            "drawing.erase",
+            "Erase an entity.",
+            "Delete a proposed or confirmed entity from the plan; unknown ids are refused typed and locked layers refuse erase.",
+            [command_arg("id", "entity_id", true)],
+            "document",
+            false,
+            true,
+            ["E".clone()],
+        ),
+        command_descriptor(
+            "drawing.accept",
+            "Confirm proposed entities.",
+            "Confirm proposed entities to confirmed by ids or with all:true; already-confirmed ids are idempotent and unknown ids are refused typed.",
+            [
+                command_arg("ids", "entity_id_list", false),
+                command_arg("all", "bool", false),
+            ],
+            "document",
+            false,
+            true,
+            ["ACC".clone()],
+        ),
+        command_descriptor(
+            "drawing.trim",
+            "Trim a line at its intersection.",
+            "Trim a line target at its single exact intersection with a line cutter, keeping the pick side; locked target layers refuse the trim.",
+            [
+                command_arg("target_id", "entity_id", true),
+                command_arg("cutter_id", "entity_id", true),
+                command_arg("pick_um", "point_um", true),
+            ],
+            "document",
+            false,
+            true,
+            ["TR".clone()],
+        ),
     ]
 }
 
@@ -1881,6 +2587,299 @@ pub fn command_catalog_text() -> str {
         out.push("\n")
     }
     out
+}
+
+// ---------------------------------------------------- command envelope ----
+
+pub const COMMAND_SCHEMA: str = "scarpa.command/1"
+pub const COMMAND_RESULT_SCHEMA: str = "scarpa.command.result/1"
+
+@derive(std.Eq)
+pub struct CommandEnvelope {
+    pub schema: str,
+    pub actor_kind: str,
+    pub actor_id: str,
+    pub mode: str,
+    pub name: str,
+    pub version: i64,
+    pub args: std.json.Value,
+    pub base_sha256: Option<str>,
+}
+
+/// A committed or previewed command candidate plus its deterministic result
+/// JSON. `bytes` is always the self-checked encoding of `plan`; preview never
+/// writes it.
+pub struct CommandExecution {
+    pub plan: Plan,
+    pub bytes: Vec<u8>,
+    pub affected_ids: Vec<str>,
+    pub result_json: str,
+}
+
+fn catalog_version(name: str) -> Option<i64> {
+    for cmd in command_catalog() {
+        if cmd.name == name {
+            return .Some(cmd.version)
+        }
+    }
+    .None
+}
+
+fn validate_envelope_command(name: str, version: i64) -> () fails { PlanError } {
+    match catalog_version(name) {
+        .Some(expected) => {
+            if version != expected {
+                fail invalid("version mismatch for command '${name}': expected ${expected}, got ${version}")
+            }
+        },
+        .None => fail invalid("unknown command '${name}'"),
+    }
+}
+
+fn check_actor_keys(actor: view std.json.Value) -> () fails { PlanError } {
+    match actor {
+        .Object { keys, values } => {
+            let n = std.num.min<u64>(keys.len(), values.len())
+            let seen = Set.new<str>()
+            for i in 0..n {
+                let key = keys[i]
+                if !seen.insert(key.clone()) {
+                    fail invalid("actor has duplicate key '${key}'")
+                }
+                if key != "kind" && key != "id" {
+                    fail invalid("actor has unknown key '${key}'")
+                }
+            }
+            let has_kind = false
+            let has_id = false
+            for i in 0..n {
+                if keys[i] == "kind" { has_kind = true }
+                if keys[i] == "id" { has_id = true }
+            }
+            if !has_kind {
+                fail invalid("actor is missing key 'kind'")
+            }
+            if !has_id {
+                fail invalid("actor is missing key 'id'")
+            }
+        },
+        _ => fail invalid("actor must be a JSON object"),
+    }
+}
+
+/// Parse and validate a `scarpa.command/1` envelope. Unknown/duplicate keys,
+/// bad schema/name/version/actor/mode and non-object args are refused typed.
+/// Command-specific args are validated by the pure command that runs.
+pub fn parse_command_envelope(text: str) -> CommandEnvelope fails { std.json.Bad, PlanError } {
+    let root = std.json.Value.parse(text)?
+    match root {
+        .Object { keys, .. } => {
+            let seen = Set.new<str>()
+            let allowed = ["schema", "actor", "mode", "name", "version", "args", "base_sha256"]
+            for i in 0..keys.len() {
+                let key = keys[i]
+                if !seen.insert(key.clone()) {
+                    fail invalid("duplicate key '${key}'")
+                }
+                let known = false
+                for a in allowed {
+                    if key == a { known = true }
+                }
+                if !known {
+                    fail invalid("unknown key '${key}'")
+                }
+            }
+            let required = ["schema", "actor", "mode", "name", "version", "args"]
+            for req in required {
+                let found = false
+                for i in 0..keys.len() {
+                    if keys[i] == req { found = true }
+                }
+                if !found {
+                    if req == "args" {
+                        fail invalid("missing args")
+                    }
+                    fail invalid("missing key '${req}'")
+                }
+            }
+        },
+        _ => fail invalid("command envelope must be a JSON object"),
+    }
+    let schema = match object_get(root, "schema") {
+        .Some(v) => value_str(v, "schema")?,
+        .None => fail invalid("missing key 'schema'"),
+    }
+    if schema != COMMAND_SCHEMA {
+        fail invalid("schema must be ${COMMAND_SCHEMA}")
+    }
+    let actor = match object_get(root, "actor") {
+        .Some(v) => v,
+        .None => fail invalid("missing key 'actor'"),
+    }
+    check_actor_keys(actor)?
+    let actor_kind = match object_get(actor, "kind") {
+        .Some(v) => value_str(v, "actor.kind")?,
+        .None => fail invalid("actor is missing key 'kind'"),
+    }
+    if !(actor_kind == "human" || actor_kind == "agent" || actor_kind == "script") {
+        fail invalid("actor.kind must be human|agent|script")
+    }
+    let actor_id = match object_get(actor, "id") {
+        .Some(v) => value_str(v, "actor.id")?,
+        .None => fail invalid("actor is missing key 'id'"),
+    }
+    if !valid_name_token(actor_id) {
+        fail invalid("actor.id must be an ASCII token (letters, digits, _ - . #) of at most 64 characters")
+    }
+    let mode = match object_get(root, "mode") {
+        .Some(v) => value_str(v, "mode")?,
+        .None => fail invalid("missing key 'mode'"),
+    }
+    if !(mode == "preview" || mode == "commit") {
+        fail invalid("mode must be preview|commit")
+    }
+    let name = match object_get(root, "name") {
+        .Some(v) => value_str(v, "name")?,
+        .None => fail invalid("missing key 'name'"),
+    }
+    let version = match object_get(root, "version") {
+        .Some(v) => value_i64(v, "version")?,
+        .None => fail invalid("missing key 'version'"),
+    }
+    validate_envelope_command(name, version)?
+    let args_value: std.json.Value = match object_get(root, "args") {
+        .Some(v) => match v {
+            .Object { .. } => v.to_owned(),
+            _ => fail invalid("args must be a JSON object"),
+        },
+        .None => fail invalid("missing args"),
+    }
+    let base_sha256: Option<str> = match object_get(root, "base_sha256") {
+        .Some(v) => match v {
+            .Str { value } => .Some(value.clone()),
+            _ => fail invalid("base_sha256 must be a string"),
+        },
+        .None => .None,
+    }
+    CommandEnvelope {
+        schema,
+        actor_kind,
+        actor_id,
+        mode,
+        name,
+        version,
+        args: args_value,
+        base_sha256,
+    }
+}
+
+/// SHA-256 of bytes as lowercase hex, using `std.crypto.Sha256`.
+pub fn sha256_hex(bytes: [u8]) -> str {
+    let hasher = std.crypto.Sha256.new()
+    hasher.update(bytes)
+    let digest = hasher.finish()
+    let raw: Vec<u8> = []
+    for i in 0..32 {
+        raw.push(digest[i])
+    }
+    std.text.to_hex(raw)
+}
+
+fn dispatch_command(plan: Plan, name: str, args: view std.json.Value) -> CommandOutcome fails { PlanError } {
+    if name == "layer.create" {
+        layer_create(plan, args)?
+    } else if name == "drawing.line.create" {
+        drawing_line_create(plan, args)?
+    } else if name == "drawing.polyline.create" {
+        drawing_polyline_create(plan, args)?
+    } else if name == "drawing.arc.create" {
+        drawing_arc_create(plan, args)?
+    } else if name == "drawing.circle.create" {
+        drawing_circle_create(plan, args)?
+    } else if name == "drawing.text.create" {
+        drawing_text_create(plan, args)?
+    } else if name == "drawing.move" {
+        drawing_move(plan, args)?
+    } else if name == "drawing.erase" {
+        drawing_erase(plan, args)?
+    } else if name == "drawing.accept" {
+        drawing_accept(plan, args)?
+    } else if name == "drawing.trim" {
+        drawing_trim(plan, args)?
+    } else if name == "import-sensed" || name == "accept" || name == "move" || name == "add-line" || name == "trim" || name == "report" || name == "render" || name == "export-json" || name == "commands" {
+        fail invalid("command '${name}' is CLI-only in the envelope")
+    } else {
+        fail invalid("unknown command '${name}'")
+    }
+}
+
+fn build_command_result_json(
+    envelope: CommandEnvelope,
+    mode: str,
+    result_json: str,
+    affected_ids: Vec<str>,
+    before_sha256: str,
+    after_sha256: str,
+    register: str,
+) -> str {
+    let actor_json = "{\"kind\":${json_quote(envelope.actor_kind)},\"id\":${json_quote(envelope.actor_id)}}"
+    let name_json = json_quote(envelope.name)
+    let mode_json = json_quote(mode)
+    let args_text = std.json.Value.encode(envelope.args.clone())
+    let ids_text = json_string_array(affected_ids)
+    let before_json = json_quote(before_sha256)
+    let after_json = json_quote(after_sha256)
+    let register_json = json_quote(register)
+    let schema_json = json_quote(COMMAND_RESULT_SCHEMA)
+    let out = "{\"schema\":${schema_json},\"ok\":true,\"name\":${name_json},\"version\":${envelope.version},\"actor\":${actor_json},\"mode\":${mode_json},\"result\":${result_json},\"change\":{\"command\":${name_json},\"args\":${args_text},\"actor\":${actor_json},\"mode\":${mode_json},\"affected_ids\":${ids_text},\"before_sha256\":${before_json},\"after_sha256\":${after_json}},\"register\":${register_json}}\n"
+    out
+}
+
+/// Pure envelope executor: validates the envelope's base revision against the
+/// input `.scarpa` bytes, runs the named document command, encodes/self-checks
+/// the candidate (without writing), and returns candidate bytes + result JSON.
+/// Preview and commit run the exact same computation; only the CLI writes on
+/// commit.
+pub fn execute_command(
+    plan: Plan,
+    input_bytes: [u8],
+    envelope: CommandEnvelope,
+    effective_mode: str,
+) -> CommandExecution fails { PlanError } {
+    validate_plan(plan)?
+    validate_envelope_command(envelope.name, envelope.version)?
+    if !(effective_mode == "preview" || effective_mode == "commit") {
+        fail invalid("mode must be preview|commit")
+    }
+    let before = sha256_hex(input_bytes)
+    match envelope.base_sha256 {
+        .Some(expected) => {
+            if expected != before {
+                fail invalid("stale base revision")
+            }
+        },
+        .None => {},
+    }
+    let outcome = dispatch_command(plan, envelope.name, envelope.args)?
+    let candidate = outcome.plan
+    let bytes = encode_scmb_checked(candidate)?
+    let after = sha256_hex(bytes.view_of())
+    let register = register_line(candidate)
+    let result = build_command_result_json(
+        envelope,
+        effective_mode,
+        outcome.result_json,
+        outcome.affected_ids,
+        before,
+        after,
+        register,
+    )
+    CommandExecution {
+        plan: candidate,
+        bytes,
+        affected_ids: outcome.affected_ids,
+        result_json: result,
+    }
 }
 
 // ------------------------------------------------------------ report ----

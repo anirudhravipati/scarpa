@@ -1,6 +1,7 @@
 //! Scenario engine: shared context, step timing, and the three v0 scenarios.
 
 pub mod calibration;
+pub mod command_envelope;
 pub mod dxf;
 pub mod kernel;
 pub mod perf;
@@ -519,6 +520,11 @@ pub const SCENARIOS: &[ScenarioDef] = &[
     ScenarioDef {
         name: "perf_budgets",
         run: perf::run,
+        tools: LOOP_ONLY,
+    },
+    ScenarioDef {
+        name: "command_envelope_loop",
+        run: command_envelope::run,
         tools: LOOP_ONLY,
     },
 ];

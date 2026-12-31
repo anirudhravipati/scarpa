@@ -6,6 +6,7 @@
 //! determinism, records timings, and writes `build/eval-report.json`
 //! (`scarpa.eval/1`). No Python, no network, no LLM in the measurement path.
 
+pub mod command;
 pub mod dxfgen;
 pub mod eval_report;
 pub mod geom;

@@ -853,7 +853,7 @@ test "SVG render is deterministic, ordered, escaped and keeps ghosts distinct" {
 
 test "command catalog enumerates the operations deterministically" {
     let catalog = scarpa.loop.plan.command_catalog()
-    assert catalog.len() == 9
+    assert catalog.len() == 19
     assert catalog[0].name == "import-sensed"
     assert catalog[1].name == "accept"
     assert catalog[2].name == "move"
@@ -1694,5 +1694,868 @@ test "CLI help, version, option-like output slots, override refusal and catalog 
         assert catalog_text.contains("trim v1")
         assert catalog_text.contains("requires_confirm=true")
         assert catalog_text.contains("args: PLAN.scarpa:plan_path (required)")
+    }
+}
+
+// ------------------------------------------- command slice test helpers ----
+
+fn cmd_args(text: str) -> std.json.Value fails { scarpa.loop.plan.PlanError } {
+    let value = std.json.Value.parse(text) catch {
+        std.json.Bad { .. } => { fail scarpa.loop.plan.PlanError.InvalidModel { detail: "bad test JSON literal" } },
+    }
+    value
+}
+
+fn cmd_reason(result: Result<scarpa.loop.plan.CommandOutcome, scarpa.loop.plan.PlanError>) -> str {
+    match result {
+        .Ok(_) => "ok".clone(),
+        .Err(e) => scarpa.loop.plan.error_reason(e),
+    }
+}
+
+fn exec_reason(result: Result<scarpa.loop.plan.CommandExecution, scarpa.loop.plan.PlanError>) -> str {
+    match result {
+        .Ok(_) => "ok".clone(),
+        .Err(e) => scarpa.loop.plan.error_reason(e),
+    }
+}
+
+fn envelope_reason(text: str) -> str {
+    let env = scarpa.loop.plan.parse_command_envelope(text) catch {
+        std.json.Bad { .. } => { return "bad-json".clone() },
+        e => { return scarpa.loop.plan.error_reason(e) },
+    }
+    let mode = env.mode.clone()
+    if mode == "" { "bad".clone() } else { "ok".clone() }
+}
+
+fn make_envelope(actor_kind: str, actor_id: str, mode: str, name: str, args_json: str) -> str {
+    "{\"schema\":\"scarpa.command/1\",\"actor\":{\"kind\":\"${actor_kind}\",\"id\":\"${actor_id}\"},\"mode\":\"${mode}\",\"name\":\"${name}\",\"version\":1,\"args\":${args_json}}"
+}
+
+fn make_envelope_with_base(actor_kind: str, actor_id: str, mode: str, name: str, args_json: str, base: str) -> str {
+    "{\"schema\":\"scarpa.command/1\",\"actor\":{\"kind\":\"${actor_kind}\",\"id\":\"${actor_id}\"},\"mode\":\"${mode}\",\"name\":\"${name}\",\"version\":1,\"args\":${args_json},\"base_sha256\":\"${base}\"}"
+}
+
+// ------------------------------------------- command slice pure tests ----
+
+test "document create commands append confirmed declared entities and validate args" {
+    let base = sample_accepted()?
+
+    // layer.create default style and explicit style
+    let layer_out = scarpa.loop.plan.layer_create(base, cmd_args(r#"{"name":"doors"}"#)?)?
+    assert layer_out.plan.layers.len() == 3
+    assert layer_out.plan.layers[2].name == "doors"
+    assert layer_out.plan.layers[2].color == "#1B222A"
+    assert layer_out.plan.layers[2].lineweight_mm == 0.25
+    assert layer_out.plan.layers[2].linetype == "continuous"
+    assert layer_out.plan.layers[2].visible
+    assert !layer_out.plan.layers[2].locked
+    assert layer_out.affected_ids.len() == 0
+    assert layer_out.result_json.contains("\"layer\":\"doors\"")
+    let styled = scarpa.loop.plan.layer_create(base, cmd_args(r##"{"name":"walls2","color":"#00FF00","lineweight_mm":0.5,"linetype":"dashed"}"##)?)?
+    assert styled.plan.layers[2].color == "#00FF00"
+    assert styled.plan.layers[2].lineweight_mm == 0.5
+    assert styled.plan.layers[2].linetype == "dashed"
+
+    let dup = try { scarpa.loop.plan.layer_create(base, cmd_args(r#"{"name":"0"}"#)?)? }
+    assert cmd_reason(dup).contains("duplicate layer")
+    let bad_color = try { scarpa.loop.plan.layer_create(base, cmd_args(r#"{"name":"x","color":"red"}"#)?)? }
+    assert cmd_reason(bad_color).contains("#RRGGBB")
+    let bad_lw = try { scarpa.loop.plan.layer_create(base, cmd_args(r#"{"name":"x","lineweight_mm":11}"#)?)? }
+    assert cmd_reason(bad_lw).contains("lineweight_mm")
+    let bad_lt = try { scarpa.loop.plan.layer_create(base, cmd_args(r#"{"name":"x","linetype":"zigzag"}"#)?)? }
+    assert cmd_reason(bad_lt).contains("linetype")
+    let bad_name = try { scarpa.loop.plan.layer_create(base, cmd_args(r#"{"name":"bad name"}"#)?)? }
+    assert cmd_reason(bad_name).contains("ASCII token")
+    let layer_unknown = try { scarpa.loop.plan.layer_create(base, cmd_args(r#"{"name":"x","extra":1}"#)?)? }
+    assert cmd_reason(layer_unknown).contains("unknown arg 'extra'")
+    let layer_missing = try { scarpa.loop.plan.layer_create(base, cmd_args(r#"{}"#)?)? }
+    assert cmd_reason(layer_missing).contains("missing arg 'name'")
+
+    // drawing.line.create on layer 0
+    let line_out = scarpa.loop.plan.drawing_line_create(base, cmd_args(r#"{"layer":"0","a_um":[1000,2000],"b_um":[5000,2000]}"#)?)?
+    assert line_out.affected_ids.len() == 1
+    assert line_out.affected_ids[0] == "e6"
+    assert line_out.result_json == "{\"entity_id\":\"e6\"}"
+    assert line_out.plan.entities.len() == 6
+    assert line_out.plan.entities[5].id == "e6"
+    assert line_out.plan.entities[5].kind == "line"
+    assert line_out.plan.entities[5].layer == "0"
+    assert line_out.plan.entities[5].state == "confirmed"
+    assert line_out.plan.entities[5].provenance == "declared"
+    assert line_out.plan.entities[5].sensed_id == ""
+    assert line_out.plan.entities[5].residual_um == 0.0
+    assert line_out.plan.entities[5].confidence == 1.0
+    assert line_out.plan.entities[5].a_um == [1000, 2000]
+    assert line_out.plan.entities[5].b_um == [5000, 2000]
+    assert line_out.plan.next_id == 7
+    assert base.entities.len() == 5
+
+    let unknown_layer = try { scarpa.loop.plan.drawing_line_create(base, cmd_args(r#"{"layer":"nope","a_um":[0,0],"b_um":[1,0]}"#)?)? }
+    assert cmd_reason(unknown_layer).contains("unknown layer 'nope'")
+    let degenerate = try { scarpa.loop.plan.drawing_line_create(base, cmd_args(r#"{"layer":"0","a_um":[1,2],"b_um":[1,2]}"#)?)? }
+    assert cmd_reason(degenerate).contains("degenerate line")
+    let line_bounds = try { scarpa.loop.plan.drawing_line_create(base, cmd_args(r#"{"layer":"0","a_um":[1000000000000001,0],"b_um":[1,0]}"#)?)? }
+    assert cmd_reason(line_bounds).contains("bounded coordinate domain")
+    let line_unknown_arg = try { scarpa.loop.plan.drawing_line_create(base, cmd_args(r#"{"layer":"0","a_um":[0,0],"b_um":[1,0],"state":"confirmed"}"#)?)? }
+    assert cmd_reason(line_unknown_arg).contains("unknown arg 'state'")
+    let line_missing_arg = try { scarpa.loop.plan.drawing_line_create(base, cmd_args(r#"{"layer":"0","a_um":[0,0]}"#)?)? }
+    assert cmd_reason(line_missing_arg).contains("missing arg 'b_um'")
+    let line_wrong_type = try { scarpa.loop.plan.drawing_line_create(base, cmd_args(r#"{"layer":"0","a_um":[0],"b_um":[1,0]}"#)?)? }
+    assert cmd_reason(line_wrong_type).contains("must be [x, y]")
+
+    let locked_base = sample_accepted()?
+    locked_base.layers[0].locked = true
+    let locked_line = try { scarpa.loop.plan.drawing_line_create(locked_base, cmd_args(r#"{"layer":"0","a_um":[0,0],"b_um":[1,0]}"#)?)? }
+    assert cmd_reason(locked_line).contains("layer locked")
+
+    // drawing.polyline.create -> e7
+    let p1 = line_out.plan.clone()
+    let poly_out = scarpa.loop.plan.drawing_polyline_create(p1, cmd_args(r#"{"layer":"walls","points_um":[[0,0],[100,0],[100,50]],"closed":true}"#)?)?
+    assert poly_out.affected_ids[0] == "e7"
+    assert poly_out.result_json == "{\"entity_id\":\"e7\"}"
+    assert poly_out.plan.entities.len() == 7
+    assert poly_out.plan.entities[6].id == "e7"
+    assert poly_out.plan.entities[6].kind == "polyline"
+    assert poly_out.plan.entities[6].points_um.len() == 3
+    assert poly_out.plan.entities[6].closed
+    assert poly_out.plan.next_id == 8
+    let poly_one = try { scarpa.loop.plan.drawing_polyline_create(p1, cmd_args(r#"{"layer":"0","points_um":[[0,0]]}"#)?)? }
+    assert cmd_reason(poly_one).contains("at least 2 points")
+    let poly_closed_two = try { scarpa.loop.plan.drawing_polyline_create(p1, cmd_args(r#"{"layer":"0","points_um":[[0,0],[1,0]],"closed":true}"#)?)? }
+    assert cmd_reason(poly_closed_two).contains("at least three")
+    let poly_zero = try { scarpa.loop.plan.drawing_polyline_create(p1, cmd_args(r#"{"layer":"0","points_um":[[5,5],[5,5]]}"#)?)? }
+    assert cmd_reason(poly_zero).contains("zero length")
+    let poly_bounds = try { scarpa.loop.plan.drawing_polyline_create(p1, cmd_args(r#"{"layer":"0","points_um":[[0,0],[1000000000000001,0]]}"#)?)? }
+    assert cmd_reason(poly_bounds).contains("bounded coordinate domain")
+    let poly_closed_type = try { scarpa.loop.plan.drawing_polyline_create(p1, cmd_args(r#"{"layer":"0","points_um":[[0,0],[1,0]],"closed":"yes"}"#)?)? }
+    assert cmd_reason(poly_closed_type).contains("must be a boolean")
+    let locked_poly = try { scarpa.loop.plan.drawing_polyline_create(locked_base, cmd_args(r#"{"layer":"0","points_um":[[0,0],[1,0]]}"#)?)? }
+    assert cmd_reason(locked_poly).contains("layer locked")
+
+    // drawing.arc.create -> e8
+    let p2 = poly_out.plan.clone()
+    let arc_out = scarpa.loop.plan.drawing_arc_create(p2, cmd_args(r#"{"layer":"0","center_um":[50000,50000],"radius_um":20000,"start_mdeg":0,"sweep_mdeg":-90000}"#)?)?
+    assert arc_out.affected_ids[0] == "e8"
+    assert arc_out.plan.entities[7].kind == "arc"
+    assert arc_out.plan.entities[7].center_um == [50000, 50000]
+    assert arc_out.plan.entities[7].radius_um == 20000
+    assert arc_out.plan.entities[7].start_mdeg == 0
+    assert arc_out.plan.entities[7].sweep_mdeg == -90000
+    assert arc_out.plan.next_id == 9
+    let arc_radius = try { scarpa.loop.plan.drawing_arc_create(p2, cmd_args(r#"{"layer":"0","center_um":[0,0],"radius_um":0,"start_mdeg":0,"sweep_mdeg":1000}"#)?)? }
+    assert cmd_reason(arc_radius).contains("radius_um must be positive")
+    let arc_sweep_zero = try { scarpa.loop.plan.drawing_arc_create(p2, cmd_args(r#"{"layer":"0","center_um":[0,0],"radius_um":10,"start_mdeg":0,"sweep_mdeg":0}"#)?)? }
+    assert cmd_reason(arc_sweep_zero).contains("sweep_mdeg")
+    let arc_sweep_full = try { scarpa.loop.plan.drawing_arc_create(p2, cmd_args(r#"{"layer":"0","center_um":[0,0],"radius_um":10,"start_mdeg":0,"sweep_mdeg":360000}"#)?)? }
+    assert cmd_reason(arc_sweep_full).contains("sweep_mdeg")
+    let arc_sweep_neg_full = try { scarpa.loop.plan.drawing_arc_create(p2, cmd_args(r#"{"layer":"0","center_um":[0,0],"radius_um":10,"start_mdeg":0,"sweep_mdeg":-360000}"#)?)? }
+    assert cmd_reason(arc_sweep_neg_full).contains("sweep_mdeg")
+    let locked_arc = try { scarpa.loop.plan.drawing_arc_create(locked_base, cmd_args(r#"{"layer":"0","center_um":[0,0],"radius_um":10,"start_mdeg":0,"sweep_mdeg":1000}"#)?)? }
+    assert cmd_reason(locked_arc).contains("layer locked")
+
+    // drawing.circle.create -> e9
+    let p3 = arc_out.plan.clone()
+    let circle_out = scarpa.loop.plan.drawing_circle_create(p3, cmd_args(r#"{"layer":"0","center_um":[50000,50000],"radius_um":20000}"#)?)?
+    assert circle_out.affected_ids[0] == "e9"
+    assert circle_out.plan.entities[8].kind == "circle"
+    assert circle_out.plan.entities[8].center_um == [50000, 50000]
+    assert circle_out.plan.entities[8].radius_um == 20000
+    let circle_radius = try { scarpa.loop.plan.drawing_circle_create(p3, cmd_args(r#"{"layer":"0","center_um":[0,0],"radius_um":-5}"#)?)? }
+    assert cmd_reason(circle_radius).contains("radius_um must be positive")
+    let locked_circle = try { scarpa.loop.plan.drawing_circle_create(locked_base, cmd_args(r#"{"layer":"0","center_um":[0,0],"radius_um":10}"#)?)? }
+    assert cmd_reason(locked_circle).contains("layer locked")
+
+    // drawing.text.create -> e10 (default rotation) and e11 (explicit rotation)
+    let p4 = circle_out.plan.clone()
+    let text_out = scarpa.loop.plan.drawing_text_create(p4, cmd_args(r#"{"layer":"0","position_um":[1000,2000],"height_um":3500,"text":"KITCHEN"}"#)?)?
+    assert text_out.affected_ids[0] == "e10"
+    assert text_out.plan.entities[9].kind == "text"
+    assert text_out.plan.entities[9].position_um == [1000, 2000]
+    assert text_out.plan.entities[9].height_um == 3500
+    assert text_out.plan.entities[9].rotation_mdeg == 0
+    assert text_out.plan.entities[9].text == "KITCHEN"
+    let text_rot = scarpa.loop.plan.drawing_text_create(text_out.plan, cmd_args(r#"{"layer":"0","position_um":[0,0],"height_um":1000,"rotation_mdeg":45000,"text":"A"}"#)?)?
+    assert text_rot.affected_ids[0] == "e11"
+    assert text_rot.plan.entities[10].rotation_mdeg == 45000
+    let text_height = try { scarpa.loop.plan.drawing_text_create(p4, cmd_args(r#"{"layer":"0","position_um":[0,0],"height_um":0,"text":"A"}"#)?)? }
+    assert cmd_reason(text_height).contains("height_um must be positive")
+    let text_empty = try { scarpa.loop.plan.drawing_text_create(p4, cmd_args(r#"{"layer":"0","position_um":[0,0],"height_um":1000,"text":""}"#)?)? }
+    assert cmd_reason(text_empty).contains("nonempty")
+    let text_control = try { scarpa.loop.plan.drawing_text_create(p4, cmd_args("{\"layer\":\"0\",\"position_um\":[0,0],\"height_um\":1000,\"text\":\"A\\u0001B\"}")?)? }
+    assert cmd_reason(text_control).contains("control characters")
+    let long_text = repeat_text("a", 1025)
+    let text_long = try { scarpa.loop.plan.drawing_text_create(p4, cmd_args("{\"layer\":\"0\",\"position_um\":[0,0],\"height_um\":1000,\"text\":\"${long_text}\"}")?)? }
+    assert cmd_reason(text_long).contains("1024")
+    let locked_text = try { scarpa.loop.plan.drawing_text_create(locked_base, cmd_args(r#"{"layer":"0","position_um":[0,0],"height_um":1000,"text":"A"}"#)?)? }
+    assert cmd_reason(locked_text).contains("layer locked")
+    let max_text = repeat_text("a", 1024)
+    let max_out = scarpa.loop.plan.drawing_text_create(base, cmd_args("{\"layer\":\"0\",\"position_um\":[0,0],\"height_um\":1000,\"text\":\"${max_text}\"}")?)?
+    assert max_out.plan.entities[5].text.len() == 1024
+}
+
+test "drawing.move moves every entity kind, checks bounds and locks" {
+    let base = sample_imported()?
+    let line_out = scarpa.loop.plan.drawing_move(base, cmd_args(r#"{"id":"e1","dx_um":1000,"dy_um":-500}"#)?)?
+    assert line_out.affected_ids[0] == "e1"
+    assert line_out.result_json == "{\"entity_id\":\"e1\"}"
+    assert line_out.plan.entities[0].a_um == [1000, -500]
+    assert line_out.plan.entities[0].b_um == [101000, -500]
+    assert line_out.plan.entities[0].state == "proposed"
+    assert base.entities[0].a_um == [0, 0]
+
+    let poly_out = scarpa.loop.plan.drawing_move(base, cmd_args(r#"{"id":"e2","dx_um":10,"dy_um":20}"#)?)?
+    assert poly_out.plan.entities[1].points_um[0] == [10, 20]
+    assert poly_out.plan.entities[1].points_um[2] == [100010, 50020]
+    assert poly_out.plan.entities[1].closed == false
+
+    let arc_out = scarpa.loop.plan.drawing_move(base, cmd_args(r#"{"id":"e3","dx_um":500,"dy_um":-100}"#)?)?
+    assert arc_out.plan.entities[2].center_um == [50500, 49900]
+    assert arc_out.plan.entities[2].radius_um == 20000
+    assert arc_out.plan.entities[2].start_mdeg == 0
+    assert arc_out.plan.entities[2].sweep_mdeg == 90000
+
+    let circle_out = scarpa.loop.plan.drawing_move(base, cmd_args(r#"{"id":"e4","dx_um":1000,"dy_um":2000}"#)?)?
+    assert circle_out.plan.entities[3].center_um == [51000, 52000]
+    assert circle_out.plan.entities[3].radius_um == 20000
+
+    let text_out = scarpa.loop.plan.drawing_move(base, cmd_args(r#"{"id":"e5","dx_um":-1000,"dy_um":2000}"#)?)?
+    assert text_out.plan.entities[4].position_um == [9000, 12000]
+    assert text_out.plan.entities[4].text == "KITCHEN"
+
+    let unknown = try { scarpa.loop.plan.drawing_move(base, cmd_args(r#"{"id":"e999","dx_um":1,"dy_um":1}"#)?)? }
+    assert cmd_reason(unknown).contains("unknown entity id")
+    let bounds = try { scarpa.loop.plan.drawing_move(base, cmd_args(r#"{"id":"e1","dx_um":1000000000000000,"dy_um":0}"#)?)? }
+    assert cmd_reason(bounds).contains("bounded coordinate domain")
+    let locked = sample_imported()?
+    locked.layers[0].locked = true
+    locked.layers[1].locked = true
+    let locked_line = try { scarpa.loop.plan.drawing_move(locked, cmd_args(r#"{"id":"e1","dx_um":1,"dy_um":1}"#)?)? }
+    assert cmd_reason(locked_line).contains("layer locked")
+    let locked_poly = try { scarpa.loop.plan.drawing_move(locked, cmd_args(r#"{"id":"e2","dx_um":1,"dy_um":1}"#)?)? }
+    assert cmd_reason(locked_poly).contains("layer locked")
+    let extra = try { scarpa.loop.plan.drawing_move(base, cmd_args(r#"{"id":"e1","dx_um":1,"dy_um":1,"zoom":true}"#)?)? }
+    assert cmd_reason(extra).contains("unknown arg 'zoom'")
+    let missing = try { scarpa.loop.plan.drawing_move(base, cmd_args(r#"{"id":"e1","dx_um":1}"#)?)? }
+    assert cmd_reason(missing).contains("missing arg 'dy_um'")
+}
+
+test "drawing.erase removes proposed or confirmed entities and respects locks" {
+    let proposed = sample_imported()?
+    let erased_proposed = scarpa.loop.plan.drawing_erase(proposed, cmd_args(r#"{"id":"e2"}"#)?)?
+    assert erased_proposed.affected_ids[0] == "e2"
+    assert erased_proposed.result_json == "{\"entity_id\":\"e2\"}"
+    assert erased_proposed.plan.entities.len() == 4
+    assert erased_proposed.plan.next_id == 6
+    assert scarpa.loop.plan.find_entity_index(erased_proposed.plan, "e2").is_none()
+    assert proposed.entities.len() == 5
+
+    let confirmed = sample_accepted()?
+    let erased_confirmed = scarpa.loop.plan.drawing_erase(confirmed, cmd_args(r#"{"id":"e1"}"#)?)?
+    assert erased_confirmed.plan.entities.len() == 4
+    assert scarpa.loop.plan.find_entity_index(erased_confirmed.plan, "e1").is_none()
+
+    let unknown = try { scarpa.loop.plan.drawing_erase(confirmed, cmd_args(r#"{"id":"e999"}"#)?)? }
+    assert cmd_reason(unknown).contains("unknown entity id 'e999'")
+    let locked = sample_accepted()?
+    locked.layers[0].locked = true
+    let locked_erase = try { scarpa.loop.plan.drawing_erase(locked, cmd_args(r#"{"id":"e1"}"#)?)? }
+    assert cmd_reason(locked_erase).contains("layer locked")
+    let missing = try { scarpa.loop.plan.drawing_erase(confirmed, cmd_args(r#"{}"#)?)? }
+    assert cmd_reason(missing).contains("missing arg 'id'")
+}
+
+test "drawing.accept confirms ids or all idempotently" {
+    let base = sample_imported()?
+    let sel = scarpa.loop.plan.drawing_accept(base, cmd_args(r#"{"ids":["e1","e3"]}"#)?)?
+    assert sel.affected_ids.len() == 2
+    assert sel.affected_ids[0] == "e1"
+    assert sel.affected_ids[1] == "e3"
+    assert sel.result_json.contains("\"accepted_ids\":[\"e1\",\"e3\"]")
+    assert sel.plan.entities[0].state == "confirmed"
+    assert sel.plan.entities[1].state == "proposed"
+    assert sel.plan.entities[2].state == "confirmed"
+    assert sel.plan.entities[3].state == "proposed"
+    assert sel.plan.entities[4].state == "proposed"
+
+    let again = scarpa.loop.plan.drawing_accept(sel.plan, cmd_args(r#"{"ids":["e1","e3"]}"#)?)?
+    assert again.affected_ids.len() == 0
+    assert again.result_json.contains("\"accepted_ids\":[]")
+    assert again.plan == sel.plan
+
+    let all = scarpa.loop.plan.drawing_accept(base, cmd_args(r#"{"all":true}"#)?)?
+    assert all.affected_ids.len() == 5
+    assert all.affected_ids[0] == "e1"
+    assert all.affected_ids[4] == "e5"
+    assert scarpa.loop.plan.confirmed_count(all.plan) == 5
+    assert scarpa.loop.plan.proposed_count(all.plan) == 0
+    let all_again = scarpa.loop.plan.drawing_accept(all.plan, cmd_args(r#"{"all":true}"#)?)?
+    assert all_again.affected_ids.len() == 0
+    assert all_again.plan == all.plan
+    let all_with_ids = scarpa.loop.plan.drawing_accept(base, cmd_args(r#"{"all":true,"ids":["e2"]}"#)?)?
+    assert scarpa.loop.plan.confirmed_count(all_with_ids.plan) == 5
+
+    let neither = try { scarpa.loop.plan.drawing_accept(base, cmd_args(r#"{}"#)?)? }
+    assert cmd_reason(neither).contains("ids or all")
+    let empty_ids = try { scarpa.loop.plan.drawing_accept(base, cmd_args(r#"{"ids":[]}"#)?)? }
+    assert cmd_reason(empty_ids).contains("ids or all")
+    let unknown = try { scarpa.loop.plan.drawing_accept(base, cmd_args(r#"{"ids":["e999"]}"#)?)? }
+    assert cmd_reason(unknown).contains("unknown entity id")
+    let bad_ids = try { scarpa.loop.plan.drawing_accept(base, cmd_args(r#"{"ids":"e1"}"#)?)? }
+    assert cmd_reason(bad_ids).contains("array of entity ids")
+    let extra = try { scarpa.loop.plan.drawing_accept(base, cmd_args(r#"{"all":true,"kind":"human"}"#)?)? }
+    assert cmd_reason(extra).contains("unknown arg 'kind'")
+}
+
+test "drawing.trim trims a line at its intersection and validates" {
+    let base = sample_accepted()?
+    let with_cutter = scarpa.loop.plan.drawing_line_create(base, cmd_args(r#"{"layer":"0","a_um":[50000,0],"b_um":[50000,10000]}"#)?)?
+    let cutter_plan = with_cutter.plan.clone()
+    let trimmed = scarpa.loop.plan.drawing_trim(cutter_plan, cmd_args(r#"{"target_id":"e1","cutter_id":"e6","pick_um":[25000,0]}"#)?)?
+    assert trimmed.affected_ids[0] == "e1"
+    assert trimmed.result_json == "{\"entity_id\":\"e1\"}"
+    assert trimmed.plan.entities[0].a_um == [0, 0]
+    assert trimmed.plan.entities[0].b_um == [50000, 0]
+    assert trimmed.plan.entities[0].state == "confirmed"
+    assert base.entities[0].a_um == [0, 0]
+    assert base.entities[0].b_um == [100000, 0]
+
+    let unknown_target = try { scarpa.loop.plan.drawing_trim(cutter_plan, cmd_args(r#"{"target_id":"e999","cutter_id":"e6","pick_um":[25000,0]}"#)?)? }
+    assert cmd_reason(unknown_target).contains("unknown entity id")
+    let wrong_kind = try { scarpa.loop.plan.drawing_trim(cutter_plan, cmd_args(r#"{"target_id":"e4","cutter_id":"e6","pick_um":[25000,0]}"#)?)? }
+    assert cmd_reason(wrong_kind).contains("line targets")
+    let no_hit = try { scarpa.loop.plan.drawing_trim(cutter_plan, cmd_args(r#"{"target_id":"e1","cutter_id":"e3","pick_um":[25000,0]}"#)?)? }
+    assert cmd_reason(no_hit).contains("trim supports only line cutters")
+    let locked = cutter_plan.clone()
+    locked.layers[0].locked = true
+    let locked_trim = try { scarpa.loop.plan.drawing_trim(locked, cmd_args(r#"{"target_id":"e1","cutter_id":"e6","pick_um":[25000,0]}"#)?)? }
+    assert cmd_reason(locked_trim).contains("layer locked")
+    let missing = try { scarpa.loop.plan.drawing_trim(cutter_plan, cmd_args(r#"{"target_id":"e1","cutter_id":"e6"}"#)?)? }
+    assert cmd_reason(missing).contains("missing arg 'pick_um'")
+}
+
+// ------------------------------------------- command catalog tests ----
+
+test "command catalog includes typed document commands and aliases" {
+    let catalog = scarpa.loop.plan.command_catalog()
+    assert catalog.len() == 19
+    assert catalog[0].name == "import-sensed"
+    assert catalog[8].name == "commands"
+    assert catalog[9].name == "layer.create"
+    assert catalog[10].name == "drawing.line.create"
+    assert catalog[11].name == "drawing.polyline.create"
+    assert catalog[12].name == "drawing.arc.create"
+    assert catalog[13].name == "drawing.circle.create"
+    assert catalog[14].name == "drawing.text.create"
+    assert catalog[15].name == "drawing.move"
+    assert catalog[16].name == "drawing.erase"
+    assert catalog[17].name == "drawing.accept"
+    assert catalog[18].name == "drawing.trim"
+    for i in 9..19 {
+        assert catalog[i].version == 1
+        assert catalog[i].mutates == "document"
+        assert !catalog[i].undoable
+        assert !catalog[i].summary.is_empty()
+        assert !catalog[i].description.is_empty()
+        assert catalog[i].aliases.len() >= 1
+        assert catalog[i].args.len() >= 1
+        for arg in catalog[i].args {
+            assert !arg.name.is_empty()
+            assert !arg.type.is_empty()
+        }
+    }
+    // AutoCAD-like aliases
+    assert catalog[9].aliases[0] == "LA"
+    assert catalog[10].aliases[0] == "L"
+    assert catalog[11].aliases[0] == "PL"
+    assert catalog[12].aliases[0] == "A"
+    assert catalog[13].aliases[0] == "C"
+    assert catalog[14].aliases[0] == "TXT"
+    assert catalog[15].aliases[0] == "M"
+    assert catalog[16].aliases[0] == "E"
+    assert catalog[18].aliases[0] == "TR"
+    // requires_confirm: destructive erase/trim and bulk accept only
+    assert catalog[16].requires_confirm
+    assert catalog[17].requires_confirm
+    assert catalog[18].requires_confirm
+    assert !catalog[9].requires_confirm
+    assert !catalog[10].requires_confirm
+    assert !catalog[11].requires_confirm
+    assert !catalog[12].requires_confirm
+    assert !catalog[13].requires_confirm
+    assert !catalog[14].requires_confirm
+    assert !catalog[15].requires_confirm
+
+    // layer.create typed args
+    assert catalog[9].args.len() == 4
+    assert catalog[9].args[0].name == "name"
+    assert catalog[9].args[0].type == "layer_name"
+    assert catalog[9].args[0].required
+    assert catalog[9].args[1].name == "color"
+    assert catalog[9].args[1].type == "hex_color"
+    assert !catalog[9].args[1].required
+    assert catalog[9].args[2].name == "lineweight_mm"
+    assert catalog[9].args[2].type == "millimetre"
+    assert !catalog[9].args[2].required
+    assert catalog[9].args[3].name == "linetype"
+    assert catalog[9].args[3].type == "linetype"
+    assert !catalog[9].args[3].required
+    // line.create
+    assert catalog[10].args.len() == 3
+    assert catalog[10].args[0].name == "layer"
+    assert catalog[10].args[0].type == "layer_name"
+    assert catalog[10].args[0].required
+    assert catalog[10].args[1].name == "a_um"
+    assert catalog[10].args[1].type == "point_um"
+    assert catalog[10].args[1].required
+    assert catalog[10].args[2].name == "b_um"
+    assert catalog[10].args[2].type == "point_um"
+    assert catalog[10].args[2].required
+    // polyline.create
+    assert catalog[11].args.len() == 3
+    assert catalog[11].args[1].name == "points_um"
+    assert catalog[11].args[1].type == "points_um"
+    assert catalog[11].args[1].required
+    assert catalog[11].args[2].name == "closed"
+    assert catalog[11].args[2].type == "bool"
+    assert !catalog[11].args[2].required
+    // arc.create
+    assert catalog[12].args.len() == 5
+    assert catalog[12].args[2].name == "radius_um"
+    assert catalog[12].args[2].type == "positive_um"
+    assert catalog[12].args[3].name == "start_mdeg"
+    assert catalog[12].args[3].type == "angle_mdeg"
+    assert catalog[12].args[4].name == "sweep_mdeg"
+    assert catalog[12].args[4].type == "sweep_mdeg"
+    // circle.create
+    assert catalog[13].args.len() == 3
+    assert catalog[13].args[2].name == "radius_um"
+    assert catalog[13].args[2].type == "positive_um"
+    // text.create
+    assert catalog[14].args.len() == 5
+    assert catalog[14].args[2].name == "height_um"
+    assert catalog[14].args[2].type == "positive_um"
+    assert catalog[14].args[3].name == "rotation_mdeg"
+    assert catalog[14].args[3].type == "angle_mdeg"
+    assert !catalog[14].args[3].required
+    assert catalog[14].args[4].name == "text"
+    assert catalog[14].args[4].type == "text"
+    assert catalog[14].args[4].required
+    // move
+    assert catalog[15].args.len() == 3
+    assert catalog[15].args[0].name == "id"
+    assert catalog[15].args[0].type == "entity_id"
+    assert catalog[15].args[1].name == "dx_um"
+    assert catalog[15].args[1].type == "integer_um"
+    assert catalog[15].args[2].name == "dy_um"
+    assert catalog[15].args[2].type == "integer_um"
+    // erase
+    assert catalog[16].args.len() == 1
+    assert catalog[16].args[0].name == "id"
+    assert catalog[16].args[0].type == "entity_id"
+    // accept
+    assert catalog[17].args.len() == 2
+    assert catalog[17].args[0].name == "ids"
+    assert catalog[17].args[0].type == "entity_id_list"
+    assert !catalog[17].args[0].required
+    assert catalog[17].args[1].name == "all"
+    assert catalog[17].args[1].type == "bool"
+    assert !catalog[17].args[1].required
+    // trim
+    assert catalog[18].args.len() == 3
+    assert catalog[18].args[0].name == "target_id"
+    assert catalog[18].args[0].type == "entity_id"
+    assert catalog[18].args[1].name == "cutter_id"
+    assert catalog[18].args[1].type == "entity_id"
+    assert catalog[18].args[2].name == "pick_um"
+    assert catalog[18].args[2].type == "point_um"
+
+    let json_text = scarpa.loop.plan.command_catalog_json()
+    assert json_text.contains("\"name\": \"drawing.line.create\"")
+    assert json_text.contains("\"type\": \"point_um\"")
+    assert json_text.contains("\"type\": \"positive_um\"")
+    assert json_text.contains("\"type\": \"layer_name\"")
+    assert json_text.contains("\"name\": \"drawing.trim\"")
+    let text = scarpa.loop.plan.command_catalog_text()
+    assert text.contains("layer.create v1 — Create a layer.\n")
+    assert text.contains("drawing.line.create v1")
+    assert text.contains("drawing.accept v1")
+    assert text.contains("args: name:layer_name (required); color:hex_color (optional)")
+    assert text.contains("aliases=PL")
+    assert text.contains("requires_confirm=true")
+    let unique = Set.new<str>()
+    for cmd in catalog {
+        assert unique.insert(cmd.name.clone())
+    }
+}
+
+// ------------------------------------------- command envelope tests ----
+
+test "command envelope parser refuses malformed envelopes typed" {
+    let valid = make_envelope("agent", "architect", "preview", "drawing.line.create", r#"{"layer":"0","a_um":[0,0],"b_um":[1000,0]}"#)
+    let env = scarpa.loop.plan.parse_command_envelope(valid)?
+    assert env.schema == "scarpa.command/1"
+    assert env.actor_kind == "agent"
+    assert env.actor_id == "architect"
+    assert env.mode == "preview"
+    assert env.name == "drawing.line.create"
+    assert env.version == 1
+    assert env.base_sha256.is_none()
+    assert envelope_reason(valid) == "ok"
+    assert envelope_reason("{ not json") == "bad-json"
+    assert envelope_reason("[]").contains("must be a JSON object")
+
+    let wrong_schema = valid.replace("scarpa.command/1", "scarpa.command/2")
+    assert envelope_reason(wrong_schema).contains("schema must be scarpa.command/1")
+    let unknown_key = valid.replace("\"schema\":\"scarpa.command/1\",", "\"schema\":\"scarpa.command/1\",\"extra\":1,")
+    assert envelope_reason(unknown_key).contains("unknown key 'extra'")
+    let duplicate_key = valid.replace("\"schema\":\"scarpa.command/1\",", "\"schema\":\"scarpa.command/1\",\"schema\":\"scarpa.command/1\",")
+    assert envelope_reason(duplicate_key).contains("duplicate key 'schema'")
+    let missing_args = r#"{"schema":"scarpa.command/1","actor":{"kind":"agent","id":"architect"},"mode":"preview","name":"drawing.line.create","version":1}"#
+    assert envelope_reason(missing_args).contains("missing args")
+    let missing_mode = valid.replace("\"mode\":\"preview\",", "")
+    assert envelope_reason(missing_mode).contains("missing key 'mode'")
+    let missing_version = valid.replace("\"version\":1,", "")
+    assert envelope_reason(missing_version).contains("missing key 'version'")
+
+    let unknown_command = valid.replace("drawing.line.create", "drawing.nope")
+    assert envelope_reason(unknown_command).contains("unknown command 'drawing.nope'")
+    let version_mismatch = valid.replace("\"version\":1", "\"version\":2")
+    assert envelope_reason(version_mismatch).contains("version mismatch")
+    let version_type = valid.replace("\"version\":1", "\"version\":\"1\"")
+    assert envelope_reason(version_type).contains("version must be an integer")
+
+    let bad_actor_kind = valid.replace("\"kind\":\"agent\"", "\"kind\":\"robot\"")
+    assert envelope_reason(bad_actor_kind).contains("actor.kind")
+    let bad_actor_id = valid.replace("\"id\":\"architect\"", "\"id\":\"bad id\"")
+    assert envelope_reason(bad_actor_id).contains("actor.id")
+    let bad_actor_object = valid.replace("\"actor\":{\"kind\":\"agent\",\"id\":\"architect\"}", "\"actor\":\"agent\"")
+    assert envelope_reason(bad_actor_object).contains("actor must be a JSON object")
+    let actor_unknown = valid.replace("\"kind\":\"agent\"", "\"kind\":\"agent\",\"role\":\"x\"")
+    assert envelope_reason(actor_unknown).contains("actor has unknown key 'role'")
+    let actor_missing = valid.replace(",\"id\":\"architect\"", "")
+    assert envelope_reason(actor_missing).contains("actor is missing key 'id'")
+
+    let bad_mode = valid.replace("\"mode\":\"preview\"", "\"mode\":\"apply\"")
+    assert envelope_reason(bad_mode).contains("mode must be preview|commit")
+    let bad_args_type = make_envelope("agent", "architect", "preview", "drawing.line.create", "[]")
+    assert envelope_reason(bad_args_type).contains("args must be a JSON object")
+    let bad_base_type = valid.replace("}}", "},\"base_sha256\":123}")
+    assert envelope_reason(bad_base_type).contains("base_sha256 must be a string")
+
+    // Args are validated strictly by the command, including duplicate keys.
+    let base = sample_accepted()?
+    let bytes = scarpa.loop.plan.encode_scmb(base)?
+    let unknown_arg = make_envelope("agent", "architect", "preview", "drawing.line.create", r#"{"layer":"0","a_um":[0,0],"b_um":[1,0],"extra":true}"#)
+    let env_unknown = scarpa.loop.plan.parse_command_envelope(unknown_arg)?
+    let res_unknown = try { scarpa.loop.plan.execute_command(base, bytes.view_of(), env_unknown, "preview")? }
+    assert exec_reason(res_unknown).contains("unknown arg 'extra'")
+    let missing_arg = make_envelope("agent", "architect", "preview", "drawing.line.create", r#"{"layer":"0","a_um":[0,0]}"#)
+    let env_missing = scarpa.loop.plan.parse_command_envelope(missing_arg)?
+    let res_missing = try { scarpa.loop.plan.execute_command(base, bytes.view_of(), env_missing, "preview")? }
+    assert exec_reason(res_missing).contains("missing arg 'b_um'")
+    let dup_arg = make_envelope("agent", "architect", "preview", "drawing.line.create", r#"{"layer":"0","layer":"0","a_um":[0,0],"b_um":[1,0]}"#)
+    let env_dup = scarpa.loop.plan.parse_command_envelope(dup_arg)?
+    let res_dup = try { scarpa.loop.plan.execute_command(base, bytes.view_of(), env_dup, "preview")? }
+    assert exec_reason(res_dup).contains("duplicate arg 'layer'")
+
+    // base_sha256 must equal the SHA-256 of the input .scarpa bytes.
+    assert scarpa.loop.plan.sha256_hex(std.bytes.of_str("abc").view_of()) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    let stale_json = make_envelope_with_base("agent", "architect", "preview", "drawing.line.create", r#"{"layer":"0","a_um":[0,0],"b_um":[1000,0]}"#, "deadbeef")
+    let stale_env = scarpa.loop.plan.parse_command_envelope(stale_json)?
+    let stale_res = try { scarpa.loop.plan.execute_command(base, bytes.view_of(), stale_env, "preview")? }
+    assert exec_reason(stale_res) == "stale base revision"
+    let good_hash = scarpa.loop.plan.sha256_hex(bytes.view_of())
+    let fresh_json = make_envelope_with_base("agent", "architect", "preview", "drawing.line.create", r#"{"layer":"0","a_um":[0,0],"b_um":[1000,0]}"#, good_hash)
+    let fresh_env = scarpa.loop.plan.parse_command_envelope(fresh_json)?
+    let fresh = scarpa.loop.plan.execute_command(base, bytes.view_of(), fresh_env, "preview")?
+    assert fresh.affected_ids[0] == "e6"
+
+    // Commands exposed only as CLI verbs are catalogued but refused by the envelope.
+    let cli_only = make_envelope("agent", "architect", "preview", "report", "{}")
+    let cli_env = scarpa.loop.plan.parse_command_envelope(cli_only)?
+    let cli_res = try { scarpa.loop.plan.execute_command(base, bytes.view_of(), cli_env, "preview")? }
+    assert exec_reason(cli_res).contains("CLI-only")
+}
+
+test "command envelope preview equals commit state and carries actor and hashes" {
+    let base = sample_accepted()?
+    let bytes = scarpa.loop.plan.encode_scmb(base)?
+    let args_json = r#"{"layer":"0","a_um":[0,0],"b_um":[5000,0]}"#
+    let preview_env = scarpa.loop.plan.parse_command_envelope(make_envelope("agent", "architect", "preview", "drawing.line.create", args_json))?
+    let preview = scarpa.loop.plan.execute_command(base, bytes.view_of(), preview_env, "preview")?
+    let before_hash = scarpa.loop.plan.sha256_hex(bytes.view_of())
+    let after_hash = scarpa.loop.plan.sha256_hex(preview.bytes.view_of())
+    assert preview.affected_ids.len() == 1
+    assert preview.affected_ids[0] == "e6"
+    assert preview.result_json.contains("\"schema\":\"scarpa.command.result/1\"")
+    assert preview.result_json.contains("\"ok\":true")
+    assert preview.result_json.contains("\"name\":\"drawing.line.create\"")
+    assert preview.result_json.contains("\"version\":1")
+    assert preview.result_json.contains("\"actor\":{\"kind\":\"agent\",\"id\":\"architect\"}")
+    assert preview.result_json.contains("\"mode\":\"preview\"")
+    assert preview.result_json.contains("\"result\":{\"entity_id\":\"e6\"}")
+    assert preview.result_json.contains("\"change\":{\"command\":\"drawing.line.create\"")
+    assert preview.result_json.contains("\"args\":{\"layer\":\"0\",\"a_um\":[0,0],\"b_um\":[5000,0]}")
+    assert preview.result_json.contains("\"affected_ids\":[\"e6\"]")
+    assert preview.result_json.contains("\"before_sha256\":\"${before_hash}\"")
+    assert preview.result_json.contains("\"after_sha256\":\"${after_hash}\"")
+    assert preview.result_json.contains("\"register\":\"FACTS 0 / DERIVED ")
+    let parsed_preview = std.json.Value.parse(preview.result_json)?
+    assert parsed_preview.is_object()
+    assert preview.plan.entities.len() == 6
+    assert preview.plan.entities[5].id == "e6"
+    assert preview.plan.entities[5].state == "confirmed"
+    assert preview.plan.entities[5].provenance == "declared"
+    assert base.entities.len() == 5
+
+    let commit_env = scarpa.loop.plan.parse_command_envelope(make_envelope("agent", "architect", "commit", "drawing.line.create", args_json))?
+    let commit = scarpa.loop.plan.execute_command(base, bytes.view_of(), commit_env, "commit")?
+    assert commit.plan == preview.plan
+    assert bytes_same(commit.bytes.view_of(), preview.bytes.view_of())
+    assert commit.affected_ids[0] == preview.affected_ids[0]
+    assert commit.result_json.contains("\"mode\":\"commit\"")
+    assert commit.result_json.contains("\"result\":{\"entity_id\":\"e6\"}")
+    assert commit.result_json.contains("\"affected_ids\":[\"e6\"]")
+
+    // Envelope mode commit forced to preview still reports mode preview and same candidate.
+    let override_env = scarpa.loop.plan.parse_command_envelope(make_envelope("agent", "architect", "commit", "drawing.line.create", args_json))?
+    let override = scarpa.loop.plan.execute_command(base, bytes.view_of(), override_env, "preview")?
+    assert override.plan == preview.plan
+    assert override.result_json.contains("\"mode\":\"preview\"")
+    assert override.result_json.contains("\"result\":{\"entity_id\":\"e6\"}")
+
+    // Human and agent commits produce identical state and bytes, differing only in actor.
+    let human_env = scarpa.loop.plan.parse_command_envelope(make_envelope("human", "architect", "commit", "drawing.line.create", args_json))?
+    let agent_env = scarpa.loop.plan.parse_command_envelope(make_envelope("agent", "agent-1", "commit", "drawing.line.create", args_json))?
+    let human = scarpa.loop.plan.execute_command(base, bytes.view_of(), human_env, "commit")?
+    let agent = scarpa.loop.plan.execute_command(base, bytes.view_of(), agent_env, "commit")?
+    assert human.plan == agent.plan
+    assert bytes_same(human.bytes.view_of(), agent.bytes.view_of())
+    assert human.result_json.contains("\"actor\":{\"kind\":\"human\",\"id\":\"architect\"}")
+    assert agent.result_json.contains("\"actor\":{\"kind\":\"agent\",\"id\":\"agent-1\"}")
+    assert human.result_json != agent.result_json
+    assert human.result_json.contains("\"affected_ids\":[\"e6\"]")
+    assert agent.result_json.contains("\"affected_ids\":[\"e6\"]")
+
+    // Pure executor leaves the input plan bytes untouched (re-encode identical).
+    let reencoded = scarpa.loop.plan.encode_scmb(base)?
+    assert bytes_same(reencoded.view_of(), bytes.view_of())
+    assert base.entities.len() == 5
+}
+
+test "command envelope executes every document command through the registry" {
+    let current = sample_imported()?
+    let current_bytes = scarpa.loop.plan.encode_scmb(current)?
+
+    let layer_env = scarpa.loop.plan.parse_command_envelope(make_envelope("agent", "agent-1", "preview", "layer.create", r#"{"name":"doors"}"#))?
+    let step = scarpa.loop.plan.execute_command(current, current_bytes.view_of(), layer_env, "preview")?
+    assert step.result_json.contains("\"ok\":true")
+    assert step.plan.layers.len() == 3
+    current = step.plan.clone()
+    current_bytes = step.bytes.clone()
+
+    let line_env = scarpa.loop.plan.parse_command_envelope(make_envelope("agent", "agent-1", "preview", "drawing.line.create", r#"{"layer":"doors","a_um":[0,0],"b_um":[5000,0]}"#))?
+    let step = scarpa.loop.plan.execute_command(current, current_bytes.view_of(), line_env, "preview")?
+    assert step.affected_ids[0] == "e6"
+    assert step.plan.entities[5].layer == "doors"
+    current = step.plan.clone()
+    current_bytes = step.bytes.clone()
+
+    let poly_env = scarpa.loop.plan.parse_command_envelope(make_envelope("agent", "agent-1", "preview", "drawing.polyline.create", r#"{"layer":"doors","points_um":[[0,0],[100,0],[100,50]],"closed":true}"#))?
+    let step = scarpa.loop.plan.execute_command(current, current_bytes.view_of(), poly_env, "preview")?
+    assert step.affected_ids[0] == "e7"
+    current = step.plan.clone()
+    current_bytes = step.bytes.clone()
+
+    let arc_env = scarpa.loop.plan.parse_command_envelope(make_envelope("agent", "agent-1", "preview", "drawing.arc.create", r#"{"layer":"doors","center_um":[0,0],"radius_um":1000,"start_mdeg":0,"sweep_mdeg":90000}"#))?
+    let step = scarpa.loop.plan.execute_command(current, current_bytes.view_of(), arc_env, "preview")?
+    assert step.affected_ids[0] == "e8"
+    current = step.plan.clone()
+    current_bytes = step.bytes.clone()
+
+    let circle_env = scarpa.loop.plan.parse_command_envelope(make_envelope("agent", "agent-1", "preview", "drawing.circle.create", r#"{"layer":"doors","center_um":[0,0],"radius_um":1000}"#))?
+    let step = scarpa.loop.plan.execute_command(current, current_bytes.view_of(), circle_env, "preview")?
+    assert step.affected_ids[0] == "e9"
+    current = step.plan.clone()
+    current_bytes = step.bytes.clone()
+
+    let text_env = scarpa.loop.plan.parse_command_envelope(make_envelope("agent", "agent-1", "preview", "drawing.text.create", r#"{"layer":"doors","position_um":[0,0],"height_um":1000,"text":"DOOR"}"#))?
+    let step = scarpa.loop.plan.execute_command(current, current_bytes.view_of(), text_env, "preview")?
+    assert step.affected_ids[0] == "e10"
+    current = step.plan.clone()
+    current_bytes = step.bytes.clone()
+
+    let move_env = scarpa.loop.plan.parse_command_envelope(make_envelope("agent", "agent-1", "preview", "drawing.move", r#"{"id":"e6","dx_um":1000,"dy_um":0}"#))?
+    let step = scarpa.loop.plan.execute_command(current, current_bytes.view_of(), move_env, "preview")?
+    assert step.affected_ids[0] == "e6"
+    assert step.plan.entities[5].a_um == [1000, 0]
+    current = step.plan.clone()
+    current_bytes = step.bytes.clone()
+
+    let accept_env = scarpa.loop.plan.parse_command_envelope(make_envelope("agent", "agent-1", "preview", "drawing.accept", r#"{"ids":["e1","e6"]}"#))?
+    let step = scarpa.loop.plan.execute_command(current, current_bytes.view_of(), accept_env, "preview")?
+    assert step.affected_ids.len() == 1
+    assert step.affected_ids[0] == "e1"
+    assert step.plan.entities[0].state == "confirmed"
+    current = step.plan.clone()
+    current_bytes = step.bytes.clone()
+
+    let erase_env = scarpa.loop.plan.parse_command_envelope(make_envelope("agent", "agent-1", "preview", "drawing.erase", r#"{"id":"e2"}"#))?
+    let step = scarpa.loop.plan.execute_command(current, current_bytes.view_of(), erase_env, "preview")?
+    assert step.affected_ids[0] == "e2"
+    current = step.plan.clone()
+    current_bytes = step.bytes.clone()
+
+    let cutter_env = scarpa.loop.plan.parse_command_envelope(make_envelope("agent", "agent-1", "preview", "drawing.line.create", r#"{"layer":"doors","a_um":[3000,0],"b_um":[3000,1000]}"#))?
+    let step = scarpa.loop.plan.execute_command(current, current_bytes.view_of(), cutter_env, "preview")?
+    assert step.affected_ids[0] == "e11"
+    current = step.plan.clone()
+    current_bytes = step.bytes.clone()
+
+    let trim_env = scarpa.loop.plan.parse_command_envelope(make_envelope("agent", "agent-1", "preview", "drawing.trim", r#"{"target_id":"e6","cutter_id":"e11","pick_um":[1500,0]}"#))?
+    let step = scarpa.loop.plan.execute_command(current, current_bytes.view_of(), trim_env, "preview")?
+    assert step.affected_ids[0] == "e6"
+    assert step.plan.entities[4].id == "e6"
+    assert step.plan.entities[4].a_um == [1000, 0]
+    assert step.plan.entities[4].b_um == [3000, 0]
+    assert step.result_json.contains("\"schema\":\"scarpa.command.result/1\"")
+    assert step.result_json.contains("\"mode\":\"preview\"")
+    assert step.plan.entities.len() == 10
+    assert step.plan.next_id == 12
+}
+
+// ------------------------------------------- CLI exec tests ----
+
+test "CLI exec preview has no side effects, commit is atomic, actors differ" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.write_text("/in.sensed.json", sample_sensed_json())?
+        assert scarpa.loop.cli.dispatch(["import-sensed", "/in.sensed.json", "/base.scarpa"]) == 0
+        let before = std.sys.Fs.read("/base.scarpa")?
+        let args_json = r#"{"layer":"0","a_um":[0,0],"b_um":[5000,0]}"#
+        std.sys.write_text("/line-preview.json", make_envelope("agent", "architect", "preview", "drawing.line.create", args_json))?
+        std.sys.write_text("/line-commit.json", make_envelope("agent", "architect", "commit", "drawing.line.create", args_json))?
+        std.sys.write_text("/line-human.json", make_envelope("human", "architect", "commit", "drawing.line.create", args_json))?
+        std.sys.write_text("/line-agent.json", make_envelope("agent", "agent-1", "commit", "drawing.line.create", args_json))?
+
+        // Preview envelope with --preview: prints parseable result, writes nothing.
+        std.sys.Stdio.Capture.clear_stdout()
+        std.sys.Stdio.Capture.clear_stderr()
+        assert scarpa.loop.cli.dispatch(["exec", "/base.scarpa", "/line-preview.json", "--preview"]) == 0
+        let preview_text = std.sys.Stdio.Capture.stdout_text()?
+        assert preview_text.contains("\"schema\":\"scarpa.command.result/1\"")
+        assert preview_text.contains("\"ok\":true")
+        assert preview_text.contains("\"mode\":\"preview\"")
+        assert preview_text.contains("\"actor\":{\"kind\":\"agent\",\"id\":\"architect\"}")
+        assert preview_text.contains("\"result\":{\"entity_id\":\"e6\"}")
+        assert preview_text.contains("\"affected_ids\":[\"e6\"]")
+        let parsed_preview_text = std.json.Value.parse(preview_text)?
+        assert parsed_preview_text.is_object()
+        assert !(std.sys.Fs.exists("/out.scarpa")?)
+        assert !(std.sys.Fs.exists("/preview-out.scarpa")?)
+        let after_preview = std.sys.Fs.read("/base.scarpa")?
+        assert bytes_same(before.view_of(), after_preview.view_of())
+
+        // Commit envelope with --preview is overridden to preview, reports preview, writes nothing.
+        std.sys.Stdio.Capture.clear_stdout()
+        assert scarpa.loop.cli.dispatch(["exec", "/base.scarpa", "/line-commit.json", "--preview"]) == 0
+        let override_text = std.sys.Stdio.Capture.stdout_text()?
+        assert override_text.contains("\"mode\":\"preview\"")
+        assert override_text.contains("\"result\":{\"entity_id\":\"e6\"}")
+        assert !(std.sys.Fs.exists("/override-out.scarpa")?)
+
+        // Usage errors exit 2 and never write.
+        std.sys.Stdio.Capture.clear_stderr()
+        assert scarpa.loop.cli.dispatch(["exec", "/base.scarpa", "/line-preview.json", "--out", "/preview-refused.scarpa"]) == 2
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("preview envelope")
+        assert !(std.sys.Fs.exists("/preview-refused.scarpa")?)
+        assert scarpa.loop.cli.dispatch(["exec", "/base.scarpa", "/line-preview.json", "--preview", "--out", "/preview-refused2.scarpa"]) == 2
+        assert !(std.sys.Fs.exists("/preview-refused2.scarpa")?)
+        assert scarpa.loop.cli.dispatch(["exec", "/base.scarpa", "/line-commit.json", "--preview", "--out", "/preview-refused3.scarpa"]) == 2
+        assert !(std.sys.Fs.exists("/preview-refused3.scarpa")?)
+        assert scarpa.loop.cli.dispatch(["exec", "/base.scarpa", "/line-preview.json"]) == 2
+        assert scarpa.loop.cli.dispatch(["exec", "/base.scarpa", "/line-commit.json"]) == 2
+        assert scarpa.loop.cli.dispatch(["exec", "/base.scarpa", "/line-commit.json", "--out"]) == 2
+        assert scarpa.loop.cli.dispatch(["exec", "/base.scarpa", "/line-commit.json", "--bogus"]) == 2
+        assert scarpa.loop.cli.dispatch(["exec", "/base.scarpa", "/line-commit.json", "--out", "--preview"]) == 2
+        assert !(std.sys.Fs.exists("/--preview")?)
+        assert scarpa.loop.cli.dispatch(["exec", "/base.scarpa"]) == 2
+
+        // Commit envelope with --out writes the candidate atomically; predicted id matches.
+        std.sys.Stdio.Capture.clear_stdout()
+        std.sys.Stdio.Capture.clear_stderr()
+        assert scarpa.loop.cli.dispatch(["exec", "/base.scarpa", "/line-human.json", "--out", "/human.scarpa"]) == 0
+        let human_text = std.sys.Stdio.Capture.stdout_text()?
+        let human_bytes = std.sys.Fs.read("/human.scarpa")?
+        let human_plan = scarpa.loop.plan.decode_scmb(human_bytes.view_of())?
+        assert human_plan.entities.len() == 6
+        assert human_plan.entities[5].id == "e6"
+        assert human_plan.entities[5].state == "confirmed"
+        assert human_plan.entities[5].provenance == "declared"
+        assert human_text.contains("\"mode\":\"commit\"")
+        assert human_text.contains("\"actor\":{\"kind\":\"human\",\"id\":\"architect\"}")
+        assert human_text.contains("\"result\":{\"entity_id\":\"e6\"}")
+        assert human_text.contains("\"affected_ids\":[\"e6\"]")
+        let human_hash = scarpa.loop.plan.sha256_hex(human_bytes.view_of())
+        assert human_text.contains("\"after_sha256\":\"${human_hash}\"")
+        assert preview_text.contains("\"after_sha256\":\"${human_hash}\"")
+        let before_hash = scarpa.loop.plan.sha256_hex(before.view_of())
+        assert human_text.contains("\"before_sha256\":\"${before_hash}\"")
+        assert preview_text.contains("\"before_sha256\":\"${before_hash}\"")
+
+        // Same command by agent: identical state/bytes, different actor field.
+        std.sys.Stdio.Capture.clear_stdout()
+        assert scarpa.loop.cli.dispatch(["exec", "/base.scarpa", "/line-agent.json", "--out", "/agent.scarpa"]) == 0
+        let agent_text = std.sys.Stdio.Capture.stdout_text()?
+        let agent_bytes = std.sys.Fs.read("/agent.scarpa")?
+        assert bytes_same(human_bytes.view_of(), agent_bytes.view_of())
+        assert scarpa.loop.plan.decode_scmb(agent_bytes.view_of())? == human_plan
+        assert agent_text.contains("\"actor\":{\"kind\":\"agent\",\"id\":\"agent-1\"}")
+        assert agent_text != human_text
+        assert agent_text.contains("\"after_sha256\":\"${human_hash}\"")
+        let after_commit = std.sys.Fs.read("/base.scarpa")?
+        assert bytes_same(before.view_of(), after_commit.view_of())
+
+        // Failure leaves no output file and prints typed stderr.
+        let stale_json = make_envelope_with_base("agent", "architect", "commit", "drawing.line.create", args_json, "deadbeef")
+        std.sys.write_text("/stale.json", stale_json)?
+        std.sys.Stdio.Capture.clear_stderr()
+        assert scarpa.loop.cli.dispatch(["exec", "/base.scarpa", "/stale.json", "--out", "/stale-out.scarpa"]) == 1
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("scarpa-loop for /base.scarpa: stale base revision")
+        assert !(std.sys.Fs.exists("/stale-out.scarpa")?)
+
+        let unknown_arg_json = make_envelope("agent", "architect", "commit", "drawing.line.create", r#"{"layer":"0","a_um":[0,0],"b_um":[5000,0],"extra":1}"#)
+        std.sys.write_text("/unknown-arg.json", unknown_arg_json)?
+        std.sys.Stdio.Capture.clear_stderr()
+        assert scarpa.loop.cli.dispatch(["exec", "/base.scarpa", "/unknown-arg.json", "--out", "/arg-out.scarpa"]) == 1
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("unknown arg 'extra'")
+        assert !(std.sys.Fs.exists("/arg-out.scarpa")?)
+
+        let missing_arg_json = make_envelope("agent", "architect", "commit", "drawing.line.create", r#"{"layer":"0","a_um":[0,0]}"#)
+        std.sys.write_text("/missing-arg.json", missing_arg_json)?
+        std.sys.Stdio.Capture.clear_stderr()
+        assert scarpa.loop.cli.dispatch(["exec", "/base.scarpa", "/missing-arg.json", "--out", "/missing-out.scarpa"]) == 1
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("missing arg 'b_um'")
+        assert !(std.sys.Fs.exists("/missing-out.scarpa")?)
+
+        let unknown_cmd_json = make_envelope("agent", "architect", "preview", "drawing.nope", "{}")
+        std.sys.write_text("/unknown-cmd.json", unknown_cmd_json)?
+        std.sys.Stdio.Capture.clear_stderr()
+        assert scarpa.loop.cli.dispatch(["exec", "/base.scarpa", "/unknown-cmd.json", "--preview"]) == 1
+        let cmd_err = std.sys.Stdio.Capture.stderr_text()?
+        assert cmd_err.contains("scarpa-loop for /unknown-cmd.json: unknown command 'drawing.nope'")
+
+        let bad_mode_json = make_envelope("agent", "architect", "apply", "drawing.line.create", args_json)
+        std.sys.write_text("/bad-mode.json", bad_mode_json)?
+        std.sys.Stdio.Capture.clear_stderr()
+        assert scarpa.loop.cli.dispatch(["exec", "/base.scarpa", "/bad-mode.json", "--preview"]) == 1
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("mode must be preview|commit")
+
+        // Preview failure never writes output either.
+        std.sys.Stdio.Capture.clear_stderr()
+        assert scarpa.loop.cli.dispatch(["exec", "/base.scarpa", "/stale.json", "--preview"]) == 1
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("stale base revision")
+        assert !(std.sys.Fs.exists("/stale-preview.scarpa")?)
     }
 }

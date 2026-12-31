@@ -384,7 +384,8 @@ mod tests {
                 "dxf_vector_loop",
                 "kernel_invariants",
                 "calibration_and_sensor_edges",
-                "perf_budgets"
+                "perf_budgets",
+                "command_envelope_loop"
             ]
         );
     }
