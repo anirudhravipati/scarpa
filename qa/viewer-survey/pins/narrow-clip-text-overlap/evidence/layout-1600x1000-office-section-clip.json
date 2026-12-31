@@ -1,0 +1,420 @@
+{
+  "schema": "scarpa.view.layout/1",
+  "viewport": {
+    "logical": [
+      1600,
+      1000
+    ],
+    "dpr": 1
+  },
+  "text_metrics": "fontdue 0.9.5 Segoe UI (segoeui.ttf 400 / seguisb.ttf 600 / segoeuib.ttf 700), per-glyph fallback: msyh.ttc Microsoft YaHei → seguisym.ttf Segoe UI Symbol → seguiemj.ttf Segoe UI Emoji (monochrome): measured advance widths and glyph ink boxes at capture DPR, converted to logical px (no kerning)",
+  "regions": [
+    {
+      "id": "top-strip",
+      "rect_px": [
+        0,
+        0,
+        1600,
+        56
+      ],
+      "role": "chrome"
+    },
+    {
+      "id": "status-bar",
+      "rect_px": [
+        0,
+        968,
+        1600,
+        32
+      ],
+      "role": "chrome"
+    },
+    {
+      "id": "clip-control",
+      "rect_px": [
+        1400,
+        968,
+        192,
+        32
+      ],
+      "role": "chrome"
+    },
+    {
+      "id": "legend",
+      "rect_px": [
+        1328,
+        64,
+        264,
+        192
+      ],
+      "role": "chrome"
+    },
+    {
+      "id": "viewport",
+      "rect_px": [
+        0,
+        56,
+        1600,
+        912
+      ],
+      "role": "content"
+    }
+  ],
+  "texts": [
+    {
+      "id": "top.line1",
+      "text": "section:x:19000:-x · ortho · office-archetype · design 5fe6c2ea5e38",
+      "rect_px": [
+        16.0,
+        12.0,
+        388.0,
+        14.0
+      ],
+      "font_px": 13,
+      "weight": 600,
+      "colour": "#1B222A",
+      "role": "title",
+      "glyph_missing": 0
+    },
+    {
+      "id": "top.register",
+      "text": "nominal — not a surveyed building · a view, not the issued drawing",
+      "rect_px": [
+        16.0,
+        33.0,
+        325.0,
+        12.0
+      ],
+      "font_px": 11,
+      "weight": 400,
+      "colour": "#4B5560",
+      "role": "body",
+      "glyph_missing": 0
+    },
+    {
+      "id": "status.units",
+      "text": "units: m",
+      "rect_px": [
+        16.0,
+        979.0,
+        38.0,
+        10.0
+      ],
+      "font_px": 11,
+      "weight": 400,
+      "colour": "#4B5560",
+      "role": "status",
+      "glyph_missing": 0
+    },
+    {
+      "id": "status.cursor",
+      "text": "cursor: not claimed",
+      "rect_px": [
+        76.0,
+        979.0,
+        93.0,
+        10.0
+      ],
+      "font_px": 11,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "status",
+      "glyph_missing": 0
+    },
+    {
+      "id": "status.selection",
+      "text": "selection: none",
+      "rect_px": [
+        197.0,
+        979.0,
+        74.0,
+        10.0
+      ],
+      "font_px": 11,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "status",
+      "glyph_missing": 0
+    },
+    {
+      "id": "clip.plane",
+      "text": "clip: x = 19.000 m, keep negative",
+      "rect_px": [
+        1408.0,
+        979.0,
+        159.0,
+        12.0
+      ],
+      "font_px": 11,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "status",
+      "glyph_missing": 0
+    },
+    {
+      "id": "legend.title",
+      "text": "Materials (7)",
+      "rect_px": [
+        1337.0,
+        76.0,
+        72.0,
+        13.0
+      ],
+      "font_px": 13,
+      "weight": 600,
+      "colour": "#1B222A",
+      "role": "title",
+      "glyph_missing": 0
+    },
+    {
+      "id": "legend.toggle",
+      "text": "Hide (L)",
+      "rect_px": [
+        1529.0,
+        80.0,
+        39.0,
+        11.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "label",
+      "glyph_missing": 0
+    },
+    {
+      "id": "legend.name.precast-concrete",
+      "text": "precast-concrete",
+      "rect_px": [
+        1358.0,
+        109.0,
+        89.0,
+        11.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "label",
+      "glyph_missing": 0
+    },
+    {
+      "id": "legend.name.insulation-wool",
+      "text": "insulation-wool",
+      "rect_px": [
+        1358.0,
+        128.0,
+        81.0,
+        10.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "label",
+      "glyph_missing": 0
+    },
+    {
+      "id": "legend.name.gypsum",
+      "text": "gypsum",
+      "rect_px": [
+        1358.0,
+        150.0,
+        42.0,
+        10.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "label",
+      "glyph_missing": 0
+    },
+    {
+      "id": "legend.name.clear-glass",
+      "text": "clear-glass",
+      "rect_px": [
+        1358.0,
+        168.0,
+        56.0,
+        12.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "label",
+      "glyph_missing": 0
+    },
+    {
+      "id": "legend.name.concrete",
+      "text": "concrete",
+      "rect_px": [
+        1358.0,
+        189.0,
+        45.0,
+        9.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "label",
+      "glyph_missing": 0
+    },
+    {
+      "id": "legend.name.screed",
+      "text": "screed",
+      "rect_px": [
+        1358.0,
+        208.0,
+        34.0,
+        10.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "label",
+      "glyph_missing": 0
+    },
+    {
+      "id": "legend.name.waterproofing",
+      "text": "waterproofing",
+      "rect_px": [
+        1358.0,
+        227.0,
+        75.0,
+        13.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "label",
+      "glyph_missing": 0
+    }
+  ],
+  "swatches": [
+    {
+      "material_id": "precast-concrete",
+      "fill": "#76B7B2",
+      "hatch": "cross:0",
+      "rect_px": [
+        1336,
+        107,
+        14,
+        14
+      ],
+      "keyline": {
+        "colour": "#1B222A",
+        "width_px": 1
+      }
+    },
+    {
+      "material_id": "insulation-wool",
+      "fill": "#2F8E8E",
+      "hatch": "horizontal:2",
+      "rect_px": [
+        1336,
+        127,
+        14,
+        14
+      ],
+      "keyline": {
+        "colour": "#1B222A",
+        "width_px": 1
+      }
+    },
+    {
+      "material_id": "gypsum",
+      "fill": "#59A14F",
+      "hatch": "vertical:0",
+      "rect_px": [
+        1336,
+        147,
+        14,
+        14
+      ],
+      "keyline": {
+        "colour": "#1B222A",
+        "width_px": 1
+      }
+    },
+    {
+      "material_id": "clear-glass",
+      "fill": "#9C755F",
+      "hatch": "horizontal:1",
+      "rect_px": [
+        1336,
+        167,
+        14,
+        14
+      ],
+      "keyline": {
+        "colour": "#1B222A",
+        "width_px": 1
+      }
+    },
+    {
+      "material_id": "concrete",
+      "fill": "#5B8FC7",
+      "hatch": "diagonal135:1",
+      "rect_px": [
+        1336,
+        187,
+        14,
+        14
+      ],
+      "keyline": {
+        "colour": "#1B222A",
+        "width_px": 1
+      }
+    },
+    {
+      "material_id": "screed",
+      "fill": "#7F9F3A",
+      "hatch": "vertical:1",
+      "rect_px": [
+        1336,
+        207,
+        14,
+        14
+      ],
+      "keyline": {
+        "colour": "#1B222A",
+        "width_px": 1
+      }
+    },
+    {
+      "material_id": "waterproofing",
+      "fill": "#4E79A7",
+      "hatch": "none",
+      "rect_px": [
+        1336,
+        227,
+        14,
+        14
+      ],
+      "keyline": {
+        "colour": "#1B222A",
+        "width_px": 1
+      }
+    }
+  ],
+  "focus": null,
+  "hit_targets": [
+    {
+      "id": "legend-toggle",
+      "rect_px": [
+        1512,
+        72,
+        72,
+        24
+      ],
+      "role": "button",
+      "name": "Hide legend"
+    }
+  ],
+  "state": {
+    "hover_id": null,
+    "selected_count": 0,
+    "legend": "open",
+    "clip_active": true,
+    "phase": "ready"
+  },
+  "glyph_missing": 0,
+  "glyph_faces": "Segoe UI 400/600/700 → msyh.ttc Microsoft YaHei → seguisym.ttf Segoe UI Symbol → seguiemj.ttf Segoe UI Emoji (monochrome)"
+}

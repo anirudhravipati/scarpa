@@ -1,0 +1,18 @@
+﻿{
+  "schema": "scarpa.view.scenario/1",
+  "name": "clip-narrow-select2",
+  "frame_ms": 16,
+  "frame_budget": 64,
+  "steps": [
+    { "op": "tick", "frames": 2, "id": "n01-open", "observe": ["state", "layout"] },
+    { "op": "event", "kind": "key", "key": "L", "pressed": true, "repeat": false, "id": "n01b-L" },
+    { "op": "tick", "frames": 1, "id": "n01b-collapsed", "observe": ["layout"] },
+    { "op": "event", "kind": "pointer_move", "x_px": 180.0, "y_px": 230.0, "id": "n02-move" },
+    { "op": "tick", "frames": 2, "id": "n02-hover-resolved", "observe": ["layout", "pick"] },
+    { "op": "event", "kind": "pointer_down", "button": "left", "x_px": 180.0, "y_px": 230.0, "id": "n03-down" },
+    { "op": "event", "kind": "pointer_up", "button": "left", "x_px": 180.0, "y_px": 230.0, "id": "n03-up" },
+    { "op": "tick", "frames": 2, "id": "n03-selected", "observe": ["state", "layout"] },
+    { "op": "shot", "id": "n03-selected-shot" }
+  ]
+}
+

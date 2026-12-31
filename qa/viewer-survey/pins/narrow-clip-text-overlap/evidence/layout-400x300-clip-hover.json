@@ -1,0 +1,294 @@
+{
+  "schema": "scarpa.view.layout/1",
+  "viewport": {
+    "logical": [
+      400,
+      300
+    ],
+    "dpr": 1
+  },
+  "text_metrics": "fontdue 0.9.5 Segoe UI (segoeui.ttf 400 / seguisb.ttf 600 / segoeuib.ttf 700), per-glyph fallback: msyh.ttc Microsoft YaHei → seguisym.ttf Segoe UI Symbol → seguiemj.ttf Segoe UI Emoji (monochrome): measured advance widths and glyph ink boxes at capture DPR, converted to logical px (no kerning)",
+  "regions": [
+    {
+      "id": "top-strip",
+      "rect_px": [
+        0,
+        0,
+        400,
+        88
+      ],
+      "role": "chrome"
+    },
+    {
+      "id": "legend",
+      "rect_px": [
+        296,
+        8,
+        96,
+        24
+      ],
+      "role": "chrome"
+    },
+    {
+      "id": "status-bar",
+      "rect_px": [
+        0,
+        252,
+        400,
+        48
+      ],
+      "role": "chrome"
+    },
+    {
+      "id": "clip-control",
+      "rect_px": [
+        200,
+        252,
+        192,
+        48
+      ],
+      "role": "chrome"
+    },
+    {
+      "id": "viewport",
+      "rect_px": [
+        0,
+        88,
+        400,
+        164
+      ],
+      "role": "content"
+    },
+    {
+      "id": "tooltip",
+      "rect_px": [
+        192,
+        128,
+        144,
+        80
+      ],
+      "role": "chrome"
+    }
+  ],
+  "texts": [
+    {
+      "id": "top.line1[0]",
+      "text": "section:x:6000:-x · ortho ·",
+      "rect_px": [
+        16.0,
+        12.0,
+        148.0,
+        11.0
+      ],
+      "font_px": 13,
+      "weight": 600,
+      "colour": "#1B222A",
+      "role": "title",
+      "glyph_missing": 0
+    },
+    {
+      "id": "top.line1[1]",
+      "text": "ordinary-house · design 13be9e55ca69",
+      "rect_px": [
+        16.0,
+        30.0,
+        226.0,
+        14.0
+      ],
+      "font_px": 13,
+      "weight": 600,
+      "colour": "#1B222A",
+      "role": "title",
+      "glyph_missing": 0
+    },
+    {
+      "id": "top.register[0]",
+      "text": "nominal — not a surveyed building · a view,",
+      "rect_px": [
+        16.0,
+        51.0,
+        211.0,
+        12.0
+      ],
+      "font_px": 11,
+      "weight": 400,
+      "colour": "#4B5560",
+      "role": "body",
+      "glyph_missing": 0
+    },
+    {
+      "id": "top.register[1]",
+      "text": "not the issued drawing",
+      "rect_px": [
+        16.0,
+        66.0,
+        110.0,
+        12.0
+      ],
+      "font_px": 11,
+      "weight": 400,
+      "colour": "#4B5560",
+      "role": "body",
+      "glyph_missing": 0
+    },
+    {
+      "id": "legend.chip",
+      "text": "Materials (9)",
+      "rect_px": [
+        305.0,
+        16.0,
+        64.0,
+        11.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "label",
+      "glyph_missing": 0
+    },
+    {
+      "id": "status.units",
+      "text": "units: m",
+      "rect_px": [
+        16.0,
+        263.0,
+        38.0,
+        10.0
+      ],
+      "font_px": 11,
+      "weight": 400,
+      "colour": "#4B5560",
+      "role": "status",
+      "glyph_missing": 0
+    },
+    {
+      "id": "status.cursor",
+      "text": "cursor: 3.407, 2.308, 0.100 m",
+      "rect_px": [
+        76.0,
+        264.0,
+        137.0,
+        10.0
+      ],
+      "font_px": 11,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "status",
+      "glyph_missing": 0
+    },
+    {
+      "id": "status.selection",
+      "text": "selection: 1 — curved-screen/s0/end/gen/beyond-cut/plaster/0/472",
+      "rect_px": [
+        16.0,
+        278.0,
+        330.0,
+        12.0
+      ],
+      "font_px": 11,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "status",
+      "glyph_missing": 0
+    },
+    {
+      "id": "clip.plane",
+      "text": "clip: x = 6.000 m, keep negative",
+      "rect_px": [
+        208.0,
+        263.0,
+        153.0,
+        12.0
+      ],
+      "font_px": 11,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "status",
+      "glyph_missing": 0
+    },
+    {
+      "id": "tooltip.entity",
+      "text": "hover: curved-screen",
+      "rect_px": [
+        200.0,
+        140.0,
+        114.0,
+        10.0
+      ],
+      "font_px": 12,
+      "weight": 600,
+      "colour": "#1B222A",
+      "role": "tooltip",
+      "glyph_missing": 0
+    },
+    {
+      "id": "tooltip.face",
+      "text": "face: End",
+      "rect_px": [
+        200.0,
+        155.0,
+        47.0,
+        11.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "tooltip",
+      "glyph_missing": 0
+    },
+    {
+      "id": "tooltip.material",
+      "text": "material: plaster",
+      "rect_px": [
+        200.0,
+        172.0,
+        85.0,
+        12.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "tooltip",
+      "glyph_missing": 0
+    },
+    {
+      "id": "tooltip.level",
+      "text": "level: ground",
+      "rect_px": [
+        200.0,
+        188.0,
+        69.0,
+        12.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#4B5560",
+      "role": "tooltip",
+      "glyph_missing": 0
+    }
+  ],
+  "swatches": [],
+  "focus": null,
+  "hit_targets": [
+    {
+      "id": "legend-toggle",
+      "rect_px": [
+        296,
+        8,
+        96,
+        24
+      ],
+      "role": "button",
+      "name": "Show materials (9)"
+    }
+  ],
+  "state": {
+    "hover_id": "curved-screen/s0/end/gen/beyond-cut/plaster/0/472",
+    "selected_count": 1,
+    "legend": "collapsed",
+    "clip_active": true,
+    "phase": "ready"
+  },
+  "glyph_missing": 0,
+  "glyph_faces": "Segoe UI 400/600/700 → msyh.ttc Microsoft YaHei → seguisym.ttf Segoe UI Symbol → seguiemj.ttf Segoe UI Emoji (monochrome)"
+}
