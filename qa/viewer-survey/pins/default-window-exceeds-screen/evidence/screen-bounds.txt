@@ -1,0 +1,1 @@
+screen physical: 1920x1080, working area: 1920x1020
