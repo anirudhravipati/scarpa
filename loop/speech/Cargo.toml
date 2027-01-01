@@ -1,0 +1,52 @@
+[package]
+name = "scarpa-speech"
+version = "0.1.0"
+edition = "2021"
+description = "Scarpa local speech: ASR/TTS provider traits, deterministic transcript cleanup, TTS text prep, model catalog + download manager, PCM/WAV/SCV1 helpers"
+publish = false
+
+[lib]
+name = "scarpa_speech"
+path = "src/lib.rs"
+
+[[bin]]
+name = "scarpa-speech"
+path = "src/main.rs"
+
+[features]
+default = []
+# Optional whisper.cpp bindings (WhisperAsr). Off by default because it compiles
+# whisper.cpp through whisper-rs-sys; enable with `--features whisper`.
+whisper = ["dep:whisper-rs"]
+
+[dependencies]
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+sha2 = "=0.10.9"
+# Model downloads only (HTTP in tests + HTTPS to Hugging Face). Windows SChannel via
+# native-tls; no C toolchain needed for the TLS backend.
+ureq = { version = "=3.6.1", default-features = false, features = ["native-tls"] }
+# Ctrl+C during `models download` sets the cooperative cancel token (clean .part removal).
+ctrlc = "=3.5.4"
+whisper-rs = { version = "=0.16.0", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "=0.62.2", features = [
+    "Media_SpeechSynthesis",
+    "Media_Core",
+    "Foundation",
+    "Foundation_Collections",
+    "Storage_Streams",
+    "Win32_System_WinRT",
+    "Win32_Foundation",
+] }
+
+[dev-dependencies]
+proptest = "=1.12.0"
+tempfile = "=3.27.0"
+# Read-only dev-dependency: cross-checks our SCV1 frame encoder/decoder against the
+# relay's protocol implementation (loop/relay/src/protocol.rs).
+scarpa-relay = { path = "../relay" }
+
+[profile.release]
+opt-level = 3

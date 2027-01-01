@@ -1,0 +1,24 @@
+{
+  "schema": "scarpa.agent.mock/1",
+  "description": "Scripted checker intent: read the report, attempt a mutating tool (refused typed because checker has no command tools and commit=never), then report read-only.",
+  "turns": [
+    {
+      "text": "Reading the deterministic plan report first.",
+      "tool_calls": [{ "name": "report", "args": {} }]
+    },
+    {
+      "text": "I will try a line creation to demonstrate that my read-only policy refuses it.",
+      "tool_calls": [
+        {
+          "name": "drawing_line_create",
+          "args": { "layer": "curves", "a_um": [0, 0], "b_um": [1000, 0], "mode": "commit" }
+        }
+      ]
+    },
+    {
+      "text": "The attempt was refused typed and no proposal was created. My critique is limited to what the report and sensors claim; anything the plan does not claim is 'not claimed'.",
+      "tool_calls": []
+    }
+  ],
+  "final_text": ""
+}

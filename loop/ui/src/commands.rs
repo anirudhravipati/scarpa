@@ -42,6 +42,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec { name: "LAYER", aliases: &["LA"], group: "Layers", syntax: "LAYER [list | new name [color] | on|off|lock|unlock name]", summary: "List, create and set layers" },
     CommandSpec { name: "ACCEPT", aliases: &["ACC"], group: "Agent", syntax: "ACCEPT [all | id ...]", summary: "Confirm proposed entities as issued (undoable)" },
     CommandSpec { name: "PROPERTIES", aliases: &["PR"], group: "View", syntax: "PROPERTIES", summary: "Open the Properties palette for the current selection" },
+    CommandSpec { name: "PREFERENCES", aliases: &["PREF"], group: "View", syntax: "PREFERENCES", summary: "Open the Preferences panel (theme, speech models, voice, storage; Ctrl+,)" },
     CommandSpec { name: "THEME", aliases: &[], group: "View", syntax: "THEME [dark | light | toggle]", summary: "Switch Tokyonight dark / Catppuccin light" },
     CommandSpec { name: "GRID", aliases: &[], group: "Drafting", syntax: "GRID [on|off|toggle]", summary: "Grid display (F7)" },
     CommandSpec { name: "SNAP", aliases: &[], group: "Drafting", syntax: "SNAP [on|off|toggle]", summary: "Snap to the grid (F9)" },

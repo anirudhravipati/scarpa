@@ -8,17 +8,18 @@
 //! undo snapshots and the Error Inbox; every committed edit is a `scarpa.command/1`
 //! envelope executed against the working copy by `CoreClient`.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use gpui::{
     AnyElement, App, AsyncApp, BoxShadow, ClickEvent, ClipboardItem, Context, CursorStyle, Entity,
     FontWeight, Hsla, KeyBinding, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent,
     MouseUpEvent, PathPromptOptions, Pixels, Point, Render, ScrollDelta, ScrollEvent, ScrollHandle,
-    SharedString, Subscription, Window, actions, canvas, div, point, prelude::*, px,
+    SharedString, Subscription, Window, actions, canvas, div, point, prelude::*, px, relative,
 };
 use serde_json::{Value, json};
 
@@ -36,6 +37,7 @@ use crate::model::{
     flatten_ellipse_tol, flatten_entity, flatten_spline_tol, fmt_mm, mm_to_um, norm_deg, sample_arc,
     text_bbox,
 };
+use crate::prefs::{self, CleanupStyle, SpeechLanguage};
 use crate::theme::{Theme, ThemeMode, hex, hex_a, hex_string, parse_hex};
 use crate::viewport::{MarqueePaint, PaintInput, PreviewStroke, paint_plan};
 
@@ -287,6 +289,22 @@ pub enum UiAction {
     ConfirmDiscard,
     CancelPending,
     SaveThenPending,
+    // Preferences surface (non-modal overlay).
+    TogglePreferences,
+    ClosePreferences,
+    PrefRefreshSpeech,
+    PrefSetTheme(ThemeMode),
+    PrefSetLanguage(SpeechLanguage),
+    PrefSetCleanup(CleanupStyle),
+    PrefEditVocabulary,
+    PrefClearVocabulary,
+    PrefToggleSpeaking,
+    PrefDownload(String),
+    PrefCancel(String),
+    PrefRemove(String),
+    PrefSetActive(String),
+    PrefOpenFolder,
+    PrefCopyPath,
 }
 
 #[derive(Default)]
@@ -300,8 +318,42 @@ pub struct ShellOptions {
     pub tab: Option<String>,
     /// Open on this sheet tab (sheet id or name) instead of the Model tab (capture helper).
     pub open_sheet: Option<String>,
+    /// Test/capture override for the settings file path (defaults to `%APPDATA%\Scarpa\settings.json`
+    /// or `SCARPA_SETTINGS_PATH`).
+    pub settings_path: Option<PathBuf>,
+    /// Open the Preferences panel at startup (capture helper / `--preferences`).
+    pub open_preferences: bool,
     /// Non-interactive smoke/capture mode: the timed auto-close skips the unsaved-changes guard.
     pub smoke: bool,
+}
+
+#[derive(Clone, Debug)]
+enum SpeechState {
+    Unloaded,
+    Missing { message: String },
+    Error { message: String },
+    Ready {
+        exe: PathBuf,
+        models: Vec<prefs::SpeechModel>,
+        status: prefs::SpeechStatusInfo,
+    },
+}
+
+#[derive(Clone, Debug)]
+enum VoiceState {
+    Unloaded,
+    Unavailable { message: String },
+    Ready(prefs::VoiceInfo),
+}
+
+struct DownloadJob {
+    token: u64,
+    child: Arc<Mutex<Option<std::process::Child>>>,
+    cancel: Arc<AtomicBool>,
+    downloaded: u64,
+    total: u64,
+    status: String,
+    error: Option<String>,
 }
 
 /// Fallback plan if the core cannot be reached at startup; replaced immediately on boot.
@@ -535,6 +587,17 @@ pub struct Shell {
     last_sheet: usize,
     /// Horizontal scroll state for the `[Model][sheets…][+]` view tab strip.
     tab_scroll: ScrollHandle,
+    /// Persisted `scarpa.settings/1` preferences and their path (atomic saves on change).
+    settings: prefs::Settings,
+    settings_path: PathBuf,
+    settings_error: Option<String>,
+    preferences_open: bool,
+    prefs_vocab_edit: bool,
+    speech: SpeechState,
+    voice_state: VoiceState,
+    downloads: HashMap<String, DownloadJob>,
+    next_download_seq: u64,
+    last_download_error: Option<(String, String)>,
     ribbon_tab: RibbonTab,
     open_properties: bool,
     open_layers: bool,
@@ -596,6 +659,21 @@ enum FocusKey {
     ConfirmDiscard,
     CancelPending,
     SaveThenPending,
+    PrefsToggle,
+    PrefsClose,
+    PrefsTheme(ThemeMode),
+    PrefsRefresh,
+    PrefsDownload(String),
+    PrefsCancel(String),
+    PrefsRemove(String),
+    PrefsSetActive(String),
+    PrefsLanguage(SpeechLanguage),
+    PrefsCleanup(CleanupStyle),
+    PrefsEditVocab,
+    PrefsClearVocab,
+    PrefsSpeaking,
+    PrefsOpenFolder,
+    PrefsCopyPath,
     CommandLine,
 }
 
@@ -617,6 +695,11 @@ fn focus_items(shell: &Shell) -> Vec<FocusItem> {
         v.push(fitem("confirm-cancel", "Cancel unsaved-changes prompt", FocusKey::CancelPending));
         v.push(fitem("command-line", "Command line", FocusKey::CommandLine));
         return v;
+    }
+    if shell.preferences_open {
+        let mut pv = prefs_focus_items(shell);
+        pv.push(fitem("command-line", "Command line", FocusKey::CommandLine));
+        return pv;
     }
     if let Some(p) = &shell.cycle_picker {
         for (i, id) in p.ids.iter().take(10).enumerate() {
@@ -662,6 +745,7 @@ fn focus_items(shell: &Shell) -> Vec<FocusItem> {
         fitem("st-cycle", "Selection Cycling toggle", FocusKey::Toggle(ToggleKind::Cycle)),
         fitem("st-isolate", "Isolate Proposed toggle", FocusKey::Toggle(ToggleKind::Isolate)),
         fitem("st-clean", "Clean Screen toggle", FocusKey::Clean),
+        fitem("st-prefs", "Preferences panel", FocusKey::PrefsToggle),
     ]);
     if !shell.clean_screen {
         v.push(fitem("palette-header-PROPERTIES", "Properties palette", FocusKey::Palette(PaletteKind::Properties)));
@@ -708,15 +792,70 @@ fn focus_action(key: &FocusKey) -> UiAction {
         FocusKey::ConfirmDiscard => UiAction::ConfirmDiscard,
         FocusKey::CancelPending => UiAction::CancelPending,
         FocusKey::SaveThenPending => UiAction::SaveThenPending,
+        FocusKey::PrefsToggle => UiAction::TogglePreferences,
+        FocusKey::PrefsClose => UiAction::ClosePreferences,
+        FocusKey::PrefsTheme(mode) => UiAction::PrefSetTheme(*mode),
+        FocusKey::PrefsRefresh => UiAction::PrefRefreshSpeech,
+        FocusKey::PrefsDownload(id) => UiAction::PrefDownload(id.clone()),
+        FocusKey::PrefsCancel(id) => UiAction::PrefCancel(id.clone()),
+        FocusKey::PrefsRemove(id) => UiAction::PrefRemove(id.clone()),
+        FocusKey::PrefsSetActive(id) => UiAction::PrefSetActive(id.clone()),
+        FocusKey::PrefsLanguage(lang) => UiAction::PrefSetLanguage(*lang),
+        FocusKey::PrefsCleanup(style) => UiAction::PrefSetCleanup(*style),
+        FocusKey::PrefsEditVocab => UiAction::PrefEditVocabulary,
+        FocusKey::PrefsClearVocab => UiAction::PrefClearVocabulary,
+        FocusKey::PrefsSpeaking => UiAction::PrefToggleSpeaking,
+        FocusKey::PrefsOpenFolder => UiAction::PrefOpenFolder,
+        FocusKey::PrefsCopyPath => UiAction::PrefCopyPath,
         FocusKey::CommandLine => UiAction::CleanToggle, // handled before dispatch in kb_focus_activate
     }
+}
+
+/// Keyboard focus order for the non-modal Preferences overlay: only currently actionable
+/// controls are included (disabled buttons are skipped, matching the shell's ring rules).
+fn prefs_focus_items(shell: &Shell) -> Vec<FocusItem> {
+    let mut v = vec![fitem("pref-close", "Close Preferences (Esc)", FocusKey::PrefsClose)];
+    v.push(fitem("pref-theme-dark", "Theme: Tokyonight dark", FocusKey::PrefsTheme(ThemeMode::Dark)));
+    v.push(fitem("pref-theme-light", "Theme: Catppuccin light", FocusKey::PrefsTheme(ThemeMode::Light)));
+    v.push(fitem("pref-refresh", "Refresh speech service status", FocusKey::PrefsRefresh));
+    if let SpeechState::Ready { models, .. } = &shell.speech {
+        let any_download = !shell.downloads.is_empty();
+        for m in models {
+            if shell.downloads.contains_key(&m.id) {
+                v.push(fitem(format!("pref-model-cancel-{}", m.id), format!("Cancel download of {}", m.name), FocusKey::PrefsCancel(m.id.clone())));
+            } else if m.installed {
+                if !m.active {
+                    v.push(fitem(format!("pref-model-active-{}", m.id), format!("Set active speech model {}", m.name), FocusKey::PrefsSetActive(m.id.clone())));
+                }
+                v.push(fitem(format!("pref-model-remove-{}", m.id), format!("Remove speech model {}", m.name), FocusKey::PrefsRemove(m.id.clone())));
+            } else if !any_download {
+                v.push(fitem(format!("pref-model-download-{}", m.id), format!("Download speech model {}", m.name), FocusKey::PrefsDownload(m.id.clone())));
+            }
+        }
+    }
+    for lang in SpeechLanguage::ALL {
+        v.push(fitem(format!("pref-language-{}", lang.id()), format!("Recognition language: {}", lang.label()), FocusKey::PrefsLanguage(lang)));
+    }
+    for style in CleanupStyle::ALL {
+        v.push(fitem(format!("pref-cleanup-{}", style.id()), format!("Cleanup style: {}", style.label()), FocusKey::PrefsCleanup(style)));
+    }
+    v.push(fitem("pref-vocab-edit", "Edit vocabulary note", FocusKey::PrefsEditVocab));
+    if !shell.settings.speech.vocabulary_note.trim().is_empty() {
+        v.push(fitem("pref-vocab-clear", "Clear vocabulary note", FocusKey::PrefsClearVocab));
+    }
+    v.push(fitem("pref-speaking", "Speaking toggle", FocusKey::PrefsSpeaking));
+    v.push(fitem("pref-open-folder", "Open models folder", FocusKey::PrefsOpenFolder));
+    v.push(fitem("pref-copy-path", "Copy models folder path", FocusKey::PrefsCopyPath));
+    v
 }
 
 impl Shell {
     // ------------------------------------------------------------ lifecycle ----
 
     pub fn new(cx: &mut Context<Self>, opts: ShellOptions) -> Self {
-        let theme = Theme::for_mode(opts.theme_mode.unwrap_or(ThemeMode::Dark));
+        let settings_path = opts.settings_path.clone().unwrap_or_else(prefs::default_settings_path);
+        let prefs::SettingsLoad { settings, status: settings_status } = prefs::load_settings(&settings_path);
+        let theme = Theme::for_mode(opts.theme_mode.unwrap_or(settings.theme));
         let command = cx.new(|cx| CommandLine::new(theme, cx));
         let sub = cx.subscribe(&command, |shell, _emitter, event: &CommandEvent, cx| match event {
             CommandEvent::Submitted(raw) => shell.on_submit(raw.clone(), cx),
@@ -785,6 +924,16 @@ impl Shell {
             active_space: EntitySpace::Model,
             last_sheet: 0,
             tab_scroll: ScrollHandle::new(),
+            settings,
+            settings_path,
+            settings_error: None,
+            preferences_open: false,
+            prefs_vocab_edit: false,
+            speech: SpeechState::Unloaded,
+            voice_state: VoiceState::Unloaded,
+            downloads: HashMap::new(),
+            next_download_seq: 0,
+            last_download_error: None,
             ribbon_tab: RibbonTab::Home,
             open_properties: true,
             open_layers: true,
@@ -822,7 +971,34 @@ impl Shell {
             };
         }
         let open_sheet = opts.open_sheet.clone();
+        let open_preferences = opts.open_preferences;
         shell.boot(opts, cx);
+        // Settings are loaded before boot so the saved theme applies to the first frame; the
+        // fallback notice is pushed after boot because NEW/OPEN clear the Inbox.
+        match settings_status {
+            prefs::SettingsLoadStatus::Loaded => {}
+            prefs::SettingsLoadStatus::Missing => {
+                shell.push_inbox(
+                    Severity::Warning,
+                    "SETTINGS",
+                    format!("settings file not found at {} — using defaults (skipped load)", shell.settings_path.display()),
+                    vec![],
+                );
+                shell.refresh(cx);
+            }
+            prefs::SettingsLoadStatus::Corrupt(err) => {
+                shell.push_inbox(
+                    Severity::Error,
+                    "SETTINGS",
+                    format!(
+                        "settings file {} is invalid ({err}) — using defaults; the next saved change replaces it atomically",
+                        shell.settings_path.display()
+                    ),
+                    vec![],
+                );
+                shell.refresh(cx);
+            }
+        }
         if let Some(want) = open_sheet {
             if let Some(idx) = shell.find_sheet(&want) {
                 shell.switch_space(EntitySpace::Sheet(idx), cx);
@@ -830,6 +1006,9 @@ impl Shell {
                 shell.report_error("SHEET", format!("--sheet '{want}': no such sheet id or name — showing Model space"), vec![]);
                 shell.refresh(cx);
             }
+        }
+        if open_preferences {
+            shell.open_preferences(cx);
         }
         shell
     }
@@ -1455,7 +1634,9 @@ impl Shell {
             let len = focus_items(self).len();
             self.kb_focus = if len == 0 { None } else { Some(i.min(len - 1)) };
         }
-        let prompt = if let Some(p) = &self.pending_confirm {
+        let prompt = if self.prefs_vocab_edit {
+            "Vocabulary note ▸ type terms/names [Enter saves · Esc cancels]:".into()
+        } else if let Some(p) = &self.pending_confirm {
             format!(
                 "Unsaved changes ▸ {} will discard them [Y discard · N/Esc cancel · or SAVE first]:",
                 p.action.verb()
@@ -1466,10 +1647,16 @@ impl Shell {
                 .get(i)
                 .map(|it| format!("Keyboard focus ▸ {} [Enter activates · Tab next · Esc returns]:", it.label))
                 .unwrap_or_else(|| self.tool_prompt())
+        } else if self.preferences_open {
+            "Preferences open ▸ Tab focuses controls · Esc closes · Command:".into()
         } else {
             self.tool_prompt()
         };
-        let active = self.pending_confirm.is_some() || self.active_tool.is_some() || self.kb_focus.is_some();
+        let active = self.pending_confirm.is_some()
+            || self.active_tool.is_some()
+            || self.kb_focus.is_some()
+            || self.prefs_vocab_edit
+            || self.preferences_open;
         let theme = self.theme;
         self.command.update(cx, |c, cx| {
             if c.prompt != prompt || c.active_prompt != active || c.theme != theme {
@@ -1567,6 +1754,18 @@ impl Shell {
                 return;
             }
         }
+        if self.prefs_vocab_edit {
+            if trimmed.is_empty() {
+                self.echo("Vocabulary note: type terms/names and press Enter, or Esc to cancel (use Clear note to remove the saved list).", Tone::Normal);
+                self.refresh(cx);
+                return;
+            }
+            self.settings.speech.vocabulary_note = trimmed;
+            self.prefs_vocab_edit = false;
+            self.echo(format!("PREFERENCES: vocabulary note saved ({} characters).", self.settings.speech.vocabulary_note.chars().count()), Tone::Success);
+            self.persist_settings(cx);
+            return;
+        }
         if trimmed.is_empty() {
             // Enter or Space on an empty line: confirm/finish an active tool, else repeat the last command.
             if self.active_tool.is_some() {
@@ -1597,6 +1796,16 @@ impl Shell {
     fn on_cancel(&mut self, cx: &mut Context<Self>) {
         if self.pending_confirm.is_some() {
             self.cancel_pending(cx);
+            return;
+        }
+        if self.prefs_vocab_edit {
+            self.prefs_vocab_edit = false;
+            self.echo("PREFERENCES: vocabulary note edit cancelled — saved note kept.", Tone::Normal);
+            self.refresh(cx);
+            return;
+        }
+        if self.preferences_open {
+            self.close_preferences(cx);
             return;
         }
         if self.kb_focus.take().is_some() {
@@ -2859,6 +3068,7 @@ impl Shell {
                 self.open_properties = true;
                 self.echo("PROPERTIES: palette opened — select an entity to inspect its fields.", Tone::Info);
             }
+            "PREFERENCES" => self.open_preferences(cx),
             "SAVE" => {
                 let pending = self.pending_confirm.is_some();
                 if rest.is_empty() {
@@ -3738,9 +3948,7 @@ impl Shell {
                 }
             },
         };
-        self.theme = Theme::for_mode(mode);
-        self.echo(format!("THEME: {} {} (tokens from DESIGN.md)", mode.label(), match mode { ThemeMode::Dark => "dark", ThemeMode::Light => "light" }), Tone::Info);
-        let _ = cx;
+        self.set_theme(mode, cx);
     }
 
     fn cmd_toggle(&mut self, rest: &str, kind: ToggleKind, cx: &mut Context<Self>) {
@@ -3892,7 +4100,479 @@ impl Shell {
 
     fn set_theme(&mut self, mode: ThemeMode, cx: &mut Context<Self>) {
         self.theme = Theme::for_mode(mode);
+        self.settings.theme = mode;
         self.echo(format!("THEME: {} {} — tokens from DESIGN.md", mode.label(), match mode { ThemeMode::Dark => "dark", ThemeMode::Light => "light" }), Tone::Info);
+        self.persist_settings(cx);
+    }
+
+    // ------------------------------------------------------------ preferences ----
+
+    fn persist_settings(&mut self, cx: &mut Context<Self>) {
+        match prefs::save_settings(&self.settings_path, &self.settings) {
+            Ok(()) => self.settings_error = None,
+            Err(e) => {
+                self.settings_error = Some(e.clone());
+                self.report_error("SETTINGS", e, vec![]);
+            }
+        }
+        self.refresh(cx);
+    }
+
+    fn push_inbox_once(&mut self, severity: Severity, source: &str, message: String) {
+        if self.inbox.iter().any(|e| e.source == source && e.message == message) {
+            return;
+        }
+        self.push_inbox(severity, source, message, vec![]);
+    }
+
+    fn speech_unavailable_message(&self) -> String {
+        match &self.speech {
+            SpeechState::Missing { message } | SpeechState::Error { message } => message.clone(),
+            SpeechState::Unloaded => "speech service status has not loaded yet — press Refresh in Preferences".into(),
+            SpeechState::Ready { .. } => String::new(),
+        }
+    }
+
+    fn open_preferences(&mut self, cx: &mut Context<Self>) {
+        if self.pending_confirm.is_some() {
+            self.pending_blocks("opening Preferences", cx);
+            return;
+        }
+        if self.preferences_open {
+            self.refresh_speech(cx);
+            return;
+        }
+        self.preferences_open = true;
+        self.prefs_vocab_edit = false;
+        self.kb_focus = None;
+        self.register_popup = false;
+        self.history_open = false;
+        self.cycle_picker = None;
+        self.echo("PREFERENCES: opened — theme, speech models, voice and storage; Esc closes.", Tone::Info);
+        self.refresh_speech(cx);
+    }
+
+    fn close_preferences(&mut self, cx: &mut Context<Self>) {
+        if !self.preferences_open && !self.prefs_vocab_edit {
+            return;
+        }
+        self.preferences_open = false;
+        self.prefs_vocab_edit = false;
+        self.kb_focus = None;
+        self.echo("PREFERENCES: closed.", Tone::Info);
+        self.refresh(cx);
+    }
+
+    fn toggle_preferences(&mut self, cx: &mut Context<Self>) {
+        if self.preferences_open {
+            self.close_preferences(cx);
+        } else {
+            self.open_preferences(cx);
+        }
+    }
+
+    /// Re-probe `scarpa-speech`: catalog (`models list --json`), optional `models status --json`,
+    /// and voice status (`info`). Honest missing/error states; never manufactures a catalog.
+    fn refresh_speech(&mut self, cx: &mut Context<Self>) {
+        match prefs::locate_speech_exe() {
+            prefs::SpeechExeStatus::Missing(message) => {
+                self.speech = SpeechState::Missing { message: message.clone() };
+                self.voice_state = VoiceState::Unavailable { message };
+            }
+            prefs::SpeechExeStatus::Found(exe) => {
+                let models_dir = prefs::effective_models_dir(self.settings.models_dir.as_deref());
+                match prefs::list_models(&exe, &models_dir) {
+                    Ok(mut models) => {
+                        let status = prefs::models_status(&exe, &models_dir).unwrap_or_default();
+                        if !models.iter().any(|m| m.active) {
+                            if let Some(active_id) = status.active_model.as_deref() {
+                                if let Some(m) = models.iter_mut().find(|m| m.id == active_id) {
+                                    m.active = true;
+                                }
+                            }
+                        }
+                        if let Some(problem) = prefs::selected_model_problem(&models, &self.settings.speech.model_id) {
+                            self.push_inbox_once(Severity::Warning, "SPEECH", problem);
+                        }
+                        self.voice_state = match prefs::speech_info(&exe, &models_dir) {
+                            Ok(info) => VoiceState::Ready(info),
+                            Err(e) => VoiceState::Unavailable { message: format!("scarpa-speech info unavailable: {e}") },
+                        };
+                        self.speech = SpeechState::Ready { exe, models, status };
+                    }
+                    Err(e) => {
+                        self.speech = SpeechState::Error { message: e.clone() };
+                        self.voice_state = VoiceState::Unavailable { message: e };
+                    }
+                }
+            }
+        }
+        self.refresh(cx);
+    }
+
+    fn pref_download(&mut self, id: String, cx: &mut Context<Self>) {
+        let (exe, models) = match &self.speech {
+            SpeechState::Ready { exe, models, .. } => (exe.clone(), models.clone()),
+            _ => {
+                let msg = self.speech_unavailable_message();
+                self.report_error("SPEECH", format!("cannot download '{id}': {msg}"), vec![]);
+                self.refresh(cx);
+                return;
+            }
+        };
+        if !self.downloads.is_empty() {
+            self.report_error("SPEECH", "a model download is already running — cancel it before starting another", vec![]);
+            self.refresh(cx);
+            return;
+        }
+        let Some(model) = models.iter().find(|m| m.id == id).cloned() else {
+            self.report_error("SPEECH", format!("no speech model '{id}' in the catalog"), vec![]);
+            self.refresh(cx);
+            return;
+        };
+        if model.installed {
+            self.report_error("SPEECH", format!("speech model '{id}' is already installed"), vec![]);
+            self.refresh(cx);
+            return;
+        }
+        let models_dir = prefs::effective_models_dir(self.settings.models_dir.as_deref());
+        match prefs::spawn_download(&exe, &models_dir, &id) {
+            Ok(handle) => {
+                let total = model.size_bytes;
+                let events = handle.events;
+                self.next_download_seq += 1;
+                let token = self.next_download_seq;
+                self.downloads.insert(
+                    id.clone(),
+                    DownloadJob {
+                        token,
+                        child: handle.child,
+                        cancel: handle.cancel,
+                        downloaded: 0,
+                        total,
+                        status: "starting".into(),
+                        error: None,
+                    },
+                );
+                self.last_download_error = None;
+                self.echo(
+                    format!(
+                        "SPEECH: downloading '{}' ({}) — one-time download into {} (source: {}; licence: {})",
+                        model.name,
+                        prefs::fmt_bytes(model.size_bytes),
+                        models_dir.display(),
+                        model.url.as_deref().unwrap_or("catalog"),
+                        model.licence
+                    ),
+                    Tone::Info,
+                );
+                let task_id = id.clone();
+                cx.spawn(async move |this: gpui::WeakEntity<Shell>, cx: &mut AsyncApp| {
+                    loop {
+                        let mut finished = false;
+                        loop {
+                            match events.try_recv() {
+                                Ok(prefs::DownloadMessage::Progress(p)) => {
+                                    if this.update(cx, |s, cx| s.on_download_progress(&task_id, token, p, cx)).is_err() {
+                                        return;
+                                    }
+                                }
+                                Ok(prefs::DownloadMessage::Finished { success, code, stderr, cancelled }) => {
+                                    if this.update(cx, |s, cx| s.on_download_finished(&task_id, token, success, code, stderr, cancelled, cx)).is_err() {
+                                        return;
+                                    }
+                                    finished = true;
+                                    break;
+                                }
+                                Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                                    finished = true;
+                                    break;
+                                }
+                            }
+                        }
+                        if finished {
+                            break;
+                        }
+                        cx.background_executor().timer(Duration::from_millis(60)).await;
+                    }
+                })
+                .detach();
+            }
+            Err(e) => self.report_error("SPEECH", e, vec![]),
+        }
+        self.refresh(cx);
+    }
+
+    fn on_download_progress(&mut self, id: &str, token: u64, p: prefs::DownloadProgress, cx: &mut Context<Self>) {
+        let Some(job) = self.downloads.get_mut(id).filter(|j| j.token == token) else { return };
+        if p.total > 0 {
+            job.total = p.total;
+        }
+        if p.downloaded > 0 {
+            job.downloaded = p.downloaded;
+        }
+        if !p.status.is_empty() {
+            job.status = p.status;
+        }
+        if let Some(err) = p.error {
+            job.error = Some(err);
+            job.status = "failed".into();
+        }
+        if p.done {
+            if job.total == 0 {
+                job.total = job.downloaded;
+            }
+            job.downloaded = job.total;
+            job.status = "complete — verifying/installing".into();
+        }
+        self.refresh(cx);
+    }
+
+    fn on_download_finished(
+        &mut self,
+        id: &str,
+        token: u64,
+        success: bool,
+        code: Option<i32>,
+        stderr: String,
+        cancelled: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if !matches!(self.downloads.get(id), Some(j) if j.token == token) {
+            return;
+        }
+        let Some(job) = self.downloads.remove(id) else { return };
+        if cancelled {
+            self.refresh(cx);
+            return;
+        }
+        if success {
+            self.refresh_speech(cx);
+            let installed = match &self.speech {
+                SpeechState::Ready { models, .. } => models.iter().find(|m| m.id == id).map(|m| (m.name.clone(), m.installed)),
+                _ => None,
+            };
+            match installed {
+                Some((name, true)) => self.echo(format!("SPEECH: '{name}' downloaded and installed — click Set active to use it."), Tone::Success),
+                Some((name, false)) => self.report_error(
+                    "SPEECH",
+                    format!("download of '{name}' exited 0 but the catalog still reports it as missing — press Refresh to re-check"),
+                    vec![],
+                ),
+                None => self.echo(format!("SPEECH: download of '{id}' finished — speech service status refreshed."), Tone::Info),
+            }
+        } else {
+            let err = if !stderr.trim().is_empty() {
+                stderr
+            } else if let Some(e) = job.error.clone() {
+                e
+            } else {
+                format!("exit code {}", code.map(|c| c.to_string()).unwrap_or_else(|| "none".into()))
+            };
+            let msg = format!("download of '{id}' failed: {err}");
+            self.last_download_error = Some((id.to_string(), msg.clone()));
+            self.report_error("SPEECH", msg, vec![]);
+            self.refresh_speech(cx);
+        }
+        self.refresh(cx);
+    }
+
+    fn pref_cancel(&mut self, id: String, cx: &mut Context<Self>) {
+        let Some(job) = self.downloads.remove(&id) else {
+            self.echo(format!("SPEECH: no active download for '{id}'."), Tone::Normal);
+            self.refresh(cx);
+            return;
+        };
+        job.cancel.store(true, Ordering::Relaxed);
+        let exe = match &self.speech {
+            SpeechState::Ready { exe, .. } => Some(exe.clone()),
+            _ => None,
+        };
+        let models_dir = prefs::effective_models_dir(self.settings.models_dir.as_deref());
+        // Ask scarpa-speech to cancel first (writes its cancel marker) so a cooperative child
+        // cleans its `.part` file and marker before exiting; kill it after a short grace period.
+        let cleanup: Result<(), String> = match exe {
+            Some(exe) => prefs::cancel_model(&exe, &models_dir, &id),
+            None => Err(self.speech_unavailable_message()),
+        };
+        let exited_on_own = prefs::wait_or_kill_download_child(&job.child, Duration::from_millis(600));
+        match cleanup {
+            Ok(()) => {
+                if exited_on_own {
+                    self.echo(format!("SPEECH: download of '{id}' cancelled — models cancel requested; child exited and scarpa-speech cleaned the partial file."), Tone::Normal)
+                } else {
+                    self.echo(format!("SPEECH: download of '{id}' cancelled — models cancel requested; child killed after grace period (check models status if a .part file remains)."), Tone::Normal)
+                }
+            }
+            Err(e) => self.report_error(
+                "SPEECH",
+                format!(
+                    "download of '{id}' stopped (child {}), but cleaning the partial file via 'scarpa-speech models cancel {id}' failed: {e}",
+                    if exited_on_own { "exited" } else { "killed" }
+                ),
+                vec![],
+            ),
+        }
+        self.refresh_speech(cx);
+    }
+
+    fn pref_set_active(&mut self, id: String, cx: &mut Context<Self>) {
+        let (exe, model) = match &self.speech {
+            SpeechState::Ready { exe, models, .. } => (exe.clone(), models.iter().find(|m| m.id == id).cloned()),
+            _ => {
+                let msg = self.speech_unavailable_message();
+                self.report_error("SPEECH", format!("cannot set active model '{id}': {msg}"), vec![]);
+                self.refresh(cx);
+                return;
+            }
+        };
+        let Some(model) = model else {
+            self.report_error("SPEECH", format!("no speech model '{id}' in the catalog"), vec![]);
+            self.refresh(cx);
+            return;
+        };
+        if !model.installed {
+            self.report_error("SPEECH", format!("speech model '{id}' is not installed — download it before making it active"), vec![]);
+            self.refresh(cx);
+            return;
+        }
+        let models_dir = prefs::effective_models_dir(self.settings.models_dir.as_deref());
+        match prefs::set_active_model(&exe, &models_dir, &id) {
+            Ok(()) => {
+                self.settings.speech.model_id = id.clone();
+                self.echo(format!("SPEECH: active model set to '{}' ({id}).", model.name), Tone::Success);
+                self.refresh_speech(cx);
+                self.persist_settings(cx);
+            }
+            Err(e) => {
+                self.report_error("SPEECH", e, vec![]);
+                self.refresh(cx);
+            }
+        }
+    }
+
+    fn pref_remove(&mut self, id: String, cx: &mut Context<Self>) {
+        let (exe, old_models) = match &self.speech {
+            SpeechState::Ready { exe, models, .. } => (exe.clone(), models.clone()),
+            _ => {
+                let msg = self.speech_unavailable_message();
+                self.report_error("SPEECH", format!("cannot remove model '{id}': {msg}"), vec![]);
+                self.refresh(cx);
+                return;
+            }
+        };
+        if self.downloads.contains_key(&id) {
+            self.report_error("SPEECH", format!("cancel the active download of '{id}' before removing it"), vec![]);
+            self.refresh(cx);
+            return;
+        }
+        let removed_was_active = old_models.iter().any(|m| m.id == id && m.active);
+        let models_dir = prefs::effective_models_dir(self.settings.models_dir.as_deref());
+        match prefs::remove_model(&exe, &models_dir, &id) {
+            Ok(()) => {
+                self.refresh_speech(cx);
+                let mut active_note = String::new();
+                let mut changed = false;
+                if self.settings.speech.model_id == id || removed_was_active {
+                    let (next_active, none) = match &self.speech {
+                        SpeechState::Ready { models, .. } => {
+                            let a = prefs::active_model(models).filter(|m| m.id != id && m.installed).map(|m| (m.id.clone(), m.name.clone()));
+                            if let Some((aid, aname)) = &a {
+                                (Some(aid.clone()), format!(" — active model now '{aname}' ({aid})"))
+                            } else {
+                                (None, " — no active model selected".to_string())
+                            }
+                        }
+                        _ => (None, " — no active model selected".to_string()),
+                    };
+                    self.settings.speech.model_id = next_active.unwrap_or_default();
+                    active_note = none;
+                    changed = true;
+                }
+                self.echo(format!("SPEECH: removed model '{id}'{active_note}."), Tone::Success);
+                if changed {
+                    self.persist_settings(cx);
+                } else {
+                    self.refresh(cx);
+                }
+            }
+            Err(e) => {
+                self.report_error("SPEECH", e, vec![]);
+                self.refresh(cx);
+            }
+        }
+    }
+
+    fn pref_set_language(&mut self, lang: SpeechLanguage, cx: &mut Context<Self>) {
+        if self.settings.speech.language == lang {
+            return;
+        }
+        self.settings.speech.language = lang;
+        self.echo(format!("PREFERENCES: recognition language = {} ({}).", lang.label(), lang.id()), Tone::Info);
+        self.persist_settings(cx);
+    }
+
+    fn pref_set_cleanup(&mut self, style: CleanupStyle, cx: &mut Context<Self>) {
+        if self.settings.speech.cleanup_style == style {
+            return;
+        }
+        self.settings.speech.cleanup_style = style;
+        self.echo(format!("PREFERENCES: cleanup style = {} ({}).", style.label(), style.id()), Tone::Info);
+        self.persist_settings(cx);
+    }
+
+    fn pref_edit_vocab(&mut self, cx: &mut Context<Self>) {
+        self.prefs_vocab_edit = true;
+        self.kb_focus = None;
+        self.echo("PREFERENCES: type the vocabulary note in the command line and press Enter (Esc cancels).", Tone::Normal);
+        self.refresh(cx);
+    }
+
+    fn pref_clear_vocab(&mut self, cx: &mut Context<Self>) {
+        if self.settings.speech.vocabulary_note.trim().is_empty() {
+            return;
+        }
+        self.settings.speech.vocabulary_note.clear();
+        self.echo("PREFERENCES: vocabulary note cleared.", Tone::Info);
+        self.persist_settings(cx);
+    }
+
+    fn pref_toggle_speaking(&mut self, cx: &mut Context<Self>) {
+        self.settings.voice.enabled = !self.settings.voice.enabled;
+        self.echo(
+            format!(
+                "PREFERENCES: speaking preference {} — playback is not wired in this shell yet; the setting is saved for the speech pipeline.",
+                on_word(self.settings.voice.enabled)
+            ),
+            Tone::Info,
+        );
+        self.persist_settings(cx);
+    }
+
+    fn pref_open_folder(&mut self, cx: &mut Context<Self>) {
+        let dir = prefs::effective_models_dir(self.settings.models_dir.as_deref());
+        if let Err(e) = fs::create_dir_all(&dir) {
+            self.report_error("STORAGE", format!("cannot create models folder {}: {e}", dir.display()), vec![]);
+            self.refresh(cx);
+            return;
+        }
+        #[cfg(windows)]
+        let spawned = std::process::Command::new("explorer.exe").arg(&dir).spawn();
+        #[cfg(not(windows))]
+        let spawned = std::process::Command::new("xdg-open").arg(&dir).spawn();
+        match spawned {
+            Ok(_) => self.echo(format!("STORAGE: opened models folder {}", dir.display()), Tone::Success),
+            Err(e) => self.report_error("STORAGE", format!("cannot open models folder {}: {e}", dir.display()), vec![]),
+        }
+        self.refresh(cx);
+    }
+
+    fn pref_copy_path(&mut self, cx: &mut Context<Self>) {
+        let dir = prefs::effective_models_dir(self.settings.models_dir.as_deref());
+        let text = dir.to_string_lossy().to_string();
+        cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+        self.echo(format!("STORAGE: models folder path copied to clipboard: {text}"), Tone::Success);
         self.refresh(cx);
     }
 
@@ -4090,6 +4770,25 @@ impl Shell {
                 let m = self.theme.mode.toggle();
                 self.set_theme(m, cx);
             }
+            UiAction::TogglePreferences => self.toggle_preferences(cx),
+            UiAction::ClosePreferences => self.close_preferences(cx),
+            UiAction::PrefRefreshSpeech => {
+                self.refresh_speech(cx);
+                self.echo("PREFERENCES: speech service status refreshed.", Tone::Info);
+                self.refresh(cx);
+            }
+            UiAction::PrefSetTheme(mode) => self.set_theme(mode, cx),
+            UiAction::PrefSetLanguage(lang) => self.pref_set_language(lang, cx),
+            UiAction::PrefSetCleanup(style) => self.pref_set_cleanup(style, cx),
+            UiAction::PrefEditVocabulary => self.pref_edit_vocab(cx),
+            UiAction::PrefClearVocabulary => self.pref_clear_vocab(cx),
+            UiAction::PrefToggleSpeaking => self.pref_toggle_speaking(cx),
+            UiAction::PrefDownload(id) => self.pref_download(id, cx),
+            UiAction::PrefCancel(id) => self.pref_cancel(id, cx),
+            UiAction::PrefRemove(id) => self.pref_remove(id, cx),
+            UiAction::PrefSetActive(id) => self.pref_set_active(id, cx),
+            UiAction::PrefOpenFolder => self.pref_open_folder(cx),
+            UiAction::PrefCopyPath => self.pref_copy_path(cx),
             UiAction::SetTab(tab) => {
                 self.ribbon_tab = tab;
                 if self.clean_screen {
@@ -4776,6 +5475,7 @@ actions!(
         KeyClean,
         KeyZoomExtents,
         KeyHelp,
+        KeyPreferences,
     ]
 );
 
@@ -4802,6 +5502,7 @@ pub fn bind_shortcuts(cx: &mut App) {
         KeyBinding::new("ctrl-p", KeyPlot, ctx),
         KeyBinding::new("ctrl-0", KeyClean, ctx),
         KeyBinding::new("ctrl-e", KeyZoomExtents, ctx),
+        KeyBinding::new("ctrl-,", KeyPreferences, ctx),
     ]);
 }
 
@@ -4883,6 +5584,12 @@ impl Shell {
         self.echo("> HELP", Tone::Command);
         self.cmd_help("");
         self.refresh(cx);
+    }
+    fn act_preferences(&mut self, _: &KeyPreferences, _w: &mut Window, cx: &mut Context<Self>) {
+        if self.pending_blocks("opening Preferences", cx) {
+            return;
+        }
+        self.toggle_preferences(cx);
     }
 }
 
@@ -6757,6 +7464,686 @@ fn render_register_popup(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
         .into_any_element()
 }
 
+// ------------------------------------------------------------ preferences ----
+
+fn pref_chip(t: Theme, text: impl Into<SharedString>, color: u32, filled: bool) -> AnyElement {
+    let (bg, border, fg) = if filled {
+        let (bg, border, fg) = semantic_chip(t, color);
+        (bg, border, fg)
+    } else {
+        (hex(t.panel_raised), hex(t.border), hex(t.ink_muted))
+    };
+    div()
+        .flex_none()
+        .px(px(5.0))
+        .py(px(1.0))
+        .rounded(px(2.0))
+        .bg(bg)
+        .border_1()
+        .border_color(border)
+        .text_size(px(9.0))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(fg)
+        .child(text.into())
+        .into_any_element()
+}
+
+fn prefs_section(t: Theme, title: &'static str, children: Vec<AnyElement>) -> AnyElement {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(5.0))
+        .w_full()
+        .pb(px(6.0))
+        .border_b_1()
+        .border_color(hex(t.border))
+        .child(div().text_size(px(11.5)).font_weight(FontWeight::BOLD).text_color(hex(t.ink)).child(title))
+        .children(children)
+        .into_any_element()
+}
+
+fn prefs_model_row(
+    shell: &Shell,
+    entity: &Entity<Shell>,
+    t: Theme,
+    m: &prefs::SpeechModel,
+    models_dir: &Path,
+) -> AnyElement {
+    let job = shell.downloads.get(&m.id);
+    let downloading = job.is_some();
+    let active = m.active && m.installed;
+    let (status_label, status_color, filled) = if downloading {
+        ("DOWNLOADING", t.info, true)
+    } else if active {
+        ("ACTIVE", t.success, true)
+    } else if m.installed {
+        ("INSTALLED", t.primary, true)
+    } else {
+        ("MISSING", t.ink_muted, false)
+    };
+    let mut d = div()
+        .flex()
+        .flex_col()
+        .gap(px(3.0))
+        .w_full()
+        .px(px(8.0))
+        .py(px(5.0))
+        .bg(if active || downloading { hex_a(t.focus, 0.08) } else { hex(t.panel) })
+        .border_b_1()
+        .border_color(hex(t.border));
+    let mut title = div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(6.0))
+        .w_full()
+        .child(div().flex_1().min_w(px(0.0)).text_size(px(12.0)).font_weight(FontWeight::SEMIBOLD).text_color(hex(t.ink)).child(m.name.clone()));
+    if m.recommended {
+        title = title.child(pref_chip(t, "RECOMMENDED", t.info, true));
+    }
+    title = title.child(pref_chip(t, status_label, status_color, filled));
+    d = d.child(title);
+    let engine = if m.engine.is_empty() { "engine not reported" } else { m.engine.as_str() };
+    d = d.child(
+        div()
+            .w_full()
+            .font_family("IBM Plex Mono")
+            .text_size(px(10.0))
+            .text_color(hex(t.ink_muted))
+            .child(format!("{} · {} · {}", m.id, engine, prefs::fmt_bytes(m.size_bytes))),
+    );
+    let langs = if m.languages.is_empty() { "languages not reported".to_string() } else { m.languages.join(", ") };
+    d = d.child(div().w_full().text_size(px(10.5)).line_height(px(14.0)).text_color(hex(t.ink)).child(format!("Languages: {langs}")));
+    let mut chip_row: Vec<AnyElement> = vec![
+        pref_chip(t, if m.streaming { "STREAMING" } else { "BATCH" }, t.info, m.streaming),
+        pref_chip(t, if m.punctuation { "PUNCTUATION" } else { "NO PUNCTUATION" }, t.info, m.punctuation),
+    ];
+    if let Some(note) = &m.speed_note {
+        chip_row.push(div().flex_1().min_w(px(0.0)).truncate().text_size(px(9.5)).text_color(hex(t.ink_muted)).child(note.clone()).into_any_element());
+    }
+    d = d.child(row(chip_row));
+    let mut provenance = format!("Licence / attribution: {}", if m.licence.trim().is_empty() { "not stated" } else { m.licence.trim() });
+    if let Some(a) = &m.attribution {
+        provenance.push_str(&format!(" · {a}"));
+    }
+    if let Some(lu) = &m.licence_url {
+        provenance.push_str(&format!(" · licence: {lu}"));
+    }
+    if let Some(u) = &m.url {
+        provenance.push_str(&format!(" · source: {u}"));
+    }
+    d = d.child(div().w_full().text_size(px(9.5)).line_height(px(13.0)).text_color(hex(t.ink_muted)).child(provenance));
+    if m.installed {
+        if let Some(path) = &m.path {
+            d = d.child(div().w_full().font_family("IBM Plex Mono").text_size(px(9.5)).text_color(hex(t.ink_muted)).truncate().child(format!("Installed at {path}")));
+        }
+    }
+    if let Some(job) = job {
+        let frac = if job.total > 0 { ((job.downloaded as f64 / job.total as f64).clamp(0.0, 1.0)) as f32 } else { 0.0 };
+        let bar = div()
+            .w_full()
+            .h(px(6.0))
+            .rounded(px(2.0))
+            .bg(hex(t.border))
+            .overflow_hidden()
+            .child(div().h_full().w(relative(frac)).bg(hex(t.focus)));
+        let downloaded = prefs::fmt_bytes(job.downloaded);
+        let total = if job.total > 0 { prefs::fmt_bytes(job.total) } else { "total unknown".into() };
+        let pct = if job.total > 0 { format!(" · {:.0}%", frac * 100.0) } else { String::new() };
+        let status = if job.status.is_empty() { "downloading".to_string() } else { job.status.clone() };
+        d = d.child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(3.0))
+                .w_full()
+                .child(bar)
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .justify_between()
+                        .w_full()
+                        .font_family("IBM Plex Mono")
+                        .text_size(px(9.5))
+                        .text_color(hex(t.ink))
+                        .child(format!("{downloaded} / {total}{pct}"))
+                        .child(status),
+                )
+                .child(small_note(t, "One-time download into the models folder; checksum-verified before install.")),
+        );
+        if let Some(err) = &job.error {
+            d = d.child(div().w_full().text_size(px(10.0)).text_color(hex(t.error)).child(format!("Download error: {err}")));
+        }
+    }
+    if let Some((eid, msg)) = &shell.last_download_error {
+        if eid == &m.id {
+            d = d.child(div().w_full().text_size(px(10.0)).line_height(px(14.0)).text_color(hex(t.error)).child(msg.clone()));
+        }
+    }
+    let any_download = !shell.downloads.is_empty();
+    let mut actions: Vec<AnyElement> = Vec::new();
+    if downloading {
+        actions.push(
+            ui_btn(
+                entity,
+                t,
+                format!("pref-model-cancel-{}", m.id),
+                "Cancel download",
+                UiAction::PrefCancel(m.id.clone()),
+                BtnKind::SmallDanger,
+                true,
+                Some(format!("Cancel download of {} — kills the child process and cleans the partial file via scarpa-speech models cancel", m.name)),
+            )
+            .into_any_element(),
+        );
+    } else if m.installed {
+        if !active {
+            actions.push(
+                ui_btn(
+                    entity,
+                    t,
+                    format!("pref-model-active-{}", m.id),
+                    "Set active",
+                    UiAction::PrefSetActive(m.id.clone()),
+                    BtnKind::SmallPrimary,
+                    true,
+                    Some(format!("Set {} as the active speech recognition model (installed + selected); saves speech.model_id", m.name)),
+                )
+                .into_any_element(),
+            );
+        }
+        actions.push(
+            ui_btn(
+                entity,
+                t,
+                format!("pref-model-remove-{}", m.id),
+                "Remove",
+                UiAction::PrefRemove(m.id.clone()),
+                BtnKind::SmallDanger,
+                true,
+                Some(format!("Remove installed model {} from disk via scarpa-speech models remove; if active, clears or reverts the active model honestly", m.name)),
+            )
+            .into_any_element(),
+        );
+    } else if !any_download {
+        actions.push(
+            ui_btn(
+                entity,
+                t,
+                format!("pref-model-download-{}", m.id),
+                format!("Download ({})", prefs::fmt_bytes(m.size_bytes)),
+                UiAction::PrefDownload(m.id.clone()),
+                BtnKind::SmallPrimary,
+                true,
+                Some(format!(
+                    "Download {} ({}) one-time into {}; shows source URL, licence and progress before/while downloading — never silent",
+                    m.name,
+                    prefs::fmt_bytes(m.size_bytes),
+                    models_dir.display()
+                )),
+            )
+            .into_any_element(),
+        );
+    } else {
+        actions.push(
+            ui_btn(
+                entity,
+                t,
+                format!("pref-model-download-{}", m.id),
+                "Download",
+                UiAction::PrefDownload(m.id.clone()),
+                BtnKind::SmallPrimary,
+                false,
+                Some(format!("Download {} — unavailable: another model is downloading; cancel it before starting another", m.name)),
+            )
+            .into_any_element(),
+        );
+    }
+    d.child(row(actions)).into_any_element()
+}
+
+fn render_preferences(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
+    let t = shell.theme;
+    let models_dir = prefs::effective_models_dir(shell.settings.models_dir.as_deref());
+
+    let mut meta = format!("scarpa.settings/1 · {}", shell.settings_path.display());
+    if let Some(err) = &shell.settings_error {
+        meta = format!("save failed: {err} · {}", shell.settings_path.display());
+    }
+    let header = div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(8.0))
+        .w_full()
+        .h(px(36.0))
+        .px(px(12.0))
+        .flex_none()
+        .bg(hex(t.panel_raised))
+        .border_b_1()
+        .border_color(hex(t.border))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(1.0))
+                .min_w(px(0.0))
+                .flex_1()
+                .child(div().text_size(px(12.5)).font_weight(FontWeight::BOLD).text_color(hex(t.ink)).child("Preferences"))
+                .child(div().w_full().truncate().text_size(px(9.5)).font_family("IBM Plex Mono").text_color(if shell.settings_error.is_some() { hex(t.error) } else { hex(t.ink_muted) }).child(meta)),
+        )
+        .child(ui_btn(
+            entity,
+            t,
+            "pref-close",
+            "Close (Esc)",
+            UiAction::ClosePreferences,
+            BtnKind::Small,
+            true,
+            Some("Close Preferences (Esc)".into()),
+        ));
+
+    let mut sections: Vec<AnyElement> = Vec::new();
+
+    // Appearance
+    sections.push(prefs_section(
+        t,
+        "Appearance",
+        vec![
+            div().text_size(px(10.5)).text_color(hex(t.ink_muted)).child("Theme").into_any_element(),
+            row(vec![
+                ui_btn(
+                    entity,
+                    t,
+                    "pref-theme-dark",
+                    "Tokyonight dark",
+                    UiAction::PrefSetTheme(ThemeMode::Dark),
+                    BtnKind::SmallToggle(shell.theme.mode == ThemeMode::Dark),
+                    true,
+                    Some("Use Tokyonight dark theme; applies immediately and persists to settings".into()),
+                )
+                .into_any_element(),
+                ui_btn(
+                    entity,
+                    t,
+                    "pref-theme-light",
+                    "Catppuccin light",
+                    UiAction::PrefSetTheme(ThemeMode::Light),
+                    BtnKind::SmallToggle(shell.theme.mode == ThemeMode::Light),
+                    true,
+                    Some("Use Catppuccin light theme; applies immediately and persists to settings".into()),
+                )
+                .into_any_element(),
+            ]),
+            small_note(t, "Theme applies immediately and is saved to settings. A launch-time --theme overrides it without rewriting the saved choice."),
+        ],
+    ));
+
+    // Speech recognition
+    let mut speech_children: Vec<AnyElement> = Vec::new();
+    let (status_line, status_color) = match &shell.speech {
+        SpeechState::Unloaded => ("Speech service: not checked yet — press Refresh status.".to_string(), t.ink_muted),
+        SpeechState::Missing { .. } => ("Speech service: scarpa-speech not built/found".to_string(), t.warning),
+        SpeechState::Error { .. } => ("Speech service: scarpa-speech catalog failed".to_string(), t.error),
+        SpeechState::Ready { exe, models, .. } => (format!("Speech service ready · {} · {} catalog model(s)", exe.display(), models.len()), t.success),
+    };
+    speech_children.push(row(vec![
+        ui_btn(
+            entity,
+            t,
+            "pref-refresh",
+            "Refresh status",
+            UiAction::PrefRefreshSpeech,
+            BtnKind::Small,
+            true,
+            Some("Re-run scarpa-speech models list --json, models status --json and info".into()),
+        )
+        .into_any_element(),
+        div().flex_1().min_w(px(0.0)).truncate().text_size(px(10.0)).text_color(hex(status_color)).child(status_line).into_any_element(),
+    ]));
+    match &shell.speech {
+        SpeechState::Unloaded => {
+            speech_children.push(small_note(t, "Speech model catalog has not been loaded. Press Refresh status."));
+        }
+        SpeechState::Missing { message } | SpeechState::Error { message } => {
+            let is_missing = matches!(&shell.speech, SpeechState::Missing { .. });
+            let color = if is_missing { t.warning } else { t.error };
+            let (bg, border, fg) = semantic_chip(t, color);
+            let title = if is_missing { "scarpa-speech not built/found" } else { "scarpa-speech catalog error" };
+            speech_children.push(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.0))
+                    .w_full()
+                    .px(px(8.0))
+                    .py(px(6.0))
+                    .rounded(px(3.0))
+                    .bg(bg)
+                    .border_1()
+                    .border_color(border)
+                    .child(div().text_size(px(10.5)).font_weight(FontWeight::SEMIBOLD).text_color(fg).child(title))
+                    .child(div().w_full().font_family("IBM Plex Mono").text_size(px(10.0)).line_height(px(14.0)).text_color(hex(t.ink)).child(message.clone()))
+                    .child(small_note(t, "No model list, download, remove or active controls are shown until scarpa-speech is available — no fake download is offered. Theme, speech defaults and storage path below still work and save."))
+                    .into_any_element(),
+            );
+        }
+        SpeechState::Ready { models, .. } => {
+            if models.is_empty() {
+                speech_children.push(small_note(t, "scarpa-speech is available but its catalog returned no models. Press Refresh status or check the scarpa-speech build."));
+            }
+            for m in models {
+                speech_children.push(prefs_model_row(shell, entity, t, m, &models_dir));
+            }
+            if !shell.downloads.is_empty() {
+                speech_children.push(small_note(t, "One download at a time — use Cancel download to kill the child and clean its partial file before starting another."));
+            }
+        }
+    }
+    // Active / selected model status
+    let active_text = match &shell.speech {
+        SpeechState::Ready { models, .. } => match prefs::active_model(models) {
+            Some(m) => format!("Active model: {} ({})", m.name, m.id),
+            None => "Active model: none — speech recognition is unavailable until a model is installed and set active.".to_string(),
+        },
+        SpeechState::Missing { .. } => "Active model: unavailable (scarpa-speech not built/found)".to_string(),
+        SpeechState::Error { .. } => "Active model: unavailable (scarpa-speech catalog error)".to_string(),
+        SpeechState::Unloaded => "Active model: not loaded".to_string(),
+    };
+    let has_active = matches!(&shell.speech, SpeechState::Ready { models, .. } if prefs::active_model(models).is_some());
+    speech_children.push(
+        div()
+            .w_full()
+            .text_size(px(11.0))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(hex(if has_active { t.success } else { t.ink }))
+            .child(active_text)
+            .into_any_element(),
+    );
+    if let SpeechState::Ready { models, .. } = &shell.speech {
+        if let Some(problem) = prefs::selected_model_problem(models, &shell.settings.speech.model_id) {
+            speech_children.push(
+                div()
+                    .w_full()
+                    .px(px(8.0))
+                    .py(px(5.0))
+                    .rounded(px(2.0))
+                    .bg(hex_a(t.warning, 0.12))
+                    .border_1()
+                    .border_color(hex_a(t.warning, 0.65))
+                    .text_size(px(10.0))
+                    .line_height(px(14.0))
+                    .text_color(hex(t.ink))
+                    .child(problem)
+                    .into_any_element(),
+            );
+        }
+    }
+    speech_children.push(div().text_size(px(10.5)).text_color(hex(t.ink_muted)).child("Recognition language").into_any_element());
+    speech_children.push(row(
+        SpeechLanguage::ALL
+            .iter()
+            .map(|lang| {
+                ui_btn(
+                    entity,
+                    t,
+                    format!("pref-language-{}", lang.id()),
+                    if *lang == SpeechLanguage::Auto { "Auto".to_string() } else { format!("{} ({})", lang.label(), lang.id()) },
+                    UiAction::PrefSetLanguage(*lang),
+                    BtnKind::SmallToggle(shell.settings.speech.language == *lang),
+                    true,
+                    Some(format!("Recognition language {} ({})", lang.label(), lang.id())),
+                )
+                .into_any_element()
+            })
+            .collect(),
+    ));
+    speech_children.push(div().text_size(px(10.5)).text_color(hex(t.ink_muted)).child("Transcript cleanup style").into_any_element());
+    speech_children.push(row(
+        CleanupStyle::ALL
+            .iter()
+            .map(|style| {
+                ui_btn(
+                    entity,
+                    t,
+                    format!("pref-cleanup-{}", style.id()),
+                    style.label(),
+                    UiAction::PrefSetCleanup(*style),
+                    BtnKind::SmallToggle(shell.settings.speech.cleanup_style == *style),
+                    true,
+                    Some(format!("Cleanup style {} — {}", style.label(), style.description())),
+                )
+                .into_any_element()
+            })
+            .collect(),
+    ));
+    speech_children.push(small_note(t, shell.settings.speech.cleanup_style.description()));
+    speech_children.push(div().text_size(px(10.5)).text_color(hex(t.ink_muted)).child("Vocabulary note").into_any_element());
+    let vocab = shell.settings.speech.vocabulary_note.trim();
+    speech_children.push(if vocab.is_empty() {
+        small_note(t, "No vocabulary note yet — add project terms, room names and units so the recognizer hears them correctly (shared across engines).")
+    } else {
+        div()
+            .w_full()
+            .px(px(8.0))
+            .py(px(5.0))
+            .rounded(px(2.0))
+            .bg(hex(t.panel_raised))
+            .border_1()
+            .border_color(hex(t.border))
+            .font_family("IBM Plex Mono")
+            .text_size(px(10.5))
+            .line_height(px(14.0))
+            .text_color(hex(t.ink))
+            .child(vocab.to_string())
+            .into_any_element()
+    });
+    let mut vocab_actions = vec![ui_btn(
+        entity,
+        t,
+        "pref-vocab-edit",
+        "Edit note in command line…",
+        UiAction::PrefEditVocabulary,
+        BtnKind::Small,
+        true,
+        Some("Edit the vocabulary note using the command line (Enter saves, Esc cancels)".into()),
+    )
+    .into_any_element()];
+    if !vocab.is_empty() {
+        vocab_actions.push(
+            ui_btn(
+                entity,
+                t,
+                "pref-vocab-clear",
+                "Clear note",
+                UiAction::PrefClearVocabulary,
+                BtnKind::Small,
+                true,
+                Some("Clear the saved vocabulary note".into()),
+            )
+            .into_any_element(),
+        );
+    }
+    speech_children.push(row(vocab_actions));
+    if shell.prefs_vocab_edit {
+        speech_children.push(small_note(t, "Editing in the command line: type the note and press Enter to save, or Esc to cancel."));
+    }
+    sections.push(prefs_section(t, "Speech recognition", speech_children));
+
+    // Voice output
+    let mut voice_children: Vec<AnyElement> = Vec::new();
+    let voice_status = match &shell.voice_state {
+        VoiceState::Unloaded => "Voice status: not checked yet — press Refresh status above.".to_string(),
+        VoiceState::Unavailable { message } => format!("Voice output unavailable / not yet wired: {message}"),
+        VoiceState::Ready(info) => format!("scarpa-speech info: {}", info.summary),
+    };
+    let voice_ok = matches!(shell.voice_state, VoiceState::Ready(_));
+    voice_children.push(
+        div()
+            .w_full()
+            .text_size(px(10.0))
+            .line_height(px(14.0))
+            .text_color(hex(if voice_ok { t.ink } else { t.warning }))
+            .child(voice_status)
+            .into_any_element(),
+    );
+    voice_children.push(row(vec![ui_btn(
+        entity,
+        t,
+        "pref-speaking",
+        format!("Speaking {}", on_word(shell.settings.voice.enabled)),
+        UiAction::PrefToggleSpeaking,
+        BtnKind::SmallToggle(shell.settings.voice.enabled),
+        true,
+        Some(format!(
+            "Speaking preference: {}. Toggle and save; TTS playback is not wired in this shell yet — honest 'not yet'.",
+            on_word(shell.settings.voice.enabled)
+        )),
+    )
+    .into_any_element()]));
+    let engine_text = match &shell.voice_state {
+        VoiceState::Ready(info) => info.engine.clone().filter(|s| !s.is_empty()),
+        _ => None,
+    }
+    .or_else(|| (!shell.settings.voice.engine.trim().is_empty()).then(|| shell.settings.voice.engine.clone()))
+    .unwrap_or_else(|| "not reported yet".to_string());
+    let voice_text = match &shell.voice_state {
+        VoiceState::Ready(info) if !info.voices.is_empty() => {
+            let shown = info.voices.iter().take(4).cloned().collect::<Vec<_>>().join(", ");
+            if info.voices.len() > 4 {
+                format!("{shown} (+{} more)", info.voices.len() - 4)
+            } else {
+                shown
+            }
+        }
+        _ if !shell.settings.voice.voice_id.trim().is_empty() => shell.settings.voice.voice_id.clone(),
+        _ => "system default (not selected)".to_string(),
+    };
+    voice_children.push(prop_row(t, "Engine", engine_text));
+    voice_children.push(prop_row(t, "Voice", voice_text));
+    voice_children.push(small_note(t, "Playback wiring arrives with the speech pipeline; the toggle only saves your preference now and never pretends audio is live."));
+    sections.push(prefs_section(t, "Voice output", voice_children));
+
+    // Storage
+    let storage_usage = match &shell.speech {
+        SpeechState::Ready { models, status, .. } => {
+            let s = prefs::storage_summary(models, status);
+            format!(
+                "Installed {} of {} catalog ({} of {} models)",
+                prefs::fmt_bytes(s.installed_bytes),
+                prefs::fmt_bytes(s.total_bytes),
+                s.installed_count,
+                s.total_count
+            )
+        }
+        _ => "Installed — / catalog — (scarpa-speech not available)".to_string(),
+    };
+    let storage_children = vec![
+        prop_row(t, "Models folder", models_dir.display().to_string()),
+        prop_row(t, "Disk usage", storage_usage),
+        row(vec![
+            ui_btn(
+                entity,
+                t,
+                "pref-open-folder",
+                "Open folder",
+                UiAction::PrefOpenFolder,
+                BtnKind::Small,
+                true,
+                Some(format!("Create (if needed) and open models folder {} in the system file manager", models_dir.display())),
+            )
+            .into_any_element(),
+            ui_btn(
+                entity,
+                t,
+                "pref-copy-path",
+                "Copy path",
+                UiAction::PrefCopyPath,
+                BtnKind::Small,
+                true,
+                Some(format!("Copy models folder path {} to the clipboard", models_dir.display())),
+            )
+            .into_any_element(),
+        ]),
+        prop_row(t, "Settings file", shell.settings_path.display().to_string()),
+        small_note(t, "Models never bundle with Scarpa and are never downloaded silently. Override the folder with SCARPA_MODEL_DIR or the settings models_dir field; no writes happen outside it."),
+    ];
+    sections.push(prefs_section(t, "Storage", storage_children));
+
+    // Agent / relay honest placeholders (no dead buttons)
+    sections.push(
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(5.0))
+            .w_full()
+            .child(div().text_size(px(11.5)).font_weight(FontWeight::BOLD).text_color(hex(t.ink)).child("Agent & relay"))
+            .child(small_note(t, "Agent workspaces and phone relay devices are later slices — no controls are shown until they are real. Settings never store API keys or secrets; keys stay in environment variables."))
+            .into_any_element(),
+    );
+
+    let body = div()
+        .id("preferences-body")
+        .flex()
+        .flex_col()
+        .gap(px(6.0))
+        .w_full()
+        .flex_1()
+        .min_h(px(0.0))
+        .overflow_y_scroll()
+        .px(px(12.0))
+        .py(px(7.0))
+        .children(sections);
+
+    div()
+        .id("preferences-panel")
+        .occlude()
+        .role(gpui::accesskit::Role::Group)
+        .aria_label("Preferences — non-modal settings panel. Esc closes. Sections: Appearance, Speech recognition, Voice output, Storage, Agent and relay.")
+        .absolute()
+        .top(px(6.0))
+        .right(px(6.0))
+        // Leave the command dock fully visible below the overlay (no hidden controls / no
+        // layout shift): the panel floats over the drawing + palettes only.
+        .bottom(px(76.0))
+        .w(px(580.0))
+        .flex()
+        .flex_col()
+        .bg(hex(t.panel))
+        .border_1()
+        .border_color(hex(t.border))
+        .rounded(px(4.0))
+        .overflow_hidden()
+        .child(header)
+        .child(body)
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(8.0))
+                .w_full()
+                .h(px(20.0))
+                .px(px(12.0))
+                .flex_none()
+                .bg(hex(t.panel_raised))
+                .border_t_1()
+                .border_color(hex(t.border))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .truncate()
+                        .text_size(px(9.5))
+                        .text_color(hex(t.ink_muted))
+                        .child("Mouse wheel scrolls this panel · Appearance · Speech recognition · Voice output · Storage · Agent & relay"),
+                )
+                .child(div().flex_none().text_size(px(9.5)).text_color(hex(t.ink_muted)).child("Esc closes")),
+        )
+        .into_any_element()
+}
+
 fn render_status(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
     let t = shell.theme;
     let coord = match shell.pointer_world {
@@ -6815,6 +8202,7 @@ fn render_status(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
         .child(ui_btn(entity, t, "st-isolate", format!("Isolate Proposed {}", on_word(shell.isolate_proposed)), UiAction::Toggle(ToggleKind::Isolate), BtnKind::StatusToggle(shell.isolate_proposed), true, Some(toggle_aria("Isolate PROPOSED: ghost all confirmed geometry", shell.isolate_proposed, "ISOLATE command"))))
         .child(ui_btn(entity, t, "st-register", reg, UiAction::RegisterToggle, BtnKind::StatusToggle(shell.register_popup), true, Some(format!("Register chip: {}. Click for breakdown and Error Inbox counts.", shell.report.register.full_line()))))
         .child(ui_btn(entity, t, "st-theme", format!("Theme: {}", mode.label()), UiAction::ThemeToggle, BtnKind::StatusToggle(false), true, Some(format!("Workspace theme: {} {}. Click to switch to {} {}.", mode.label(), if t.is_dark() { "dark" } else { "light" }, mode.toggle().label(), if t.is_dark() { "light" } else { "dark" }))))
+        .child(ui_btn(entity, t, "st-prefs", "Preferences", UiAction::TogglePreferences, BtnKind::StatusToggle(shell.preferences_open), true, Some(format!("Preferences (status-bar gear): {}. Open settings — theme, speech models, voice, storage (Ctrl+,).", if shell.preferences_open { "open" } else { "closed" }))))
         .child(ui_btn(entity, t, "st-clean", format!("Clean Screen {}", on_word(shell.clean_screen)), UiAction::CleanToggle, BtnKind::StatusToggle(shell.clean_screen), true, Some(toggle_aria("Clean Screen: hide ribbon and palettes", shell.clean_screen, "Ctrl+0"))))
         .into_any_element()
 }
@@ -6853,7 +8241,9 @@ impl Render for Shell {
             .child(dock)
             .when_some(picker, |d, p| d.child(p));
         let palettes = if self.clean_screen { None } else { Some(render_palettes(self, &entity)) };
+        let prefs_panel = if self.preferences_open { Some(render_preferences(self, &entity)) } else { None };
         let main = div()
+            .relative()
             .flex()
             .flex_row()
             .flex_1()
@@ -6861,7 +8251,8 @@ impl Render for Shell {
             .w_full()
             .overflow_hidden()
             .child(left)
-            .when_some(palettes, |d, p| d.child(p));
+            .when_some(palettes, |d, p| d.child(p))
+            .when_some(prefs_panel, |d, p| d.child(p));
         let status = render_status(self, &entity);
         let popup = if self.register_popup { Some(render_register_popup(self, &entity)) } else { None };
 
@@ -6890,6 +8281,7 @@ impl Render for Shell {
             .on_action(cx.listener(Self::act_clean))
             .on_action(cx.listener(Self::act_zoom_extents))
             .on_action(cx.listener(Self::act_help))
+            .on_action(cx.listener(Self::act_preferences))
             .child(title)
             .when_some(ribbon, |d, r| d.child(r))
             .when_some(confirm, |d, c| d.child(c))
@@ -6901,6 +8293,10 @@ impl Render for Shell {
 
 impl Drop for Shell {
     fn drop(&mut self) {
+        for (_, job) in self.downloads.drain() {
+            job.cancel.store(true, Ordering::Relaxed);
+            prefs::kill_download_child(&job.child);
+        }
         self.core.cleanup();
     }
 }
@@ -6919,7 +8315,23 @@ mod tests {
         })
     }
 
+    fn test_settings_file(tag: &str) -> PathBuf {
+        let dir = test_tmp(tag);
+        let path = dir.join("settings.json");
+        prefs::save_settings(&path, &prefs::Settings::default()).unwrap();
+        path
+    }
+
     async fn open_test_shell(cx: &mut TestAppContext, plan: Option<PathBuf>) -> (Entity<Shell>, VisualTestContext) {
+        let settings = test_settings_file("settings");
+        open_test_shell_with_settings(cx, plan, Some(settings)).await
+    }
+
+    async fn open_test_shell_with_settings(
+        cx: &mut TestAppContext,
+        plan: Option<PathBuf>,
+        settings_path: Option<PathBuf>,
+    ) -> (Entity<Shell>, VisualTestContext) {
         let window = cx
             .update(|cx| {
                 let _ = crate::load_fonts(cx);
@@ -6929,7 +8341,12 @@ mod tests {
                     let shell = cx.new(|cx| {
                         Shell::new(
                             cx,
-                            ShellOptions { open_path: plan.clone(), app_start: Some(Instant::now()), ..Default::default() },
+                            ShellOptions {
+                                open_path: plan.clone(),
+                                settings_path,
+                                app_start: Some(Instant::now()),
+                                ..Default::default()
+                            },
                         )
                     });
                     let focus = shell.read(cx).command.read(cx).focus_handle().clone();
@@ -6978,7 +8395,12 @@ mod tests {
                     let shell = cx.new(|cx| {
                         Shell::new(
                             cx,
-                            ShellOptions { open_path: Some(plan.clone()), app_start: Some(Instant::now()), ..Default::default() },
+                            ShellOptions {
+                                open_path: Some(plan.clone()),
+                                settings_path: Some(test_settings_file("settings-typed")),
+                                app_start: Some(Instant::now()),
+                                ..Default::default()
+                            },
                         )
                     });
                     let focus = shell.read(cx).command.read(cx).focus_handle().clone();
@@ -8492,6 +9914,8 @@ mod tests {
                     format!("tab={:?}", s.ribbon_tab),
                     format!("toggles={}{}{}{}{}{}{}{}{}{}{}", s.show_grid, s.snap, s.ortho, s.polar, s.osnap, s.otrack, s.dyn_input, s.lineweights, s.sel_cycle, s.isolate_proposed, s.clean_screen),
                     format!("space={:?}", s.active_space),
+                    format!("prefs={}", s.preferences_open),
+                    format!("settings={:?}", s.settings),
                     format!("palettes={}{}{}{}", s.open_properties, s.open_layers, s.open_proposals, s.open_inbox),
                     format!("popups={}{}", s.history_open, s.register_popup),
                     format!("inbox={}", s.inbox.len()),
@@ -8521,6 +9945,9 @@ mod tests {
             UiAction::SetSpace(EntitySpace::Sheet(0)),
             UiAction::NewSheet,
             UiAction::ScrollTabs(-120.0),
+            UiAction::TogglePreferences,
+            UiAction::PrefSetTheme(ThemeMode::Light),
+            UiAction::PrefDownload("qwen3-asr-0.6b".into()),
             UiAction::Undo,
             UiAction::Redo,
             UiAction::Palette(PaletteKind::Properties),
@@ -8566,7 +9993,7 @@ mod tests {
         assert!(!tmp.join("mine-plot.svg").exists(), "Ctrl+P must not plot while prompt is open");
 
         // Stray typed commands (not Y/N/Esc/Enter/SAVE) are refused and change nothing.
-        for line in ["UNDO", "CIRCLE 1,1 1", "GRID OFF", "THEME LIGHT", "LAYER OFF walls", "OPEN x.scarpa", "HELP", "SHEET NEW blocked", "SHEET USE layout1", "VPORT LIST"] {
+        for line in ["UNDO", "CIRCLE 1,1 1", "GRID OFF", "THEME LIGHT", "LAYER OFF walls", "OPEN x.scarpa", "HELP", "SHEET NEW blocked", "SHEET USE layout1", "VPORT LIST", "PREFERENCES", "PREF"] {
             type_line(&mut vcx, line);
         }
         assert_eq!(snapshot(&shell, &vcx), before, "typed commands must not change state while prompt is open");
@@ -8666,6 +10093,445 @@ mod tests {
         type_line(&mut vcx, "N");
         assert!(shell.read_with(&vcx, |s, _| s.pending_confirm.is_none() && s.plan.entities.len() == 1 && s.dirty));
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    // ------------------------------------------------------- preferences tests ----
+
+    static SPEECH_ENV_LOCK: Mutex<()> = Mutex::new(());
+
+    struct EnvGuard {
+        key: &'static str,
+        old: Option<String>,
+    }
+
+    impl EnvGuard {
+        fn set(key: &'static str, value: &str) -> Self {
+            let old = std::env::var(key).ok();
+            unsafe { std::env::set_var(key, value) };
+            Self { key, old }
+        }
+    }
+
+    impl Drop for EnvGuard {
+        fn drop(&mut self) {
+            match &self.old {
+                Some(v) => unsafe { std::env::set_var(self.key, v) },
+                None => unsafe { std::env::remove_var(self.key) },
+            }
+        }
+    }
+
+    struct FakeSpeech {
+        dir: PathBuf,
+        exe: PathBuf,
+    }
+
+    impl FakeSpeech {
+        fn new(tag: &str) -> Self {
+            let dir = test_tmp(tag);
+            let exe = dir.join("scarpa-speech.cmd");
+            let d = dir.display().to_string();
+            let script = format!(
+                concat!(
+                    "@echo off\r\n",
+                    "if \"%1\"==\"models\" if \"%2\"==\"list\" goto list\r\n",
+                    "if \"%1\"==\"models\" if \"%2\"==\"status\" goto status\r\n",
+                    "if \"%1\"==\"models\" if \"%2\"==\"download\" goto download\r\n",
+                    "if \"%1\"==\"models\" if \"%2\"==\"cancel\" goto cancel\r\n",
+                    "if \"%1\"==\"models\" if \"%2\"==\"remove\" goto remove\r\n",
+                    "if \"%1\"==\"models\" if \"%2\"==\"set-active\" goto setactive\r\n",
+                    "if \"%1\"==\"info\" goto info\r\n",
+                    "echo scarpa-speech: unsupported command %* 1>&2\r\n",
+                    "exit /b 2\r\n",
+                    ":list\r\n",
+                    "if exist \"{d}\\removed.flag\" goto list_removed\r\n",
+                    "if exist \"{d}\\installed.flag\" goto list_installed\r\n",
+                    "if exist \"{d}\\active.flag\" goto list_active\r\n",
+                    "type \"{d}\\list.json\"\r\n",
+                    "exit /b 0\r\n",
+                    ":list_active\r\n",
+                    "type \"{d}\\list-active.json\"\r\n",
+                    "exit /b 0\r\n",
+                    ":list_installed\r\n",
+                    "type \"{d}\\list-installed.json\"\r\n",
+                    "exit /b 0\r\n",
+                    ":list_removed\r\n",
+                    "type \"{d}\\list-removed.json\"\r\n",
+                    "exit /b 0\r\n",
+                    ":status\r\n",
+                    "type \"{d}\\status.json\"\r\n",
+                    "exit /b 0\r\n",
+                    ":info\r\n",
+                    "type \"{d}\\info.txt\"\r\n",
+                    "exit /b 0\r\n",
+                    ":setactive\r\n",
+                    "echo %3> \"{d}\\set-active.id\"\r\n",
+                    "echo x> \"{d}\\active.flag\"\r\n",
+                    "exit /b 0\r\n",
+                    ":remove\r\n",
+                    "echo %3> \"{d}\\remove.id\"\r\n",
+                    "echo x> \"{d}\\removed.flag\"\r\n",
+                    "exit /b 0\r\n",
+                    ":cancel\r\n",
+                    "echo %3> \"{d}\\cancel.id\"\r\n",
+                    "exit /b 0\r\n",
+                    ":download\r\n",
+                    "echo %3> \"{d}\\download.id\"\r\n",
+                    "type \"{d}\\progress.jsonl\"\r\n",
+                    "if exist \"{d}\\slow.flag\" goto slow\r\n",
+                    "echo x> \"{d}\\installed.flag\"\r\n",
+                    "exit /b 0\r\n",
+                    ":slow\r\n",
+                    "ping -n 4 127.0.0.1 >nul\r\n",
+                    "exit /b 0\r\n"
+                ),
+                d = d
+            );
+            fs::write(&exe, script.as_bytes()).unwrap();
+            fs::write(dir.join("info.txt"), r#"{"tts_engine":"Windows SAPI","voices":[{"name":"Microsoft Zira"}]}"#).unwrap();
+            fs::write(dir.join("status.json"), r#"{"installed_bytes":1199000000,"total_bytes":1199001000}"#).unwrap();
+            fs::write(
+                dir.join("progress.jsonl"),
+                "{\"downloaded_bytes\":250,\"total_bytes\":1000,\"stage\":\"downloading\"}\n{\"downloaded_bytes\":750,\"total_bytes\":1000,\"stage\":\"downloading\"}\n",
+            )
+            .unwrap();
+            Self { dir, exe }
+        }
+
+        fn write(&self, name: &str, text: &str) {
+            fs::write(self.dir.join(name), text.as_bytes()).unwrap();
+        }
+
+        fn flag(&self, name: &str) {
+            fs::write(self.dir.join(name), b"1").unwrap();
+        }
+
+        fn clear_flag(&self, name: &str) {
+            let _ = fs::remove_file(self.dir.join(name));
+        }
+
+        fn marker(&self, name: &str) -> Option<String> {
+            fs::read_to_string(self.dir.join(name)).ok().map(|s| s.trim().to_string())
+        }
+    }
+
+    fn catalog_json(active_id: &str, qwen_installed: bool, include_whisper: bool) -> Value {
+        let mut arr = vec![
+            json!({"id":"parakeet-unified-en-0.6b","name":"Parakeet Unified English 0.6B","engine":"transcribe.cpp GGUF","languages":["en"],"size_bytes":733000000u64,"streaming":true,"punctuation":true,"licence":"MIT / Apache-2.0","installed":true,"active":active_id=="parakeet-unified-en-0.6b","path":"C:/models/parakeet.gguf","url":"https://example.invalid/parakeet"}),
+        ];
+        if include_whisper {
+            arr.push(json!({"id":"whisper-small","name":"Whisper Small","engine":"whisper.cpp","languages":["en","zh","fr"],"size_bytes":466000000u64,"streaming":false,"punctuation":true,"licence":"MIT","installed":true,"active":active_id=="whisper-small","path":"C:/models/whisper-small.bin"}));
+        }
+        arr.push(json!({"id":"qwen3-asr-0.6b","name":"Qwen3 ASR 0.6B","engine":"transcribe.cpp GGUF","languages":["zh","en","ja"],"size_bytes":1000u64,"streaming":false,"punctuation":true,"licence":"Apache-2.0","installed":qwen_installed,"active":false,"path": if qwen_installed { json!("C:/models/qwen3.gguf") } else { Value::Null }}));
+        Value::Array(arr)
+    }
+
+    fn wait_for_download<F: Fn(&Shell) -> bool>(shell: &Entity<Shell>, vcx: &mut VisualTestContext, want: F) -> bool {
+        for _ in 0..160 {
+            vcx.cx.executor().advance_clock(Duration::from_millis(70));
+            vcx.run_until_parked();
+            if shell.read_with(vcx, |s, _| want(s)) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        shell.read_with(vcx, |s, _| want(s))
+    }
+
+    /// Opening/closing/focus/Esc + missing settings fallback + theme persistence + honest
+    /// missing scarpa-speech state (no fake catalog or download).
+    #[gpui::test]
+    async fn preferences_open_close_focus_esc_theme_persists_and_missing_speech_is_honest(cx: &mut TestAppContext) {
+        let _lock = SPEECH_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let tmp = test_tmp("prefs-missing");
+        let missing_exe = tmp.join("not-built").join("scarpa-speech.exe");
+        let _env = EnvGuard::set("SCARPA_SPEECH_EXE", &missing_exe.to_string_lossy());
+        let settings_path = tmp.join("settings.json");
+        let (shell, mut vcx) = open_test_shell_with_settings(cx, None, Some(settings_path.clone())).await;
+
+        let missing = shell.read_with(&vcx, |s, _| (s.inbox.len(), s.inbox.first().map(|e| (e.source.clone(), e.severity, e.status.clone(), e.message.clone())), s.settings_path.clone(), s.settings.theme, s.theme.mode));
+        assert_eq!(missing.0, 1, "missing settings falls back with one typed Inbox row");
+        let (src, sev, status, msg) = missing.1.expect("SETTINGS row");
+        assert_eq!(src, "SETTINGS");
+        assert_eq!(sev, Severity::Warning);
+        assert!(status == "skipped" || msg.contains("skipped"), "{status} {msg}");
+        assert!(msg.contains("settings file not found") && msg.contains("using defaults"), "{msg}");
+        assert_eq!(missing.2, settings_path);
+        assert_eq!(missing.3, ThemeMode::Dark);
+        assert_eq!(missing.4, ThemeMode::Dark);
+
+        // Command opens Preferences; missing scarpa-speech is a clear message, no fake models.
+        type_line(&mut vcx, "PREFERENCES");
+        vcx.run_until_parked();
+        assert!(shell.read_with(&vcx, |s, _| s.preferences_open));
+        let speech = shell.read_with(&vcx, |s, _| match &s.speech {
+            SpeechState::Missing { message } => Some(message.clone()),
+            _ => None,
+        });
+        let speech_msg = speech.expect("speech should be Missing");
+        assert!(speech_msg.contains("not found") || speech_msg.contains("not built"), "{speech_msg}");
+        assert!(speech_msg.contains("scarpa-speech"), "{speech_msg}");
+        assert!(shell.read_with(&vcx, |s, _| s.downloads.is_empty()), "no fake download job");
+        let focus_ids = shell.read_with(&vcx, |s, _| focus_items(s).iter().map(|it| it.id.clone()).collect::<Vec<_>>());
+        assert_eq!(focus_ids.first().map(String::as_str), Some("pref-close"));
+        for want in ["pref-theme-dark", "pref-theme-light", "pref-refresh", "pref-language-auto", "pref-cleanup-polished", "pref-vocab-edit", "pref-speaking", "pref-open-folder", "pref-copy-path", "command-line"] {
+            assert!(focus_ids.iter().any(|id| id == want), "focus order missing {want}: {focus_ids:?}");
+        }
+        assert!(!focus_ids.iter().any(|id| id.starts_with("pref-model-")), "no fake model controls while binary absent");
+
+        // Keyboard focus ring: Tab to theme light, Enter applies + persists.
+        vcx.simulate_keystrokes("tab tab tab");
+        vcx.run_until_parked();
+        let idx = shell.read_with(&vcx, |s, _| s.kb_focus);
+        let focused_id = shell.read_with(&vcx, |s, _| s.kb_focus.and_then(|i| focus_items(s).get(i).map(|it| it.id.clone())));
+        assert_eq!(focused_id.as_deref(), Some("pref-theme-light"), "Tab reached theme light (index {idx:?})");
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        assert_eq!(shell.read_with(&vcx, |s, _| (s.theme.mode, s.settings.theme)), (ThemeMode::Light, ThemeMode::Light));
+        let saved = prefs::load_settings(&settings_path);
+        assert_eq!(saved.status, prefs::SettingsLoadStatus::Loaded);
+        assert_eq!(saved.settings.theme, ThemeMode::Light);
+        let v: Value = serde_json::from_str(&fs::read_to_string(&settings_path).unwrap()).unwrap();
+        assert_eq!(v["schema"], "scarpa.settings/1");
+        assert_eq!(v["theme"], "light");
+        assert!(lingering_temps(&tmp).is_empty(), "settings save leaves no temp siblings");
+
+        // Direct Download action while the binary is absent is a typed error, never a fake job.
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::PrefDownload("qwen3-asr-0.6b".into()), cx));
+        let last = shell.read_with(&vcx, |s, _| s.inbox.last().map(|e| (e.source.clone(), e.message.clone())).unwrap_or_default());
+        assert_eq!(last.0, "SPEECH");
+        assert!(last.1.contains("cannot download") && last.1.contains("scarpa-speech"), "{last:?}");
+        assert!(shell.read_with(&vcx, |s, _| s.downloads.is_empty()));
+
+        // Esc closes Preferences even with the focus ring active.
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        assert_eq!(shell.read_with(&vcx, |s, _| (s.preferences_open, s.kb_focus.clone())), (false, None));
+
+        // Alias PREF opens; status-bar toggle closes; Ctrl+, reopens; Escape closes.
+        type_line(&mut vcx, "PREF");
+        assert!(shell.read_with(&vcx, |s, _| s.preferences_open));
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::TogglePreferences, cx));
+        assert!(!shell.read_with(&vcx, |s, _| s.preferences_open));
+        vcx.simulate_keystrokes("ctrl-,");
+        vcx.run_until_parked();
+        assert!(shell.read_with(&vcx, |s, _| s.preferences_open), "Ctrl+, opens Preferences");
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        assert!(!shell.read_with(&vcx, |s, _| s.preferences_open));
+    }
+
+    /// Corrupt settings fall back with a typed Error Inbox row; the next saved theme change
+    /// replaces the corrupt file atomically with valid `scarpa.settings/1` JSON.
+    #[gpui::test]
+    async fn corrupt_settings_fall_back_and_next_save_replaces_atomically(cx: &mut TestAppContext) {
+        let tmp = test_tmp("prefs-corrupt");
+        let settings_path = tmp.join("settings.json");
+        fs::write(&settings_path, b"{ this is not valid settings JSON").unwrap();
+        let (shell, mut vcx) = open_test_shell_with_settings(cx, None, Some(settings_path.clone())).await;
+        let row = shell.read_with(&vcx, |s, _| (s.settings.theme, s.theme.mode, s.inbox.iter().find(|e| e.source == "SETTINGS").map(|e| (e.severity, e.status.clone(), e.message.clone()))));
+        assert_eq!(row.0, ThemeMode::Dark);
+        assert_eq!(row.1, ThemeMode::Dark);
+        let (sev, status, msg) = row.2.expect("SETTINGS inbox row");
+        assert_eq!(sev, Severity::Error);
+        assert_eq!(status, "failed");
+        assert!(msg.contains("invalid") && msg.contains("using defaults") && msg.contains("atomically"), "{msg}");
+        // Change theme -> valid file atomically replaces corrupt content.
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::PrefSetTheme(ThemeMode::Light), cx));
+        let loaded = prefs::load_settings(&settings_path);
+        assert_eq!(loaded.status, prefs::SettingsLoadStatus::Loaded);
+        assert_eq!(loaded.settings.theme, ThemeMode::Light);
+        assert!(lingering_temps(&tmp).is_empty(), "no temp files left after replacing corrupt settings");
+        let raw = fs::read_to_string(&settings_path).unwrap();
+        assert!(raw.trim_start().starts_with('{'), "corrupt file replaced with JSON: {raw}");
+    }
+
+    /// `SCARPA_SETTINGS_PATH` overrides the real `%APPDATA%` path and its saved theme applies
+    /// at startup.
+    #[gpui::test]
+    async fn settings_env_override_loads_saved_theme_at_startup(cx: &mut TestAppContext) {
+        let _lock = SPEECH_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let tmp = test_tmp("prefs-env");
+        let settings_path = tmp.join("custom-settings.json");
+        let mut s = prefs::Settings::default();
+        s.theme = ThemeMode::Light;
+        prefs::save_settings(&settings_path, &s).unwrap();
+        let _env = EnvGuard::set("SCARPA_SETTINGS_PATH", &settings_path.to_string_lossy());
+        let (shell, vcx) = open_test_shell_with_settings(cx, None, None).await;
+        let state = shell.read_with(&vcx, |s, _| (s.settings_path.clone(), s.settings.theme, s.theme.mode, s.inbox.len()));
+        assert_eq!(state.0, settings_path, "SCARPA_SETTINGS_PATH is used when no test override is passed");
+        assert_eq!(state.1, ThemeMode::Light);
+        assert_eq!(state.2, ThemeMode::Light, "saved theme applies to the first frame");
+        assert_eq!(state.3, 0, "valid settings adds no Inbox row");
+    }
+
+    /// Mock `scarpa-speech` via `SCARPA_SPEECH_EXE`: catalog parsing, voice info, preferences
+    /// persistence for language/cleanup/vocabulary/voice, Set active, and Remove active honesty.
+    #[gpui::test]
+    async fn preferences_mock_speech_catalog_active_remove_and_voice_info(cx: &mut TestAppContext) {
+        let _lock = SPEECH_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let fake = FakeSpeech::new("prefs-mock");
+        fake.write("list.json", &catalog_json("parakeet-unified-en-0.6b", false, true).to_string());
+        fake.write("list-active.json", &catalog_json("whisper-small", false, true).to_string());
+        fake.write("list-installed.json", &catalog_json("parakeet-unified-en-0.6b", true, true).to_string());
+        fake.write("list-removed.json", &catalog_json("", false, false).to_string());
+        let _env = EnvGuard::set("SCARPA_SPEECH_EXE", &fake.exe.to_string_lossy());
+        let settings_path = test_settings_file("prefs-mock-settings");
+        let (shell, mut vcx) = open_test_shell_with_settings(cx, None, Some(settings_path.clone())).await;
+
+        type_line(&mut vcx, "PREFERENCES");
+        vcx.run_until_parked();
+        let info = shell.read_with(&vcx, |s, _| match &s.speech {
+            SpeechState::Ready { exe, models, status } => Some((exe.clone(), models.clone(), status.clone(), s.voice_state.clone())),
+            _ => None,
+        });
+        let (exe, models, status, voice) = info.expect("fake speech catalog Ready");
+        assert_eq!(exe, fake.exe);
+        assert_eq!(models.len(), 3);
+        let parakeet = &models[0];
+        assert_eq!(parakeet.id, "parakeet-unified-en-0.6b");
+        assert_eq!(parakeet.name, "Parakeet Unified English 0.6B");
+        assert_eq!(parakeet.engine, "transcribe.cpp GGUF");
+        assert_eq!(parakeet.languages, vec!["en"]);
+        assert_eq!(parakeet.size_bytes, 733_000_000);
+        assert!(parakeet.streaming && parakeet.punctuation && parakeet.installed && parakeet.active);
+        assert_eq!(parakeet.licence, "MIT / Apache-2.0");
+        assert_eq!(parakeet.path.as_deref(), Some("C:/models/parakeet.gguf"));
+        let whisper = &models[1];
+        assert!(whisper.installed && !whisper.active && !whisper.streaming && whisper.punctuation);
+        assert_eq!(whisper.languages, vec!["en", "zh", "fr"]);
+        let qwen = &models[2];
+        assert!(!qwen.installed && qwen.path.is_none());
+        assert_eq!(status.installed_bytes, Some(1_199_000_000));
+        assert_eq!(status.total_bytes, Some(1_199_001_000));
+        assert!(prefs::active_model(&models).unwrap().id == "parakeet-unified-en-0.6b");
+        match voice {
+            VoiceState::Ready(vi) => {
+                assert_eq!(vi.engine.as_deref(), Some("Windows SAPI"));
+                assert_eq!(vi.voices, vec!["Microsoft Zira"]);
+            }
+            other => panic!("expected voice info Ready, got {other:?}"),
+        }
+        let focus_ids = shell.read_with(&vcx, |s, _| focus_items(s).iter().map(|it| it.id.clone()).collect::<Vec<_>>());
+        for want in [
+            "pref-model-download-qwen3-asr-0.6b",
+            "pref-model-active-whisper-small",
+            "pref-model-remove-whisper-small",
+            "pref-model-remove-parakeet-unified-en-0.6b",
+            "pref-speaking",
+        ] {
+            assert!(focus_ids.iter().any(|id| id == want), "focus order missing {want}: {focus_ids:?}");
+        }
+
+        // Settings controls: language, cleanup, vocabulary note via command line, speaking.
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::PrefSetLanguage(SpeechLanguage::En), cx));
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::PrefSetCleanup(CleanupStyle::Casual), cx));
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::PrefToggleSpeaking, cx));
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::PrefEditVocabulary, cx));
+        assert!(shell.read_with(&vcx, |s, app| s.prefs_vocab_edit && s.command.read(app).prompt.contains("Vocabulary note")));
+        type_line(&mut vcx, "soffit, mullion, girih");
+        let s1 = prefs::load_settings(&settings_path).settings;
+        assert_eq!(s1.speech.language, SpeechLanguage::En);
+        assert_eq!(s1.speech.cleanup_style, CleanupStyle::Casual);
+        assert_eq!(s1.speech.vocabulary_note, "soffit, mullion, girih");
+        assert_eq!(s1.voice.enabled, true);
+        assert!(!shell.read_with(&vcx, |s, _| s.prefs_vocab_edit));
+        assert!(shell.read_with(&vcx, |s, _| s.preferences_open), "Preferences stays open after saving the note");
+
+        // Set active on installed-not-active model: CLI set-active + settings.model_id persisted.
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::PrefSetActive("whisper-small".into()), cx));
+        assert_eq!(fake.marker("set-active.id").as_deref(), Some("whisper-small"));
+        let s2 = prefs::load_settings(&settings_path).settings;
+        assert_eq!(s2.speech.model_id, "whisper-small");
+        let active_after = shell.read_with(&vcx, |s, _| match &s.speech {
+            SpeechState::Ready { models, .. } => prefs::active_model(models).map(|m| m.id.clone()),
+            _ => None,
+        });
+        assert_eq!(active_after.as_deref(), Some("whisper-small"));
+
+        // Remove the active model: CLI remove marker + active cleared honestly in UI/settings.
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::PrefRemove("whisper-small".into()), cx));
+        assert_eq!(fake.marker("remove.id").as_deref(), Some("whisper-small"));
+        let after_remove = shell.read_with(&vcx, |s, _| match &s.speech {
+            SpeechState::Ready { models, .. } => (models.iter().map(|m| m.id.clone()).collect::<Vec<_>>(), prefs::active_model(models).map(|m| m.id.clone())),
+            _ => (Vec::new(), None),
+        });
+        assert!(!after_remove.0.contains(&"whisper-small".to_string()));
+        assert_eq!(after_remove.1, None, "no active model reported after removing the active one");
+        let s3 = prefs::load_settings(&settings_path).settings;
+        assert_eq!(s3.speech.model_id, "", "removing active clears persisted selection honestly");
+        assert!(echo_tail(&shell, &vcx).contains("no active model") || shell.read_with(&vcx, |s, _| s.history.iter().rev().take(3).any(|h| h.text.contains("no active model"))), "remove echo should state no active model");
+        let _ = fs::remove_dir_all(&fake.dir);
+        let _ = fs::remove_dir_all(settings_path.parent().unwrap());
+    }
+
+    /// Mock `scarpa-speech` download: progress JSON lines update the job/progress UI, Cancel
+    /// kills the child and cleans partial via `models cancel`, and a successful download
+    /// refreshes installed state from `models list` without auto-activating.
+    #[gpui::test]
+    async fn preferences_download_progress_cancel_and_install_flow(cx: &mut TestAppContext) {
+        let _lock = SPEECH_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let fake = FakeSpeech::new("prefs-download");
+        fake.write("list.json", &catalog_json("parakeet-unified-en-0.6b", false, true).to_string());
+        fake.write("list-installed.json", &catalog_json("parakeet-unified-en-0.6b", true, true).to_string());
+        fake.write("list-active.json", &catalog_json("parakeet-unified-en-0.6b", false, true).to_string());
+        fake.write("list-removed.json", &catalog_json("parakeet-unified-en-0.6b", false, true).to_string());
+        fake.flag("slow.flag");
+        let _env = EnvGuard::set("SCARPA_SPEECH_EXE", &fake.exe.to_string_lossy());
+        let settings_path = test_settings_file("prefs-download-settings");
+        let (shell, mut vcx) = open_test_shell_with_settings(cx, None, Some(settings_path.clone())).await;
+        type_line(&mut vcx, "PREFERENCES");
+        vcx.run_until_parked();
+        assert!(shell.read_with(&vcx, |s, _| matches!(s.speech, SpeechState::Ready { .. })));
+
+        let id = "qwen3-asr-0.6b";
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::PrefDownload(id.into()), cx));
+        assert!(shell.read_with(&vcx, |s, _| s.downloads.contains_key(id)), "download job tracked");
+        let mut download_marker = None;
+        for _ in 0..100 {
+            download_marker = fake.marker("download.id");
+            if download_marker.is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(download_marker.as_deref(), Some(id));
+        let saw_progress = wait_for_download(&shell, &mut vcx, |s| s.downloads.get(id).map(|j| j.downloaded >= 750).unwrap_or(false));
+        let progress = shell.read_with(&vcx, |s, _| s.downloads.get(id).map(|j| (j.downloaded, j.total, j.status.clone())));
+        assert!(saw_progress, "progress JSON lines should update the job: {progress:?}");
+        let (downloaded, total, status) = progress.expect("job still active while script waits");
+        assert_eq!((downloaded, total), (750, 1000));
+        assert_eq!(status, "downloading");
+        let focus_ids = shell.read_with(&vcx, |s, _| focus_items(s).iter().map(|it| it.id.clone()).collect::<Vec<_>>());
+        assert!(focus_ids.iter().any(|f| f == &format!("pref-model-cancel-{id}")), "focus order shows Cancel for active download: {focus_ids:?}");
+        assert!(!focus_ids.iter().any(|f| f == &format!("pref-model-download-{id}")), "Download hidden while downloading");
+
+        // Cancel: kills child, calls CLI models cancel <id>, removes job.
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::PrefCancel(id.into()), cx));
+        assert_eq!(fake.marker("cancel.id").as_deref(), Some(id), "cancel cleaned partial via scarpa-speech models cancel");
+        assert!(!shell.read_with(&vcx, |s, _| s.downloads.contains_key(id)), "cancelled job removed");
+        assert!(shell.read_with(&vcx, |s, _| s.history.iter().rev().take(4).any(|h| h.text.contains("cancelled") && h.text.contains("models cancel"))));
+        // Give the reader thread's Finished event time to be drained before reusing the id.
+        let _ = wait_for_download(&shell, &mut vcx, |s| s.downloads.is_empty());
+        std::thread::sleep(Duration::from_millis(120));
+        vcx.cx.executor().advance_clock(Duration::from_millis(200));
+        vcx.run_until_parked();
+
+        // Quick successful download: installed status refreshes from CLI list, not auto-active.
+        fake.clear_flag("slow.flag");
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::PrefDownload(id.into()), cx));
+        let done = wait_for_download(&shell, &mut vcx, |s| !s.downloads.contains_key(id) && matches!(&s.speech, SpeechState::Ready { models, .. } if models.iter().any(|m| m.id == id && m.installed)));
+        assert!(done, "quick download should finish and refresh installed state");
+        let after = shell.read_with(&vcx, |s, _| match &s.speech {
+            SpeechState::Ready { models, .. } => (models.iter().find(|m| m.id == id).map(|m| (m.installed, m.active)), prefs::active_model(models).map(|m| m.id.clone())),
+            _ => (None, None),
+        });
+        assert_eq!(after.0, Some((true, false)), "downloaded model installed but not auto-active");
+        assert_eq!(after.1.as_deref(), Some("parakeet-unified-en-0.6b"), "existing active model unchanged");
+        assert_eq!(prefs::load_settings(&settings_path).settings.speech.model_id, "", "download does not silently select a model");
+        assert!(shell.read_with(&vcx, |s, _| s.history.iter().rev().take(4).any(|h| h.text.contains("downloaded and installed"))));
+        let _ = fs::remove_dir_all(&fake.dir);
+        let _ = fs::remove_dir_all(settings_path.parent().unwrap());
     }
 
     fn snapshot_pending_state(shell: &Entity<Shell>, vcx: &VisualTestContext) -> (usize, bool, Option<PathBuf>, bool, Option<PendingAction>, usize) {

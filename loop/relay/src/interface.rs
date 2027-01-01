@@ -1,0 +1,1388 @@
+//! `scarpa.phone/1` interface bridge.
+//!
+//! The relay is a bus between the desktop agent host/UI and paired phone interface
+//! pages: the desktop publishes validated state snapshots (latest is stored and fanned
+//! out to every `role=interface` WebSocket), phones send intents that are queued for the
+//! desktop to consume with `GET /api/interface/events?after=<seq>`, and the desktop
+//! pushes TTS audio chunks that are forwarded as `SCV1` binary frames.
+//!
+//! The relay never executes proposals. It records the first proposal action per
+//! proposal id (accept / reject / edit) so a duplicate from another phone is answered
+//! `ack {ok:false, reason:"already_decided"}` and is not queued twice; the desktop
+//! remains the authority for applying an approval.
+
+use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use base64::Engine as _;
+use serde::{Deserialize, Serialize};
+use tokio::sync::mpsc;
+
+use crate::error::RelayError;
+use crate::protocol::{
+    encode_scv1, ClientControl, Scv1Header, TtsCodec, MAX_CONTROL_TEXT_BYTES, MAX_TTS_BYTES,
+    MAX_TTS_SAMPLE_RATE, MIN_TTS_SAMPLE_RATE,
+};
+use crate::registry::Role;
+use crate::state::RelayState;
+
+pub const PHONE_SCHEMA: &str = "scarpa.phone/1";
+pub const INTERFACE_STATUS_SCHEMA: &str = "scarpa.relay.interface-status/1";
+
+/// Request-body and queue bounds for the interface bridge.
+pub const MAX_STATE_BODY_BYTES: usize = 256 * 1024;
+pub const MAX_TTS_BODY_BYTES: usize = 4 * 1024 * 1024;
+pub const MAX_TTS_TOTAL_PAYLOAD: usize = 2 * 1024 * 1024;
+pub const MAX_TTS_CHUNKS_PER_REQUEST: usize = 8;
+pub const MAX_INTERFACE_EVENTS: usize = 256;
+pub const MAX_DECIDED_PROPOSALS: usize = 512;
+pub const INTERFACE_OUT_CHANNEL: usize = 64;
+
+pub const MAX_PROMPT_TEXT_CHARS: usize = 4000;
+pub const MAX_INTENT_ID_CHARS: usize = 128;
+pub const MAX_CONTEXT_CHARS: usize = 160;
+pub const MAX_TRANSCRIPT_ENTRIES: usize = 100;
+pub const MAX_TRANSCRIPT_CHARS: usize = 2000;
+pub const MAX_PROPOSALS: usize = 40;
+pub const MAX_PROPOSAL_SUMMARY_CHARS: usize = 500;
+pub const MAX_AFFECTED_IDS: usize = 32;
+pub const MAX_AFFECTED_ID_CHARS: usize = 64;
+pub const MAX_REGISTER_ITEMS: usize = 32;
+pub const MAX_REGISTER_ITEM_CHARS: usize = 200;
+pub const MAX_REGISTER_DELTA_CHARS: usize = 300;
+pub const MAX_PLAN_SHEETS: usize = 32;
+pub const MAX_PLAN_NAME_CHARS: usize = 120;
+pub const MAX_AGENT_FIELD_CHARS: usize = 80;
+pub const MAX_ERROR_COUNT: u32 = 1_000_000;
+
+// ---------------------------------------------------------------------------
+// scarpa.phone/1 state snapshot
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct PlanState {
+    pub name: String,
+    pub sheets: Vec<String>,
+    pub active_space: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentStatus {
+    #[default]
+    Idle,
+    Listening,
+    Thinking,
+    Proposing,
+    Speaking,
+}
+
+impl AgentStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AgentStatus::Idle => "idle",
+            AgentStatus::Listening => "listening",
+            AgentStatus::Thinking => "thinking",
+            AgentStatus::Proposing => "proposing",
+            AgentStatus::Speaking => "speaking",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct AgentState {
+    pub id: String,
+    pub name: String,
+    pub status: AgentStatus,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TranscriptRole {
+    User,
+    Agent,
+    System,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TranscriptEntry {
+    pub id: String,
+    pub role: TranscriptRole,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub at_seq: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProposalState {
+    Pending,
+    Accepted,
+    Rejected,
+}
+
+impl ProposalState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ProposalState::Pending => "pending",
+            ProposalState::Accepted => "accepted",
+            ProposalState::Rejected => "rejected",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Proposal {
+    pub id: String,
+    #[serde(default)]
+    pub agent: String,
+    #[serde(default)]
+    pub summary: String,
+    #[serde(default)]
+    pub affected_ids: Vec<String>,
+    #[serde(default)]
+    pub register_delta: String,
+    pub state: ProposalState,
+    #[serde(default)]
+    pub created_seq: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct RegisterState {
+    pub facts: Vec<String>,
+    pub derived: Vec<String>,
+    pub estimates: Vec<String>,
+    pub proposed: Vec<String>,
+    pub not_claimed: Vec<String>,
+}
+
+impl RegisterState {
+    pub fn sections(&self) -> [(&'static str, &Vec<String>); 5] {
+        [
+            ("FACTS", &self.facts),
+            ("DERIVED", &self.derived),
+            ("ESTIMATES", &self.estimates),
+            ("PROPOSED", &self.proposed),
+            ("not claimed", &self.not_claimed),
+        ]
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct ErrorCounts {
+    pub error: u32,
+    pub warn: u32,
+    pub info: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Calibration {
+    Known,
+    #[default]
+    Unclaimed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CameraState {
+    pub sensing: bool,
+    pub calibration: Calibration,
+    pub device: String,
+    pub last_frame_ms: Option<u64>,
+}
+
+impl Default for CameraState {
+    fn default() -> Self {
+        Self {
+            sensing: false,
+            calibration: Calibration::Unclaimed,
+            device: String::new(),
+            last_frame_ms: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct TtsState {
+    pub speaking: bool,
+    pub seq: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InterfaceState {
+    pub schema: String,
+    pub seq: u64,
+    #[serde(default)]
+    pub plan: PlanState,
+    #[serde(default)]
+    pub agent: AgentState,
+    #[serde(default)]
+    pub transcript: Vec<TranscriptEntry>,
+    #[serde(default)]
+    pub proposals: Vec<Proposal>,
+    #[serde(default)]
+    pub register: RegisterState,
+    #[serde(default)]
+    pub errors: ErrorCounts,
+    #[serde(default)]
+    pub camera: CameraState,
+    #[serde(default)]
+    pub tts: TtsState,
+}
+
+fn chars_ok(s: &str, max: usize, what: &str) -> Result<(), RelayError> {
+    if s.chars().count() > max {
+        return Err(RelayError::InvalidState(format!(
+            "{what} exceeds {max} characters"
+        )));
+    }
+    Ok(())
+}
+
+fn register_ok(items: &[String], what: &str) -> Result<(), RelayError> {
+    if items.len() > MAX_REGISTER_ITEMS {
+        return Err(RelayError::InvalidState(format!(
+            "register.{what} has {} items (max {MAX_REGISTER_ITEMS})",
+            items.len()
+        )));
+    }
+    for item in items {
+        chars_ok(item, MAX_REGISTER_ITEM_CHARS, &format!("register.{what} item"))?;
+    }
+    Ok(())
+}
+
+impl InterfaceState {
+    /// Validate schema name and every bounded field. Returns a typed `InvalidState`.
+    pub fn validate(&self) -> Result<(), RelayError> {
+        if self.schema != PHONE_SCHEMA {
+            return Err(RelayError::InvalidState(format!(
+                "schema must be {PHONE_SCHEMA:?}, got {:?}",
+                self.schema
+            )));
+        }
+        chars_ok(&self.plan.name, MAX_PLAN_NAME_CHARS, "plan.name")?;
+        chars_ok(&self.plan.active_space, MAX_PLAN_NAME_CHARS, "plan.active_space")?;
+        if self.plan.sheets.len() > MAX_PLAN_SHEETS {
+            return Err(RelayError::InvalidState(format!(
+                "plan.sheets has {} items (max {MAX_PLAN_SHEETS})",
+                self.plan.sheets.len()
+            )));
+        }
+        for sheet in &self.plan.sheets {
+            chars_ok(sheet, MAX_PLAN_NAME_CHARS, "plan.sheets item")?;
+        }
+        chars_ok(&self.agent.id, MAX_AGENT_FIELD_CHARS, "agent.id")?;
+        chars_ok(&self.agent.name, MAX_AGENT_FIELD_CHARS, "agent.name")?;
+
+        if self.transcript.len() > MAX_TRANSCRIPT_ENTRIES {
+            return Err(RelayError::InvalidState(format!(
+                "transcript has {} entries (max {MAX_TRANSCRIPT_ENTRIES})",
+                self.transcript.len()
+            )));
+        }
+        for entry in &self.transcript {
+            if entry.id.is_empty() || entry.id.chars().count() > 96 {
+                return Err(RelayError::InvalidState(
+                    "transcript entry id must be 1..=96 characters".to_string(),
+                ));
+            }
+            chars_ok(&entry.text, MAX_TRANSCRIPT_CHARS, "transcript text")?;
+        }
+
+        if self.proposals.len() > MAX_PROPOSALS {
+            return Err(RelayError::InvalidState(format!(
+                "proposals has {} entries (max {MAX_PROPOSALS})",
+                self.proposals.len()
+            )));
+        }
+        let mut seen_ids: std::collections::HashSet<&str> = std::collections::HashSet::new();
+        for p in &self.proposals {
+            if p.id.is_empty() || p.id.chars().count() > MAX_INTENT_ID_CHARS {
+                return Err(RelayError::InvalidState(format!(
+                    "proposal id must be 1..={MAX_INTENT_ID_CHARS} characters"
+                )));
+            }
+            if !seen_ids.insert(p.id.as_str()) {
+                return Err(RelayError::InvalidState(format!(
+                    "duplicate proposal id {:?}",
+                    p.id
+                )));
+            }
+            chars_ok(&p.agent, MAX_AGENT_FIELD_CHARS, "proposal.agent")?;
+            chars_ok(&p.summary, MAX_PROPOSAL_SUMMARY_CHARS, "proposal.summary")?;
+            chars_ok(&p.register_delta, MAX_REGISTER_DELTA_CHARS, "proposal.register_delta")?;
+            if p.affected_ids.len() > MAX_AFFECTED_IDS {
+                return Err(RelayError::InvalidState(format!(
+                    "proposal.affected_ids has {} items (max {MAX_AFFECTED_IDS})",
+                    p.affected_ids.len()
+                )));
+            }
+            for id in &p.affected_ids {
+                if id.is_empty() || id.chars().count() > MAX_AFFECTED_ID_CHARS {
+                    return Err(RelayError::InvalidState(format!(
+                        "affected id must be 1..={MAX_AFFECTED_ID_CHARS} characters"
+                    )));
+                }
+            }
+        }
+
+        register_ok(&self.register.facts, "facts")?;
+        register_ok(&self.register.derived, "derived")?;
+        register_ok(&self.register.estimates, "estimates")?;
+        register_ok(&self.register.proposed, "proposed")?;
+        register_ok(&self.register.not_claimed, "not_claimed")?;
+
+        for (name, count) in [
+            ("error", self.errors.error),
+            ("warn", self.errors.warn),
+            ("info", self.errors.info),
+        ] {
+            if count > MAX_ERROR_COUNT {
+                return Err(RelayError::InvalidState(format!(
+                    "errors.{name} = {count} exceeds {MAX_ERROR_COUNT}"
+                )));
+            }
+        }
+        chars_ok(&self.camera.device, MAX_AGENT_FIELD_CHARS, "camera.device")?;
+        Ok(())
+    }
+}
+
+#[derive(Serialize)]
+struct StateEnvelope<'a> {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    #[serde(flatten)]
+    state: &'a InterfaceState,
+}
+
+/// Serialize a snapshot as the phone-facing `{type:"state", schema, seq, ...}` message.
+pub fn state_envelope_json(state: &InterfaceState) -> String {
+    serde_json::to_string(&StateEnvelope {
+        kind: "state",
+        state,
+    })
+    .unwrap_or_else(|_| "{}".to_string())
+}
+
+// ---------------------------------------------------------------------------
+// Phone intents
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct PromptContext {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selection: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proposal_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum PhoneIntent {
+    Prompt {
+        text: String,
+        #[serde(default)]
+        context: Option<PromptContext>,
+    },
+    VoiceStart,
+    VoiceStop,
+    Interrupt,
+    CancelRun,
+    ProposalAccept {
+        id: String,
+    },
+    ProposalReject {
+        id: String,
+    },
+    ProposalEdit {
+        id: String,
+        #[serde(default)]
+        text: Option<String>,
+    },
+    Tab {
+        name: String,
+    },
+    CameraStart,
+    CameraStop,
+    Ping,
+}
+
+impl PhoneIntent {
+    pub fn kind(&self) -> &'static str {
+        match self {
+            PhoneIntent::Prompt { .. } => "prompt",
+            PhoneIntent::VoiceStart => "voice_start",
+            PhoneIntent::VoiceStop => "voice_stop",
+            PhoneIntent::Interrupt => "interrupt",
+            PhoneIntent::CancelRun => "cancel_run",
+            PhoneIntent::ProposalAccept { .. } => "proposal_accept",
+            PhoneIntent::ProposalReject { .. } => "proposal_reject",
+            PhoneIntent::ProposalEdit { .. } => "proposal_edit",
+            PhoneIntent::Tab { .. } => "tab",
+            PhoneIntent::CameraStart => "camera_start",
+            PhoneIntent::CameraStop => "camera_stop",
+            PhoneIntent::Ping => "ping",
+        }
+    }
+
+    /// True for the proposal actions that are idempotent per proposal id.
+    pub fn is_proposal_action(&self) -> bool {
+        matches!(
+            self,
+            PhoneIntent::ProposalAccept { .. }
+                | PhoneIntent::ProposalReject { .. }
+                | PhoneIntent::ProposalEdit { .. }
+        )
+    }
+
+    pub fn validate(&self) -> Result<(), RelayError> {
+        match self {
+            PhoneIntent::Prompt { text, context } => {
+                if text.trim().is_empty() {
+                    return Err(RelayError::BadIntent("prompt text is empty".to_string()));
+                }
+                if text.chars().count() > MAX_PROMPT_TEXT_CHARS {
+                    return Err(RelayError::BadIntent(format!(
+                        "prompt text exceeds {MAX_PROMPT_TEXT_CHARS} characters"
+                    )));
+                }
+                if let Some(ctx) = context {
+                    for (name, value) in [
+                        ("selection", &ctx.selection),
+                        ("proposal_id", &ctx.proposal_id),
+                    ] {
+                        if let Some(v) = value {
+                            if v.chars().count() > MAX_CONTEXT_CHARS {
+                                return Err(RelayError::BadIntent(format!(
+                                    "prompt context {name} exceeds {MAX_CONTEXT_CHARS} characters"
+                                )));
+                            }
+                        }
+                    }
+                }
+            }
+            PhoneIntent::ProposalAccept { id }
+            | PhoneIntent::ProposalReject { id } => {
+                validate_proposal_id(id)?;
+            }
+            PhoneIntent::ProposalEdit { id, text } => {
+                validate_proposal_id(id)?;
+                if let Some(t) = text {
+                    if t.chars().count() > MAX_PROMPT_TEXT_CHARS {
+                        return Err(RelayError::BadIntent(format!(
+                            "proposal_edit text exceeds {MAX_PROMPT_TEXT_CHARS} characters"
+                        )));
+                    }
+                }
+            }
+            PhoneIntent::Tab { name } => {
+                if !matches!(name.as_str(), "talk" | "review" | "camera" | "view") {
+                    return Err(RelayError::BadIntent(format!(
+                        "unknown tab {name:?} (expected talk, review, camera or view)"
+                    )));
+                }
+            }
+            PhoneIntent::VoiceStart
+            | PhoneIntent::VoiceStop
+            | PhoneIntent::Interrupt
+            | PhoneIntent::CancelRun
+            | PhoneIntent::CameraStart
+            | PhoneIntent::CameraStop
+            | PhoneIntent::Ping => {}
+        }
+        Ok(())
+    }
+}
+
+fn validate_proposal_id(id: &str) -> Result<(), RelayError> {
+    if id.is_empty() || id.chars().count() > MAX_INTENT_ID_CHARS {
+        return Err(RelayError::BadIntent(format!(
+            "proposal id must be 1..={MAX_INTENT_ID_CHARS} characters"
+        )));
+    }
+    if id.chars().any(|c| c.is_control()) {
+        return Err(RelayError::BadIntent(
+            "proposal id contains a control character".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+/// Inbound text on an interface WebSocket: either a `scarpa.phone/1` intent or one of
+/// the existing relay device control messages (`hello`, `status`, `ack`, `error`, `stop`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InterfaceInbound {
+    Intent(PhoneIntent),
+    Control(ClientControl),
+}
+
+const INTENT_TYPES: &[&str] = &[
+    "prompt",
+    "voice_start",
+    "voice_stop",
+    "interrupt",
+    "cancel_run",
+    "proposal_accept",
+    "proposal_reject",
+    "proposal_edit",
+    "tab",
+    "camera_start",
+    "camera_stop",
+    "ping",
+];
+
+/// Parse and validate one text message received on an interface WebSocket.
+pub fn parse_interface_message(text: &str) -> Result<InterfaceInbound, RelayError> {
+    if text.len() > MAX_CONTROL_TEXT_BYTES {
+        return Err(RelayError::BadControl(format!(
+            "control text of {} bytes exceeds {MAX_CONTROL_TEXT_BYTES} bytes",
+            text.len()
+        )));
+    }
+    let value: serde_json::Value = serde_json::from_str(text)
+        .map_err(|e| RelayError::BadControl(format!("malformed JSON: {e}")))?;
+    let kind: String = value
+        .get("type")
+        .and_then(|t| t.as_str())
+        .map(str::to_string)
+        .ok_or_else(|| RelayError::BadControl("missing string \"type\" field".to_string()))?;
+    if INTENT_TYPES.contains(&kind.as_str()) {
+        let intent: PhoneIntent = serde_json::from_value(value)
+            .map_err(|e| RelayError::BadIntent(format!("{kind}: {e}")))?;
+        intent.validate()?;
+        Ok(InterfaceInbound::Intent(intent))
+    } else if matches!(kind.as_str(), "hello" | "status" | "ack" | "error" | "stop") {
+        crate::protocol::parse_client_control(text).map(InterfaceInbound::Control)
+    } else {
+        Err(RelayError::BadControl(format!(
+            "unknown phone message type {kind:?}"
+        )))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Queued intents/events and idempotency records
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InterfaceEvent {
+    pub seq: u64,
+    pub at_ms: u64,
+    pub device_id: String,
+    pub device: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<PromptContext>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+impl InterfaceEvent {
+    fn from_intent(
+        seq: u64,
+        at_ms: u64,
+        device_id: &str,
+        device: &str,
+        intent: &PhoneIntent,
+    ) -> Self {
+        let mut ev = InterfaceEvent {
+            seq,
+            at_ms,
+            device_id: device_id.to_string(),
+            device: device.to_string(),
+            kind: intent.kind().to_string(),
+            text: None,
+            context: None,
+            id: None,
+            name: None,
+        };
+        match intent {
+            PhoneIntent::Prompt { text, context } => {
+                ev.text = Some(text.clone());
+                ev.context = context.clone();
+            }
+            PhoneIntent::ProposalEdit { id, text } => {
+                ev.id = Some(id.clone());
+                ev.text = text.clone().filter(|t| !t.is_empty());
+            }
+            PhoneIntent::ProposalAccept { id } | PhoneIntent::ProposalReject { id } => {
+                ev.id = Some(id.clone());
+            }
+            PhoneIntent::Tab { name } => {
+                ev.name = Some(name.clone());
+            }
+            _ => {}
+        }
+        ev
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Decision {
+    PhoneAccept,
+    PhoneReject,
+    PhoneEdit,
+    DesktopAccepted,
+    DesktopRejected,
+}
+
+#[derive(Debug, Clone)]
+pub struct InterfaceBridge {
+    pub latest: Option<Arc<InterfaceState>>,
+    pub last_state_seq: u64,
+    pub events: VecDeque<InterfaceEvent>,
+    pub next_event_seq: u64,
+    pub decided: HashMap<String, Decision>,
+    pub decided_order: VecDeque<String>,
+    pub next_tts_seq: u32,
+    pub tts_active: bool,
+    pub tts_chunks_sent: u64,
+    pub tts_dropped: u64,
+    pub states_published: u64,
+    pub duplicates_rejected: u64,
+}
+
+impl Default for InterfaceBridge {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl InterfaceBridge {
+    pub fn new() -> Self {
+        Self {
+            latest: None,
+            last_state_seq: 0,
+            events: VecDeque::new(),
+            next_event_seq: 1,
+            decided: HashMap::new(),
+            decided_order: VecDeque::new(),
+            next_tts_seq: 1,
+            tts_active: false,
+            tts_chunks_sent: 0,
+            tts_dropped: 0,
+            states_published: 0,
+            duplicates_rejected: 0,
+        }
+    }
+
+    /// Record the first decision for a proposal id. Returns `false` when a decision was
+    /// already recorded (the caller answers `already_decided`). Bounded FIFO eviction.
+    pub fn record_decision(&mut self, id: &str, decision: Decision) -> bool {
+        if self.decided.contains_key(id) {
+            return false;
+        }
+        self.decided.insert(id.to_string(), decision);
+        self.decided_order.push_back(id.to_string());
+        while self.decided_order.len() > MAX_DECIDED_PROPOSALS {
+            if let Some(old) = self.decided_order.pop_front() {
+                self.decided.remove(&old);
+            }
+        }
+        true
+    }
+
+    pub fn last_intent_seq(&self) -> u64 {
+        self.next_event_seq.saturating_sub(1)
+    }
+
+    fn enqueue(
+        &mut self,
+        at_ms: u64,
+        device_id: &str,
+        device: &str,
+        intent: &PhoneIntent,
+    ) -> u64 {
+        let seq = self.next_event_seq;
+        self.next_event_seq = self.next_event_seq.saturating_add(1);
+        while self.events.len() >= MAX_INTERFACE_EVENTS {
+            self.events.pop_front();
+        }
+        self.events.push_back(InterfaceEvent::from_intent(
+            seq, at_ms, device_id, device, intent,
+        ));
+        seq
+    }
+}
+
+/// Outbound control/TTS message for one interface WebSocket (bounded channel).
+#[derive(Debug, Clone)]
+pub enum InterfaceOut {
+    Text(Arc<String>),
+    Tts(Arc<[u8]>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PublishOutcome {
+    pub seq: u64,
+    pub duplicate: bool,
+    pub broadcast: usize,
+    pub proposal_updates: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum IntentAck {
+    Queued { seq: u64, kind: &'static str },
+    AlreadyDecided { kind: &'static str, id: String },
+}
+
+// ---------------------------------------------------------------------------
+// RelayState bridge operations
+// ---------------------------------------------------------------------------
+
+fn bridge_lock(
+    state: &RelayState,
+) -> Result<std::sync::MutexGuard<'_, InterfaceBridge>, RelayError> {
+    state.inner.interface.lock().map_err(|_| RelayError::Io {
+        context: "relay-state".to_string(),
+        reason: "interface lock poisoned".to_string(),
+    })
+}
+
+impl RelayState {
+    pub fn subscribe_interface_state(&self) -> tokio::sync::watch::Receiver<Option<Arc<String>>> {
+        self.inner.interface_state_tx.subscribe()
+    }
+
+    /// Register an interface device's bounded outbound channel.
+    pub fn interface_out_register(&self, device_id: &str) -> mpsc::Receiver<InterfaceOut> {
+        let (tx, rx) = mpsc::channel(INTERFACE_OUT_CHANNEL);
+        if let Ok(mut map) = self.inner.interface_tx.lock() {
+            map.insert(device_id.to_string(), tx);
+        }
+        rx
+    }
+
+    pub fn interface_out_unregister(&self, device_id: &str) {
+        if let Ok(mut map) = self.inner.interface_tx.lock() {
+            map.remove(device_id);
+        }
+    }
+
+    fn interface_senders(&self) -> Vec<(String, mpsc::Sender<InterfaceOut>)> {
+        match self.inner.interface_tx.lock() {
+            Ok(map) => map.iter().map(|(id, tx)| (id.clone(), tx.clone())).collect(),
+            Err(_) => Vec::new(),
+        }
+    }
+
+    pub fn interface_phone_count(&self) -> usize {
+        self.inner
+            .interface_tx
+            .lock()
+            .map(|m| m.len())
+            .unwrap_or(0)
+    }
+
+    fn broadcast_control(&self, msg: &serde_json::Value) -> usize {
+        let text: Arc<String> = Arc::new(msg.to_string());
+        let mut delivered = 0;
+        for (_, tx) in self.interface_senders() {
+            if tx.try_send(InterfaceOut::Text(text.clone())).is_ok() {
+                delivered += 1;
+            }
+        }
+        delivered
+    }
+
+    /// Publish a validated `scarpa.phone/1` snapshot. `seq` must strictly exceed the
+    /// last accepted seq; an identical retransmit of the last seq is an idempotent
+    /// duplicate (not rebroadcast); older seq or same seq with different content is
+    /// refused `StaleState` (409).
+    pub fn publish_interface_state(
+        &self,
+        state: InterfaceState,
+        _now_ms: u64,
+    ) -> Result<PublishOutcome, RelayError> {
+        state.validate()?;
+        let mut updates: Vec<(String, ProposalState)> = Vec::new();
+        let mut stop_tts = false;
+        let seq = state.seq;
+        {
+            let mut bridge = bridge_lock(self)?;
+            if let Some(prev) = &bridge.latest {
+                if seq < prev.seq {
+                    return Err(RelayError::StaleState {
+                        got: seq,
+                        last: prev.seq,
+                    });
+                }
+                if seq == prev.seq {
+                    if **prev == state {
+                        return Ok(PublishOutcome {
+                            seq,
+                            duplicate: true,
+                            broadcast: 0,
+                            proposal_updates: 0,
+                        });
+                    }
+                    return Err(RelayError::StaleState {
+                        got: seq,
+                        last: prev.seq,
+                    });
+                }
+                let prev_states: HashMap<&str, ProposalState> = prev
+                    .proposals
+                    .iter()
+                    .map(|p| (p.id.as_str(), p.state))
+                    .collect();
+                for p in &state.proposals {
+                    if let Some(old) = prev_states.get(p.id.as_str()) {
+                        if *old != p.state {
+                            updates.push((p.id.clone(), p.state));
+                        }
+                    }
+                }
+            }
+            // Any state that says tts.speaking=false stops TTS that /say had activated,
+            // even when this is the first state snapshot.
+            if bridge.tts_active && !state.tts.speaking {
+                stop_tts = true;
+            }
+            bridge.tts_active = state.tts.speaking;
+            for p in &state.proposals {
+                match p.state {
+                    ProposalState::Accepted => {
+                        bridge.record_decision(&p.id, Decision::DesktopAccepted);
+                    }
+                    ProposalState::Rejected => {
+                        bridge.record_decision(&p.id, Decision::DesktopRejected);
+                    }
+                    ProposalState::Pending => {}
+                }
+            }
+            bridge.states_published += 1;
+            bridge.last_state_seq = seq;
+            let text = Arc::new(state_envelope_json(&state));
+            bridge.latest = Some(Arc::new(state));
+            // `send_replace` stores the snapshot even when no phone is connected yet, so
+            // a phone that joins later receives the latest state immediately.
+            self.inner.interface_state_tx.send_replace(Some(text));
+        }
+        let phones = self.interface_phone_count();
+        for (id, new_state) in &updates {
+            let msg = serde_json::json!({
+                "type": "proposal_update",
+                "id": id,
+                "state": new_state.as_str(),
+                "seq": seq,
+            });
+            self.broadcast_control(&msg);
+        }
+        if stop_tts {
+            self.broadcast_control(&serde_json::json!({
+                "type": "tts_stop",
+                "reason": "state",
+            }));
+        }
+        Ok(PublishOutcome {
+            seq,
+            duplicate: false,
+            broadcast: phones,
+            proposal_updates: updates.len(),
+        })
+    }
+
+    /// Queue a phone intent (or answer `already_decided` for a duplicate proposal
+    /// action). `Ping` must be handled by the caller (answered with `pong`, not queued).
+    pub fn submit_interface_intent(
+        &self,
+        device_id: &str,
+        device_name: &str,
+        intent: &PhoneIntent,
+        now_ms: u64,
+    ) -> Result<IntentAck, RelayError> {
+        intent.validate()?;
+        let kind = intent.kind();
+        let mut bridge = bridge_lock(self)?;
+        match intent {
+            PhoneIntent::ProposalAccept { id } => {
+                if !bridge.record_decision(id, Decision::PhoneAccept) {
+                    bridge.duplicates_rejected += 1;
+                    return Ok(IntentAck::AlreadyDecided {
+                        kind,
+                        id: id.clone(),
+                    });
+                }
+                let seq = bridge.enqueue(now_ms, device_id, device_name, intent);
+                Ok(IntentAck::Queued { seq, kind })
+            }
+            PhoneIntent::ProposalReject { id } => {
+                if !bridge.record_decision(id, Decision::PhoneReject) {
+                    bridge.duplicates_rejected += 1;
+                    return Ok(IntentAck::AlreadyDecided {
+                        kind,
+                        id: id.clone(),
+                    });
+                }
+                let seq = bridge.enqueue(now_ms, device_id, device_name, intent);
+                Ok(IntentAck::Queued { seq, kind })
+            }
+            PhoneIntent::ProposalEdit { id, .. } => {
+                if !bridge.record_decision(id, Decision::PhoneEdit) {
+                    bridge.duplicates_rejected += 1;
+                    return Ok(IntentAck::AlreadyDecided {
+                        kind,
+                        id: id.clone(),
+                    });
+                }
+                let seq = bridge.enqueue(now_ms, device_id, device_name, intent);
+                Ok(IntentAck::Queued { seq, kind })
+            }
+            PhoneIntent::Ping => Err(RelayError::BadIntent(
+                "ping is answered directly and is not queued".to_string(),
+            )),
+            _ => {
+                let seq = bridge.enqueue(now_ms, device_id, device_name, intent);
+                Ok(IntentAck::Queued { seq, kind })
+            }
+        }
+    }
+
+    /// Queued intents/events with `seq > after`, oldest first, up to `limit`.
+    pub fn interface_events_after(&self, after: u64, limit: usize) -> Vec<InterfaceEvent> {
+        match bridge_lock(self) {
+            Ok(bridge) => bridge
+                .events
+                .iter()
+                .filter(|e| e.seq > after)
+                .take(limit)
+                .cloned()
+                .collect(),
+            Err(_) => Vec::new(),
+        }
+    }
+
+    // ---- TTS ----
+
+    /// Forward one or more validated TTS chunks as `SCV1` frames to every connected
+    /// interface phone. Relay assigns the `SCV1` seq (starting at 1). Live only: when no
+    /// phone is connected the chunks are counted as dropped, never queued.
+    pub fn interface_say(
+        &self,
+        chunks: Vec<TtsChunkInput>,
+        now_us: u64,
+    ) -> Result<TtsOutcome, RelayError> {
+        if chunks.is_empty() {
+            return Err(RelayError::InvalidTts("no audio chunks".to_string()));
+        }
+        if chunks.len() > MAX_TTS_CHUNKS_PER_REQUEST {
+            return Err(RelayError::InvalidTts(format!(
+                "too many chunks ({}, max {MAX_TTS_CHUNKS_PER_REQUEST})",
+                chunks.len()
+            )));
+        }
+        let mut total = 0usize;
+        for c in &chunks {
+            validate_tts_payload(c.codec, c.sample_rate, c.payload.len())?;
+            total = total.saturating_add(c.payload.len());
+        }
+        if total > MAX_TTS_TOTAL_PAYLOAD {
+            return Err(RelayError::TtsTooLarge {
+                len: total,
+                cap: MAX_TTS_TOTAL_PAYLOAD,
+            });
+        }
+        let mut frames: Vec<(u32, Arc<[u8]>)> = Vec::with_capacity(chunks.len());
+        {
+            let mut bridge = bridge_lock(self)?;
+            for c in &chunks {
+                let seq = bridge.next_tts_seq;
+                let next = seq.wrapping_add(1);
+                bridge.next_tts_seq = if next == 0 { 1 } else { next };
+                let frame = encode_scv1(
+                    Scv1Header {
+                        seq,
+                        timestamp_us: c.timestamp_us.unwrap_or(now_us),
+                        codec: c.codec,
+                        sample_rate: c.sample_rate,
+                        payload_len: c.payload.len() as u32,
+                    },
+                    &c.payload,
+                )?;
+                bridge.tts_chunks_sent += 1;
+                frames.push((seq, Arc::from(frame)));
+            }
+            bridge.tts_active = true;
+        }
+        let senders = self.interface_senders();
+        let phones = senders.len();
+        let mut queued = 0usize;
+        let mut dropped = 0usize;
+        for (_, frame) in &frames {
+            for (_, tx) in &senders {
+                match tx.try_send(InterfaceOut::Tts(frame.clone())) {
+                    Ok(()) => queued += 1,
+                    Err(_) => dropped += 1,
+                }
+            }
+        }
+        if dropped > 0 {
+            if let Ok(mut bridge) = bridge_lock(self) {
+                bridge.tts_dropped += dropped as u64;
+            }
+        }
+        Ok(TtsOutcome {
+            chunks: chunks.len(),
+            seqs: frames.iter().map(|(s, _)| *s).collect(),
+            phones,
+            queued,
+            dropped,
+            speaking: true,
+        })
+    }
+
+    /// Stop TTS on every phone (`tts_stop` control message) and clear the active flag.
+    /// Returns the number of phones the stop message was queued for.
+    pub fn interface_tts_stop(&self, reason: &str) -> usize {
+        if let Ok(mut bridge) = bridge_lock(self) {
+            bridge.tts_active = false;
+        }
+        self.broadcast_control(&serde_json::json!({
+            "type": "tts_stop",
+            "reason": reason,
+        }))
+    }
+
+    pub fn interface_status(&self) -> InterfaceStatusReport {
+        let now = std::time::Instant::now();
+        let phones: Vec<InterfacePhoneStatus> = match self.registry_lock() {
+            Ok(reg) => reg
+                .devices()
+                .iter()
+                .filter(|d| d.role == Role::Interface && d.connected)
+                .map(|d| InterfacePhoneStatus {
+                    device_id: d.id.clone(),
+                    name: d.name.clone(),
+                    remote: d.remote.clone(),
+                    connected_at_ms: d.connected_at_ms,
+                    last_audio_ms: d.last_audio_ms,
+                    audio_chunks: d.audio_chunks,
+                    audio_bytes: d.audio_bytes,
+                    streaming: d.streaming_at(now),
+                })
+                .collect(),
+            Err(_) => Vec::new(),
+        };
+        match bridge_lock(self) {
+            Ok(bridge) => {
+                let tts_last = if bridge.next_tts_seq == 1 {
+                    0
+                } else {
+                    bridge.next_tts_seq - 1
+                };
+                InterfaceStatusReport {
+                    schema: INTERFACE_STATUS_SCHEMA,
+                    connected_phones: phones.len(),
+                    phones,
+                    last_state_seq: bridge.last_state_seq,
+                    state_published: bridge.latest.is_some(),
+                    last_intent_seq: bridge.last_intent_seq(),
+                    queued_events: bridge.events.len(),
+                    oldest_event_seq: bridge.events.front().map(|e| e.seq),
+                    decided_proposals: bridge.decided.len(),
+                    duplicates_rejected: bridge.duplicates_rejected,
+                    tts: InterfaceTtsStatus {
+                        speaking: bridge.tts_active,
+                        last_seq: tts_last,
+                        chunks_sent: bridge.tts_chunks_sent,
+                        dropped: bridge.tts_dropped,
+                    },
+                }
+            }
+            Err(_) => InterfaceStatusReport {
+                schema: INTERFACE_STATUS_SCHEMA,
+                connected_phones: 0,
+                phones: Vec::new(),
+                last_state_seq: 0,
+                state_published: false,
+                last_intent_seq: 0,
+                queued_events: 0,
+                oldest_event_seq: None,
+                decided_proposals: 0,
+                duplicates_rejected: 0,
+                tts: InterfaceTtsStatus {
+                    speaking: false,
+                    last_seq: 0,
+                    chunks_sent: 0,
+                    dropped: 0,
+                },
+            },
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct InterfacePhoneStatus {
+    pub device_id: String,
+    pub name: String,
+    pub remote: String,
+    pub connected_at_ms: u64,
+    pub last_audio_ms: Option<u64>,
+    pub audio_chunks: u64,
+    pub audio_bytes: u64,
+    pub streaming: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct InterfaceTtsStatus {
+    pub speaking: bool,
+    pub last_seq: u32,
+    pub chunks_sent: u64,
+    pub dropped: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct InterfaceStatusReport {
+    pub schema: &'static str,
+    pub connected_phones: usize,
+    pub phones: Vec<InterfacePhoneStatus>,
+    pub last_state_seq: u64,
+    pub state_published: bool,
+    pub last_intent_seq: u64,
+    pub queued_events: usize,
+    pub oldest_event_seq: Option<u64>,
+    pub decided_proposals: usize,
+    pub duplicates_rejected: u64,
+    pub tts: InterfaceTtsStatus,
+}
+
+// ---------------------------------------------------------------------------
+// TTS request parsing (`POST /api/interface/say`)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone)]
+pub struct TtsChunkInput {
+    pub codec: TtsCodec,
+    pub sample_rate: u32,
+    pub timestamp_us: Option<u64>,
+    pub payload: Vec<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TtsOutcome {
+    pub chunks: usize,
+    pub seqs: Vec<u32>,
+    pub phones: usize,
+    pub queued: usize,
+    pub dropped: usize,
+    pub speaking: bool,
+}
+
+fn validate_tts_payload(codec: TtsCodec, sample_rate: u32, len: usize) -> Result<(), RelayError> {
+    if !(MIN_TTS_SAMPLE_RATE..=MAX_TTS_SAMPLE_RATE).contains(&sample_rate) {
+        return Err(RelayError::InvalidSampleRate(sample_rate));
+    }
+    if len == 0 {
+        return Err(RelayError::InvalidTts("audio chunk is empty".to_string()));
+    }
+    if len > MAX_TTS_BYTES {
+        return Err(RelayError::TtsTooLarge {
+            len,
+            cap: MAX_TTS_BYTES,
+        });
+    }
+    if codec == TtsCodec::Pcm16 && len % 2 != 0 {
+        return Err(RelayError::InvalidTts(format!(
+            "PCM16 payload must have an even byte length, got {len}"
+        )));
+    }
+    Ok(())
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum CodecSpec {
+    Name(String),
+    Num(u8),
+}
+
+fn codec_from_spec(spec: Option<&CodecSpec>, default: TtsCodec) -> Result<TtsCodec, RelayError> {
+    match spec {
+        None => Ok(default),
+        Some(CodecSpec::Num(0)) => Ok(TtsCodec::Pcm16),
+        Some(CodecSpec::Num(1)) => Ok(TtsCodec::Opus),
+        Some(CodecSpec::Num(n)) => Err(RelayError::UnsupportedCodec(*n)),
+        Some(CodecSpec::Name(name)) => match name.to_ascii_lowercase().as_str() {
+            "pcm16" | "pcm" | "pcm16_16k" => Ok(TtsCodec::Pcm16),
+            "opus" => Ok(TtsCodec::Opus),
+            other => Err(RelayError::InvalidTts(format!(
+                "unknown codec {other:?} (expected pcm16 or opus)"
+            ))),
+        },
+    }
+}
+
+fn codec_from_query(s: Option<&String>) -> Result<TtsCodec, RelayError> {
+    match s {
+        None => Ok(TtsCodec::Pcm16),
+        Some(v) => match v.to_ascii_lowercase().as_str() {
+            "pcm16" | "pcm" | "0" => Ok(TtsCodec::Pcm16),
+            "opus" | "1" => Ok(TtsCodec::Opus),
+            other => Err(RelayError::InvalidTts(format!(
+                "unknown codec {other:?} (expected pcm16 or opus)"
+            ))),
+        },
+    }
+}
+
+fn decode_base64(s: &str) -> Result<Vec<u8>, RelayError> {
+    let trimmed = s.trim();
+    base64::engine::general_purpose::STANDARD
+        .decode(trimmed)
+        .or_else(|_| base64::engine::general_purpose::STANDARD_NO_PAD.decode(trimmed))
+        .map_err(|_| RelayError::InvalidTts("audio_base64 is not valid base64".to_string()))
+}
+
+#[derive(Debug, Deserialize)]
+struct SayChunkJson {
+    audio_base64: String,
+    #[serde(default)]
+    codec: Option<CodecSpec>,
+    #[serde(default)]
+    sample_rate: Option<u32>,
+    #[serde(default)]
+    timestamp_us: Option<u64>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SayRequestJson {
+    #[serde(default)]
+    chunks: Option<Vec<SayChunkJson>>,
+    #[serde(default)]
+    audio_base64: Option<String>,
+    #[serde(default)]
+    codec: Option<CodecSpec>,
+    #[serde(default)]
+    sample_rate: Option<u32>,
+    #[serde(default)]
+    timestamp_us: Option<u64>,
+}
+
+/// Parse a `POST /api/interface/say` request: JSON (`audio_base64` or `chunks` with
+/// `codec`, `sample_rate`, optional `timestamp_us`) or raw binary audio with query
+/// parameters `codec`, `sample_rate`, optional `timestamp_us`.
+pub fn parse_say_request(
+    content_type: Option<&str>,
+    query: &HashMap<String, String>,
+    body: &[u8],
+) -> Result<Vec<TtsChunkInput>, RelayError> {
+    if body.is_empty() {
+        return Err(RelayError::InvalidTts("empty request body".to_string()));
+    }
+    if body.len() > MAX_TTS_BODY_BYTES {
+        return Err(RelayError::TtsTooLarge {
+            len: body.len(),
+            cap: MAX_TTS_BODY_BYTES,
+        });
+    }
+    let media_type = content_type
+        .map(|c| c.split(';').next().unwrap_or("").trim().to_ascii_lowercase())
+        .unwrap_or_default();
+    let looks_json = media_type == "application/json"
+        || (media_type.is_empty() && body.first() == Some(&b'{'));
+    if !looks_json {
+        let codec = codec_from_query(query.get("codec"))?;
+        let sample_rate = match query.get("sample_rate") {
+            None => 16000u32,
+            Some(v) => v
+                .parse::<u32>()
+                .map_err(|_| RelayError::InvalidTts(format!("sample_rate is not a number: {v:?}")))?,
+        };
+        let timestamp_us = match query.get("timestamp_us") {
+            None => None,
+            Some(v) => Some(
+                v.parse::<u64>()
+                    .map_err(|_| RelayError::InvalidTts(format!("timestamp_us is not a number: {v:?}")))?,
+            ),
+        };
+        validate_tts_payload(codec, sample_rate, body.len())?;
+        return Ok(vec![TtsChunkInput {
+            codec,
+            sample_rate,
+            timestamp_us,
+            payload: body.to_vec(),
+        }]);
+    }
+
+    let req: SayRequestJson = serde_json::from_slice(body)
+        .map_err(|e| RelayError::InvalidTts(format!("malformed JSON: {e}")))?;
+    let mut chunks = Vec::new();
+    let mut total = 0usize;
+    match &req.chunks {
+        Some(list) => {
+            if list.is_empty() {
+                return Err(RelayError::InvalidTts("chunks is empty".to_string()));
+            }
+            if list.len() > MAX_TTS_CHUNKS_PER_REQUEST {
+                return Err(RelayError::InvalidTts(format!(
+                    "too many chunks ({}, max {MAX_TTS_CHUNKS_PER_REQUEST})",
+                    list.len()
+                )));
+            }
+            for item in list {
+                let codec = codec_from_spec(
+                    item.codec.as_ref().or(req.codec.as_ref()),
+                    TtsCodec::Pcm16,
+                )?;
+                let sample_rate = item.sample_rate.or(req.sample_rate).unwrap_or(16000);
+                let timestamp_us = item.timestamp_us.or(req.timestamp_us);
+                let payload = decode_base64(&item.audio_base64)?;
+                validate_tts_payload(codec, sample_rate, payload.len())?;
+                total = total.saturating_add(payload.len());
+                if total > MAX_TTS_TOTAL_PAYLOAD {
+                    return Err(RelayError::TtsTooLarge {
+                        len: total,
+                        cap: MAX_TTS_TOTAL_PAYLOAD,
+                    });
+                }
+                chunks.push(TtsChunkInput {
+                    codec,
+                    sample_rate,
+                    timestamp_us,
+                    payload,
+                });
+            }
+        }
+        None => {
+            let b64 = req.audio_base64.as_deref().ok_or_else(|| {
+                RelayError::InvalidTts(
+                    "audio_base64 is required (or pass a chunks array)".to_string(),
+                )
+            })?;
+            let codec = codec_from_spec(req.codec.as_ref(), TtsCodec::Pcm16)?;
+            let sample_rate = req.sample_rate.unwrap_or(16000);
+            let payload = decode_base64(b64)?;
+            validate_tts_payload(codec, sample_rate, payload.len())?;
+            chunks.push(TtsChunkInput {
+                codec,
+                sample_rate,
+                timestamp_us: req.timestamp_us,
+                payload,
+            });
+        }
+    }
+    Ok(chunks)
+}
+
+pub fn now_unix_us() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_micros() as u64)
+        .unwrap_or(0)
+}

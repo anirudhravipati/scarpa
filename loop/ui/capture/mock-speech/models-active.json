@@ -1,0 +1,45 @@
+[
+  {
+    "id": "parakeet-unified-en-0.6b",
+    "name": "Parakeet Unified English 0.6B",
+    "engine": "transcribe.cpp GGUF",
+    "languages": ["en"],
+    "size_bytes": 733000000,
+    "streaming": true,
+    "punctuation": true,
+    "licence": "MIT / Apache-2.0 (model card: handy-computer)",
+    "installed": true,
+    "active": false,
+    "path": "C:\\Users\\ravip\\AppData\\Local\\Scarpa\\models\\parakeet-unified-en-0.6b.gguf",
+    "url": "https://huggingface.co/handy-computer/parakeet-unified-en-0.6b",
+    "recommended": true
+  },
+  {
+    "id": "qwen3-asr-0.6b",
+    "name": "Qwen3 ASR 0.6B",
+    "engine": "transcribe.cpp GGUF",
+    "languages": ["zh", "en", "ja", "ko", "fr", "de"],
+    "size_bytes": 1190000000,
+    "streaming": false,
+    "punctuation": true,
+    "licence": "Apache-2.0",
+    "installed": false,
+    "active": false,
+    "path": null,
+    "url": "https://huggingface.co/handy-computer/qwen3-asr-0.6b"
+  },
+  {
+    "id": "whisper-small",
+    "name": "Whisper Small",
+    "engine": "whisper.cpp",
+    "languages": ["99+ languages"],
+    "size_bytes": 466000000,
+    "streaming": false,
+    "punctuation": true,
+    "licence": "MIT",
+    "installed": true,
+    "active": true,
+    "path": "C:\\Users\\ravip\\AppData\\Local\\Scarpa\\models\\whisper-small.bin",
+    "url": "https://huggingface.co/ggerganov/whisper.cpp"
+  }
+]

@@ -1,0 +1,32 @@
+{
+  "schema": "scarpa.agent.mock/1",
+  "description": "Scripted paper-reader intent: check sensor availability, read the report, and propose a polyline only as a pending proposal.",
+  "turns": [
+    {
+      "text": "Checking which deterministic sensors are available and reading the plan report.",
+      "tool_calls": [
+        { "name": "sensors", "args": {} },
+        { "name": "report", "args": {} }
+      ]
+    },
+    {
+      "text": "Proposing a polyline on layer curves as a pending proposal.",
+      "tool_calls": [
+        {
+          "name": "drawing_polyline_create",
+          "args": {
+            "layer": "curves",
+            "points_um": [[0, 0], [60000, 0], [60000, 30000]],
+            "closed": false,
+            "mode": "commit"
+          }
+        }
+      ]
+    },
+    {
+      "text": "The polyline is a pending proposal, not issued geometry; the plan file is unchanged.",
+      "tool_calls": []
+    }
+  ],
+  "final_text": ""
+}

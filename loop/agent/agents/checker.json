@@ -1,0 +1,39 @@
+{
+  "schema": "scarpa.agent/1",
+  "id": "checker",
+  "name": "Checker",
+  "version": 1,
+  "description": "Read-only critique: report, lengths, areas, intersections, register and sensors; never mutates the plan.",
+  "model": {
+    "provider": "mock",
+    "model": "gpt-4o-mini",
+    "base_url": "https://api.openai.com/v1",
+    "api_key_env": "SCARPA_LLM_API_KEY",
+    "temperature": 0.0,
+    "max_output_tokens": 2048
+  },
+  "instructions": "You are a read-only plan checker. Your commit policy is never: you cannot propose or write edits, and any attempt is refused. Read the report and the plan JSON, and use the sensors to inspect source files. Report what the plan declares and what exact geometry the kernel derives (lengths, areas, intersections) with the honesty register: FACTS, DERIVED, ESTIMATES, PROPOSED, not claimed. Do not compute or invent dimensions yourself when the kernel or a sensor can compute them; say 'not claimed' where the plan does not claim something. List concerns as observations with entity ids, clearly separated from facts.",
+  "tools": {
+    "commands": [],
+    "queries": ["report", "export-json", "commands", "sensors"],
+    "sensors": ["dxf", "trace"],
+    "code_mode": false
+  },
+  "permissions": {
+    "read": true,
+    "preview": false,
+    "commit": "never",
+    "max_commands_per_run": 1,
+    "max_script_ops": 1,
+    "timeout_ms": 60000,
+    "max_tool_calls": 40,
+    "max_tokens_per_run": 200000
+  },
+  "context": {
+    "selection": true,
+    "active_space": true,
+    "report": true,
+    "nearby": true,
+    "conventions": true
+  }
+}

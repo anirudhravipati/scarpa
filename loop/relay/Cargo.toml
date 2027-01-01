@@ -1,0 +1,34 @@
+[package]
+name = "scarpa-relay"
+version = "0.1.0"
+edition = "2021"
+description = "Scarpa local WiFi device relay: phone camera/mic frames over HTTPS + WebSocket, no cloud"
+publish = false
+
+[lib]
+name = "scarpa_relay"
+path = "src/lib.rs"
+
+[[bin]]
+name = "scarpa-relay"
+path = "src/main.rs"
+
+[dependencies]
+tokio = { version = "=1.55.1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal", "io-util", "fs"] }
+axum = { version = "=0.8.9", features = ["ws"] }
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+sha2 = "=0.10.9"
+base64 = "=0.22.1"
+getrandom = "=0.3.4"
+rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+tokio-rustls = { version = "=0.26.6", default-features = false, features = ["ring", "tls12", "logging"] }
+rcgen = { version = "=0.14.12", default-features = false, features = ["crypto", "pem", "ring"] }
+qrcode = { version = "=0.15.0", default-features = false, features = ["std", "svg"] }
+
+[dev-dependencies]
+tokio-tungstenite = { version = "=0.29.0", features = ["connect", "rustls-tls-webpki-roots"] }
+futures-util = "=0.3.34"
+
+[profile.release]
+opt-level = 3

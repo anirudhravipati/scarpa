@@ -1,0 +1,27 @@
+[package]
+name = "scarpa-agent"
+version = "0.1.0"
+edition = "2021"
+description = "Scarpa Agent SDK: declarative agent specs, bounded tool runtime, proposals, audit and sandboxed Rhai code mode"
+publish = false
+
+[lib]
+name = "scarpa_agent"
+path = "src/lib.rs"
+
+[[bin]]
+name = "scarpa-agent"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+sha2 = "=0.10.9"
+rhai = { version = "=1.28.0", default-features = false, features = ["std", "serde", "no_time", "no_module"] }
+ureq = { version = "=3.6.1", default-features = false, features = ["native-tls"] }
+
+[dev-dependencies]
+tempfile = "=3.27.0"
+
+[profile.release]
+opt-level = 3

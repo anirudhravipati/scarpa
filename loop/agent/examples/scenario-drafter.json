@@ -1,0 +1,35 @@
+{
+  "schema": "scarpa.agent.mock/1",
+  "description": "Scripted drafter intent: inspect the plan, preview a line, propose two lines on layer curves as pending proposals. No plan write.",
+  "turns": [
+    {
+      "text": "Let me read the plan report and the command catalog before proposing anything.",
+      "tool_calls": [
+        { "name": "report", "args": {} },
+        { "name": "commands", "args": {} }
+      ]
+    },
+    {
+      "text": "I will preview a line on layer curves, then propose one line at y=0 and one at y=20 mm.",
+      "tool_calls": [
+        {
+          "name": "drawing_line_create",
+          "args": { "layer": "curves", "a_um": [0, 0], "b_um": [60000, 0], "mode": "preview" }
+        },
+        {
+          "name": "drawing_line_create",
+          "args": { "layer": "curves", "a_um": [0, 0], "b_um": [60000, 0], "mode": "commit" }
+        },
+        {
+          "name": "drawing_line_create",
+          "args": { "layer": "curves", "a_um": [0, 20000], "b_um": [60000, 20000], "mode": "commit" }
+        }
+      ]
+    },
+    {
+      "text": "Both lines were queued as pending proposals. The plan file is unchanged until you accept them; the second proposal is based on the same plan bytes, so accept one and re-run if you want both.",
+      "tool_calls": []
+    }
+  ],
+  "final_text": "Done."
+}

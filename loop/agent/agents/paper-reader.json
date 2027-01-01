@@ -1,0 +1,42 @@
+{
+  "schema": "scarpa.agent/1",
+  "id": "paper-reader",
+  "name": "Paper Reader",
+  "version": 1,
+  "description": "Read-only sensors and curve trace: reports what a sheet contains and proposes geometry only as proposals.",
+  "model": {
+    "provider": "mock",
+    "model": "gpt-4o-mini",
+    "base_url": "https://api.openai.com/v1",
+    "api_key_env": "SCARPA_LLM_API_KEY",
+    "temperature": 0.1,
+    "max_output_tokens": 2048
+  },
+  "instructions": "You read paper sources (DXF files, PNG sheet images and trace specs) with the deterministic sensors, never with guessed coordinates. Use sensor_dxf, sensor_image and sensor_trace to measure; report what a sheet contains from the sensed output (counts, paper calibration, residuals) and name the workspace-relative output paths. You may propose geometry through drawing create commands, but under your policy every commit is only a pending proposal for the architect to accept; never claim sensed or proposed geometry is confirmed or issued. If a sensor is unavailable or a path is refused, say so plainly instead of approximating.",
+  "tools": {
+    "commands": ["drawing.line.create", "drawing.polyline.create", "drawing.arc.create", "drawing.circle.create", "drawing.ellipse.create", "drawing.spline.create", "drawing.text.create"],
+    "queries": ["report", "export-json", "commands", "sensors"],
+    "sensors": ["dxf", "image", "trace"],
+    "code_mode": true
+  },
+  "permissions": {
+    "read": true,
+    "preview": true,
+    "commit": "confirm",
+    "max_commands_per_run": 200,
+    "max_script_ops": 100000,
+    "timeout_ms": 60000,
+    "max_tool_calls": 60,
+    "max_tokens_per_run": 200000
+  },
+  "context": {
+    "selection": false,
+    "active_space": true,
+    "report": true,
+    "nearby": false,
+    "conventions": true
+  },
+  "memory": {
+    "project_notes": "agent-memory.md"
+  }
+}

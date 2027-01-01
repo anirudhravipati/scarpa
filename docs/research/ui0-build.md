@@ -1,13 +1,15 @@
 # UI-0 build report — `scarpa-ui` (native gpui shell + drawing tools)
 
-Date: 2026-12-31 (Review 003 follow-up in commit `4279029`; Review 004 follow-up in `d8c0935`;
-schema-10 model-space/sheets UI-0.1 follow-up applied). Scope: UI-0 in `loop/ui/` wired to the Blood
-core through `build/scarpa-loop.exe`, following `docs/paper-loop/ui-plan.md`, `DESIGN.md`,
-`PRODUCT.md`, `docs/research/gpui.md`, `docs/paper-loop/schema10-modelspace-sheets.md` and the
-findings in `docs/paper-loop/reviews/review-003-ui0-and-flatten.md` and
+Date: 2027-01-01 (Review 003 follow-up in commit `4279029`; Review 004 follow-up in `d8c0935`;
+schema-10 model-space/sheets UI-0.1 follow-up; speech Preferences follow-up applied). Scope: UI-0 in
+`loop/ui/` wired to the Blood core through `build/scarpa-loop.exe`, following
+`docs/paper-loop/ui-plan.md`, `DESIGN.md`, `PRODUCT.md`, `docs/research/gpui.md`,
+`docs/paper-loop/schema10-modelspace-sheets.md`, `docs/paper-loop/speech.md` ("Model choice +
+download from Preferences") and the findings in
+`docs/paper-loop/reviews/review-003-ui0-and-flatten.md` and
 `docs/paper-loop/reviews/review-004-ui0-fixes.md`. `DESIGN.md` was updated with the contrast-corrected
-tokens in commit `4279029`; the Review 004 and schema-10 follow-ups changed only `loop/ui/` and this
-report. No oracle or product-code check was touched.
+tokens in commit `4279029`; the Review 004, schema-10 and speech Preferences follow-ups changed only
+`loop/ui/` and this report. No oracle or product-code check was touched.
 
 **Skills:** `impeccable` and `emil-design-eng` were loaded and followed for this work.
 `impeccable context` was run at the start of UI-0 and `reference/craft-floor.md` and
@@ -77,6 +79,33 @@ scroll container with wheel scrolling, explicit `‹` / `›` buttons when >3 sh
 `S205` tab auto-scrolled into view so the trailing `[+]` stays visible and reachable; the right
 pointer hint is capped at 420 px.*
 
+![Preferences speech models](../../loop/ui/screenshots/ui0-preferences-speech.png)
+
+*Preferences (non-modal overlay anchored right over the drawing/palettes, leaving the space tabs,
+command dock and status fully visible) with the mock `scarpa-speech` CLI (`SCARPA_SPEECH_EXE`,
+`loop/ui/capture/mock-speech/`). Appearance has the working Tokyonight dark / Catppuccin light
+toggle; Speech recognition lists the catalog with name, id, engine, languages, STREAMING /
+PUNCTUATION chips, size, licence/attribution/source, installed path, status chips
+(RECOMMENDED / ACTIVE / MISSING), Download/Remove/Set active actions, and the active-model line.
+The footer reminds that the panel scrolls to Voice output, Storage and Agent & relay. The header
+shows the real `scarpa.settings/1` path (`C:\Users\ravip\AppData\Roaming\Scarpa\settings.json`).*
+
+![Preferences download progress](../../loop/ui/screenshots/ui0-preferences-progress.png)
+
+*Download progress in Preferences (mock `models download qwen3-asr-0.6b --json-progress`): status
+chip DOWNLOADING, progress bar, `833.0 MB / 1.19 GB · 70%`, stage `downloading`, one-time-download
+note, and the focused `Cancel download` button (keyboard focus ring + prompt). Cancel writes the
+`scarpa-speech models cancel` marker, gives the child 600 ms to exit cleanly, then kills it if
+needed. No auto-activation: the downloaded model still needs Set active.*
+
+![Preferences with real scarpa-speech CLI](../../loop/ui/screenshots/ui0-preferences-real-cli.png)
+
+*Same Preferences surface using the real `CARGO_TARGET_DIR/release/scarpa-speech.exe` (no
+`SCARPA_SPEECH_EXE` override): the live 10-model catalog renders with real `installed_path`/
+`attribution`/`licence_url`/source fields, `MISSING` chips and Download buttons; `info` supplies
+the TTS status (Windows SAPI/OneCore voice list parsed). Models were not downloaded in this
+capture (catalog rows show raw licence/attribution/source text and wrap).*
+
 ## Run
 
 ```powershell
@@ -85,8 +114,11 @@ pointer hint is capped at 420 px.*
 # dev
 cargo run --offline --manifest-path loop\ui\Cargo.toml -- examples\architects\scarpa-jointed-threshold.scarpa
 
-# release binary (built here: 14,435,840 bytes)
+# release binary (built here: 14,978,048 bytes)
 & "$env:CARGO_TARGET_DIR\release\scarpa-ui.exe" examples\architects\scarpa-jointed-threshold.scarpa
+
+# Preferences (settings / speech models / voice / storage)
+& "$env:CARGO_TARGET_DIR\release\scarpa-ui.exe" --preferences
 
 # curves fixture
 & "$env:CARGO_TARGET_DIR\release\scarpa-ui.exe" loop\ui\examples\ui0-curves.scarpa
@@ -96,11 +128,17 @@ cargo run --offline --manifest-path loop\ui\Cargo.toml -- examples\architects\sc
 & "$env:CARGO_TARGET_DIR\release\scarpa-ui.exe" loop\ui\examples\ui0-model-sheet.scarpa --sheet layout1
 ```
 
-Flags: `[path.scarpa]` (otherwise a blank A3 plan is created via `import-sensed`), `--theme dark|light`,
-`--tab home|insert|annotate|view|output`, `--sheet <id|name>` (open on a sheet/layout tab instead of
-Model; capture helper), `--demo`, `--demo-tool LINE|PLINE|ARC|CIRCLE|ELLIPSE|SPLINE|RECTANG`,
-`--smoke <ms>` (open, wait, close, exit 0 — used for captures; smoke mode is non-interactive and its
-timed close skips the unsaved-changes guard). `SCARPA_LOOP_EXE` overrides the core binary; otherwise
+Flags: `[path.scarpa]` (otherwise a blank A3 plan is created via `import-sensed`), `--theme dark|light`
+(overrides the saved theme for this launch without rewriting it), `--tab home|insert|annotate|view|output`,
+`--sheet <id|name>` (open on a sheet/layout tab instead of Model; capture helper), `--preferences`
+(`--prefs`: open Preferences at startup; capture helper), `--demo`,
+`--demo-tool LINE|PLINE|ARC|CIRCLE|ELLIPSE|SPLINE|RECTANG`, `--smoke <ms>` (open, wait, close, exit 0
+— used for captures; smoke mode is non-interactive and its timed close skips the unsaved-changes
+guard). Environment: `SCARPA_LOOP_EXE` (core binary), `SCARPA_SETTINGS_PATH` (override settings
+file), `SCARPA_SPEECH_EXE` (override `scarpa-speech`; used by tests and the mock capture CLI),
+`SCARPA_MODEL_DIR` (models folder when settings `models_dir` is unset). Capture-only mock speech
+assets live in `loop/ui/capture/mock-speech/` (`scarpa-speech.cmd`, catalog/status/info/progress
+JSON); `SCARPA_MOCK_STATE` points its marker/flag files at a temp folder. `SCARPA_LOOP_EXE` overrides the core binary; otherwise
 `build/scarpa-loop.exe` is found in the repo/worktree ancestors. Fonts are the six unmodified IBM
 Plex Sans/Mono OFL TTFs + licence copied from `loop/experiments/gpui-spike/assets/fonts/`.
 `Cargo.lock` is the spike's lockfile (gpui `=0.3.0`, gpui_platform `=0.3.0`) with the `scarpa-ui`
@@ -119,9 +157,10 @@ root package added; builds run `--offline`. Capture helpers used for evidence li
 | `drafting.rs` | space-aware running object snaps (endpoint, midpoint, centre, intersection, perpendicular, nearest) on the active space's entities, Ortho, Polar presets, grid snap, simplified O-snap tracking, dynamic-input point parser/readout |
 | `commands.rs` | command table, AutoCAD aliases, autocomplete ranking, help text (SPLINE/TEXT wording corrected); `SHEET/SH` and `VPORT/VP` |
 | `core_link.rs` | process-per-action Blood transport: catalog, staged atomic `scarpa.command/1` exec chain, export-json, report parser (tolerates schema-10 `sheets`/`sheet` report lines; aggregate counts stay report-sourced), blank import, plain error/status/affected-id parsing, full register chip wording |
+| `prefs.rs` | `scarpa.settings/1` load/parse/atomic save (theme, speech model/language/cleanup/vocabulary note, voice enabled/engine/voice_id, optional models_dir; no secrets), `SCARPA_SETTINGS_PATH`/`%APPDATA%` resolution, `scarpa-speech` locator (`SCARPA_SPEECH_EXE`, `CARGO_TARGET_DIR/release`, target/build ancestors), `models list/status --json` parsing (contract labels + real CLI `installed_path`/`attribution`/`licence_url`/top-level active/`disk_used_bytes`), `info` text/JSON TTS parsing, JSON-line download progress parser, spawn/cancel/kill download child, active/selected model helpers, storage summary/byte formatting |
 | `command_line.rs` | fixed command-line entity: AccessKit TextInput wrapper, `EntityInputHandler` with UTF-16/IME ranges, prompt, suggestions + Tab, history Up/Down, F2, Enter/Space repeat, Esc, custom focus-step events |
 | `viewport.rs` | custom-painted viewport (`canvas` + `paint_path`/`paint_quad` + shaped text): layers, proposed ghosts, text, selection/hover, capped grips, guides, ghosts, marquee, snap markers, crosshair/pickbox, zoom-aware adaptive flattening; schema-10 sheet composition (paper page, each viewport's model entities transformed + culled + clipped with GPUI `ContentMask`, then paper entities on top; no viewport frames) |
-| `shell.rs` | root `Shell`: `active_space` (`Model`/`Sheet(i)`), real `[Model][sheet…][+]` tabs, `SHEET`/`VPORT` command handlers, `sheet_id` injection for sheet-tab drawing, per-space pick/hover/marquee/snap/preview, active-space View scale (1:N viewport / 1:1), command interpreter + tool state machines, atomic file helpers, candidate-validated OPEN, undo/redo snapshots (bytes/model/report/selection/current_layer), clean-bytes dirty baseline, unsaved-changes confirm strip + quit guard, Error Inbox, keyboard focus ring, rendering |
+| `shell.rs` | root `Shell`: `active_space` (`Model`/`Sheet(i)`), real `[Model][sheet…][+]` tabs, `SHEET`/`VPORT` command handlers, `sheet_id` injection for sheet-tab drawing, per-space pick/hover/marquee/snap/preview, active-space View scale (1:N viewport / 1:1), command interpreter + tool state machines, atomic file helpers, candidate-validated OPEN, undo/redo snapshots (bytes/model/report/selection/current_layer), clean-bytes dirty baseline, unsaved-changes confirm strip + quit guard, Error Inbox, keyboard focus ring, rendering; Preferences overlay (status-bar Preferences button / `PREFERENCES`/`PREF` / Ctrl+, / `--preferences`), settings persistence wiring, speech catalog/download/cancel/remove/set-active actions, download job tokens/progress, voice/storage sections |
 
 ## Review 003 fixes
 
@@ -415,13 +454,125 @@ This follow-up follows `docs/paper-loop/schema10-modelspace-sheets.md` (normativ
   fixture `loop/ui/examples/ui0-model-sheet.scarpa` (8 model entities; Layout1 with a 1:100
   viewport + titleblock/notes paper entities; empty A102 sheet with a paper note). Existing
   tests were updated for schema 10 (pending-action snapshot records `active_space` and sheet
-  count; 41 blocked on_ui actions include `SetSpace`/`NewSheet`/`ScrollTabs`).
+  count; 44 blocked on_ui actions include `SetSpace`/`NewSheet`/`ScrollTabs` and Preferences
+  actions; typed `PREFERENCES`/`PREF` are blocked too).
+
+## Preferences — settings, speech models, voice, storage (2027-01-01)
+
+Implemented per the "Model choice + download from Preferences" section of `docs/paper-loop/speech.md`.
+`impeccable` (Operate mode) and `emil-design-eng` were kept loaded; the panel follows the same
+flat, no-dead-button, state-word vocabulary as the rest of the shell (no decorative motion; honest
+disabled/label reasons; stable contrast tokens; focus rings; no nested cards).
+
+- **Entry points and surface.** A status-bar `Preferences` control (aria names it the status-bar
+  gear), typed `PREFERENCES` / `PREF`, `Ctrl+,`, and `--preferences` (`--prefs`) for captures open
+  the Preferences panel. It is a non-modal overlay (`Role::Group`, `.occlude()`) anchored inside the
+  main area over the drawing + palettes, 580 px wide; it leaves the space tab strip, command dock
+  (echo/history/command line) and status bar visible (no layout shift, no hidden controls) and its
+  middle body scrolls (`overflow_y_scroll`, sticky footer names the sections below the fold).
+  Opening closes the register popup/history/cycle picker and resets the focus ring. `Esc` closes
+  (first cancels an in-progress vocabulary-note edit, second closes). The keyboard focus ring
+  (`Tab`/`Shift+Tab` from an empty command line, `Enter` activates) walks only currently actionable
+  Preferences controls (`pref-close`, theme buttons, Refresh status, model Download/Cancel/Remove/Set
+  active, language, cleanup style, vocabulary edit/clear, speaking, Open folder, Copy path) then
+  the command line; disabled controls are omitted. Clicking the status control or pressing `Ctrl+,`
+  again toggles it closed. While the unsaved-changes confirm strip is up, opening Preferences and
+  all Preferences actions are blocked like every other non-confirm control.
+- **Settings persistence (`prefs.rs`, `scarpa.settings/1`).** Path resolution is
+  `SCARPA_SETTINGS_PATH` if set, else `%APPDATA%\Scarpa\settings.json` (fallback
+  `%USERPROFILE%\AppData\Roaming\Scarpa\settings.json`, then `.scarpa-settings.json`). JSON fields:
+  `schema` (exactly `scarpa.settings/1`), `theme` (`dark`/`light`), `speech {model_id, language
+  (auto/en/zh), cleanup_style (polished/casual/notes/verbatim), vocabulary_note}`, `voice {enabled,
+  engine, voice_id}`, optional `models_dir`. No API keys or secrets are read/written — keys stay in
+  environment variables. Saves create the parent folder and reuse `shell::atomic_write_bytes`
+  (unique temp sibling, `sync_all`, `MoveFileExW(REPLACE_EXISTING|WRITE_THROUGH)`); every preference
+  change saves immediately. At startup a missing settings file falls back to defaults and adds a
+  typed `SETTINGS` **WARN** row (`settings file not found at … — using defaults (skipped load)`,
+  status `skipped`); a corrupt/unreadable/wrong-schema/invalid-field file falls back to defaults
+  and adds a typed `SETTINGS` **ERROR** row (`… is invalid (…) — using defaults; the next saved
+  change replaces it atomically`, status `failed`). A valid saved theme applies to the first frame;
+  an explicit launch `--theme` overrides it for that run without rewriting the saved choice.
+  Theme changes from the title/status/theme command and Preferences all persist.
+- **Speech model catalog (`scarpa-speech`).** Locator precedence: `SCARPA_SPEECH_EXE` (explicit
+  path; if missing the error names the variable), then `CARGO_TARGET_DIR/release/scarpa-speech.exe`,
+  then `target/release/scarpa-speech.exe` / `build/scarpa-speech.exe` beside the working
+  directory/executable/manifest ancestors. When absent, the Speech recognition section shows a
+  clear `scarpa-speech not built/found — expected … (build loop/speech …, or set
+  SCARPA_SPEECH_EXE)` warning strip and renders **no** model rows or fake download controls;
+  Refresh status re-probes. When present the panel runs `models list --json` (accepts a JSON array
+  or `{models:[…]}`; parses the contract labels `id`, `name`, `engine`, `languages`,
+  `size_bytes`, `streaming`, `punctuation` (or `itn`), `licence`, `installed`, `active`, `path`
+  and also the real CLI's `installed_path`, `attribution`, `licence_url`, `recommended`,
+  `speed_note`, `url`, top-level `active`), optional `models status --json` (`models_dir`,
+  `installed_bytes` or real `disk_used_bytes`, `total_bytes`, `active`/`active_model`), and `info`
+  (plain text TTS provider/voice block or JSON `tts.windows` parsed into engine + voices). Refresh
+  status is a working control; catalog/status errors are shown inline in the panel. Each row shows
+  name, id, engine, formatted size (`fmt_bytes`), languages, STREAMING/BATCH and
+  PUNCTUATION/NO PUNCTUATION chips, licence/attribution/licence URL/source URL text, installed
+  path when installed, a RECOMMENDED chip when flagged, and status chips ACTIVE / INSTALLED /
+  DOWNLOADING / MISSING (word + colour, never colour alone). The active-model line names the
+  active model or states none; if `speech.model_id` is selected but missing/not installed, a
+  warning strip and a deduplicated `SPEECH` Inbox Warning say speech recognition is unavailable
+  until it is downloaded/restored — no silent fallback model is used. Recognition language
+  (Auto / English (en) / Chinese (zh)), cleanup style (Polished/Casual/Notes/Verbatim with the
+  selected style's deterministic description), and Vocabulary note are live controls; the note is
+  edited safely through the command line (`Edit note in command line…` sets a dedicated prompt;
+  Enter saves, Esc cancels; `Clear note` removes it) and saved to `speech.vocabulary_note`.
+- **Download / Cancel / Remove / Set active.** Download runs `scarpa-speech models download <id>
+  --json-progress` with `SCARPA_MODEL_DIR` set to the resolved models folder (settings
+  `models_dir`, else `SCARPA_MODEL_DIR`, else `%LOCALAPPDATA%\Scarpa\models`). One download at a
+  time; other missing rows show a disabled Download with a visible one-at-a-time note and
+  unavailable aria reason. Stdout JSON lines are parsed by `parse_progress_line`
+  (`downloaded_bytes`/`downloaded`/`bytes`, `total_bytes`/`total`/`size_bytes`,
+  `progress`/`percent`, `done`/`complete`/`completed`, `status`/`stage`/`phase`/`event`, `error`/
+  `message`); a foreground timer drains events into a token-keyed job, showing a determinate bar,
+  `downloaded / total · percent`, the stage word, and the one-time-download note. A quick/log
+  download refreshes the catalog from `models list --json` and never auto-activates a model
+  (`Set active` is explicit). Failed downloads surface stderr/the parsed error as a typed `SPEECH`
+  Inbox row and inline row error. Cancel calls `scarpa-speech models cancel <id>` first (writes the
+  CLI cancel marker so a cooperative download cleans its `.part`), gives the child 600 ms to exit,
+  then kills/reaps it if needed; both paths state honestly whether the child exited or was killed
+  after the grace period, and the job is removed. `Set active` runs `models set-active <id>`, saves
+  `speech.model_id`, refreshes the catalog and shows the ACTIVE chip. `Remove` runs `models remove
+  <id>`, refreshes the catalog, and if the removed model was active/selected clears or reverts
+  `speech.model_id` to the CLI-reported active model (or `""` when none) and persists it with an
+  honest echo; non-active removal leaves the selection untouched. Download child handles are
+  token-stamped so a late Finished event from a cancelled download can never delete a newer job;
+  Drop kills any live download child. When the binary is absent, every action is refused with a
+  typed `SPEECH` Inbox error and no fake job/file is created.
+- **Voice output.** The panel runs `scarpa-speech info` when the CLI is found and displays the real
+  TTS status (text or JSON engine + voices; real CLI reports Windows SAPI/OneCore and its voice
+  list) or an honest `Voice output unavailable / not yet wired: …` line when missing/failed. The
+  `Speaking on/off` toggle is a real preference control that persists `voice.enabled` and states
+  plainly that playback wiring arrives with the speech pipeline — it never pretends audio is live.
+  Engine/voice fields display what `info` reports (or the persisted `voice.engine` / `voice_id`,
+  defaulting to `not reported yet` / `system default (not selected)`); there is no dead voice
+  picker.
+- **Storage.** Shows the resolved models folder path (`settings.models_dir` / `SCARPA_MODEL_DIR` /
+  `%LOCALAPPDATA%\Scarpa\models`), installed-vs-catalog disk usage + model counts (from CLI
+  status/list, falling back to catalog sizes), the settings file path, working `Open folder`
+  (creates the folder if needed, launches Explorer/`xdg-open`, typed `STORAGE` error on failure)
+  and `Copy path` (clipboard + echo) buttons, plus the honesty note that models are never bundled
+  or downloaded silently and nothing is written outside the folder.
+- **Agent & relay.** Plain placeholder note only (no dead buttons): agent workspaces and phone
+  relay devices are later slices; settings never store API keys/secrets.
+- **Real CLI compatibility check.** The concurrent `loop/speech` build (`scarpa-speech 0.1.0`)
+  was probed through the UI first via the debug binary (`SCARPA_SPEECH_EXE`) and then via the
+  release binary now present at `CARGO_TARGET_DIR/release/scarpa-speech.exe` (screenshot
+  `ui0-preferences-real-cli.png`, no override needed): its `{models:[…], active,
+  disk_used_bytes}` catalog, real `installed_path`/`attribution`/`licence_url`/source fields and
+  plain-text `info` parsed and rendered (live 10-model catalog with MISSING chips/Download actions;
+  Windows SAPI/OneCore TTS engine + voice list parsed). The committed mock CLI in
+  `loop/ui/capture/mock-speech/` supplies installed/active + downloading states for deterministic
+  readme screenshots (`ui0-preferences-speech.png`, `ui0-preferences-progress.png`) and tests.
 
 ## What works in this slice
 
 **Shell.** Tokyonight dark default; Catppuccin light via the title/status Theme control or `THEME`.
 IBM Plex Sans/Mono registered and used. Title/QAT strip: New, Open, Save, Plot, Undo, Redo, document
-name + saved/modified/unsaved word, entity counts, Theme, full register chip. Ribbon tabs
+name + saved/modified/unsaved word, entity counts, Theme, full register chip. Status bar also has
+the `Preferences` control opening the non-modal settings/speech/voice/storage overlay (see the
+Preferences section above). Ribbon tabs
 `Home · Insert · Annotate · View · Output`: Home (Draw/Modify/Layers & Properties), View
 (Zoom/Pan, drafting toggles, 15/30/45/90 polar presets, Model/Paper active-tab toggle, Theme, Clean
 Screen), and Output (Plot SVG, Save, Save As, Copy register line, `SHEETS · SPACES` Model + sheet
@@ -461,8 +612,8 @@ centre-start-end), `CIRCLE/C`, `ELLIPSE/EL`, `SPLINE/SPL`, `RECTANG/REC`, `TEXT/
 `PAN/P`, `LAYER/LA` (`list`, `new`, `set`, `on`, `off`, `lock`, `unlock`), `SELECT/SEL`,
 `SHEET/SH` (`list`, `use id|name|index`, `new name [w_mm h_mm]`, `model`), `VPORT/VP` (`list`;
 edit requests deferred), `SAVE`, `OPEN`, `NEW`, `PLOT`, `HELP/?`, `ACCEPT/ACC`, `PROPERTIES/PR`,
-`THEME`, `GRID`, `SNAP`, `ORTHO`, `POLAR`, `OSNAP`, `OTRACK`, `DYN`, `LWT`, `CYCLE`, `ISOLATE`,
-`CLEAN`. (`F` maps to OFFSET here
+`PREFERENCES/PREF` (open Preferences; also Ctrl+,), `THEME`, `GRID`, `SNAP`, `ORTHO`, `POLAR`,
+`OSNAP`, `OTRACK`, `DYN`, `LWT`, `CYCLE`, `ISOLATE`, `CLEAN`. (`F` maps to OFFSET here
 because no FILLET exists in this slice.) Scripted forms and interactive prompts share parsers. A
 command missing from the core catalog is refused with a typed "not available in this scarpa-loop
 build … Nothing was changed" message, never a fake success.
@@ -523,7 +674,8 @@ every edit; accepting 271 proposed entities changed PROPOSED → confirmed 271 a
 (active = Model tab vs sheet tab), Grid (F7), Snap (F9), Ortho (F8), Polar (F10 + degree preset),
 OSNAP (F3), OTracking (F11), Dynamic Input (F12), Lineweight, Selection Cycling, `View 1:N` readout
 (active viewport denominator, `1:1` on Model/empty sheet), Isolate Proposed, register chip, Theme,
-Clean Screen (Ctrl+0). Toggles show `on`/`off` words plus tint and aria-toggled state; the row wraps
+Preferences (active when the overlay is open), Clean Screen (Ctrl+0). Toggles show `on`/`off` words
+plus tint and aria-toggled state; the row wraps
 to a second row at narrower widths (two rows at the default 1480 px width now that the register chip
 spells out every term). Clean Screen hides ribbon and palettes leaving the QAT strip, viewport, space
 tabs, command line and status bar; the status Clean Screen control stays reachable.
@@ -546,21 +698,24 @@ enters the keyboard focus ring (offset 2 px focus ring; prompt `Keyboard focus �
 activates · Tab next · Esc returns]:`); typing takes over immediately. F-keys: F1 Help, F3 OSNAP,
 F7 Grid, F8 Ortho, F9 Snap, F10 Polar, F11 OTracking, F12 Dynamic Input; Ctrl+Z Undo,
 Ctrl+Y/Ctrl+Shift+Z Redo, Ctrl+S Save, Ctrl+O Open, Ctrl+N New, Ctrl+P Plot, Ctrl+E Zoom Extents,
-Ctrl+0 Clean Screen. Controls carry AccessKit roles, `aria_label`, toggle/expanded state and
+Ctrl+0 Clean Screen, Ctrl+, Preferences. While Preferences is open the focus ring walks its
+actionable controls then the command line; `Esc` closes it (or cancels a vocabulary-note edit
+first), and the overlay is a `Role::Group` with an aria summary while its rows/buttons use the same
+`ui_btn` roles, aria labels/states and focus ring. Controls carry AccessKit roles, `aria_label`, toggle/expanded state and
 conditional `tab_stop`; state is never colour-only (words `on/off`, `saved/modified/unsaved`,
 `failed/unsupported/warning`, severity words, `PROPOSED`/`issued`, `CURRENT`, marquee words, snap
 names, unsaved `UNSAVED` chip + message). No decorative motion.
 
 ## Measured (this machine, same rig as `docs/research/gpui.md`; release
 
-binary in `$env:CARGO_TARGET_DIR\release\scarpa-ui.exe`, 14,435,840 bytes)
+binary in `$env:CARGO_TARGET_DIR\release\scarpa-ui.exe`, 14,978,048 bytes)
 
 | Measure | Result |
 | --- | --- |
-| `cargo test --offline --manifest-path loop\ui\Cargo.toml` | **67 tests, all pass** in ~27 s (51 pure + 16 simulated-window `#[gpui::test]` suites; pure tests run in ~0.01 s) |
-| `cargo build --offline --release` | **57.2 s** final Review 006 P2 build (`lto = "thin"`, `codegen-units = 1`, shared target dir); earlier 52.8–64.2 s for the schema-10 follow-up builds and 50.7–55.7 s for review-003/004 |
-| Release `--smoke 600`, 3 runs, 271-entity example | boot + catalog + validation/open + report **119–127 ms**; **first frame 310–315 ms** from process start; window-open callback **378–381 ms**; exit 0, no window left |
-| Release `--smoke 600`, 3 runs, `ui0-model-sheet.scarpa` (schema 10, 2 sheets) | boot + catalog + validation/open + report **122–131 ms**; **first frame 318–330 ms**; window-open callback **355–383 ms**; exit 0, no window left |
+| `cargo test --offline --manifest-path loop\ui\Cargo.toml` | **82 tests, all pass** in ~26 s (61 pure + 21 simulated-window `#[gpui::test]` suites; pure `prefs` tests exercise real mock CLI scripts) |
+| `cargo build --offline --release` | **71.1 s** final speech-Preferences build (`lto = "thin"`, `codegen-units = 1`, shared target dir); earlier 57.2 s for Review 006 P2 and 52.8–64.2 s for schema-10, 50.7–55.7 s for review-003/004 |
+| Release `--smoke 600`, 3 runs, 271-entity example | boot + catalog + validation/open + report **152–162 ms**; **first frame 330–355 ms** from process start; window-open callback **382–409 ms**; exit 0, no window left |
+| Release `--smoke 600`, 3 runs, `ui0-model-sheet.scarpa` (schema 10, 2 sheets) | boot + catalog + validation/open + report **133–145 ms**; **first frame 306–313 ms**; window-open callback **338–350 ms**; exit 0, no window left |
 | Font registration | `IBM Plex Mono`, `IBM Plex Sans` reported by `all_font_names()` |
 | Curves fixture | 12 entities rendered, 4× zoom-in rendering frame cycle without errors |
 | Schema-10 fixture | 8 model entities + 9 paper entities across 2 sheets; Model tab and Layout1 1:100 sheet tab render/compose without errors; clip/transform unit tests |
@@ -570,10 +725,10 @@ run (deferred to UI-3), and no GPU timing hooks are claimed.
 
 ## Tests
 
-`cargo test --offline --manifest-path loop\ui\Cargo.toml` → **67 passed, 0 failed** (latest run
-27.5 s).
+`cargo test --offline --manifest-path loop\ui\Cargo.toml` → **82 passed, 0 failed** (latest run
+26.0 s).
 
-Pure logic (51 tests):
+Pure logic (61 tests):
 
 - `theme` (4): committed tokens + contrast floors (light/dark muted ≥4.5:1, focus ≥3:1 on
   canvas/chrome/panel/raised, model PROPOSED ghost ≥3:1 on canvas/panel/raised, **paper PROPOSED
@@ -596,13 +751,21 @@ Pure logic (51 tests):
   cursor pipeline precedence, tracking alignment, dynamic-input point forms, readout/highlight.
 - `core_link` (5): report parse, proposed/empty not-claimed report + full/compact register chips,
   error-prefix stripping + status words (incl. warning), affected-id extraction, core binary lookup.
+- `prefs` (10): `scarpa.settings/1` round-trip fields/schema/no-key guard, missing/corrupt/wrong-
+  schema/invalid-field fallback + partial defaults, nested-dir atomic save/replace-corrupt/no temp
+  siblings/typed error, `SCARPA_SETTINGS_PATH`/`APPDATA` + models-dir precedence, `SCARPA_SPEECH_EXE`
+  / `CARGO_TARGET_DIR/release` resolution + honest missing text, contract + real-CLI (`installed_path`,
+  `attribution`, `licence_url`, top-level `active`, `disk_used_bytes`, text/JSON `info`) catalog/
+  status/voice parsing, JSON-line progress variants (`downloaded_bytes`/`bytes`/`progress`/`percent`/
+  done/error/non-JSON), storage summary + byte formatting + selected-missing problems, and a real
+  fake `.cmd` CLI spawn test for list/status/info/download progress events/finish.
 - `camera` (6), `commands` (4), `viewport` (2), `command_line` (2), plus shell units
   `atomic_write_replaces_whole_file_and_preserves_destination_on_failure` and
   `status_space_toggle_accessible_names_are_stable_and_tab_scroll_helpers_clamp` (2).
-- Total pure 51 (theme 4 + model 18 + drafting 8 + core_link 5 + camera 6 + commands 4 + viewport 2 +
-  command_line 2 + shell 2).
+- Total pure 61 (theme 4 + model 18 + drafting 8 + core_link 5 + camera 6 + commands 4 + viewport 2 +
+  command_line 2 + prefs 10 + shell 2).
 
-Simulated-window `#[gpui::test]` suites (16 total, all in `shell::tests`, real `TestAppContext` +
+Simulated-window `#[gpui::test]` suites (21 total, all in `shell::tests`, real `TestAppContext` +
 `VisualTestContext`, no desktop window):
 
 1. `typed_commands_edit_through_blood_and_undo` — full typed-command regression (open 271-entity
@@ -627,12 +790,13 @@ Simulated-window `#[gpui::test]` suites (16 total, all in `shell::tests`, real `
 10. `save_to_refuses_empty_or_invalid_working_plan_and_preserves_destination` — **P1-4 SAVE guard**
     (empty working bytes and SCMB-magic invalid bytes refused; existing destination preserved;
     validation candidate cleaned; valid retry atomically replaces + validates).
-11. `pending_confirm_blocks_ui_actions_shortcuts_and_stray_commands` — **Review 004 P2-1** (41
-    `on_ui` actions incl. `SetSpace`/`NewSheet`/`ScrollTabs`, F/Ctrl shortcuts incl. Ctrl+P
-    side-effect check, stray typed commands incl. `SHEET`/`VPORT` all blocked with zero state
-    change; Cancel and ConfirmDiscard still work and reset focus). Viewport click/move/scroll/
-    marquee/pan freeze is implemented in the handlers; only on_ui/shortcut/typed paths are driven
-    by this test.
+11. `pending_confirm_blocks_ui_actions_shortcuts_and_stray_commands` — **Review 004 P2-1** (44
+    `on_ui` actions incl. `SetSpace`/`NewSheet`/`ScrollTabs`/`TogglePreferences`/`PrefSetTheme`/
+    `PrefDownload`, F/Ctrl shortcuts incl. Ctrl+P side-effect check, stray typed commands incl.
+    `SHEET`/`VPORT`/`PREFERENCES`/`PREF` all blocked with zero state change; snapshot also records
+    `preferences_open` + settings; Cancel and ConfirmDiscard still work and reset focus). Viewport
+    click/move/scroll/marquee/pan freeze is implemented in the handlers; only on_ui/shortcut/typed
+    paths are driven by this test.
 12. `save_then_continue_without_doc_path_uses_save_as_and_continues` — **Review 004 P2-2** (Save As,
     then continue button without doc path; typed SAVE without doc path; Ctrl+S with doc path; cancel
     Save As keeps the prompt truthful; saved file validated via core).
@@ -659,6 +823,30 @@ Simulated-window `#[gpui::test]` suites (16 total, all in `shell::tests`, real `
     sheet auto-scrolls it into view (`offset < 0`, `max_offset > 0`); rendering all tab buttons and
     `‹`/`›` overflow controls adds no errors; scroll actions clamp at both ends; switching back to
     Model brings the first tab into view).
+17. `preferences_open_close_focus_esc_theme_persists_and_missing_speech_is_honest` — **Preferences
+    entry/focus/settings/missing binary** (missing settings file → WARN `SETTINGS` `skipped` row +
+    defaults; `PREFERENCES` opens; `SCARPA_SPEECH_EXE` missing → clear Missing message, no fake
+    model rows/download; focus ring lists close/theme/refresh/language/cleanup/vocab/speaking/
+    storage/command-line; Tab×3 reaches theme light, Enter applies + atomically saves valid
+    `scarpa.settings/1` theme light with no temp siblings; direct Download action is a typed
+    `SPEECH` error and no job; Esc closes even with ring active; `PREF` alias, status toggle close,
+    `Ctrl+,` reopen and Esc close).
+18. `corrupt_settings_fall_back_and_next_save_replaces_atomically` — corrupt JSON at boot → typed
+    `SETTINGS` ERROR row (`failed`, "invalid", "using defaults", "atomically"), defaults apply; next
+    theme change replaces the corrupt file with valid JSON and no temp leftovers.
+19. `settings_env_override_loads_saved_theme_at_startup` — `SCARPA_SETTINGS_PATH` overrides the
+    default path; saved light theme applies to the first frame; valid settings adds no Inbox row.
+20. `preferences_mock_speech_catalog_active_remove_and_voice_info` — mock `scarpa-speech.cmd`
+    through `SCARPA_SPEECH_EXE`: catalog parsing (3 models, contract + real-shape fields), active
+    model, status disk bytes, `info` JSON engine/voices, focus items for Download/Set active/Remove;
+    language/cleanup/speaking/vocabulary-note edits persist; Set active writes CLI marker +
+    `speech.model_id` + updates active; Remove active writes CLI marker, clears active honestly in
+    UI + settings and echoes no active model.
+21. `preferences_download_progress_cancel_and_install_flow` — mock slow download: job tracked,
+    JSON progress lines update downloaded/total/stage (750/1000, `downloading`), focus order swaps
+    Download→Cancel; Cancel invokes `models cancel <id>` marker, removes job, echoes cancellation;
+    quick second download refreshes installed state from CLI list without auto-activation and
+    leaves existing active/settings unchanged.
 
 Real-message evidence (scripts in `loop/ui/capture/`, plus a temporary quit script): posted
 `WM_CHAR`/`WM_KEYDOWN` sequences created 9 entities through Blood, selected by kind, produced Error
@@ -670,6 +858,30 @@ kept the process alive with the `Discard edits & QUIT` strip; confirming with `Y
 
 ## Honest gaps / deferred to the follow-up slice
 
+- **Preferences / speech follow-ups.** Preferences configures models and saves speech/voice
+  preferences, but the drafting shell does not yet run ASR/listening or TTS playback: the speaking
+  toggle saves `voice.enabled` only and says playback is not wired; there is no Push-to-talk,
+  transcript/cleanup execution, or phone relay wiring in this shell yet (those live in
+  `scarpa-speech` / agent / relay slices). Voice engine/voice are read-only displays from `info` /
+  settings — no voice picker or "test voice" button; `voice.engine`/`voice_id` can only be seeded
+  through the settings file. Vocabulary is a single note edited through the command line (via
+  `Edit note in command line…`), not a vocabulary file list editor, and it is not yet passed to an
+  engine from the shell. Cleanup style is saved/displayed with its description but cleanup itself
+  is not invoked from the shell. Licence/attribution/source URLs are shown as text (no clickable
+  external-browser links). Catalog refresh is synchronous on panel open / Refresh status / actions
+  (no background polling or auto-refresh); one download at a time; if a cancel marker is not
+  observed within the 600 ms grace period the child is killed and a `.part` sibling may remain
+  until a later cancel/status cleanup (surfaced honestly in the echo; `models status --json`
+  in-progress/orphan lists are parsed only for disk/active fields, not displayed). `models_dir` has
+  no UI editor (env/settings only), no orphan/partial file cleanup UI, and the panel has no
+  per-section collapse/tabs (single scrollable body with a sticky scroll hint). First run without a
+  settings file intentionally adds a WARN `SETTINGS` Inbox row; unknown/forward JSON fields are
+  ignored, schema other than `scarpa.settings/1` is refused as corrupt. The real release
+  `scarpa-speech.exe` appeared during the follow-up and is captured in
+  `ui0-preferences-real-cli.png`; the mock capture assets in `loop/ui/capture/mock-speech/` remain
+  for installed/active/downloading states without network access. Installing a real multi-GB model
+  end-to-end (network download, checksum verify, real ASR/TTS playback) was not run in this UI
+  slice.
 - **High-luminance Paper colour mapping** now uses fixed dark `PAPER_INK`; mid-tone layer colours
   that clear 3:1 on the sheet keep their layer colour, so Paper mode is a display proof, not a
   final plot-style mapping.

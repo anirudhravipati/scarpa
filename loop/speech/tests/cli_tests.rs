@@ -1,0 +1,694 @@
+//! CLI tests: help, exit codes 0/1/2, typed stderr, tts (mock + real Windows), asr (mock + real
+//! transcribe.cpp if configured), cleanup, info, models list/status/remove/set-active/cancel,
+//! and an opt-in real catalog download (`SCARPA_TEST_ONLINE_DOWNLOAD=1`).
+
+use std::fs;
+use std::process::{Command, Output};
+
+use scarpa_speech::models::{
+    part_path_for, InstalledManifest, InstalledModel, INSTALLED_FILE,
+};
+use scarpa_speech::wav;
+use tempfile::tempdir;
+
+fn bin() -> &'static str {
+    env!("CARGO_BIN_EXE_scarpa-speech")
+}
+
+fn run_env(args: &[&str], envs: &[(&str, &str)]) -> Output {
+    let mut cmd = Command::new(bin());
+    for key in [
+        "SCARPA_TRANSCRIBE_BIN",
+        "SCARPA_TRANSCRIBE_MODEL",
+        "SCARPA_TRANSCRIBE_VOCABULARY",
+        "SCARPA_WHISPER_MODEL",
+        "SCARPA_MODEL_DIR",
+        "SCARPA_TEST_AUDIO_WAV",
+    ] {
+        cmd.env_remove(key);
+    }
+    for (k, v) in envs {
+        cmd.env(k, v);
+    }
+    cmd.args(args).output().expect("run scarpa-speech")
+}
+
+fn run(args: &[&str]) -> Output {
+    run_env(args, &[])
+}
+
+fn out(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stdout).to_string()
+}
+
+fn err(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stderr).to_string()
+}
+
+fn code(o: &Output) -> i32 {
+    o.status.code().expect("exit code")
+}
+
+#[test]
+fn help_exits_zero_for_every_command() {
+    for args in [
+        vec!["--help"],
+        vec!["-h"],
+        vec!["tts", "--help"],
+        vec!["asr", "--help"],
+        vec!["cleanup", "--help"],
+        vec!["info", "--help"],
+        vec!["models", "--help"],
+        vec!["models", "download", "--help"],
+        vec!["models", "list", "--help"],
+    ] {
+        let o = run(&args);
+        assert_eq!(code(&o), 0, "args {args:?} stderr={}", err(&o));
+        let text = out(&o);
+        assert!(text.contains("USAGE:"), "help for {args:?} missing USAGE");
+        assert!(text.contains("EXIT CODES:"), "help for {args:?} missing EXIT CODES");
+        assert!(text.contains("scarpa-speech models download"), "help missing models");
+        assert!(err(&o).is_empty(), "help must not write stderr: {}", err(&o));
+    }
+    let help = out(&run(&["--help"]));
+    for needle in [
+        "SCARPA_TRANSCRIBE_BIN",
+        "SCARPA_WHISPER_MODEL",
+        "--features whisper",
+        "--json-progress",
+        "--format-numbers",
+        "no models bundled",
+    ] {
+        assert!(help.contains(needle), "help missing {needle}");
+    }
+}
+
+#[test]
+fn usage_errors_exit_two_with_typed_stderr() {
+    let cases: Vec<(Vec<&str>, &str)> = vec![
+        (vec![], "missing command"),
+        (vec!["frobnicate"], "unknown command"),
+        (vec!["tts"], "tts requires --text and --out"),
+        (vec!["tts", "--text", "hi"], "tts requires --text and --out"),
+        (vec!["tts", "--out", "x.wav"], "tts requires --text and --out"),
+        (vec!["tts", "--text", "hi", "--out", "x.wav", "--provider", "nope"], "unknown provider"),
+        (vec!["tts", "--text", "hi", "--out", "x.wav", "--provider", "mock", "--voice", "x"], "--voice applies"),
+        (vec!["tts", "--text", "hi", "--out", "x.wav", "--bogus"], "unknown option"),
+        (vec!["tts", "--out"], "needs a value"),
+        (vec!["tts", "--text", "hi", "--out", "x.wav", "--pcm=yes"], "takes no value"),
+        (vec!["asr"], "asr requires --file"),
+        (vec!["asr", "--file", "x.wav", "--language", "fr"], "unsupported language"),
+        (vec!["asr", "--file", "x.wav", "--provider", "nope"], "unknown provider"),
+        (vec!["asr", "--file", "x.wav", "extra"], "unexpected argument"),
+        (vec!["cleanup"], "cleanup requires --text"),
+        (vec!["cleanup", "--text", "hi", "--style", "fancy"], "unsupported cleanup style"),
+        (vec!["cleanup", "--text", "hi", "extra"], "unexpected argument"),
+        (vec!["info", "extra"], "unexpected argument"),
+        (vec!["models"], "missing models subcommand"),
+        (vec!["models", "nope"], "unknown subcommand"),
+        (vec!["models", "list", "extra"], "unexpected argument"),
+        (vec!["models", "status", "extra"], "unexpected argument"),
+        (vec!["models", "download"], "exactly one model id"),
+        (vec!["models", "download", "a", "b"], "exactly one model id"),
+        (vec!["models", "cancel"], "exactly one model id"),
+        (vec!["models", "remove"], "exactly one model id"),
+        (vec!["models", "set-active", "a", "b"], "exactly one model id"),
+    ];
+    for (args, needle) in cases {
+        let o = run(&args);
+        assert_eq!(code(&o), 2, "args {args:?} stdout={} stderr={}", out(&o), err(&o));
+        let e = err(&o);
+        assert!(
+            e.starts_with("scarpa-speech for usage: "),
+            "args {args:?} stderr={e:?}"
+        );
+        assert!(e.contains(needle), "args {args:?} stderr {e:?} missing {needle:?}");
+        assert!(out(&o).is_empty(), "usage errors must not write stdout");
+    }
+}
+
+#[test]
+fn tts_mock_cli_writes_wav_and_raw_pcm() {
+    let dir = tempdir().unwrap();
+    let wav_path = dir.path().join("hello.wav");
+    let o = run(&[
+        "tts",
+        "--provider",
+        "mock",
+        "--text",
+        "hello",
+        "--out",
+        wav_path.to_str().unwrap(),
+    ]);
+    assert_eq!(code(&o), 0, "stderr={}", err(&o));
+    let s = out(&o);
+    assert!(s.contains("wrote"), "stdout={s}");
+    assert!(s.contains("WAV"), "stdout={s}");
+    assert!(s.contains("16000 Hz mono"), "stdout={s}");
+    assert!(s.contains("1600 samples"), "stdout={s}");
+    assert!(s.contains("provider mock"), "stdout={s}");
+    assert!(err(&o).is_empty());
+    let audio = wav::read_wav(&wrap(&wav_path)).unwrap();
+    assert_eq!(audio.sample_rate, 16_000);
+    assert_eq!(audio.channels, 1);
+    assert_eq!(audio.pcm16.len(), 1600);
+    assert!(audio.pcm16.iter().any(|&s| s != 0));
+
+    // --pcm: raw little-endian PCM16 without a RIFF header.
+    let raw_path = dir.path().join("hello.pcm");
+    let o = run(&[
+        "tts",
+        "--provider",
+        "mock",
+        "--text",
+        "hello",
+        "--out",
+        raw_path.to_str().unwrap(),
+        "--pcm",
+    ]);
+    assert_eq!(code(&o), 0, "stderr={}", err(&o));
+    assert!(out(&o).contains("raw PCM16 LE"));
+    let raw = fs::read(&raw_path).unwrap();
+    assert_eq!(raw.len(), 3200);
+    assert_ne!(&raw[0..4], b"RIFF");
+    let expected: Vec<u8> = audio
+        .pcm16
+        .iter()
+        .flat_map(|s| s.to_le_bytes())
+        .collect();
+    assert_eq!(raw, expected);
+}
+
+fn wrap(p: &std::path::Path) -> &std::path::Path {
+    p
+}
+
+#[cfg(windows)]
+#[test]
+fn tts_cli_real_windows_voice_writes_valid_wav() {
+    let dir = tempdir().unwrap();
+    let wav_path = dir.path().join("real.wav");
+    let o = run(&[
+        "tts",
+        "--text",
+        "Hello architect. The soffit is two point four metres.",
+        "--out",
+        wav_path.to_str().unwrap(),
+    ]);
+    assert_eq!(code(&o), 0, "stderr={}", err(&o));
+    let s = out(&o);
+    assert!(s.contains("provider windows"), "stdout={s}");
+    assert!(s.contains("WAV"), "stdout={s}");
+    let audio = wav::read_wav(&wav_path).unwrap();
+    assert_eq!(audio.sample_rate, 16_000);
+    assert_eq!(audio.channels, 1);
+    assert!(audio.pcm16.len() > 8000, "expected >0.5 s of speech, got {}", audio.pcm16.len());
+    let non_zero = audio.pcm16.iter().filter(|&&v| v != 0).count();
+    assert!(non_zero > audio.pcm16.len() / 2);
+
+    // Raw PCM too.
+    let pcm_path = dir.path().join("real.pcm");
+    let o = run(&[
+        "tts",
+        "--text",
+        "Yes.",
+        "--out",
+        pcm_path.to_str().unwrap(),
+        "--pcm",
+    ]);
+    assert_eq!(code(&o), 0, "stderr={}", err(&o));
+    let raw = fs::read(&pcm_path).unwrap();
+    assert!(raw.len() > 3200 && raw.len() % 2 == 0);
+    assert_ne!(&raw[0..4], b"RIFF");
+    println!("MEASURED cli tts: {}", s.trim());
+}
+
+#[test]
+fn tts_errors_exit_one_typed() {
+    let dir = tempdir().unwrap();
+    let out_path = dir.path().join("x.wav");
+    let out_str = out_path.to_str().unwrap();
+
+    // Empty text -> provider Config error (exit 1, context "tts").
+    let o = run(&["tts", "--provider", "mock", "--text", "   ", "--out", out_str]);
+    assert_eq!(code(&o), 1);
+    assert_eq!(err(&o).trim(), "scarpa-speech for tts: text is empty");
+    assert!(!out_path.exists());
+
+    // Output path is a directory -> Io error naming the output path.
+    let dir_as_out = dir.path().join("outdir");
+    fs::create_dir(&dir_as_out).unwrap();
+    let o = run(&[
+        "tts",
+        "--provider",
+        "mock",
+        "--text",
+        "hi",
+        "--out",
+        dir_as_out.to_str().unwrap(),
+    ]);
+    assert_eq!(code(&o), 1);
+    let e = err(&o);
+    assert!(
+        e.starts_with(&format!("scarpa-speech for {}: ", dir_as_out.display())),
+        "stderr={e:?}"
+    );
+
+    #[cfg(windows)]
+    {
+        // Unknown Windows voice -> typed Config error at exit 1.
+        let o = run(&[
+            "tts",
+            "--voice",
+            "definitely-not-a-real-voice-xyz",
+            "--text",
+            "hi",
+            "--out",
+            out_str,
+        ]);
+        assert_eq!(code(&o), 1);
+        let e = err(&o);
+        assert!(e.starts_with("scarpa-speech for tts: "), "stderr={e:?}");
+        assert!(e.contains("not found"), "stderr={e:?}");
+        assert!(!out_path.exists());
+    }
+}
+
+#[test]
+fn asr_mock_cli_and_typed_errors() {
+    let dir = tempdir().unwrap();
+    let wav_path = dir.path().join("speech.wav");
+    let audio = scarpa_speech::AudioPcm {
+        sample_rate: 16_000,
+        channels: 1,
+        pcm16: vec![1000i16; 1600],
+    };
+    wav::write_wav(&wav_path, &audio).unwrap();
+    let wav_str = wav_path.to_str().unwrap();
+
+    // Mock provider prints only the transcript text.
+    let o = run(&["asr", "--file", wav_str, "--provider", "mock"]);
+    assert_eq!(code(&o), 0, "stderr={}", err(&o));
+    assert_eq!(out(&o), "mock transcript (100 ms)\n");
+    assert!(err(&o).is_empty());
+
+    // Missing input file -> exit 1, context is the file path.
+    let missing = dir.path().join("missing.wav");
+    let o = run(&["asr", "--file", missing.to_str().unwrap(), "--provider", "mock"]);
+    assert_eq!(code(&o), 1);
+    assert!(
+        err(&o).starts_with(&format!("scarpa-speech for {}: ", missing.display())),
+        "stderr={}",
+        err(&o)
+    );
+
+    // Not a WAV file -> invalid audio typed with file path.
+    let garbage = dir.path().join("garbage.wav");
+    fs::write(&garbage, b"this is not a wav").unwrap();
+    let o = run(&["asr", "--file", garbage.to_str().unwrap(), "--provider", "mock"]);
+    assert_eq!(code(&o), 1);
+    let e = err(&o);
+    assert!(e.starts_with(&format!("scarpa-speech for {}: ", garbage.display())), "stderr={e:?}");
+    assert!(e.contains("invalid audio"), "stderr={e:?}");
+
+    // Auto provider with no engine configured -> typed Config, exit 1.
+    let o = run(&["asr", "--file", wav_str]);
+    assert_eq!(code(&o), 1);
+    let e = err(&o);
+    assert!(e.starts_with("scarpa-speech for asr: "), "stderr={e:?}");
+    assert!(e.contains("no ASR engine configured"), "stderr={e:?}");
+
+    // Explicit transcribe provider without env -> typed Config, exit 1.
+    let o = run(&["asr", "--file", wav_str, "--provider", "transcribe"]);
+    assert_eq!(code(&o), 1);
+    let e = err(&o);
+    assert!(e.starts_with("scarpa-speech for asr: "), "stderr={e:?}");
+    assert!(e.contains("SCARPA_TRANSCRIBE_BIN"), "stderr={e:?}");
+
+    // Explicit whisper provider with a missing model -> typed Model error naming the model.
+    let missing_model = dir.path().join("ggml-base.bin");
+    let o = run(&[
+        "asr",
+        "--file",
+        wav_str,
+        "--provider",
+        "whisper",
+        "--model",
+        missing_model.to_str().unwrap(),
+    ]);
+    assert_eq!(code(&o), 1);
+    let e = err(&o);
+    assert!(
+        e.starts_with(&format!("scarpa-speech for {}: ", missing_model.display())),
+        "stderr={e:?}"
+    );
+    assert!(e.contains("not found"), "stderr={e:?}");
+}
+
+#[test]
+fn asr_real_transcribe_cli_if_env_configured() {
+    let bin = std::env::var("SCARPA_TRANSCRIBE_BIN").ok().filter(|s| !s.trim().is_empty());
+    let model = std::env::var("SCARPA_TRANSCRIBE_MODEL").ok().filter(|s| !s.trim().is_empty());
+    let audio = std::env::var("SCARPA_TEST_AUDIO_WAV").ok().filter(|s| !s.trim().is_empty());
+    let (Some(bin), Some(model), Some(audio)) = (bin, model, audio) else {
+        println!("SKIP asr_real_transcribe_cli_if_env_configured: set SCARPA_TRANSCRIBE_BIN, SCARPA_TRANSCRIBE_MODEL and SCARPA_TEST_AUDIO_WAV");
+        return;
+    };
+    // Explicit provider.
+    let o = run_env(
+        &["asr", "--file", &audio, "--provider", "transcribe"],
+        &[("SCARPA_TRANSCRIBE_BIN", &bin), ("SCARPA_TRANSCRIBE_MODEL", &model)],
+    );
+    assert_eq!(code(&o), 0, "stderr={}", err(&o));
+    let text = out(&o);
+    assert!(!text.trim().is_empty(), "empty transcript");
+    assert!(!text.contains("text:"), "CLI must print only transcript text, got {text:?}");
+    // Auto provider picks transcribe.cpp when both env vars are set.
+    let o2 = run_env(
+        &["asr", "--file", &audio],
+        &[("SCARPA_TRANSCRIBE_BIN", &bin), ("SCARPA_TRANSCRIBE_MODEL", &model)],
+    );
+    assert_eq!(code(&o2), 0, "stderr={}", err(&o2));
+    assert_eq!(out(&o2), text);
+    println!("MEASURED asr cli: {text:?} (model {model})");
+}
+
+#[test]
+fn cleanup_cli_styles_options_and_json() {
+    let o = run(&["cleanup", "--text", "um, what time is it"]);
+    assert_eq!(code(&o), 0, "stderr={}", err(&o));
+    assert_eq!(out(&o), "What time is it?\n");
+
+    let o = run(&["cleanup", "--style", "verbatim", "--show-raw", "--text", "  um , hi  "]);
+    assert_eq!(code(&o), 0);
+    assert_eq!(out(&o), "raw:   um , hi  \ncleaned:   um , hi  \n");
+
+    let o = run(&["cleanup", "--style", "notes", "--text", "bullet point soffit new line girih"]);
+    assert_eq!(code(&o), 0);
+    assert_eq!(out(&o), "- Soffit\nGirih\n");
+
+    let o = run(&["cleanup", "--style", "casual", "--text", "um, hello world"]);
+    assert_eq!(out(&o), "Um, hello world\n");
+
+    let o = run(&["cleanup", "--text", "at three p.m.", "--format-numbers"]);
+    assert_eq!(out(&o), "At 3 p.m.\n");
+    let o = run(&["cleanup", "--text", "at three p.m."]);
+    assert_eq!(out(&o), "At three p.m.\n");
+    let o = run(&["cleanup", "--text", "the the wall", "--collapse-restarts"]);
+    assert_eq!(out(&o), "The wall.\n");
+    let o = run(&["cleanup", "--text", "three p.m., actually four", "--resolve-self-corrections"]);
+    assert_eq!(out(&o), "Four.\n");
+    let o = run(&["cleanup", "--text", "two point four metres", "--format-numbers"]);
+    assert_eq!(out(&o), "Two point four metres.\n");
+
+    let o = run(&["cleanup", "--text", "um, what time is it", "--json"]);
+    assert_eq!(code(&o), 0);
+    let json: serde_json::Value = serde_json::from_str(&out(&o)).unwrap();
+    assert_eq!(json["raw"], "um, what time is it");
+    assert_eq!(json["cleaned"], "What time is it?");
+    assert_eq!(json["style"], "polished");
+    assert_eq!(json["removed_fillers"], 1);
+    assert!(json["rules"].as_array().unwrap().iter().any(|r| r == "questions_repaired"));
+}
+
+#[test]
+fn info_cli_human_and_json() {
+    let o = run(&["info"]);
+    assert_eq!(code(&o), 0, "stderr={}", err(&o));
+    let s = out(&o);
+    for needle in [
+        "scarpa-speech 0.1.0",
+        "asr providers:",
+        "transcribe.cpp: not configured",
+        "whisper:",
+        "tts providers:",
+        "mock: available",
+        "models:",
+        "dir:",
+        "catalog: 10 models",
+        "caps: ptt 60 s",
+    ] {
+        assert!(s.contains(needle), "info missing {needle:?}: {s}");
+    }
+    #[cfg(windows)]
+    {
+        assert!(s.contains("windows: available"), "info: {s}");
+        assert!(s.contains("windows voices (") || s.contains("windows voices (0)"), "info: {s}");
+    }
+
+    let o = run(&["info", "--json"]);
+    assert_eq!(code(&o), 0, "stderr={}", err(&o));
+    let j: serde_json::Value = serde_json::from_str(&out(&o)).unwrap();
+    assert_eq!(j["schema"], "scarpa.speech.info/1");
+    assert_eq!(j["platform"]["os"], std::env::consts::OS);
+    assert_eq!(j["asr"]["transcribe_cpp"]["configured"], false);
+    assert_eq!(j["asr"]["whisper"]["compiled"], cfg!(feature = "whisper"));
+    assert_eq!(j["asr"]["mock"]["available"], true);
+    assert_eq!(j["tts"]["mock"]["available"], true);
+    assert_eq!(j["caps"]["max_ptt_seconds"], 60);
+    assert_eq!(j["caps"]["max_reply_audio_bytes"], 2_097_152);
+    assert_eq!(j["caps"]["target_sample_rate"], 16_000);
+    assert_eq!(j["models"]["catalog_count"], 10);
+    assert!(j["models"]["dir"].is_string());
+    #[cfg(windows)]
+    {
+        assert_eq!(j["tts"]["windows"]["available"], true, "info json: {j}");
+        assert!(j["tts"]["windows"]["voices"].as_array().unwrap().len() >= 1);
+        assert!(j["tts"]["windows"]["default_voice"]["display_name"].is_string());
+    }
+
+    // Configured fake transcribe paths show up (model_found false).
+    let dir = tempdir().unwrap();
+    let fake_bin = dir.path().join("cli.exe");
+    let fake_model = dir.path().join("m.gguf");
+    fs::write(&fake_bin, b"x").unwrap();
+    let o = run_env(
+        &["info", "--json"],
+        &[
+            ("SCARPA_TRANSCRIBE_BIN", fake_bin.to_str().unwrap()),
+            ("SCARPA_TRANSCRIBE_MODEL", fake_model.to_str().unwrap()),
+            ("SCARPA_MODEL_DIR", dir.path().to_str().unwrap()),
+        ],
+    );
+    assert_eq!(code(&o), 0);
+    let j: serde_json::Value = serde_json::from_str(&out(&o)).unwrap();
+    assert_eq!(j["asr"]["transcribe_cpp"]["configured"], true);
+    assert_eq!(j["asr"]["transcribe_cpp"]["bin_found"], true);
+    assert_eq!(j["asr"]["transcribe_cpp"]["model_found"], false);
+    assert_eq!(j["models"]["dir"], dir.path().display().to_string());
+}
+
+#[test]
+fn models_cli_list_status_remove_set_active_cancel() {
+    let dir = tempdir().unwrap();
+    let dir_str = dir.path().to_str().unwrap();
+    let base = ["--models-dir", dir_str];
+
+    // list --json
+    let o = run(&["models", "list", "--json", base[0], base[1]]);
+    assert_eq!(code(&o), 0, "stderr={}", err(&o));
+    let j: serde_json::Value = serde_json::from_str(&out(&o)).unwrap();
+    assert_eq!(j["schema"], "scarpa.models/1");
+    assert_eq!(j["models_dir"], dir.path().display().to_string());
+    assert_eq!(j["active"], serde_json::Value::Null);
+    assert_eq!(j["disk_used_bytes"], 0);
+    let models = j["models"].as_array().unwrap();
+    assert_eq!(models.len(), 10);
+    for required in [
+        "parakeet-unified-en-0.6b",
+        "parakeet-tdt-0.6b-v3",
+        "parakeet-ultra",
+        "qwen3-asr-0.6b",
+        "cohere-transcribe-2.0",
+        "cohere-transcribe-03-2026",
+        "nemotron-3.5-asr-streaming-0.6b",
+        "whisper-large-v3-turbo",
+        "whisper-small",
+        "moonshine-tiny",
+    ] {
+        let m = models.iter().find(|m| m["id"] == required).unwrap_or_else(|| panic!("missing {required}"));
+        assert_eq!(m["installed"], false);
+        assert_eq!(m["active"], false);
+        assert_eq!(m["verified"], true);
+        assert!(m["url"].as_str().unwrap().starts_with("https://huggingface.co/handy-computer/"));
+        assert!(m["sha256"].as_str().unwrap().len() == 64);
+        assert!(m["licence"].as_str().unwrap().len() > 0);
+    }
+
+    // list (human)
+    let o = run(&["models", "list", base[0], base[1]]);
+    assert_eq!(code(&o), 0);
+    let s = out(&o);
+    assert!(s.contains("10 models in"), "{s}");
+    assert!(s.contains("parakeet-ultra"), "{s}");
+    assert!(s.contains("verified"), "{s}");
+    assert!(s.contains("not installed"), "{s}");
+
+    // status --json (empty)
+    let o = run(&["models", "status", "--json", base[0], base[1]]);
+    assert_eq!(code(&o), 0, "stderr={}", err(&o));
+    let j: serde_json::Value = serde_json::from_str(&out(&o)).unwrap();
+    assert_eq!(j["schema"], "scarpa.models.status/1");
+    assert_eq!(j["installed"].as_array().unwrap().len(), 0);
+    assert_eq!(j["active"], serde_json::Value::Null);
+    assert_eq!(j["disk_used_bytes"], 0);
+    assert_eq!(j["catalog_models"], 10);
+    assert_eq!(j["in_progress"].as_array().unwrap().len(), 0);
+
+    // status (human, empty)
+    let o = run(&["models", "status", base[0], base[1]]);
+    assert_eq!(code(&o), 0);
+    let s = out(&o);
+    assert!(s.contains("installed: none"), "{s}");
+    assert!(s.contains("active: none"), "{s}");
+    assert!(s.contains("in progress: none"), "{s}");
+
+    // Seed an installed fixture model (5-byte file + manifest entry).
+    fs::write(dir.path().join("fixture.gguf"), b"12345").unwrap();
+    let mut manifest = InstalledManifest::default();
+    manifest.models.insert(
+        "fixture-model".to_string(),
+        InstalledModel {
+            id: "fixture-model".to_string(),
+            file: "fixture.gguf".to_string(),
+            sha256: "a".repeat(64),
+            size_bytes: 5,
+            installed_at: "2027-01-01T00:00:00Z".to_string(),
+            engine: "transcribe.cpp".to_string(),
+            name: "Fixture".to_string(),
+            source_url: "https://example.com/fixture.gguf".to_string(),
+        },
+    );
+    manifest.save(dir.path()).unwrap();
+
+    // set-active
+    let o = run(&["models", "set-active", "fixture-model", base[0], base[1]]);
+    assert_eq!(code(&o), 0, "stderr={}", err(&o));
+    let s = out(&o);
+    assert!(s.contains("active model: fixture-model ->"), "{s}");
+    assert!(s.contains("fixture.gguf"), "{s}");
+
+    // status --json now shows installed + active + disk usage.
+    let o = run(&["models", "status", "--json", base[0], base[1]]);
+    let j: serde_json::Value = serde_json::from_str(&out(&o)).unwrap();
+    assert_eq!(j["active"], "fixture-model");
+    assert_eq!(j["active_path"], dir.path().join("fixture.gguf").display().to_string());
+    let inst = &j["installed"][0];
+    assert_eq!(inst["id"], "fixture-model");
+    assert_eq!(inst["path"], dir.path().join("fixture.gguf").display().to_string());
+    assert_eq!(inst["sha256"], "a".repeat(64));
+    assert_eq!(inst["size_bytes"], 5);
+    assert_eq!(inst["installed_at"], "2027-01-01T00:00:00Z");
+    assert_eq!(inst["active"], true);
+    assert_eq!(inst["in_catalog"], false);
+    assert_eq!(inst["file_present"], true);
+    assert!(j["disk_used_bytes"].as_u64().unwrap() >= 5);
+
+    // list still shows 10 catalog models, all not installed (fixture is not in catalog).
+    let o = run(&["models", "list", "--json", base[0], base[1]]);
+    let j: serde_json::Value = serde_json::from_str(&out(&o)).unwrap();
+    assert_eq!(j["active"], "fixture-model");
+    assert!(j["models"].as_array().unwrap().iter().all(|m| m["installed"] == false));
+
+    // cancel with no download in progress -> typed exit 1; with a .part -> marker, exit 0.
+    let o = run(&["models", "cancel", "moonshine-tiny", base[0], base[1]]);
+    assert_eq!(code(&o), 1);
+    let e = err(&o);
+    assert!(e.starts_with("scarpa-speech for models: "), "stderr={e:?}");
+    assert!(e.contains("no download is in progress"), "stderr={e:?}");
+    let part = part_path_for(dir.path(), "moonshine-tiny-Q8_0.gguf");
+    fs::write(&part, b"partial").unwrap();
+    let o = run(&["models", "cancel", "moonshine-tiny", base[0], base[1]]);
+    assert_eq!(code(&o), 0, "stderr={}", err(&o));
+    assert!(out(&o).contains("cancel requested for moonshine-tiny"));
+    assert!(dir.path().join("moonshine-tiny-Q8_0.gguf.cancel").is_file());
+    let o = run(&["models", "status", "--json", base[0], base[1]]);
+    let j: serde_json::Value = serde_json::from_str(&out(&o)).unwrap();
+    assert_eq!(j["in_progress"][0]["file"], "moonshine-tiny-Q8_0.gguf");
+    assert_eq!(j["in_progress"][0]["part_bytes"], 7);
+
+    // remove -> file gone, manifest entry gone, active cleared.
+    let o = run(&["models", "remove", "fixture-model", base[0], base[1]]);
+    assert_eq!(code(&o), 0, "stderr={}", err(&o));
+    let s = out(&o);
+    assert!(s.contains("removed fixture-model (fixture.gguf, 5 bytes)"), "{s}");
+    assert!(s.contains("active model cleared"), "{s}");
+    assert!(!dir.path().join("fixture.gguf").exists());
+    let o = run(&["models", "status", "--json", base[0], base[1]]);
+    let j: serde_json::Value = serde_json::from_str(&out(&o)).unwrap();
+    assert_eq!(j["installed"].as_array().unwrap().len(), 0);
+    assert_eq!(j["active"], serde_json::Value::Null);
+
+    // Typed errors exit 1.
+    for (args, needle) in [
+        (vec!["models", "remove", "fixture-model", base[0], base[1]], "not installed"),
+        (vec!["models", "set-active", "fixture-model", base[0], base[1]], "not installed"),
+        (vec!["models", "set-active", "moonshine-tiny", base[0], base[1]], "not installed"),
+        (vec!["models", "download", "no-such-model", base[0], base[1]], "unknown model id"),
+        (vec!["models", "cancel", "no-such-model", base[0], base[1]], "unknown model id"),
+    ] {
+        let o = run(&args);
+        assert_eq!(code(&o), 1, "args {args:?} stderr={}", err(&o));
+        let e = err(&o);
+        assert!(e.starts_with("scarpa-speech for models: "), "args {args:?} stderr={e:?}");
+        assert!(e.contains(needle), "args {args:?} stderr={e:?} missing {needle:?}");
+        assert!(out(&o).is_empty());
+    }
+
+    // Corrupt manifest -> typed error naming installed.json, exit 1.
+    fs::write(dir.path().join(INSTALLED_FILE), b"{broken").unwrap();
+    let o = run(&["models", "status", "--json", base[0], base[1]]);
+    assert_eq!(code(&o), 1);
+    let e = err(&o);
+    assert!(e.contains("installed.json"), "stderr={e:?}");
+    assert!(e.contains("installed manifest is corrupt"), "stderr={e:?}");
+}
+
+#[test]
+fn models_download_real_catalog_if_online_test_enabled() {
+    if std::env::var("SCARPA_TEST_ONLINE_DOWNLOAD").ok().as_deref() != Some("1") {
+        println!("SKIP models_download_real_catalog_if_online_test_enabled: set SCARPA_TEST_ONLINE_DOWNLOAD=1 to download moonshine-tiny (35 MB) from Hugging Face and verify its pinned sha256");
+        return;
+    }
+    let dir = tempdir().unwrap();
+    let dir_str = dir.path().to_str().unwrap();
+    let o = run(&[
+        "models",
+        "download",
+        "moonshine-tiny",
+        "--json-progress",
+        "--models-dir",
+        dir_str,
+    ]);
+    assert_eq!(code(&o), 0, "stderr={}", err(&o));
+    let lines: Vec<serde_json::Value> = out(&o)
+        .lines()
+        .map(|l| serde_json::from_str(l).expect("each progress line is JSON"))
+        .collect();
+    assert_eq!(lines.first().unwrap()["event"], "start");
+    assert_eq!(lines.first().unwrap()["id"], "moonshine-tiny");
+    assert!(lines.iter().any(|l| l["event"] == "progress"));
+    assert!(lines.iter().any(|l| l["event"] == "verifying"));
+    let done = lines.last().unwrap();
+    assert_eq!(done["event"], "done");
+    assert_eq!(done["sha256"], "2fd348d7b38f97d309cc3ec6848f3f57f537b80244950f07d2637e463f95a3a1");
+    assert_eq!(done["size_bytes"], 35_466_912);
+    let path = dir.path().join("moonshine-tiny-Q8_0.gguf");
+    assert!(path.is_file());
+
+    let o = run(&["models", "set-active", "moonshine-tiny", "--models-dir", dir_str]);
+    assert_eq!(code(&o), 0, "stderr={}", err(&o));
+    let o = run(&["models", "status", "--json", "--models-dir", dir_str]);
+    let j: serde_json::Value = serde_json::from_str(&out(&o)).unwrap();
+    assert_eq!(j["active"], "moonshine-tiny");
+    let inst = &j["installed"][0];
+    assert_eq!(inst["id"], "moonshine-tiny");
+    assert_eq!(inst["in_catalog"], true);
+    assert_eq!(inst["file_present"], true);
+    assert_eq!(inst["sha256"], done["sha256"]);
+
+    let o = run(&["models", "remove", "moonshine-tiny", "--models-dir", dir_str]);
+    assert_eq!(code(&o), 0, "stderr={}", err(&o));
+    assert!(!path.exists());
+    println!("MEASURED online download: moonshine-tiny ok ({} progress lines / {} bytes)", lines.len(), done["size_bytes"]);
+}

@@ -1,0 +1,1 @@
+{"tts_engine":"Windows SAPI (OneCore)","voices":[{"name":"Microsoft Zira"},{"name":"Microsoft David"}],"asr_provider":"transcribe.cpp","note":"TTS playback is not wired in the drafting shell yet"}
