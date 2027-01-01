@@ -122,11 +122,28 @@ fn build_setup(
 }
 
 fn run(exe: &Path, args: &[&OsStr]) -> Output {
-    Command::new(exe)
-        .args(args)
-        .stdin(Stdio::null())
-        .output()
-        .expect("spawn command")
+    // On Unix (observed on Linux CI), a sibling test thread can fork while another
+    // test has just written a fresh fixture executable; the child inherits the
+    // writable descriptor until it execs, so exec of that fixture can transiently
+    // fail with ETXTBSY (errno 26). Retry briefly; any persistent error still fails.
+    let mut busy_retries = 0;
+    loop {
+        match Command::new(exe)
+            .args(args)
+            .stdin(Stdio::null())
+            .output()
+        {
+            Ok(out) => return out,
+            Err(e) if cfg!(unix)
+                && e.raw_os_error() == Some(26)
+                && busy_retries < 100 =>
+            {
+                busy_retries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            Err(e) => panic!("spawn command: {e}"),
+        }
+    }
 }
 
 fn run_str(exe: &Path, args: &[&str]) -> Output {
