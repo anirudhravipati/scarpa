@@ -19,8 +19,17 @@ pub const PUBKEY_ENV: &str = "SCARPA_UPDATE_PUBKEY";
 pub const MAX_KEY_FILE_BYTES: u64 = 4096;
 pub const MAX_SIGN_INPUT_BYTES: u64 = 16 * 1024 * 1024;
 
-/// Public key embedded at build time (build.rs reads `SCARPA_UPDATE_PUBKEY`).
+/// Public key embedded at build time (build.rs reads `SCARPA_UPDATE_PUBKEY`, else the
+/// committed project update public key).
 pub const EMBEDDED_PUBKEY: &str = env!("SCARPA_UPDATE_PUBKEY_DEFAULT");
+
+/// The committed Scarpa project update public key (real release key; private half in
+/// the CI secret `SCARPA_UPDATE_SIGNING_KEY`).
+pub const PROJECT_UPDATE_PUBKEY: &str = env!("SCARPA_UPDATE_PROJECT_PUBKEY");
+
+/// True when `EMBEDDED_PUBKEY` is the committed project key (no build-time override).
+pub const EMBEDDED_PUBKEY_IS_PROJECT_DEFAULT: bool =
+    matches!(env!("SCARPA_UPDATE_PUBKEY_IS_DEFAULT").as_bytes(), b"1");
 
 pub fn hex_encode(bytes: &[u8]) -> String {
     const LOWER: &[u8; 16] = b"0123456789abcdef";
@@ -102,6 +111,35 @@ pub fn parse_public_key(text: &str, subject: &str) -> UpdateResult<[u8; 32]> {
     }
     let mut key = [0u8; 32];
     key.copy_from_slice(&candidate);
+    // Canonical compressed Edwards encoding: the y coordinate (low 255 bits, little
+    // endian) must be strictly below the field prime 2^255 - 19.
+    let mut y = key;
+    y[31] &= 0x7f;
+    let mut prime = [0xffu8; 32];
+    prime[0] = 0xed;
+    prime[31] = 0x7f;
+    let y_ge_p = {
+        let mut ge = true;
+        for i in (0..32).rev() {
+            if y[i] != prime[i] {
+                ge = y[i] > prime[i];
+                break;
+            }
+        }
+        ge
+    };
+    if y_ge_p {
+        return Err(UpdateError::signature(
+            subject,
+            "invalid Ed25519 public key: non-canonical compressed point (y >= p)",
+        ));
+    }
+    if let Err(e) = VerifyingKey::from_bytes(&key) {
+        return Err(UpdateError::signature(
+            subject,
+            format!("invalid Ed25519 public key: {e}"),
+        ));
+    }
     Ok(key)
 }
 
@@ -341,7 +379,8 @@ mod tests {
 
     #[test]
     fn parse_pubkey_hex_base64_and_bad() {
-        let key = [7u8; 32];
+        let (_, verifying) = generate_keypair().unwrap();
+        let key: [u8; 32] = *verifying.as_bytes();
         let h = hex_encode(&key);
         assert_eq!(parse_public_key(&h, "t").unwrap(), key);
         let b64 = base64::engine::general_purpose::STANDARD.encode(key);
@@ -349,5 +388,7 @@ mod tests {
         assert!(parse_public_key("", "t").is_err());
         assert!(parse_public_key("abcd", "t").is_err());
         assert!(parse_public_key(&"zz".repeat(32), "t").is_err());
+        // Non-canonical compressed point (all-0xff bytes) is refused.
+        assert!(parse_public_key(&"ff".repeat(32), "t").is_err());
     }
 }

@@ -10,22 +10,66 @@ North-star: consulted — every status/output keeps unconfirmed or rolled-back s
 (unknown current, `pending_boot`, `rollback_reason`, `last_apply_error`, payload presence)
 rather than claiming an update is installed before boot-ok; no scope was added.
 
+## Review 010 follow-up + Linux arm64 (combined)
+
+- **Real project update public key.** `build.rs` now embeds the owner's committed project
+  Ed25519 public key `2ce8823d9b7788f191c3054ea9d5298befe05ac955ee545ffa7be06b5735fa92`
+  (private half only in the GitHub Actions secret `SCARPA_UPDATE_SIGNING_KEY`); no
+  placeholder/discarded key remains. Release builds verify real manifests with no extra
+  build-time env; runtime/build-time `SCARPA_UPDATE_PUBKEY` still overrides for tests/dev.
+  A test pins the constant to the committed key, checks lowercase hex/32-byte/canonical
+  point shape, checks default builds embed it, and checks a fresh key's signature is
+  rejected under it (without the secret no valid project signature can be produced).
+- **Stable channel refuses pre-release.** `validate_manifest` and `compare_for_check`
+  reject a `stable` manifest whose SemVer has a pre-release suffix (`-alpha`, `-beta.1`,
+  `-rc.1`, …) with typed `VersionAt`/`version`; `beta` accepts pre-release and stable
+  versions; manifest channel mismatch is still refused in both directions. Tests cover all
+  pre-release forms, beta pre-release/stable, and both mismatch directions.
+- **`SCARPA_UPDATE_DATA_DIR`.** `resolve_data_dir` precedence is explicit `--data-dir` >
+  non-empty `SCARPA_UPDATE_DATA_DIR` > platform default (whitespace-only falls back). CLI
+  tests cover env-only download/status, `--data-dir` winning over env, and empty env
+  falling back to the platform default. Boot-ok format remains documented as
+  `{"schema":"scarpa.update.boot-ok/1","version":"<ver>","at":"<utc ISO8601 Z>"}` at
+  `<data-dir>/boot-ok.json`.
+- **`linux-arm64` target support.** `SUPPORTED_TARGETS` is now 4 targets
+  (`windows-x64`, `macos-arm64`, `linux-x64`, `linux-arm64`); unsupported-target errors
+  list all four. `manifest::target_for_platform("linux", "aarch64")` returns
+  `Some(("linux-arm64", "aarch64-unknown-linux-gnu"))` (all four platform → target/triple
+  pairs mapped; `host_target()`/`host_target_triple()` use it). `archive_kind_for_target`
+  maps `linux-arm64` → tar.gz; `layout_for_target` maps `linux-arm64` → `Layout::FlatBin`
+  (`bin/` swap siblings, same Linux defaults/paths as `linux-x64`). Tests cover platform
+  mapping, 4-target/error-message validation, arm64 tar.gz flat extraction/staging/verify,
+  layout/ui-binary paths, and CLI help listing the four targets.
+- **Robustness fixes from running the independent suites** (independent test files were
+  not edited): RFC 3339 `published_at` validation now checks real calendar/clock ranges
+  (month/day including leap years, hour/minute/second, timezone offsets); protocol-relative
+  `Location: //host/path` resolves to `http://host/path` (scheme separator `//` restored);
+  `find_staged_dir` validates an explicit version as a SemVer single path component and
+  refuses `..`/separators/absolute/escapes; `parse_public_key` refuses non-canonical
+  compressed points (`y >= p`, e.g. 32×`ff`) and non-decompressing points.
+
 ## Outcome
 
-Implemented, tested and built in release on this host:
+Supported targets: **`windows-x64`** (zip, flat binaries), **`macos-arm64`** (tar.gz with
+`Scarpa.app/`), **`linux-x64`** and **`linux-arm64`** (tar.gz, flat binaries; Linux
+`FlatBin` layout and defaults are shared). Implemented, tested and built in release on this
+host:
 
 - **Ed25519 tooling**: `keygen --out-key FILE [--force]` writes a JSON key file
   (`scarpa.update.key/1`, hex public + private seed, mode 0600 on Unix), `sign FILE --key FILE
   [--out FILE]` writes lowercase-hex signature + newline to `FILE.sig` (or `--out`), and
   verification is `verify_strict` over the exact manifest bytes. Public keys parse as 64-char
-  hex or base64 (32 bytes); signatures must be 128 lowercase hex characters. Public key
-  resolution: explicit API argument → runtime `SCARPA_UPDATE_PUBKEY` → build-time embedded
-  `SCARPA_UPDATE_PUBKEY` (hex or base64) → repository default.
+  hex or base64 (32 bytes; canonical compressed Edwards point required); signatures must be
+  128 lowercase hex characters. Public key resolution: explicit API argument → runtime
+  `SCARPA_UPDATE_PUBKEY` → build-time embedded `SCARPA_UPDATE_PUBKEY` (hex or base64) →
+  committed project update public key.
 - **`check`**: fetches manifest (≤ 256 KiB) and detached signature (≤ 4 KiB) from a URL or
   local path (`--manifest`, else `$SCARPA_UPDATE_MANIFEST`, else the default GitHub release
   URL), verifies Ed25519 **before parsing/trusting content**, validates schema
-  `scarpa.update/1`, SemVer, RFC 3339 `published_at`, channel, targets, URLs, 64-hex SHA-256
-  and `0 < size ≤ 256 MiB`. Compares SemVer (prerelease precedence, build metadata ignored):
+  `scarpa.update/1`, SemVer, RFC 3339 `published_at` (real calendar/clock ranges), channel,
+  targets (4 supported ids), URLs, 64-hex SHA-256 and `0 < size ≤ 256 MiB`. `stable` refuses
+  pre-release manifest versions; `beta` accepts pre-release and stable versions; channel
+  mismatch is refused. Compares SemVer (prerelease precedence, build metadata ignored):
   equal → `up_to_date`, greater → `available` (`version`, `notes_url`, `size`, `sha256`,
   `url`, `published_at`), lower → typed refusal (`refusing downgrade`); garbage versions,
   channel mismatch, missing target and unsupported target are refused.
@@ -33,8 +77,9 @@ Implemented, tested and built in release on this host:
   target; `--target` allowed for staging other supported targets), refuses downgrades vs
   `--current`/state current, streams the artifact to a hidden temp staging dir with the
   256 MiB cap while hashing SHA-256, verifies byte size + checksum, extracts safely (zip for
-  `windows-x64`; tar.gz for `linux-x64`/`macos-arm64`), validates payload layout (macOS
-  requires `Scarpa.app/`; every target needs ≥ 1 regular file and no symlinks), stores exact
+  `windows-x64`; tar.gz for `linux-x64`/`linux-arm64`/`macos-arm64`), validates payload
+  layout (macOS requires `Scarpa.app/`; every target needs ≥ 1 regular file and no
+  symlinks), stores exact
   manifest bytes + signature alongside `staged.json`, then atomically swaps the temp dir to
   `<data>/staged/<version>/` (existing staged version preserved until rename succeeds;
   failures/cancel remove temp and leave previous staged state intact and no partial files).
@@ -91,7 +136,7 @@ Implemented, tested and built in release on this host:
 | `rustls` (`ring`, `std`, `tls12`; default features off) | `=0.23.49` | TLS provider without aws-lc-rs / OpenSSL; ring default provider installed once |
 | `zip` (`deflate-flate2`; default features off) | `=9.5.1` | windows-x64 archive extraction |
 | `flate2` | `=1.1.11` | tar.gz decompression |
-| `tar` | `=0.4.47` | linux-x64 / macos-arm64 archive extraction |
+| `tar` | `=0.4.47` | linux-x64 / linux-arm64 / macos-arm64 archive extraction |
 | `ctrlc` | `=3.5.4` | Ctrl+C sets the cooperative cancel token |
 | `sysinfo` | `=0.31.4` | UI process detection / pid liveness (zombie-aware) |
 | dev: `tempfile` | `=3.27.0` | test temp dirs |
@@ -107,19 +152,21 @@ Fetched online at first build: `ed25519-dalek 2.2.0`, `ed25519 2.2.3`, `curve255
 ```
 loop/update/
   build.rs       VERSION (repo-root VERSION if present, else SCARPA_VERSION / crate version),
-                 TARGET triple, build-time SCARPA_UPDATE_PUBKEY (else default pubkey)
+                 TARGET triple, build-time SCARPA_UPDATE_PUBKEY (else committed project key),
+                 emits PROJECT_UPDATE_PUBKEY + IS_PROJECT_DEFAULT
   src/
     error.rs     UpdateError variants, kind(), exit codes, `scarpa-update for <ctx>: <reason>`
     time.rs      UTC ISO-8601 formatter + basic RFC 3339 validator (no chrono)
     semver.rs    strict SemVer 2.0.0 parser + precedence (prerelease/build rules)
-    manifest.rs  scarpa.update/1 parse/validate, targets, check comparison, CheckReport
+    manifest.rs  scarpa.update/1 parse/validate, 4 SUPPORTED_TARGETS, target_for_platform
+                 (os/arch → (target id, triple)), channel/version rule, check, CheckReport
     sign.rs      keygen/sign/verify, hex/base64 key parsing, key file read/write, sign_file
     net.rs       NetworkOptions, CancelToken, URL validation, manual redirect loop, bounded
                  fetch/file read, streaming artifact download + SHA-256
     archive.rs   safe zip / tar.gz extraction, ExtractLimits, payload layout validation,
                  copy_payload_tree
-    state.rs     platform dirs, Layout (FlatBin/MacApp), State/pending/pending_boot/
-                 rollback record, atomic writes, boot-ok read/write/clear
+    state.rs     platform dirs (+ SCARPA_UPDATE_DATA_DIR), Layout (FlatBin incl. linux-arm64 /
+                 MacApp), State/pending/pending_boot/rollback record, atomic writes, boot-ok
     stage.rs     check_update, fetch_and_verify_manifest, download_update, staged metadata,
                  verify_staged (re-verify stored manifest + version/target/size/url/payload),
                  list_staged, find_staged_dir
@@ -161,10 +208,14 @@ Design choices worth recording:
   via custom `ExtractLimits`, invalid archive bytes, and payload layout/copy.
 - **Staging layout.** `<data-dir>` is the updates cache/state dir itself (default table:
   `%LOCALAPPDATA%\Scarpa\updates`, `~/Library/Application Support/Scarpa/updates`,
-  `$XDG_DATA_HOME/scarpa/updates` or `~/.local/share/scarpa/updates`; `--data-dir` overrides).
-  Inside: `state.json`, `boot-ok.json`, `staged/<version>/payload/`, `staged.json`,
-  `manifest.json`, `manifest.json.sig`. Hidden `.tmp-*`/`.old-*` siblings are used for
-  atomic directory replace and are cleaned on failure.
+  `$XDG_DATA_HOME/scarpa/updates` or `~/.local/share/scarpa/updates`). Precedence:
+  explicit `--data-dir` > non-empty `SCARPA_UPDATE_DATA_DIR` env (trimmed; empty/whitespace
+  falls back) > platform default. Inside: `state.json`, `boot-ok.json`
+  (`{"schema":"scarpa.update.boot-ok/1","version":"<ver>","at":"<utc ISO8601 Z>"}`),
+  `staged/<version>/payload/`, `staged.json`, `manifest.json`, `manifest.json.sig`.
+  Hidden `.tmp-*`/`.old-*` siblings are used for atomic directory replace and are cleaned
+  on failure. `find_staged_dir(--version)` accepts only a SemVer single path component and
+  refuses `..`, separators, absolute paths or escapes.
 - **State schema (`scarpa.update.state/1`).** Top-level `install_dir`, `current`, `previous`,
   `pending`, `pending_boot`, `rollback_reason`, `last_rollback`, `last_apply_error`; serde
   defaults keep missing fields sane. `save_state` writes a sibling temp file, fsyncs, then
@@ -199,13 +250,15 @@ Design choices worth recording:
   `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP` on Windows and `setsid` pre-exec on Unix.
   `spawn_ui` executes fixture scripts through `cmd /C` (`.cmd`/`.bat`) or `/bin/sh` (`.sh`),
   real binaries directly.
-- **Default project key honesty.** The repository had no update key material. A fresh
-  Ed25519 keypair was generated for the embedded default public key
-  `02c6274be8cae84eb6affc29b4d38265f1be031aca3281424916293966959195`; its private seed was
-  discarded and is **not** in the repository. Release CI must set build-time
-  `SCARPA_UPDATE_PUBKEY` to the public half of the `SCARPA_UPDATE_SIGNING_KEY` secret (and
-  pass the secret to `scarpa-update sign` via a key file in the runner). Runtime
-  `SCARPA_UPDATE_PUBKEY` overrides for tests/dev (`keygen`/`sign` use a key file).
+- **Project update key.** `DEFAULT_PROJECT_PUBKEY` in `build.rs` is the owner's real
+  project update key `2ce8823d9b7788f191c3054ea9d5298befe05ac955ee545ffa7be06b5735fa92`;
+  its private half is the GitHub Actions secret `SCARPA_UPDATE_SIGNING_KEY` and never
+  enters the repository. Release builds embed this committed key directly (no
+  `SCARPA_UPDATE_PUBKEY` build env needed); `SCARPA_UPDATE_PUBKEY` (runtime or build-time,
+  hex/base64) still overrides for tests/dev. Tests pin the constant to the committed key,
+  verify its parse/shape/canonical point, verify default builds embed it, and verify a
+  freshly generated key's signature is rejected under it (the secret is unavailable to
+  tests, so no positive project-key signature can be produced here).
 - **`--version` source.** `build.rs` reads repo-root `VERSION` when present (`0.1.0` on
   this tree), else `SCARPA_VERSION`, else the crate version; target triple comes from
   Cargo's `TARGET`. The CLI prints `scarpa-update 0.1.0 (x86_64-pc-windows-msvc)`.
@@ -232,6 +285,11 @@ scarpa-update keygen   --out-key FILE [--force] [--json]
 scarpa-update sign     FILE --key FILE [--out FILE] [--json]
 ```
 
+`--target ID` accepts `windows-x64 | macos-arm64 | linux-x64 | linux-arm64` (default: this
+host via `target_for_platform`). `--channel` defaults to `stable` (refuses pre-release
+versions); `beta` accepts pre-release and stable. `--data-dir` beats non-empty
+`SCARPA_UPDATE_DATA_DIR`, which beats the platform default.
+
 Exit codes: 0 success; 1 typed `scarpa-update for <path/url>: <reason>` (runtime errors with
 `--json` leave stdout empty and keep the typed stderr line); 2 usage
 `scarpa-update for usage: <reason>`. `--json` outputs compact JSON on stdout for check,
@@ -239,18 +297,22 @@ download, install, apply, rollback, status, keygen and sign.
 
 ## Tests and build results (measured 2027-01-01)
 
-`cargo test --no-fail-fast` (debug, loop/update): **46 passed, 0 failed, 0 ignored, 0 warnings**,
-exit 0:
+`cargo test --offline --no-fail-fast` (debug, loop/update): **82 passed, 0 failed, 0 ignored,
+0 warnings**, exit 0 — **51 crate-owned** tests plus **31 independent-pod** tests
+(`independent_tests.rs` 26 + `independent_property_tests.rs` 5; those files are read-only and
+were not edited). Per target:
 
 | target | tests | coverage |
 |---|---|---|
-| unit (`src/lib.rs`) | 2 | hex encode/decode errors, public-key hex/base64/bad parsing |
-| `archive_tests` | 6 | safe path rules; valid zip/tar.gz + mac app layout; malicious zip (traversal, absolute, drive, symlink) + limits; malicious tar (traversal, absolute, drive, symlink, hardlink, duplicate) + limits; invalid bytes; copy tree |
-| `check_download_tests` | 8 | loopback HTTP check + signature failures/order; 256 KiB cap, stalled manifest idle timeout, cancel token during stall; 5 redirects allowed / 6 refused / non-HTTPS + `file://` + non-loopback HTTP refused; zip staging + verify_staged + wrong key; macos tar.gz app bundle staging; checksum/size mismatch preserve previous staged state + no temp leftovers; malicious archive + stalled artifact timeout cleanup; downgrade/channel/missing-target/pre-cancel + atomic same-version replace |
-| `cli_tests` | 6 | `--version`, help (apply hidden, `apply --help`), usage exit 2 cases; keygen/sign/check with env pubkey + typed errors/downgrade/wrong key; HTTP check/download/status `--json` + human; install `--wait --relaunch` + status + rollback JSON; `SCARPA_UPDATE_MANIFEST` env override + `--json` error shape; install health failure typed error + rollback status |
-| `lifecycle_tests` | 12 | install `--wait --relaunch` success swap/status/idempotent apply/manual rollback + symmetric rollback; health failure (early exit) rollback + `rollback_reason`/`last_rollback`/payload restore/staging clean; health timeout (sleeping fake UI) rollback; no-relaunch `pending_boot` + resume confirm; UI-running abort untouched + UI-exits-before-timeout wait success; rollback refusals/no-state status/corrupt state; wrong target, staged version ≠ manifest version (VersionAt), tampered manifest signature, not-newer refusal; detached worker spawn (`CARGO_BIN_EXE_scarpa-update`) reaches applied; tampered staged during pending clears pending/cleans staging; atomic state writes + boot-ok roundtrip + corrupt boot-ok; macOS Layout swap/rollback/restore on any host; FlatBin first-install/swap/restore |
-| `manifest_tests` | 7 | SemVer ordering/prerelease/build; SemVer garbage list; manifest valid + 11 validation mutations + cap; check available/up_to_date/downgrade context/prerelease/channel/missing target/garbage current/unsupported target; signature verified before manifest trust (tamper/wrong key/garbage+forged sig/uppercase/missing sig); local manifest cap; base64 pubkey |
-| `sign_tests` | 5 | sign/verify roundtrip + tamper/wrong key/uppercase/short/non-hex/empty; hex+base64 pubkey forms; key file roundtrip/overwrite refusal/force/tamper/schema; sign_file default+custom output; distinct keygen signs |
+| unit (`src/lib.rs`) | 2 | hex encode/decode errors, public-key hex/base64/bad parsing, canonical-point refusal |
+| `archive_tests` | 6 | safe path rules; valid zip/tar.gz + mac app layout; linux-arm64 tar.gz flat layout + `archive_kind_for_target`; malicious zip (traversal, absolute, drive, symlink) + limits; malicious tar (traversal, absolute, drive, symlink, hardlink, duplicate) + limits; invalid bytes; copy tree |
+| `check_download_tests` | 9 | loopback HTTP check + signature failures/order; 256 KiB cap, stalled manifest idle timeout, cancel token during stall; 5 redirects allowed / 6 refused / non-HTTPS + `file://` + non-loopback HTTP refused; zip staging + verify_staged + wrong key; macos tar.gz app bundle staging; **linux-arm64 tar.gz flat staging + verify**; checksum/size mismatch preserve previous staged state + no temp leftovers; malicious archive + stalled artifact timeout cleanup; downgrade/channel/missing-target/pre-cancel + atomic same-version replace |
+| `cli_tests` | 7 | `--version`, help (apply hidden, `apply --help`, all 4 targets listed), usage exit 2 cases; keygen/sign/check with env pubkey + typed errors/downgrade/wrong key; HTTP check/download/status `--json` + human; install `--wait --relaunch` + status + rollback JSON; `SCARPA_UPDATE_MANIFEST` env override + `--json` error shape; **`SCARPA_UPDATE_DATA_DIR` env override + `--data-dir` precedence + empty-env fallback**; install health failure typed error + rollback status |
+| `lifecycle_tests` | 12 | install `--wait --relaunch` success swap/status/idempotent apply/manual rollback + symmetric rollback; health failure (early exit) rollback + `rollback_reason`/`last_rollback`/payload restore/staging clean; health timeout (sleeping fake UI) rollback; no-relaunch `pending_boot` + resume confirm; UI-running abort untouched + UI-exits-before-timeout wait success; rollback refusals/no-state status/corrupt state; wrong target, staged version ≠ manifest version (VersionAt), tampered manifest signature, not-newer refusal; detached worker spawn (`CARGO_BIN_EXE_scarpa-update`) reaches applied; tampered staged during pending clears pending/cleans staging; atomic state writes + boot-ok roundtrip + corrupt boot-ok; macOS Layout swap/rollback/restore on any host; **linux-arm64/windows-x64/linux-x64 FlatBin layout paths** + first-install/swap/restore |
+| `manifest_tests` | 9 | SemVer ordering/prerelease/build; SemVer garbage list; manifest valid + 11 validation mutations + cap; check available/up_to_date/downgrade context/prerelease/channel/missing target/garbage current/unsupported target (error lists all 4); signature verified before manifest trust (tamper/wrong key/garbage+forged sig/uppercase/missing sig); local manifest cap; base64 pubkey; **stable refuses pre-release / beta accepts pre-release+stable / channel mismatch**; **4 SUPPORTED_TARGETS + `target_for_platform("linux","aarch64") == Some(("linux-arm64","aarch64-unknown-linux-gnu"))` + arm64 manifest check** |
+| `sign_tests` | 6 | sign/verify roundtrip + tamper/wrong key/uppercase/short/non-hex/empty; hex+base64 pubkey forms; key file roundtrip/overwrite refusal/force/tamper/schema; sign_file default+custom output; distinct keygen signs; **committed project pubkey constant exact-match, shape/parse, default embed, fresh-key signature rejected** |
+| `independent_tests` (read-only) | 26 | independent contract/adversarial suite (manifest/archive/signature/HTTP/lifecycle/CLI); all pass |
+| `independent_property_tests` (read-only) | 5 | seeded bounded property tests (paths, manifest mutations, SemVer order, zip/tar trees, signature tamper); all pass |
 
 Local fixture: tests bind a `TcpListener` on `127.0.0.1:0` and serve routes in-process
 (redirects, stalls, status codes, bodies) — **no real network**. Fake processes: platform-aware
@@ -258,7 +320,8 @@ fake UI scripts (`.cmd` on Windows via `cmd /C`, `.sh` on Unix, no PowerShell re
 macOS/Linux) write `boot-ok.json`, exit immediately, or sleep; one test spawns a sleeping fake
 as the UI-running guard and one exercises the detached worker path.
 
-Release build: `cargo build --release` ok, exit 0; `scarpa-update.exe` 3,539,968 bytes;
+Release build: `cargo build --release --offline` ok, exit 0; `scarpa-update.exe` 3,546,112
+bytes, SHA-256 `A920E8AFA3C7083915FB445AB156C84B17611ECDD7921F48E2A36CAB2D143F64`;
 `scarpa-update --version` → `scarpa-update 0.1.0 (x86_64-pc-windows-msvc)`.
 
 ## Deferred and not verified
@@ -270,15 +333,20 @@ Release build: `cargo build --release` ok, exit 0; `scarpa-update.exe` 3,539,968
   `scarpa-ui` binary, its first-frame `boot-ok` call, Windows single-instance/file-lock
   behaviour during swap, and real app-bundle permissions/signatures were not exercised.
 - **macOS/Linux runtime untested on this Windows host**: macOS app-bundle extraction and
-  swap/rollback/restore functions are unit-tested on temp dirs (`Layout::MacApp`) and
-  tar.gz extraction is tested, but no macOS or Linux host ran the binary; Unix `setsid`
-  worker detach and `.sh` fake UI path were not run here. Linux arm64/Windows arm64/macOS
-  x64 remain unsupported per contract.
-- **Signing key provisioning**: no CI/distribution key material exists in the repo. The
-  embedded default public key has no retained private key; release CI must inject
-  `SCARPA_UPDATE_PUBKEY` at build time and provide the matching `SCARPA_UPDATE_SIGNING_KEY`
-  secret to `sign` (the key file format is an unencrypted JSON file with mode 0600 on Unix;
-  no KMS/HSM or encrypted key support).
+  swap/rollback/restore functions are unit-tested on temp dirs (`Layout::MacApp`);
+  linux-arm64/linux-x64 tar.gz flat staging and `Layout::FlatBin` are unit/integration
+  tested on temp dirs; but no macOS, Linux x64 or Linux arm64 host ran the binary on this
+  host; Unix `setsid` worker detach and `.sh` fake UI path were not run here. `linux-arm64`
+  is now a supported target in code/manifest/layout; Windows arm64, macOS x64 and musl
+  remain unsupported per contract.
+- **Signing key provisioning**: the committed project update public key is
+  `2ce8823d9b7788f191c3054ea9d5298befe05ac955ee545ffa7be06b5735fa92`; its private half is
+  the owner-managed GitHub secret `SCARPA_UPDATE_SIGNING_KEY` and is not in the repo.
+  Release builds embed the committed public key directly, so no `SCARPA_UPDATE_PUBKEY`
+  build env is required; tests/dev may override through `SCARPA_UPDATE_PUBKEY`. Tests
+  cannot sign as the project without the secret (they verify the constant/shape and that a
+  fresh key's signature is rejected). The key file format used by `keygen`/`sign` is an
+  unencrypted JSON file with mode 0600 on Unix (no KMS/HSM or encrypted key support).
 - **Packaging/CI/release pipeline** (`tools/xtask`, `packaging/`, `.github/workflows`,
   `SHA256SUMS.txt`, Authenticode/notarization, installers, `.deb`/AppImage) is outside this
   crate's paths and not built. The updater consumes the manifest/archive layout the

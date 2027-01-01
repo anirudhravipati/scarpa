@@ -37,9 +37,9 @@ pub use apply::{
 };
 pub use error::{UpdateError, UpdateResult};
 pub use manifest::{
-    host_target, parse_manifest, resolve_target, CheckReport, Manifest, ManifestTarget,
-    DEFAULT_MANIFEST_URL, MANIFEST_ENV, MANIFEST_SCHEMA, MAX_ARTIFACT_BYTES, MAX_MANIFEST_BYTES,
-    MAX_SIGNATURE_BYTES,
+    host_target, host_target_triple, parse_manifest, resolve_target, target_for_platform,
+    CheckReport, Manifest, ManifestTarget, DEFAULT_MANIFEST_URL, MANIFEST_ENV, MANIFEST_SCHEMA,
+    MAX_ARTIFACT_BYTES, MAX_MANIFEST_BYTES, MAX_SIGNATURE_BYTES, SUPPORTED_TARGETS,
 };
 pub use net::{
     CancelToken, NetworkOptions, DEFAULT_CONNECT_TIMEOUT, DEFAULT_IDLE_TIMEOUT,
@@ -48,8 +48,8 @@ pub use net::{
 pub use semver::{compare_versions, SemVer};
 pub use sign::{
     generate_keypair, hex_encode, parse_public_key, read_key_file, resolve_verifying_key,
-    sign_bytes, sign_file, verify_signature, write_key_file, EMBEDDED_PUBKEY, KEY_SCHEMA,
-    PUBKEY_ENV,
+    sign_bytes, sign_file, verify_signature, write_key_file, EMBEDDED_PUBKEY,
+    EMBEDDED_PUBKEY_IS_PROJECT_DEFAULT, KEY_SCHEMA, PROJECT_UPDATE_PUBKEY, PUBKEY_ENV,
 };
 pub use stage::{
     check_update, download_update, fetch_and_verify_manifest, list_staged, verify_staged,
@@ -58,7 +58,8 @@ pub use stage::{
 pub use state::{
     boot_ok_path, clear_boot_ok, default_install_dir, default_updates_dir, load_state,
     read_boot_ok, resolve_data_dir, resolve_install_dir, save_state, state_path, write_boot_ok,
-    BootOk, Layout, Pending, PendingBoot, RollbackRecord, State, BOOT_OK_SCHEMA, STATE_SCHEMA,
+    BootOk, Layout, Pending, PendingBoot, RollbackRecord, State, BOOT_OK_SCHEMA, DATA_DIR_ENV,
+    STATE_SCHEMA,
 };
 
 /// Application/core version baked at build time from the repo-root `VERSION` file

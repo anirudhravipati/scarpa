@@ -1,18 +1,19 @@
 //! Build script: embeds the repo-root VERSION (if present), the Rust target triple
-//! and the build-time update public key (`SCARPA_UPDATE_PUBKEY`, hex or base64).
+//! and the update public key.
 //!
-//! The private signing key never enters the repository. When `SCARPA_UPDATE_PUBKEY`
-//! is unset the placeholder public key below is embedded; release builds must set
-//! `SCARPA_UPDATE_PUBKEY` to the public half of `SCARPA_UPDATE_SIGNING_KEY`.
+//! The committed default below is the real Scarpa project update public key; its
+//! private half is the GitHub Actions secret `SCARPA_UPDATE_SIGNING_KEY` and never
+//! enters the repository. Release builds therefore verify real manifests without
+//! any extra build-time env. `SCARPA_UPDATE_PUBKEY` (hex or base64) still overrides
+//! the embedded key for tests/dev builds.
 
 use std::path::PathBuf;
 
-/// Placeholder project update public key (32-byte Ed25519 public key, lowercase hex).
-/// The matching private seed was generated for this crate and discarded; it is not
-/// in the repository. Release CI replaces this with the real public key through
-/// build-time `SCARPA_UPDATE_PUBKEY`.
+/// Scarpa project update public key (32-byte Ed25519 public key, lowercase hex).
+/// The matching private signing key is held only in the CI secret
+/// `SCARPA_UPDATE_SIGNING_KEY` (release tooling: `scarpa-update sign`).
 const DEFAULT_PROJECT_PUBKEY: &str =
-    "02c6274be8cae84eb6affc29b4d38265f1be031aca3281424916293966959195";
+    "2ce8823d9b7788f191c3054ea9d5298befe05ac955ee545ffa7be06b5735fa92";
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
@@ -39,10 +40,18 @@ fn main() {
     let target = std::env::var("TARGET").unwrap_or_else(|_| "unknown".to_string());
     println!("cargo:rustc-env=SCARPA_TARGET_TRIPLE={target}");
 
-    let pubkey = std::env::var("SCARPA_UPDATE_PUBKEY")
+    let (pubkey, is_default) = match std::env::var("SCARPA_UPDATE_PUBKEY")
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| DEFAULT_PROJECT_PUBKEY.to_string());
+    {
+        Some(over) => (over, false),
+        None => (DEFAULT_PROJECT_PUBKEY.to_string(), true),
+    };
     println!("cargo:rustc-env=SCARPA_UPDATE_PUBKEY_DEFAULT={pubkey}");
+    println!("cargo:rustc-env=SCARPA_UPDATE_PROJECT_PUBKEY={DEFAULT_PROJECT_PUBKEY}");
+    println!(
+        "cargo:rustc-env=SCARPA_UPDATE_PUBKEY_IS_DEFAULT={}",
+        if is_default { "1" } else { "0" }
+    );
 }

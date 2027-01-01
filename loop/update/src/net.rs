@@ -144,7 +144,7 @@ fn resolve_location(current: &str, location: &str) -> String {
         } else {
             "http:"
         };
-        return format!("{scheme}{rest}");
+        return format!("{scheme}//{rest}");
     }
     let (scheme, rest) = match current.split_once("://") {
         Some(v) => v,

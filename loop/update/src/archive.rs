@@ -49,7 +49,7 @@ pub enum ArchiveKind {
 pub fn archive_kind_for_target(target: &str) -> UpdateResult<ArchiveKind> {
     match target {
         "windows-x64" => Ok(ArchiveKind::Zip),
-        "linux-x64" | "macos-arm64" => Ok(ArchiveKind::TarGz),
+        "linux-x64" | "linux-arm64" | "macos-arm64" => Ok(ArchiveKind::TarGz),
         other => Err(UpdateError::Unsupported(format!(
             "no archive format for target {other:?}"
         ))),

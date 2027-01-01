@@ -537,7 +537,21 @@ pub fn list_staged(
 pub fn find_staged_dir(data_dir: &Path, version: Option<&str>) -> UpdateResult<PathBuf> {
     let root = staged_root(data_dir);
     if let Some(v) = version {
+        // Path confinement: a staged version id must be a plain SemVer single path
+        // component (never `..`, separators, an absolute path, or a drive prefix).
+        SemVer::parse(v).map_err(|e| {
+            UpdateError::staged(format!(
+                "invalid staged version {v:?} (must be a SemVer path component): {}",
+                e.reason()
+            ))
+        })?;
         let p = root.join(v);
+        // Belt-and-braces: the joined path must remain confined under `root`.
+        if p.parent() != Some(root.as_path()) {
+            return Err(UpdateError::staged(format!(
+                "staged version {v:?} escapes the staged root"
+            )));
+        }
         if fs::symlink_metadata(&p).is_ok() {
             return Ok(p);
         }

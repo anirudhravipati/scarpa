@@ -33,16 +33,69 @@ pub fn utc_now_iso8601() -> String {
     format_unix_utc(secs)
 }
 
-/// Basic RFC 3339 UTC timestamp check (`YYYY-MM-DDTHH:MM:SS` + `Z` or `±HH:MM`).
+fn is_leap_year(year: u32) -> bool {
+    (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
+}
+
+fn days_in_month(year: u32, month: u32) -> u32 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => {
+            if is_leap_year(year) {
+                29
+            } else {
+                28
+            }
+        }
+        _ => 0,
+    }
+}
+
+/// RFC 3339 timestamp check (`YYYY-MM-DDTHH:MM:SS[.frac]` + `Z` or `±HH:MM`) with
+/// real calendar/clock range validation (no month 13, Feb 30, hour 25, etc.).
 pub fn is_rfc3339_timestamp(s: &str) -> bool {
     let b = s.as_bytes();
-    if b.len() < 20 || b[4] != b'-' || b[7] != b'-' || b[10] != b'T' || b[13] != b':' || b[16] != b':' {
+    if b.len() < 20
+        || b[4] != b'-'
+        || b[7] != b'-'
+        || b[10] != b'T'
+        || b[13] != b':'
+        || b[16] != b':'
+    {
         return false;
     }
     let digits = |start: usize, len: usize| -> bool {
         b.len() >= start + len && b[start..start + len].iter().all(|c| c.is_ascii_digit())
     };
-    if !(digits(0, 4) && digits(5, 2) && digits(8, 2) && digits(11, 2) && digits(14, 2) && digits(17, 2)) {
+    if !(digits(0, 4)
+        && digits(5, 2)
+        && digits(8, 2)
+        && digits(11, 2)
+        && digits(14, 2)
+        && digits(17, 2))
+    {
+        return false;
+    }
+    let num = |start: usize, len: usize| -> u32 {
+        std::str::from_utf8(&b[start..start + len])
+            .ok()
+            .and_then(|x| x.parse::<u32>().ok())
+            .unwrap_or(u32::MAX)
+    };
+    let year = num(0, 4);
+    let month = num(5, 2);
+    let day = num(8, 2);
+    let hour = num(11, 2);
+    let minute = num(14, 2);
+    let second = num(17, 2);
+    if !(1..=12).contains(&month)
+        || day == 0
+        || day > days_in_month(year, month)
+        || hour > 23
+        || minute > 59
+        || second > 60
+    {
         return false;
     }
     // Optional fractional seconds.
@@ -61,12 +114,19 @@ pub fn is_rfc3339_timestamp(s: &str) -> bool {
         return false;
     }
     match b[i] {
-        b'Z' => i + 1 == b.len(),
+        b'Z' | b'z' => i + 1 == b.len(),
         b'+' | b'-' => {
-            i + 6 == b.len()
-                && b[i + 3] == b':'
-                && b[i + 1..i + 3].iter().all(|c| c.is_ascii_digit())
-                && b[i + 4..i + 6].iter().all(|c| c.is_ascii_digit())
+            if i + 6 != b.len() || b[i + 3] != b':' {
+                return false;
+            }
+            if !(b[i + 1..i + 3].iter().all(|c| c.is_ascii_digit())
+                && b[i + 4..i + 6].iter().all(|c| c.is_ascii_digit()))
+            {
+                return false;
+            }
+            let off_h = num(i + 1, 2);
+            let off_m = num(i + 4, 2);
+            off_h <= 23 && off_m <= 59
         }
         _ => false,
     }

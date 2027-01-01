@@ -25,6 +25,9 @@ use crate::time::utc_now_iso8601;
 pub const STATE_SCHEMA: &str = "scarpa.update.state/1";
 pub const BOOT_OK_SCHEMA: &str = "scarpa.update.boot-ok/1";
 pub const MAX_STATE_BYTES: u64 = 1024 * 1024;
+/// Env override for the updates cache/state dir (shared by UI/tests/dev).
+/// Precedence: explicit `--data-dir` > non-empty `SCARPA_UPDATE_DATA_DIR` > platform default.
+pub const DATA_DIR_ENV: &str = "SCARPA_UPDATE_DATA_DIR";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Layout {
@@ -37,7 +40,7 @@ pub enum Layout {
 
 pub fn layout_for_target(target: &str) -> UpdateResult<Layout> {
     match target {
-        "windows-x64" | "linux-x64" => Ok(Layout::FlatBin),
+        "windows-x64" | "linux-x64" | "linux-arm64" => Ok(Layout::FlatBin),
         "macos-arm64" => Ok(Layout::MacApp),
         other => Err(UpdateError::Unsupported(format!(
             "no install layout for target {other:?}"
@@ -133,7 +136,15 @@ pub fn resolve_data_dir(explicit: Option<&Path>) -> UpdateResult<PathBuf> {
     match explicit {
         Some(p) if !p.as_os_str().is_empty() => Ok(p.to_path_buf()),
         Some(_) => Err(UpdateError::Usage("--data-dir must not be empty".to_string())),
-        None => default_updates_dir(),
+        None => {
+            if let Ok(env_dir) = std::env::var(DATA_DIR_ENV) {
+                let trimmed = env_dir.trim();
+                if !trimmed.is_empty() {
+                    return Ok(PathBuf::from(trimmed));
+                }
+            }
+            default_updates_dir()
+        }
     }
 }
 

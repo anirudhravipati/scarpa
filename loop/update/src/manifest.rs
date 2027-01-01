@@ -16,30 +16,33 @@ pub const MANIFEST_ENV: &str = "SCARPA_UPDATE_MANIFEST";
 pub const MAX_MANIFEST_BYTES: u64 = 256 * 1024;
 pub const MAX_SIGNATURE_BYTES: u64 = 4096;
 pub const MAX_ARTIFACT_BYTES: u64 = 256 * 1024 * 1024;
-pub const SUPPORTED_TARGETS: [&str; 3] = ["windows-x64", "macos-arm64", "linux-x64"];
+pub const SUPPORTED_TARGETS: [&str; 4] = [
+    "windows-x64",
+    "macos-arm64",
+    "linux-x64",
+    "linux-arm64",
+];
+
+/// Map an `(os, arch)` pair (`std::env::consts::OS` / `ARCH`) to its supported
+/// update target id and Rust target triple, or `None` when unsupported.
+pub fn target_for_platform(os: &str, arch: &str) -> Option<(&'static str, &'static str)> {
+    match (os, arch) {
+        ("windows", "x86_64") => Some(("windows-x64", "x86_64-pc-windows-msvc")),
+        ("macos", "aarch64") => Some(("macos-arm64", "aarch64-apple-darwin")),
+        ("linux", "x86_64") => Some(("linux-x64", "x86_64-unknown-linux-gnu")),
+        ("linux", "aarch64") => Some(("linux-arm64", "aarch64-unknown-linux-gnu")),
+        _ => None,
+    }
+}
 
 /// Target id for the host this binary was built for (`None` on unsupported hosts).
 pub fn host_target() -> Option<&'static str> {
-    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-    {
-        Some("windows-x64")
-    }
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-    {
-        Some("macos-arm64")
-    }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    {
-        Some("linux-x64")
-    }
-    #[cfg(not(any(
-        all(target_os = "windows", target_arch = "x86_64"),
-        all(target_os = "macos", target_arch = "aarch64"),
-        all(target_os = "linux", target_arch = "x86_64")
-    )))]
-    {
-        None
-    }
+    target_for_platform(std::env::consts::OS, std::env::consts::ARCH).map(|(id, _)| id)
+}
+
+/// Rust target triple string for the host's supported update target, if any.
+pub fn host_target_triple() -> Option<&'static str> {
+    target_for_platform(std::env::consts::OS, std::env::consts::ARCH).map(|(_, triple)| triple)
 }
 
 /// Resolve the target: explicit flag (must be a supported target id) or host target.
@@ -50,7 +53,8 @@ pub fn resolve_target(explicit: Option<&str>) -> UpdateResult<String> {
                 Ok(t.to_string())
             } else {
                 Err(UpdateError::Unsupported(format!(
-                    "target {t:?} is not supported (supported: windows-x64, macos-arm64, linux-x64)"
+                    "target {t:?} is not supported (supported: {})",
+                    SUPPORTED_TARGETS.join(", ")
                 )))
             }
         }
@@ -106,7 +110,7 @@ pub fn validate_manifest(m: &Manifest, subject: &str) -> UpdateResult<()> {
             format!("unsupported schema {:?} (expected {MANIFEST_SCHEMA:?})", m.schema),
         ));
     }
-    SemVer::parse(&m.version)
+    let version = SemVer::parse(&m.version)
         .map_err(|e| UpdateError::manifest(subject, format!("invalid version: {}", e.reason())))?;
     if m.channel.trim().is_empty()
         || m.channel.len() > 32
@@ -120,6 +124,7 @@ pub fn validate_manifest(m: &Manifest, subject: &str) -> UpdateResult<()> {
             format!("invalid channel {:?}", m.channel),
         ));
     }
+    validate_channel_version(&m.channel, &version, &m.version, subject)?;
     if !is_rfc3339_timestamp(&m.published_at) {
         return Err(UpdateError::manifest(
             subject,
@@ -204,6 +209,25 @@ impl Manifest {
     }
 }
 
+/// Channel/version rule: the `stable` channel refuses pre-release versions
+/// (`-alpha`, `-beta`, `-rc`, …); `beta` accepts both pre-release and stable versions.
+pub fn validate_channel_version(
+    channel: &str,
+    version: &SemVer,
+    raw_version: &str,
+    subject: &str,
+) -> UpdateResult<()> {
+    if channel == "stable" && !version.prerelease.is_empty() {
+        return Err(UpdateError::version_at(
+            subject,
+            format!(
+                "channel \"stable\" refuses pre-release version {raw_version}; pre-release versions require channel \"beta\""
+            ),
+        ));
+    }
+    Ok(())
+}
+
 /// Outcome of `check`: compare manifest version against current version.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct CheckReport {
@@ -233,6 +257,8 @@ pub fn compare_for_check(
     subject: &str,
 ) -> UpdateResult<CheckReport> {
     manifest.check_channel(channel, subject)?;
+    let manifest_v = SemVer::parse(&manifest.version)?;
+    validate_channel_version(&manifest.channel, &manifest_v, &manifest.version, subject)?;
     let current_v = SemVer::parse(current).map_err(|e| {
         let reason = e.reason();
         UpdateError::version_at(
@@ -240,7 +266,6 @@ pub fn compare_for_check(
             reason.strip_prefix("version: ").unwrap_or(&reason).to_string(),
         )
     })?;
-    let manifest_v = SemVer::parse(&manifest.version)?;
     let status = match manifest_v.precedence(&current_v) {
         std::cmp::Ordering::Less => {
             return Err(UpdateError::version_at(

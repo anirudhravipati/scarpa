@@ -60,9 +60,12 @@ OPTIONS:
                        https://github.com/anirudhravipati/scarpa/releases/latest/download/scarpa-update.json)
   --sig URL|PATH       Detached signature source (default: <manifest>.sig)
   --current VER        Current version to compare (default: built version)
-  --target ID          windows-x64 | macos-arm64 | linux-x64 (default: this host's target)
-  --channel CH         Requested channel (default: stable); manifest channel must match
-  --data-dir DIR       Updates cache/state dir (default: platform table; tests/dev override)
+  --target ID          windows-x64 | macos-arm64 | linux-x64 | linux-arm64 (default: this host's target)
+  --channel CH         Requested channel (default: stable); manifest channel must match.
+                       stable refuses pre-release versions (-alpha/-beta/-rc); beta accepts
+                       pre-release and stable versions
+  --data-dir DIR       Updates cache/state dir (default: platform table; precedence:
+                       --data-dir > non-empty $SCARPA_UPDATE_DATA_DIR > platform default)
   --install-dir DIR    Windows/Linux root containing bin/; macOS parent of Scarpa.app/
   --relaunch           Relaunch the new UI after swap and wait up to 20 s for boot-ok.json
   --json               Compact JSON on stdout for query commands
@@ -71,7 +74,9 @@ OPTIONS:
 
 SAFETY:
   Network is used only by explicit check/download. The public key is resolved from
-  $SCARPA_UPDATE_PUBKEY (tests/dev) else the build-time embedded key. Redirects are
+  $SCARPA_UPDATE_PUBKEY (tests/dev) else the committed project update public key
+  embedded at build time (private half held only in CI secret SCARPA_UPDATE_SIGNING_KEY).
+  Redirects are
   followed manually up to 5 times and never to a non-HTTPS URL (loopback HTTP is allowed
   for local fixtures). Manifests are capped at 256 KiB, artifacts at 256 MiB. Never swaps
   while the UI process runs; never touches user plans, settings, models or agent/bridge
