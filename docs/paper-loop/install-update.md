@@ -120,7 +120,9 @@ End users install self-contained binaries (no Blood/LLVM/Rust required).
 - Detached signature `scarpa-update.json.sig`: lowercase hex Ed25519 signature over the
   exact manifest bytes. Public key is embedded at build time (`SCARPA_UPDATE_PUBKEY`, hex
   or base64; default in repo is the project update key). Private key never enters the repo
-  — it is a GitHub Actions secret (`SCARPA_UPDATE_SIGNING_KEY`). `scarpa-update keygen` /
+  — it is a GitHub Actions secret (`SCARPA_UPDATE_SIGNING_KEY`), accepted as a 32-byte
+  Ed25519 seed (or 64-byte keypair) in hex/base64 or as the full JSON contents of a
+  `scarpa-update keygen` key file (`scarpa.update.key/1`). `scarpa-update keygen` /
   `scarpa-update sign` are the release tooling.
 - SHA-256 sums in `SHA256SUMS.txt` accompany every release.
 - Default manifest URL (overridable in settings `updates.manifest_url` or CLI `--manifest`):

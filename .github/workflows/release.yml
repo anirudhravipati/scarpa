@@ -178,7 +178,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${SCARPA_UPDATE_SIGNING_KEY:-}" ]; then
-            echo "::error::SCARPA_UPDATE_SIGNING_KEY is missing: configure the repository secret with the Ed25519 signing seed (32 bytes, hex or base64) so scarpa-update.json can be signed; refusing to publish an unsigned release."
+            echo "::error::SCARPA_UPDATE_SIGNING_KEY is missing: configure the repository secret with the Ed25519 signing seed (32 bytes, hex or base64) or a scarpa.update.key/1 key file JSON so scarpa-update.json can be signed; refusing to publish an unsigned release."
             exit 1
           fi
 

@@ -1808,34 +1808,11 @@ fn cmd_sign_manifest(args: &[String]) -> Result<(), String> {
     let key_raw = env::var("SCARPA_UPDATE_SIGNING_KEY").map_err(|_| {
         "SCARPA_UPDATE_SIGNING_KEY is not set: cannot sign scarpa-update.json. \
          Configure the SCARPA_UPDATE_SIGNING_KEY repository secret (or environment variable) \
-         with the Ed25519 signing seed (32 bytes, hex or base64); release builds cannot \
-         publish an unsigned manifest"
+         with the Ed25519 signing seed (32 bytes, hex or base64) or a scarpa.update.key/1 key file JSON; \
+         release builds cannot publish an unsigned manifest"
             .to_string()
     })?;
-    let key_text: String = key_raw.chars().filter(|c| !c.is_whitespace()).collect();
-    if key_text.is_empty() {
-        return Err(
-            "SCARPA_UPDATE_SIGNING_KEY is set but empty: cannot sign scarpa-update.json. \
-             Configure the SCARPA_UPDATE_SIGNING_KEY repository secret (or environment variable) \
-             with the Ed25519 signing seed (32 bytes, hex or base64)"
-                .to_string(),
-        );
-    }
-    let key_bytes = if key_text.len() % 2 == 0 && key_text.bytes().all(|b| b.is_ascii_hexdigit()) {
-        parse_hex(&key_text)
-            .ok_or_else(|| "SCARPA_UPDATE_SIGNING_KEY is not valid hex".to_string())?
-    } else {
-        decode_base64_key(&key_text)?
-    };
-    let seed: [u8; 32] = match key_bytes.len() {
-        32 => key_bytes.as_slice().try_into().unwrap(),
-        64 => key_bytes[..32].try_into().unwrap(),
-        n => {
-            return Err(format!(
-                "SCARPA_UPDATE_SIGNING_KEY must be a 32-byte Ed25519 seed (or 64-byte keypair), got {n} bytes"
-            ))
-        }
-    };
+    let seed = parse_signing_key_secret(&key_raw)?;
     let keypair = ring::signature::Ed25519KeyPair::from_seed_unchecked(&seed).map_err(|_| {
         "SCARPA_UPDATE_SIGNING_KEY is not a valid Ed25519 signing key".to_string()
     })?;
@@ -1876,7 +1853,87 @@ fn decode_base64_key(text: &str) -> Result<Vec<u8>, String> {
             return Ok(bytes);
         }
     }
-    Err("SCARPA_UPDATE_SIGNING_KEY must be hex or base64 Ed25519 key bytes".to_string())
+    Err("SCARPA_UPDATE_SIGNING_KEY must be hex, base64 Ed25519 key bytes, or a scarpa.update.key/1 key file JSON".to_string())
+}
+
+/// Parse the `SCARPA_UPDATE_SIGNING_KEY` secret into a 32-byte Ed25519 seed.
+/// Accepts the raw seed/keypair as hex or base64, or the full contents of a
+/// `scarpa-update keygen` JSON key file (`scarpa.update.key/1`).
+fn parse_signing_key_secret(raw: &str) -> Result<[u8; 32], String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(
+            "SCARPA_UPDATE_SIGNING_KEY is set but empty: cannot sign scarpa-update.json. \
+             Configure the SCARPA_UPDATE_SIGNING_KEY repository secret (or environment variable) \
+             with the Ed25519 signing seed (32 bytes, hex or base64) or key file JSON"
+                .to_string(),
+        );
+    }
+    if trimmed.starts_with('{') {
+        use ring::signature::KeyPair as _;
+        let file: serde_json::Value = serde_json::from_str(trimmed).map_err(|e| {
+            format!("SCARPA_UPDATE_SIGNING_KEY looks like JSON but is not a valid key file: {e}")
+        })?;
+        let schema = file.get("schema").and_then(|v| v.as_str()).unwrap_or("");
+        let algorithm = file.get("algorithm").and_then(|v| v.as_str()).unwrap_or("");
+        if schema != "scarpa.update.key/1" || algorithm != "ed25519" {
+            return Err(format!(
+                "SCARPA_UPDATE_SIGNING_KEY key file schema/algorithm must be scarpa.update.key/1 + ed25519 (got {schema:?}/{algorithm:?})"
+            ));
+        }
+        let private_key = file
+            .get("private_key")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let private_text: String = private_key
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect();
+        let bytes = parse_hex(&private_text)
+            .ok_or_else(|| "SCARPA_UPDATE_SIGNING_KEY key file private_key is not valid hex".to_string())?;
+        let seed: [u8; 32] = match bytes.len() {
+            32 => bytes.as_slice().try_into().unwrap(),
+            64 => bytes[..32].try_into().unwrap(),
+            n => {
+                return Err(format!(
+                    "SCARPA_UPDATE_SIGNING_KEY key file private_key must be a 32-byte Ed25519 seed (or 64-byte keypair), got {n} bytes"
+                ))
+            }
+        };
+        let keypair = ring::signature::Ed25519KeyPair::from_seed_unchecked(&seed).map_err(|_| {
+            "SCARPA_UPDATE_SIGNING_KEY key file private_key is not a valid Ed25519 seed".to_string()
+        })?;
+        let derived_pub = hex_lower(keypair.public_key().as_ref());
+        let public_key = file.get("public_key").and_then(|v| v.as_str()).unwrap_or("");
+        let public_text = public_key.trim();
+        let public_text = public_text.strip_prefix("0x").unwrap_or(public_text);
+        if !public_text.is_empty() && !public_text.eq_ignore_ascii_case(&derived_pub) {
+            return Err(
+                "SCARPA_UPDATE_SIGNING_KEY key file public_key does not match private_key".to_string(),
+            );
+        }
+        return Ok(seed);
+    }
+    let key_text: String = trimmed.chars().filter(|c| !c.is_whitespace()).collect();
+    let key_bytes = if key_text.len() % 2 == 0 && key_text.bytes().all(|b| b.is_ascii_hexdigit()) {
+        parse_hex(&key_text)
+            .ok_or_else(|| "SCARPA_UPDATE_SIGNING_KEY is not valid hex".to_string())?
+    } else {
+        decode_base64_key(&key_text)?
+    };
+    let seed: [u8; 32] = match key_bytes.len() {
+        32 => key_bytes.as_slice().try_into().unwrap(),
+        64 => key_bytes[..32].try_into().unwrap(),
+        n => {
+            return Err(format!(
+                "SCARPA_UPDATE_SIGNING_KEY must be a 32-byte Ed25519 seed (or 64-byte keypair), got {n} bytes"
+            ))
+        }
+    };
+    let _ = ring::signature::Ed25519KeyPair::from_seed_unchecked(&seed).map_err(|_| {
+        "SCARPA_UPDATE_SIGNING_KEY is not a valid Ed25519 signing key".to_string()
+    })?;
+    Ok(seed)
 }
 
 /// Committed default update public key (matches `DEFAULT_PROJECT_PUBKEY` in
@@ -2258,6 +2315,32 @@ Intro text.
         assert!(verify_ed25519_hex(&pubkey_hex, b"tampered", &sig_hex).is_err());
         assert!(verify_ed25519_hex(COMMITTED_UPDATE_PUBKEY, message, &sig_hex).is_err());
         assert!(verify_ed25519_hex(&pubkey_hex, message, "zz").is_err());
+    }
+
+    #[test]
+    fn signing_key_secret_accepts_raw_forms_and_key_file_json() {
+        use ring::signature::KeyPair as _;
+        let seed = [9u8; 32];
+        let seed_hex = hex_lower(&seed);
+        let keypair = ring::signature::Ed25519KeyPair::from_seed_unchecked(&seed).unwrap();
+        let pub_hex = hex_lower(keypair.public_key().as_ref());
+        assert_eq!(parse_signing_key_secret(&seed_hex).unwrap(), seed);
+        let seed_b64 = base64::engine::general_purpose::STANDARD.encode(seed);
+        assert_eq!(parse_signing_key_secret(&seed_b64).unwrap(), seed);
+        let json = format!(
+            "{{\n  \"schema\": \"scarpa.update.key/1\",\n  \"algorithm\": \"ed25519\",\n  \"public_key\": \"{pub_hex}\",\n  \"private_key\": \"{seed_hex}\"\n}}\n"
+        );
+        assert_eq!(parse_signing_key_secret(&json).unwrap(), seed);
+        let wrong_pub = format!(
+            "{{\"schema\":\"scarpa.update.key/1\",\"algorithm\":\"ed25519\",\"public_key\":\"{}\",\"private_key\":\"{seed_hex}\"}}",
+            "00".repeat(32)
+        );
+        assert!(parse_signing_key_secret(&wrong_pub).is_err());
+        let wrong_schema = format!(
+            "{{\"schema\":\"scarpa.update.key/9\",\"algorithm\":\"ed25519\",\"public_key\":\"{pub_hex}\",\"private_key\":\"{seed_hex}\"}}"
+        );
+        assert!(parse_signing_key_secret(&wrong_schema).is_err());
+        assert!(parse_signing_key_secret("   ").is_err());
     }
 
     #[test]
