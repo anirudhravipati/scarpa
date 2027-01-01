@@ -5,11 +5,12 @@ The worktree is `C:\Users\ravip\River Pilot\scarpa-paper-loop` (branch `feature/
 C: repository. Caches via `scripts/env.ps1` live at `C:\Users\ravip\River Pilot\.scarpa-cache`:
 `CARGO_TARGET_DIR`, Blood `--db`, temp. Delete/move caches back to E: only when E: returns.)
 
-**Model routing for teammates:** try OrcaRouter free DeepSeek
-`orcarouter/deepseek/deepseek-v4.1-flash-1214-free` first; OpenCode free
-`opencode/deepseek-v4.1-flash-free` is secondary; if both free quotas are exhausted, continue on
-the session default model and note it. Cheap read-only research uses free lanes; code-writing
-teammates are verified by the manager on the actual gate regardless of model.
+**Model routing for teammates (active from 2027-01-01):** OrcaRouter free DeepSeek
+`orcarouter/deepseek/deepseek-v4.1-flash-1214-free` is confirmed working and is the default
+model for all new teammates (research, implementation, test pod, reviews). Fallback order if a
+lane errors: OpenCode free `opencode/deepseek/deepseek-v4.1-flash-free`, then the session default
+model; note any fallback. Existing in-flight teammates finish on the model they started with.
+Code-writing teammates are verified by the manager on the actual gate regardless of model.
 
 ## Team roles (always a team; a manager notices gaps)
 
