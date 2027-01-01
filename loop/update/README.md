@@ -44,5 +44,8 @@ scarpa-update apply ...   # internal worker, hidden from main --help; see `apply
 - `boot-ok.json` lives at `<data-dir>/boot-ok.json` and is written by the new UI (or
   `scarpa_update::write_boot_ok`) once its first frame is up:
   `{"schema":"scarpa.update.boot-ok/1","version":"<ver>","at":"<utc ISO8601 Z>"}`.
+  Every UI process the apply worker relaunches (new version and the previous version
+  after rollback) receives `SCARPA_UPDATE_DATA_DIR=<resolved data_dir>` in its environment
+  so the marker lands in the same data dir even for a custom `--data-dir`.
 - Exit codes: 0 success, 1 typed failure `scarpa-update for <path/url>: <reason>`, 2 usage
   `scarpa-update for usage: <reason>`.

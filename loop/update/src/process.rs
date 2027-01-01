@@ -122,8 +122,11 @@ pub fn current_parent_ui_pid(names: &[String]) -> Option<u32> {
 }
 
 /// Spawn the UI binary. Fixture scripts (.cmd/.bat on Windows, .sh on Unix) are run
-/// through the platform shell; real binaries are executed directly.
-pub fn spawn_ui(path: &Path) -> UpdateResult<Child> {
+/// through the platform shell; real binaries are executed directly. The child always
+/// receives `SCARPA_UPDATE_DATA_DIR=<data_dir>` (made absolute) so its `boot-ok.json`
+/// lands in the same resolved data dir the apply worker uses, even for a custom
+/// `--data-dir`.
+pub fn spawn_ui(path: &Path, data_dir: &Path) -> UpdateResult<Child> {
     let meta = std::fs::symlink_metadata(path).map_err(|e| UpdateError::io(path, &e))?;
     if !meta.is_file() || meta.file_type().is_symlink() {
         return Err(UpdateError::Process(format!(
@@ -131,6 +134,13 @@ pub fn spawn_ui(path: &Path) -> UpdateResult<Child> {
             path.display()
         )));
     }
+    let abs_data_dir = if data_dir.is_absolute() {
+        data_dir.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .map(|cwd| cwd.join(data_dir))
+            .unwrap_or_else(|_| data_dir.to_path_buf())
+    };
     let ext = path
         .extension()
         .map(|e| e.to_string_lossy().to_ascii_lowercase())
@@ -146,7 +156,8 @@ pub fn spawn_ui(path: &Path) -> UpdateResult<Child> {
     } else {
         Command::new(path)
     };
-    cmd.stdin(Stdio::null())
+    cmd.env(crate::state::DATA_DIR_ENV, &abs_data_dir)
+        .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     cmd.spawn()

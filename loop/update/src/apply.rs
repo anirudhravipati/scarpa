@@ -498,7 +498,7 @@ fn confirm_boot_and_finish(
         .clone()
         .unwrap_or_else(|| layout.ui_binary(install_root));
 
-    let (mut child, spawn_failure) = match spawn_ui(&ui_path) {
+    let (mut child, spawn_failure) = match spawn_ui(&ui_path, data_dir) {
         Ok(c) => (Some(c), None),
         Err(e) => (
             None,
@@ -645,7 +645,7 @@ fn handle_health_failure(
         .ui_bin
         .clone()
         .unwrap_or_else(|| layout.ui_binary(install_root));
-    if let Err(e) = spawn_ui(&prev_ui) {
+    if let Err(e) = spawn_ui(&prev_ui, data_dir) {
         state.last_apply_error = Some(format!(
             "failed to relaunch previous UI at {}: {}",
             prev_ui.display(),

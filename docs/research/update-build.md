@@ -47,6 +47,15 @@ rather than claiming an update is installed before boot-ok; no scope was added.
   `find_staged_dir` validates an explicit version as a SemVer single path component and
   refuses `..`/separators/absolute/escapes; `parse_public_key` refuses non-canonical
   compressed points (`y >= p`, e.g. 32×`ff`) and non-decompressing points.
+- **Relaunch env (UI feature follow-up).** `spawn_ui` always passes
+  `SCARPA_UPDATE_DATA_DIR=<resolved data_dir>` (made absolute) to launched UI processes —
+  both the new-UI relaunch and the previous-UI relaunch after a health rollback — so a
+  custom `--data-dir` UI writes `boot-ok.json` into the same directory the worker polls
+  and the UI's `SCARPA_UPDATE_DATA_DIR > platform default` resolution agrees with the
+  worker. New test file `tests/relaunch_env_tests.rs` (existing test files untouched) uses a
+  fake UI script that records the env var and writes the marker through it: custom data dir
+  relaunch succeeds with marker/state matching, and rollback relaunch records the same
+  custom data dir for both spawns.
 
 ## Outcome
 
@@ -99,8 +108,9 @@ host:
   to a same-parent sibling first (`bin.next/` on Windows/Linux; `Scarpa.next.app/` on
   macOS), renames old → `.previous` and next → current; writes `state.json` (`current`,
   `previous`, `pending_boot`, plus pending/rollback/error fields) atomically. With
-  `--relaunch`, clears `boot-ok.json`, launches the new UI, and waits up to 20 s for a
-  matching `<data>/boot-ok.json` (`{"schema":"scarpa.update.boot-ok/1","version":"…","at":"…"}`).
+  `--relaunch`, clears `boot-ok.json`, launches the new UI with
+  `SCARPA_UPDATE_DATA_DIR=<resolved data_dir>`, and waits up to 20 s for a matching
+  `<data>/boot-ok.json` (`{"schema":"scarpa.update.boot-ok/1","version":"…","at":"<utc ISO8601 Z>"}`).
   Success clears `pending_boot` and cleans staging. Early new-process exit, missing marker
   timeout, spawn failure or cancel kills the child, swaps previous back (discarding the failed
   new payload), records `rollback_reason` + `last_rollback`, relaunches the previous UI,
@@ -249,7 +259,9 @@ Design choices worth recording:
   `scarpa-ui.exe` (normalized by stripping `.exe`). `spawn_detached_worker` uses
   `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP` on Windows and `setsid` pre-exec on Unix.
   `spawn_ui` executes fixture scripts through `cmd /C` (`.cmd`/`.bat`) or `/bin/sh` (`.sh`),
-  real binaries directly.
+  real binaries directly, and always sets `SCARPA_UPDATE_DATA_DIR` to the resolved data dir
+  (absolutized when `--data-dir` is relative) in the child environment; both the new-UI
+  launch and the previous-UI relaunch after rollback use the same spawn path.
 - **Project update key.** `DEFAULT_PROJECT_PUBKEY` in `build.rs` is the owner's real
   project update key `2ce8823d9b7788f191c3054ea9d5298befe05ac955ee545ffa7be06b5735fa92`;
   its private half is the GitHub Actions secret `SCARPA_UPDATE_SIGNING_KEY` and never
@@ -297,8 +309,8 @@ download, install, apply, rollback, status, keygen and sign.
 
 ## Tests and build results (measured 2027-01-01)
 
-`cargo test --offline --no-fail-fast` (debug, loop/update): **82 passed, 0 failed, 0 ignored,
-0 warnings**, exit 0 — **51 crate-owned** tests plus **31 independent-pod** tests
+`cargo test --offline --no-fail-fast` (debug, loop/update): **84 passed, 0 failed, 0 ignored,
+0 warnings**, exit 0 — **53 crate-owned** tests plus **31 independent-pod** tests
 (`independent_tests.rs` 26 + `independent_property_tests.rs` 5; those files are read-only and
 were not edited). Per target:
 
@@ -311,6 +323,7 @@ were not edited). Per target:
 | `lifecycle_tests` | 12 | install `--wait --relaunch` success swap/status/idempotent apply/manual rollback + symmetric rollback; health failure (early exit) rollback + `rollback_reason`/`last_rollback`/payload restore/staging clean; health timeout (sleeping fake UI) rollback; no-relaunch `pending_boot` + resume confirm; UI-running abort untouched + UI-exits-before-timeout wait success; rollback refusals/no-state status/corrupt state; wrong target, staged version ≠ manifest version (VersionAt), tampered manifest signature, not-newer refusal; detached worker spawn (`CARGO_BIN_EXE_scarpa-update`) reaches applied; tampered staged during pending clears pending/cleans staging; atomic state writes + boot-ok roundtrip + corrupt boot-ok; macOS Layout swap/rollback/restore on any host; **linux-arm64/windows-x64/linux-x64 FlatBin layout paths** + first-install/swap/restore |
 | `manifest_tests` | 9 | SemVer ordering/prerelease/build; SemVer garbage list; manifest valid + 11 validation mutations + cap; check available/up_to_date/downgrade context/prerelease/channel/missing target/garbage current/unsupported target (error lists all 4); signature verified before manifest trust (tamper/wrong key/garbage+forged sig/uppercase/missing sig); local manifest cap; base64 pubkey; **stable refuses pre-release / beta accepts pre-release+stable / channel mismatch**; **4 SUPPORTED_TARGETS + `target_for_platform("linux","aarch64") == Some(("linux-arm64","aarch64-unknown-linux-gnu"))` + arm64 manifest check** |
 | `sign_tests` | 6 | sign/verify roundtrip + tamper/wrong key/uppercase/short/non-hex/empty; hex+base64 pubkey forms; key file roundtrip/overwrite refusal/force/tamper/schema; sign_file default+custom output; distinct keygen signs; **committed project pubkey constant exact-match, shape/parse, default embed, fresh-key signature rejected** |
+| `relaunch_env_tests` (new) | 2 | fake UI records `SCARPA_UPDATE_DATA_DIR` and writes `boot-ok.json` through it: custom non-default `--data-dir` relaunch succeeds with marker/state in that dir; health-failure rollback relaunch gives the same custom dir to both new and previous UI spawns |
 | `independent_tests` (read-only) | 26 | independent contract/adversarial suite (manifest/archive/signature/HTTP/lifecycle/CLI); all pass |
 | `independent_property_tests` (read-only) | 5 | seeded bounded property tests (paths, manifest mutations, SemVer order, zip/tar trees, signature tamper); all pass |
 
@@ -320,8 +333,8 @@ fake UI scripts (`.cmd` on Windows via `cmd /C`, `.sh` on Unix, no PowerShell re
 macOS/Linux) write `boot-ok.json`, exit immediately, or sleep; one test spawns a sleeping fake
 as the UI-running guard and one exercises the detached worker path.
 
-Release build: `cargo build --release --offline` ok, exit 0; `scarpa-update.exe` 3,546,112
-bytes, SHA-256 `A920E8AFA3C7083915FB445AB156C84B17611ECDD7921F48E2A36CAB2D143F64`;
+Release build: `cargo build --release --offline` ok, exit 0; `scarpa-update.exe` 3,549,696
+bytes, SHA-256 `D02093A5D7C1C4F12481AFF4855F2286AAD8126B9AA28F918783EF30DC0C4221`;
 `scarpa-update --version` → `scarpa-update 0.1.0 (x86_64-pc-windows-msvc)`.
 
 ## Deferred and not verified
@@ -332,6 +345,8 @@ bytes, SHA-256 `A920E8AFA3C7083915FB445AB156C84B17611ECDD7921F48E2A36CAB2D143F64
 - **No real UI process / relaunch integration**: tests use fake `.cmd` scripts; the real
   `scarpa-ui` binary, its first-frame `boot-ok` call, Windows single-instance/file-lock
   behaviour during swap, and real app-bundle permissions/signatures were not exercised.
+  The `SCARPA_UPDATE_DATA_DIR` relaunch environment contract is covered by fake UI scripts
+  in `relaunch_env_tests.rs`.
 - **macOS/Linux runtime untested on this Windows host**: macOS app-bundle extraction and
   swap/rollback/restore functions are unit-tested on temp dirs (`Layout::MacApp`);
   linux-arm64/linux-x64 tar.gz flat staging and `Layout::FlatBin` are unit/integration
