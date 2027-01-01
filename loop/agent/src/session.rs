@@ -120,7 +120,13 @@ pub struct RunSummary {
     pub proposal_ids: Vec<String>,
     pub tokens_used: u64,
     pub plan_changed: bool,
+    /// Plan file hash before the run. Only computed when `permissions.read` is true; omitted
+    /// from serialized summaries (Done event / JSONL / reports) otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub plan_before_sha256: Option<String>,
+    /// Plan file hash after the run. Only computed when `permissions.read` is true; omitted
+    /// from serialized summaries (Done event / JSONL / reports) otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub plan_after_sha256: Option<String>,
     pub stop_reason: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -424,7 +430,14 @@ impl AgentSession {
         let mut steps: u32 = 0;
         let mut tokens_used: u64 = 0;
 
-        let plan_before = sha256_file(&self.config.plan).ok();
+        // With permissions.read=false the plan bytes are never opened or hashed at all: no
+        // before/after hashes, no plan_changed, and the Done summary omits both fields entirely.
+        let read_permitted = self.spec.permissions.read;
+        let plan_before = if read_permitted {
+            sha256_file(&self.config.plan).ok()
+        } else {
+            None
+        };
         summary.plan_before_sha256 = plan_before.clone();
 
         Self::emit(
@@ -741,7 +754,11 @@ impl AgentSession {
             }
         }
 
-        let plan_after = sha256_file(&self.config.plan).ok();
+        let plan_after = if read_permitted {
+            sha256_file(&self.config.plan).ok()
+        } else {
+            None
+        };
         let counters = self.ctx.counters_snapshot();
         summary.steps = steps;
         summary.tool_calls = counters.tool_calls;
@@ -749,7 +766,7 @@ impl AgentSession {
         summary.auto_committed = counters.auto_committed;
         summary.proposal_ids = counters.proposals.clone();
         summary.tokens_used = tokens_used;
-        summary.plan_changed = plan_before.is_some() && plan_before != plan_after;
+        summary.plan_changed = read_permitted && plan_before.is_some() && plan_before != plan_after;
         summary.plan_after_sha256 = plan_after;
 
         let ok = match fatal {

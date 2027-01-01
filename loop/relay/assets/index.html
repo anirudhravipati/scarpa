@@ -2682,8 +2682,11 @@
   $('connPill').addEventListener('click', handleConnPillClick);
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) {
-      // Hidden tab / screen off: never keep microphone or camera capture alive locally.
+      // Hidden tab / screen off: never keep microphone or camera capture alive locally,
+      // and stop TTS playback locally (gate closed, queued audio discarded). The relay
+      // socket and last state stay; a later tts_begin (newer epoch) can resume playback.
       haltLocalCapture('page hidden', true);
+      stopTtsLocal('page hidden');
       return;
     }
     if (S.demo) { return; }

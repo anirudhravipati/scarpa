@@ -558,3 +558,274 @@ fn duplicate_proposal_sequence_is_refused_and_store_roundtrips() {
     let err = ProposalStore::open(&proposals_path(&ws.ws)).unwrap_err();
     assert!(err.message.contains("schema"));
 }
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn rewrite_stored_proposal(ws: &TestWs, id: &str, mutate: impl FnOnce(&mut Value)) {
+    let mut file: Value = read_json(&proposals_path(&ws.ws));
+    let p = file["proposals"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|p| p["id"].as_str() == Some(id))
+        .expect("proposal in store");
+    mutate(p);
+    write_json(&proposals_path(&ws.ws), &file);
+}
+
+fn make_junction(link: &std::path::Path, target: &std::path::Path) -> bool {
+    #[cfg(windows)]
+    {
+        let status = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(link)
+            .arg(target)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+        if let Ok(s) = status {
+            if s.success() {
+                return std::fs::symlink_metadata(link)
+                    .map(|md| scarpa_agent::sensor::is_link_like(&md))
+                    .unwrap_or(false);
+            }
+        }
+        false
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (link, target);
+        false
+    }
+}
+
+#[test]
+fn stale_lock_is_broken_but_fresh_legacy_lock_is_kept() {
+    let ws = temp_ws();
+    let before = plan_sha(&ws.plan);
+    let id = propose_one(&ws, "s-lock-stale", 0);
+    let store = ProposalStore::open(&proposals_path(&ws.ws)).unwrap();
+    let audit = AuditLog::open(&audit_path(&ws.ws)).unwrap();
+    let lock = lock_path_for(&proposals_path(&ws.ws));
+
+    // A fresh legacy lock file (no v1 header, fresh mtime) is treated as live: untouched + busy.
+    write_file(&lock, "pid=999999 ts=fresh\n");
+    press_lock_busy(&store, &id, &loop_cli(), &audit, &lock, "legacy fresh");
+    assert_eq!(fs::read_to_string(&lock).unwrap(), "pid=999999 ts=fresh\n");
+    fs::remove_file(&lock).unwrap();
+
+    // A stale v1 lock (created_ms older than 120 s) is broken by the next accept.
+    write_file(
+        &lock,
+        &format!("v1 pid=1 nonce=stale-old created_ms={}\n", now_ms().saturating_sub(130_000)),
+    );
+    let out = store.accept(&id, None, "human:cli", &loop_cli(), &audit).expect("stale lock broken");
+    assert_eq!(out.proposal.state, ProposalState::Accepted);
+    assert_ne!(before, plan_sha(&ws.plan));
+    assert!(!lock.exists(), "accepted operation removes its own lock");
+    let records = audit_records(&audit_path(&ws.ws));
+    assert_eq!(records.iter().filter(|r| r["event"] == "proposal_accepted").count(), 1);
+}
+
+fn press_lock_busy(
+    store: &ProposalStore,
+    id: &str,
+    cli: &LoopCli,
+    audit: &AuditLog,
+    lock: &std::path::Path,
+    label: &str,
+) {
+    let err = store.accept(id, None, "human:cli", cli, audit).unwrap_err();
+    assert_eq!(err.code, codes::PROPOSAL_BUSY, "{label}: {err}");
+    assert!(lock.exists(), "{label}: a refused caller must keep the foreign lock");
+    assert_eq!(store.get(id).unwrap().unwrap().state, ProposalState::Pending, "{label}");
+}
+
+#[test]
+fn stored_plan_path_outside_the_store_workspace_is_refused_unless_plan_is_given() {
+    let ws = temp_ws();
+    let before = plan_sha(&ws.plan);
+    let id = propose_one(&ws, "s-planpath", 0);
+    let pristine = fs::read_to_string(proposals_path(&ws.ws)).unwrap();
+    let audit = AuditLog::open(&audit_path(&ws.ws)).unwrap();
+
+    let outside = tempfile::tempdir().unwrap();
+    let outside_plan = outside.path().join("elsewhere.scarpa");
+    fs::copy(&ws.plan, &outside_plan).unwrap();
+    let outside_before = plan_sha(&outside_plan);
+    let outside_s = outside_plan.display().to_string();
+
+    let cases: Vec<(&str, String, &str, &str)> = vec![
+        ("outside workspace", outside_s.clone(), codes::PROPOSAL_INVALID, "outside the proposal store workspace"),
+        ("relative path", "plan.scarpa".to_string(), codes::PROPOSAL_INVALID, "not an absolute path"),
+        (
+            "dotdot component",
+            format!("{}/../plan.scarpa", ws.ws.display()),
+            codes::PROPOSAL_INVALID,
+            "contains '..'",
+        ),
+        ("workspace directory itself", ws.ws.display().to_string(), codes::PROPOSAL_INVALID, "names the workspace directory"),
+        (
+            "missing file inside workspace",
+            ws.ws.join("missing.scarpa").display().to_string(),
+            codes::IO,
+            "cannot open plan",
+        ),
+    ];
+    for (label, tampered_plan, expected_code, needle) in &cases {
+        rewrite_stored_proposal(&ws, &id, |p| p["plan"] = json!(tampered_plan));
+        let store = ProposalStore::open(&proposals_path(&ws.ws)).unwrap();
+        let err = store
+            .accept(&id, None, "human:cli", &loop_cli(), &audit)
+            .unwrap_err();
+        assert_eq!(err.code, *expected_code, "{label}: {err}");
+        assert!(err.message.contains(needle), "{label}: expected `{needle}` in {}", err.message);
+        assert_eq!(before, plan_sha(&ws.plan), "{label}: workspace plan untouched");
+        assert_eq!(outside_before, plan_sha(&outside_plan), "{label}: outside plan untouched");
+        let pending = ProposalStore::open(&proposals_path(&ws.ws)).unwrap().get(&id).unwrap().unwrap();
+        assert_eq!(pending.state, ProposalState::Pending, "{label}");
+        let records = audit_records(&audit_path(&ws.ws));
+        let last = records.last().unwrap();
+        assert_eq!(last["event"], "proposal_accept_failed", "{label}");
+        assert_eq!(last["error"]["code"], *expected_code, "{label}");
+    }
+
+    // With the stored plan tampered to the outside file, an EXPLICIT --plan override still
+    // works (human choice): it writes the override, never the workspace plan implicitly.
+    write_file(&proposals_path(&ws.ws), &pristine);
+    rewrite_stored_proposal(&ws, &id, |p| p["plan"] = json!(outside_s));
+    let store = ProposalStore::open(&proposals_path(&ws.ws)).unwrap();
+    let out = store
+        .accept(&id, Some(&outside_plan), "human:cli", &loop_cli(), &audit)
+        .expect("explicit plan override");
+    assert_eq!(out.plan_path, outside_plan);
+    assert_eq!(before, plan_sha(&ws.plan), "override writes only the override");
+    assert_ne!(outside_before, plan_sha(&outside_plan));
+    assert_eq!(out.proposal.state, ProposalState::Accepted);
+}
+
+#[test]
+fn stored_plan_through_a_junction_inside_the_workspace_is_refused() {
+    let ws = temp_ws();
+    let before = plan_sha(&ws.plan);
+    let id = propose_one(&ws, "s-planjunc", 0);
+    let outside = tempfile::tempdir().unwrap();
+    let outside_plan = outside.path().join("via-junction.scarpa");
+    fs::copy(&ws.plan, &outside_plan).unwrap();
+    let outside_before = plan_sha(&outside_plan);
+    let junction = ws.ws.join("junc");
+    if make_junction(&junction, outside.path()) {
+        let via = junction.join("via-junction.scarpa");
+        rewrite_stored_proposal(&ws, &id, |p| p["plan"] = json!(via.display().to_string()));
+        let store = ProposalStore::open(&proposals_path(&ws.ws)).unwrap();
+        let audit = AuditLog::open(&audit_path(&ws.ws)).unwrap();
+        let err = store
+            .accept(&id, None, "human:cli", &loop_cli(), &audit)
+            .unwrap_err();
+        assert_eq!(err.code, codes::PROPOSAL_INVALID, "{err}");
+        assert!(err.message.contains("proposal.plan"), "{}", err.message);
+        assert!(
+            err.message.contains("confined") || err.message.contains("junction") || err.message.contains("symbolic link"),
+            "{}",
+            err.message
+        );
+        assert_eq!(before, plan_sha(&ws.plan));
+        assert_eq!(outside_before, plan_sha(&outside_plan), "outside plan must be untouched");
+        let pending = ProposalStore::open(&proposals_path(&ws.ws)).unwrap().get(&id).unwrap().unwrap();
+        assert_eq!(pending.state, ProposalState::Pending);
+    } else {
+        eprintln!("junctions unavailable on this host; stored-plan junction check skipped");
+    }
+}
+
+#[test]
+fn custom_store_directory_resolves_plan_inside_parent_workspace() {
+    let ws = temp_ws();
+    let before = plan_sha(&ws.plan);
+    let id = propose_one(&ws, "s-customstore", 0);
+    let custom_dir = ws.ws.join("state");
+    fs::create_dir_all(&custom_dir).unwrap();
+    let custom_store = custom_dir.join("props.json");
+    fs::copy(proposals_path(&ws.ws), &custom_store).unwrap();
+    let store = ProposalStore::open(&custom_store).unwrap();
+    let audit = AuditLog::open(&audit_path(&ws.ws)).unwrap();
+    // store_workspace(ws/state/props.json) == ws, and ws/plan.scarpa is a plain file inside it.
+    let out = store
+        .accept(&id, None, "human:cli", &loop_cli(), &audit)
+        .expect("custom store under workspace accepts stored plan inside that workspace");
+    assert_eq!(out.proposal.state, ProposalState::Accepted);
+    assert_ne!(before, plan_sha(&ws.plan));
+    assert!(report_text(&ws.plan).contains("lines=1"));
+}
+
+#[test]
+fn concurrent_accept_from_separate_processes_writes_the_plan_exactly_once() {
+    use std::process::{Command, Stdio};
+    for round in 0..2 {
+        let ws = temp_ws();
+        let before = plan_sha(&ws.plan);
+        let session = format!("s-proc-race-{round}");
+        let id = propose_one(&ws, &session, 0);
+        let loop_arg = loop_exe().display().to_string();
+        let mut children = Vec::new();
+        for _ in 0..5 {
+            let child = Command::new(env!("CARGO_BIN_EXE_scarpa-agent"))
+                .args([
+                    "proposals",
+                    "accept",
+                    &id,
+                    "--workspace",
+                    &ws.ws.display().to_string(),
+                    "--loop-exe",
+                    &loop_arg,
+                    "--approver",
+                    "human:proc",
+                ])
+                .current_dir(&ws.ws)
+                .env_remove("SCARPA_AGENTS_DIR")
+                .env_remove("SCARPA_MOCK_SCENARIO")
+                .env_remove("SCARPA_BUILTIN_AGENTS_DIR")
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .expect("spawn scarpa-agent accept");
+            children.push(child);
+        }
+        let mut successes = 0;
+        let mut failures = Vec::new();
+        for child in children {
+            let out = child.wait_with_output().expect("wait child");
+            let code = out.status.code();
+            let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+            if code == Some(0) {
+                successes += 1;
+            } else {
+                assert_eq!(code, Some(1), "round {round}: unexpected exit {code:?}; stderr: {stderr}");
+                assert!(
+                    stderr.contains("ProposalBusy") || stderr.contains("ProposalState"),
+                    "round {round}: loser must be typed busy/state: {stderr}"
+                );
+                failures.push(stderr);
+            }
+        }
+        assert_eq!(successes, 1, "round {round}: exactly one process wins; failures: {failures:?}");
+        assert_eq!(failures.len(), 4);
+        let report = report_text(&ws.plan);
+        assert!(report.contains("entities total=13 confirmed=13 proposed=0"), "round {round}: {report}");
+        assert!(report.contains("lines=1"), "round {round}: {report}");
+        assert_ne!(before, plan_sha(&ws.plan));
+        let records = audit_records(&audit_path(&ws.ws));
+        let accepted_count = records.iter().filter(|r| r["event"] == "proposal_accepted").count();
+        assert_eq!(accepted_count, 1, "round {round}: exactly one acceptance audit record");
+        let acc = records.iter().find(|r| r["event"] == "proposal_accepted").unwrap();
+        assert_eq!(acc["approver"], "human:proc");
+        let proj: Value = read_json(&proposals_path(&ws.ws));
+        assert_eq!(proj["proposals"][0]["state"], "accepted");
+        assert!(!lock_path_for(&proposals_path(&ws.ws)).exists(), "round {round}: lock cleaned up");
+    }
+}

@@ -30,8 +30,12 @@ all recognition/synthesis happens on the desktop in Rust.
   PCM16 16 kHz chunks → relay forwards as `SCV1` frames → phone plays via WebAudio queue;
   `interrupt`/barge-in stops playback + cancels run. Transcript in state (`scarpa.phone/1`)
   updates at turn boundaries (partial transcripts optional later).
-- **Bounded:** audio buffers/chunks capped (e.g. 60 s PTT, 256 KiB frames, 2 MiB reply audio);
-  no temp files by default; optional `--debug-audio DIR` only for development.
+- **Bounded:** audio buffers/chunks capped (e.g. 60 s PTT, 256 KiB frames, 2 MiB reply audio).
+  Audio is never persisted by default. Exception (documented): the transcribe.cpp CLI needs a
+  file, so a transient random-named private temp WAV is written per call (exclusive
+  `create_new`, guarded) and removed on success, error, timeout or cancel; a hard crash may
+  leave one such random temp file — never in the workspace/audit. Optional `--debug-audio DIR`
+  only for development.
 - **Latency targets:** ASR of a 5 s utterance with `base` on modern CPU ≈ ≤ 1.5 s (measure);
   TTS first audio ≤ 0.5 s; phone latency dominated by WiFi (~50–150 ms).
 

@@ -240,6 +240,12 @@ try {
   await sleep(700);
   let cs = await captureState();
   check('PTT active while camera is also capturing', cs.voiceActive === true && cs.voiceTracks > 0 && cs.camRunning === true, JSON.stringify(cs));
+  // Open a speech epoch with a playable chunk so hidden-page TTS teardown is exercised.
+  await sendJson({ type: 'tts_begin', epoch: 70 });
+  const accHide = (await ttsState()).accepted;
+  await pushFakeScv1(6);
+  ts = await ttsState();
+  check('tts gate open with queued audio before page hidden', ts.gateOpen === true && ts.activeEpoch === 70 && ts.accepted === accHide + 1, JSON.stringify(ts));
   await evaluate(`(function(){ Object.defineProperty(document, 'hidden', { configurable: true, get: function(){ return true; } }); document.dispatchEvent(new Event('visibilitychange')); })()`);
   await sleep(350);
   cs = await captureState();
@@ -247,6 +253,15 @@ try {
     cs.voiceActive === false && cs.voiceTracks === 0 && cs.voiceRecorder === false && cs.voiceAudioCtx === false && cs.voiceProc === false &&
     cs.camRunning === false && cs.camTracks === 0 && cs.camTimer === false && cs.camWs === false && cs.camRecorder === false && cs.camAudioCtx === false,
     JSON.stringify(cs));
+  ts = await ttsState();
+  check('page hidden stops TTS locally (gate closed, queued audio discarded)',
+    ts.gateOpen === false && ts.queued === 0 && ts.queuedBytes === 0 && ts.playing === false && ts.blocked === false && ts.closedEpoch >= 70,
+    JSON.stringify(ts));
+  const lateHide = ts.lateIgnored;
+  const accHide2 = ts.accepted;
+  await pushFakeScv1(7);
+  ts = await ttsState();
+  check('late SCV1 after page hidden is ignored', ts.lateIgnored === lateHide + 1 && ts.accepted === accHide2 && ts.queued === 0 && ts.playing === false, JSON.stringify(ts));
   ev = await events(0);
   check('visibility hidden sends voice_stop best effort', ev.some(e => e.type === 'voice_stop'), JSON.stringify(ev.map(e => e.type)));
   await evaluate(`(function(){ delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); })()`);
@@ -307,9 +322,9 @@ try {
   check('proposal_update with matching seq applies', (await evaluate(`document.getElementById('pendingCount').textContent`)).startsWith('1') && (await evaluate(`document.querySelectorAll('#historyList .history-row').length`)) === 1);
 
   // --- state tts.speaking=false closes the gate even false -> false ---
-  await sendJson({ type: 'tts_begin', epoch: 60 });
+  await sendJson({ type: 'tts_begin', epoch: 80 });
   const acc3 = (await ttsState()).accepted;
-  await pushFakeScv1(5);
+  await pushFakeScv1(8);
   ts = await ttsState();
   check('tts gate open and frame accepted before state false', ts.gateOpen === true && ts.accepted === acc3 + 1, JSON.stringify(ts));
   const stateFalse = JSON.parse(JSON.stringify(protoState));

@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -256,8 +256,9 @@ pub struct Inner {
     /// Reliable TTS stop signal (epoch + reason), a coalescing watch so stop/interrupt
     /// is never dropped when a phone's audio queue is full.
     pub tts_stop_tx: watch::Sender<Option<crate::interface::TtsStopSignal>>,
-    /// Total bytes of queued (unsent) TTS frames across all interface phones.
-    pub tts_queued_bytes_total: AtomicUsize,
+    /// Lock-protected queued (unsent) TTS byte accounting across all interface phones
+    /// (aggregate total + per-sink queued bytes). Lock order: interface_tx -> tts_budget.
+    pub tts_budget: Mutex<crate::interface::TtsBudget>,
 }
 
 impl RelayState {
@@ -294,7 +295,7 @@ impl RelayState {
                 interface_state_tx,
                 interface_tx: Mutex::new(HashMap::new()),
                 tts_stop_tx,
-                tts_queued_bytes_total: AtomicUsize::new(0),
+                tts_budget: Mutex::new(crate::interface::TtsBudget::new()),
             }),
         })
     }

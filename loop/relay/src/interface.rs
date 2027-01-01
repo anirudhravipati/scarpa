@@ -754,6 +754,44 @@ pub struct InterfaceSink {
     pub queued_tts_bytes: Arc<AtomicUsize>,
 }
 
+/// Lock-protected queued TTS byte accounting shared by every interface sink.
+/// Reserving a frame's bytes, releasing them on dequeue/failure, and removing a sink on
+/// unregister all happen under this one mutex, so a concurrent unregister can never race
+/// a cloned sink's reservation (no leaked bytes in the aggregate counter, no double
+/// subtract, and no underflow of the per-phone counter).
+#[derive(Debug, Default)]
+pub struct TtsBudget {
+    total: usize,
+    /// Queued bytes per registered sink, keyed by its counter `Arc` address. An
+    /// unregistered sink is removed; later reservations/releases from a stale clone
+    /// are no-ops.
+    by_sink: HashMap<usize, usize>,
+}
+
+impl TtsBudget {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn total(&self) -> usize {
+        self.total
+    }
+}
+
+fn tts_counter_key(counter: &Arc<AtomicUsize>) -> usize {
+    Arc::as_ptr(counter) as usize
+}
+
+/// Remove `counter` from the budget and return its remaining bytes to the aggregate.
+/// Caller holds the `TtsBudget` mutex.
+fn release_sink_budget(budget: &mut TtsBudget, counter: &Arc<AtomicUsize>) {
+    let key = tts_counter_key(counter);
+    if let Some(remaining) = budget.by_sink.remove(&key) {
+        budget.total = budget.total.saturating_sub(remaining);
+    }
+    counter.store(0, Ordering::Release);
+}
+
 /// One accepted state snapshot plus the proposal updates derived from it, delivered in
 /// order (`state` first, then its `proposal_update`s) through the coalescing watch.
 #[derive(Debug, Clone)]
@@ -768,12 +806,6 @@ pub struct StateBroadcast {
 pub struct TtsStopSignal {
     pub epoch: u64,
     pub reason: String,
-}
-
-fn atomic_sub_saturating(counter: &AtomicUsize, n: usize) {
-    let _ = counter.try_update(Ordering::AcqRel, Ordering::Acquire, |cur| {
-        Some(cur.saturating_sub(n))
-    });
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -817,37 +849,85 @@ impl RelayState {
     }
 
     /// Register an interface device's bounded TTS audio queue. Returns the receiver and
-    /// the shared queued-bytes counter the task decrements as it drains frames.
+    /// the observable per-phone queued-bytes counter (updated under the budget lock as
+    /// frames are queued, released on dequeue/failure, and zeroed on unregister).
     pub fn interface_out_register(
         &self,
         device_id: &str,
     ) -> (mpsc::Receiver<InterfaceOut>, Arc<AtomicUsize>) {
         let (tx, rx) = mpsc::channel(INTERFACE_OUT_CHANNEL);
         let queued = Arc::new(AtomicUsize::new(0));
+        // Lock order everywhere: interface_tx -> tts_budget.
         if let Ok(mut map) = self.inner.interface_tx.lock() {
-            map.insert(
-                device_id.to_string(),
-                InterfaceSink {
+            if let Ok(mut budget) = self.inner.tts_budget.lock() {
+                let sink = InterfaceSink {
                     tx,
                     queued_tts_bytes: queued.clone(),
-                },
-            );
+                };
+                if let Some(old) = map.insert(device_id.to_string(), sink) {
+                    // Replacing a registration releases the previous sink's budget too.
+                    release_sink_budget(&mut budget, &old.queued_tts_bytes);
+                }
+                budget.by_sink.insert(tts_counter_key(&queued), 0);
+            }
         }
         (rx, queued)
     }
 
     pub fn interface_out_unregister(&self, device_id: &str) {
-        let removed = match self.inner.interface_tx.lock() {
-            Ok(mut map) => map.remove(device_id),
-            Err(_) => None,
-        };
-        if let Some(sink) = removed {
-            // Frames still queued for a vanished phone are no longer retained: release
-            // their budget from the aggregate counter.
-            let remaining = sink.queued_tts_bytes.swap(0, Ordering::AcqRel);
-            if remaining > 0 {
-                atomic_sub_saturating(&self.inner.tts_queued_bytes_total, remaining);
+        // Lock order everywhere: interface_tx -> tts_budget.
+        if let Ok(mut map) = self.inner.interface_tx.lock() {
+            if let Some(sink) = map.remove(device_id) {
+                // Frames still queued for a vanished phone are no longer retained:
+                // release their budget atomically under the accounting lock. Any
+                // concurrent stale-sink reserve/release sees no entry and is a no-op.
+                if let Ok(mut budget) = self.inner.tts_budget.lock() {
+                    release_sink_budget(&mut budget, &sink.queued_tts_bytes);
+                } else {
+                    sink.queued_tts_bytes.store(0, Ordering::Release);
+                }
             }
+        }
+    }
+
+    /// Reserve `len` bytes of queued TTS budget for `counter` (aggregate + per-phone
+    /// caps checked together under the accounting mutex). Returns false when the sink
+    /// was unregistered or a cap would be exceeded.
+    fn interface_tts_reserve(&self, counter: &Arc<AtomicUsize>, len: usize) -> bool {
+        let Ok(mut budget) = self.inner.tts_budget.lock() else {
+            return false;
+        };
+        let key = tts_counter_key(counter);
+        let Some(&current) = budget.by_sink.get(&key) else {
+            return false;
+        };
+        if budget.total.saturating_add(len) > MAX_TTS_QUEUED_BYTES_TOTAL {
+            return false;
+        }
+        if current.saturating_add(len) > MAX_TTS_QUEUED_BYTES_PER_PHONE {
+            return false;
+        }
+        let next = current + len;
+        budget.by_sink.insert(key, next);
+        budget.total += len;
+        counter.store(next, Ordering::Release);
+        true
+    }
+
+    /// Release `len` queued bytes for `counter` (frame dequeued by the interface task
+    /// or a failed `try_send`). No-op for a stale counter whose sink was already
+    /// unregistered (unregister returned its remaining bytes once).
+    pub fn interface_tts_release_queued(&self, counter: &Arc<AtomicUsize>, len: usize) {
+        let Ok(mut budget) = self.inner.tts_budget.lock() else {
+            return;
+        };
+        let key = tts_counter_key(counter);
+        if let Some(&current) = budget.by_sink.get(&key) {
+            let dec = current.min(len);
+            let next = current - dec;
+            budget.by_sink.insert(key, next);
+            budget.total = budget.total.saturating_sub(dec);
+            counter.store(next, Ordering::Release);
         }
     }
 
@@ -1103,24 +1183,14 @@ impl RelayState {
         }
         let sinks = self.interface_sinks();
         let phones = sinks.len();
-        let total_bytes = &self.inner.tts_queued_bytes_total;
         let mut queued = 0usize;
         let mut dropped = 0usize;
         for (_, frame_epoch, frame) in &frames {
             let len = frame.len();
             for sink in &sinks {
-                // Reserve aggregate budget, then per-phone budget, then the queue slot.
-                // Any refusal rolls the reservations back and counts one dropped frame.
-                let prev_total = total_bytes.fetch_add(len, Ordering::AcqRel);
-                if prev_total.saturating_add(len) > MAX_TTS_QUEUED_BYTES_TOTAL {
-                    total_bytes.fetch_sub(len, Ordering::AcqRel);
-                    dropped += 1;
-                    continue;
-                }
-                let prev_dev = sink.queued_tts_bytes.fetch_add(len, Ordering::AcqRel);
-                if prev_dev.saturating_add(len) > MAX_TTS_QUEUED_BYTES_PER_PHONE {
-                    sink.queued_tts_bytes.fetch_sub(len, Ordering::AcqRel);
-                    total_bytes.fetch_sub(len, Ordering::AcqRel);
+                // Reserve aggregate + per-phone budget atomically under the accounting
+                // lock; a sink unregistered concurrently refuses here without sending.
+                if !self.interface_tts_reserve(&sink.queued_tts_bytes, len) {
                     dropped += 1;
                     continue;
                 }
@@ -1130,8 +1200,7 @@ impl RelayState {
                 }) {
                     Ok(()) => queued += 1,
                     Err(_) => {
-                        sink.queued_tts_bytes.fetch_sub(len, Ordering::AcqRel);
-                        total_bytes.fetch_sub(len, Ordering::AcqRel);
+                        self.interface_tts_release_queued(&sink.queued_tts_bytes, len);
                         dropped += 1;
                     }
                 }
@@ -1178,12 +1247,33 @@ impl RelayState {
 
     pub fn interface_status(&self) -> InterfaceStatusReport {
         let now = std::time::Instant::now();
-        let queued_by_device: HashMap<String, usize> = match self.inner.interface_tx.lock() {
-            Ok(map) => map
-                .iter()
-                .map(|(id, sink)| (id.clone(), sink.queued_tts_bytes.load(Ordering::Acquire)))
-                .collect(),
-            Err(_) => HashMap::new(),
+        // Read per-device and aggregate queued bytes under the same lock order used by
+        // register/unregister so the reported sum matches the aggregate snapshot.
+        let (queued_by_device, queued_bytes_total) = match self.inner.interface_tx.lock() {
+            Ok(map) => match self.inner.tts_budget.lock() {
+                Ok(budget) => {
+                    let by_device = map
+                        .iter()
+                        .map(|(id, sink)| {
+                            let key = tts_counter_key(&sink.queued_tts_bytes);
+                            (id.clone(), budget.by_sink.get(&key).copied().unwrap_or(0))
+                        })
+                        .collect();
+                    (by_device, budget.total)
+                }
+                Err(_) => (
+                    map.iter()
+                        .map(|(id, sink)| {
+                            (id.clone(), sink.queued_tts_bytes.load(Ordering::Acquire))
+                        })
+                        .collect(),
+                    0,
+                ),
+            },
+            Err(_) => (
+                HashMap::new(),
+                self.inner.tts_budget.lock().map(|b| b.total).unwrap_or(0),
+            ),
         };
         let phones: Vec<InterfacePhoneStatus> = match self.registry_lock() {
             Ok(reg) => reg
@@ -1204,10 +1294,6 @@ impl RelayState {
                 .collect(),
             Err(_) => Vec::new(),
         };
-        let queued_bytes_total = self
-            .inner
-            .tts_queued_bytes_total
-            .load(Ordering::Acquire);
         match bridge_lock(self) {
             Ok(bridge) => {
                 let tts_last = if bridge.next_tts_seq == 1 {

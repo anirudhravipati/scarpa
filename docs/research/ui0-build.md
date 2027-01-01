@@ -128,7 +128,7 @@ rows show raw licence/attribution/source text wrapped/clipped inside the panel).
 # dev
 cargo run --offline --manifest-path loop\ui\Cargo.toml -- examples\architects\scarpa-jointed-threshold.scarpa
 
-# release binary (built here: 15,166,464 bytes)
+# release binary (built here: 15,167,488 bytes)
 & "$env:CARGO_TARGET_DIR\release\scarpa-ui.exe" examples\architects\scarpa-jointed-threshold.scarpa
 
 # Preferences (settings / speech models / voice / storage)
@@ -630,11 +630,14 @@ disabled/label reasons; stable contrast tokens; focus rings; no nested cards).
   (touch-sized target, red-tinted danger colours with danger-specific hover/press), disabled with
   accessible “unavailable” aria state while cancelling. `Set active` runs `models set-active
   <id>`, saves `speech.model_id`, refreshes the catalog and shows ACTIVE only when installed +
-  selected + CLI agree. `Remove` runs `models remove <id>`, refreshes the catalog, and if the
-  removed model was the selected `speech.model_id` clears the selection to `""` and persists it
-  with an echo saying no active model is selected — **no automatic fallback** to another
-  CLI-reported active model; non-selected removal leaves the selection untouched (with a note if
-  the removed model had been CLI-active). Download child handles are token-stamped so a late
+  selected + CLI agree. `Remove` runs `models remove <id>`; if the removed model was the selected
+  `speech.model_id` it clears the selection to `""` and persists the settings **before**
+  `refresh_speech` re-derives catalog/selected state, then echoes that no active model is
+  selected (Review 009b P2-2 fix: ordering prevents a stale `selected speech model … is
+  not installed/not in the catalog` SPEECH Inbox Warning for the just-removed model) — **no
+  automatic fallback** to another CLI-reported active model; non-selected removal leaves the
+  selection untouched (with a note if the removed model had been CLI-active) and refreshes.
+  Download child handles are token-stamped so a late
   Finished event from a cancelled download can never delete a newer job; a reader finish during
   cancellation is ignored because the cancel worker owns removal/reporting; Drop kills any live
   download child. When the binary is absent, every action is refused with a typed `SPEECH` Inbox
@@ -815,14 +818,14 @@ names, unsaved `UNSAVED` chip + message). No decorative motion.
 
 ## Measured (this machine, same rig as `docs/research/gpui.md`; release
 
-binary in `$env:CARGO_TARGET_DIR\release\scarpa-ui.exe`, 15,166,464 bytes)
+binary in `$env:CARGO_TARGET_DIR\release\scarpa-ui.exe`, 15,167,488 bytes)
 
 | Measure | Result |
 | --- | --- |
-| `cargo test --offline --manifest-path loop\ui\Cargo.toml` | **90 tests, all pass** in ~32 s (65 pure + 25 simulated-window `#[gpui::test]` suites; pure `prefs` tests exercise real mock CLI scripts) |
-| `cargo build --offline --release` | **71.4 s** final contract-pod `file_present`/status follow-up build (`lto = "thin"`, `codegen-units = 1`, shared target dir); earlier 89.8 s Review 008b UI, 94.1 s initial 008b UI, 71.1 s speech-Preferences, 57.2 s Review 006 P2, 52.8–64.2 s schema-10, 50.7–55.7 s review-003/004 |
-| Release `--smoke 600`, 3 runs, 271-entity example | boot + catalog + validation/open + report **165–176 ms**; **first frame 345–354 ms** from process start; window-open callback **400–407 ms**; exit 0, no window left |
-| Release `--smoke 600`, 3 runs, `ui0-model-sheet.scarpa` (schema 10, 2 sheets) | boot + catalog + validation/open + report **152–159 ms**; **first frame 330–342 ms**; window-open callback **363–383 ms**; exit 0, no window left |
+| `cargo test --offline --manifest-path loop\ui\Cargo.toml` | **90 tests, all pass** in ~48 s on a loaded machine (65 pure + 25 simulated-window `#[gpui::test]` suites; pure `prefs` tests exercise real mock CLI scripts) |
+| `cargo build --offline --release` | **110.1 s** final Review 009b P2-2 follow-up build on a loaded machine (`lto = "thin"`, `codegen-units = 1`, shared target dir); earlier 71.4 s contract-pod `file_present`/status build, 89.8 s Review 008b UI, 94.1 s initial 008b UI, 71.1 s speech-Preferences, 57.2 s Review 006 P2, 52.8–64.2 s schema-10, 50.7–55.7 s review-003/004 |
+| Release `--smoke 600`, 3 runs, 271-entity example | boot + catalog + validation/open + report **165–203 ms**; **first frame 418–526 ms** from process start; window-open callback **487–633 ms**; exit 0, no window left |
+| Release `--smoke 600`, 3 runs, `ui0-model-sheet.scarpa` (schema 10, 2 sheets) | boot + catalog + validation/open + report **168–207 ms**; **first frame 468–643 ms**; window-open callback **516–704 ms**; exit 0, no window left |
 | Font registration | `IBM Plex Mono`, `IBM Plex Sans` reported by `all_font_names()` |
 | Curves fixture | 12 entities rendered, 4× zoom-in rendering frame cycle without errors |
 | Schema-10 fixture | 8 model entities + 9 paper entities across 2 sheets; Model tab and Layout1 1:100 sheet tab render/compose without errors; clip/transform unit tests |
@@ -833,7 +836,7 @@ run (deferred to UI-3), and no GPU timing hooks are claimed.
 ## Tests
 
 `cargo test --offline --manifest-path loop\ui\Cargo.toml` → **90 passed, 0 failed** (latest run
-32.1 s).
+47.5 s).
 
 Pure logic (65 tests):
 
@@ -976,7 +979,9 @@ Simulated-window `#[gpui::test]` suites (25 total, all in `shell::tests`, real `
     parakeet; status catching up to whisper yields the sole green Active state and hides Set
     active on that row; removing selected whisper while the CLI lists parakeet active clears
     in-memory + persisted `speech.model_id` to `""` with “no active model” echo and warning
-    `NoSelection` (no auto-fallback), leaving CLI-active parakeet not shown as selected ACTIVE.
+    `NoSelection` (no auto-fallback), leaving CLI-active parakeet not shown as selected ACTIVE;
+    **Review 009b P2-2**: asserts the Inbox has no stale SPEECH Warning mentioning the removed
+    whisper model (selection is cleared + persisted before refresh_speech derives state).
 23. `preferences_download_busy_locks_controls_and_job_survives_refresh_error` — **Review 008b
     P2-3 + busy lock**: slow download makes only Cancel focusable (disabled Download/Set
     active/Remove omitted from focus); direct `PrefDownload`/`PrefRemove`/`PrefSetActive` calls

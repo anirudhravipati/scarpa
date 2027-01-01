@@ -39,6 +39,9 @@ struct ServerOpts {
     /// Send headers for the full body, then trickle `total` bytes in `chunk`-sized pieces
     /// every `interval` (slow but never idle) until done or the server stops.
     trickle: Option<(usize, usize, Duration)>,
+    /// Accept the connection, read the request, then close it without sending any response
+    /// (transport failure against a still-bound ephemeral port; no port-reuse race).
+    close_without_response: bool,
 }
 
 impl ServerOpts {
@@ -50,6 +53,7 @@ impl ServerOpts {
             status_override: None,
             stall_after: None,
             trickle: None,
+            close_without_response: false,
         }
     }
 
@@ -60,6 +64,11 @@ impl ServerOpts {
 
     fn with_trickle(mut self, total: usize, chunk: usize, interval: Duration) -> Self {
         self.trickle = Some((total, chunk, interval));
+        self
+    }
+
+    fn with_close_without_response(mut self) -> Self {
+        self.close_without_response = true;
         self
     }
 }
@@ -165,6 +174,13 @@ fn handle_connection(
         "{request_line} | range={:?}",
         range_start
     ));
+
+    // Close immediately after reading the request without writing any response. The
+    // listener stays bound to its ephemeral port for the whole test, so this exercises a
+    // typed transport failure without the bind-then-drop port-reuse race.
+    if opts.close_without_response {
+        return;
+    }
 
     let respond = |stream: &mut TcpStream, status: &str, headers: &str, body: &[u8]| {
         let head = format!(
@@ -586,16 +602,19 @@ fn http_error_status_is_typed_and_cleans_up() {
 }
 
 #[test]
-fn unreachable_server_is_typed_http_error() {
-    // Bind then drop a listener to get a port that refuses connections.
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = listener.local_addr().unwrap();
-    drop(listener);
+fn server_closing_without_response_is_typed_http_error() {
+    // An ephemeral-port fixture listener that accepts the request and closes the connection
+    // without sending a response. The listener stays bound for the whole test, so there is
+    // no bind-then-drop window where a parallel test's server could take the same port
+    // (the previous fixed-port probe could hit another test's fixture and see its body).
+    let server = TestServer::start(
+        ServerOpts::new(fixture(1000, 29)).with_close_without_response(),
+    );
     let dir = tempdir().unwrap();
     let entry = fake_entry(
         "unreachable",
         "unreachable.gguf",
-        &format!("http://{addr}/u.gguf"),
+        &server.url("/u.gguf"),
         1000,
         Some(&"a".repeat(64)),
         None,
@@ -603,9 +622,15 @@ fn unreachable_server_is_typed_http_error() {
     let cancel = CancelToken::new();
     let (result, _) = collect_progress(&entry, dir.path(), &cancel);
     match result {
-        Err(SpeechError::Http { reason, .. }) => assert!(reason.contains("request failed"), "{reason}"),
+        Err(SpeechError::Http { url, reason }) => {
+            assert_eq!(url, entry.url);
+            assert!(reason.contains("request failed"), "{reason}");
+        }
         other => panic!("expected Http error, got {other:?}"),
     }
+    // The request reached the fixture (so the failure was the closed connection, not a
+    // driver/config short-circuit) and no partial files remain.
+    assert_eq!(server.hits().len(), 1, "request should have reached the fixture server");
     assert_no_leftovers(dir.path(), "unreachable.gguf");
 }
 

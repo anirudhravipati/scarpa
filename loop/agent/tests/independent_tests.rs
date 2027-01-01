@@ -1309,30 +1309,45 @@ fn codemode_budgets_recursion_containers_source_and_commit_batch_limits() {
     let ws = temp_ws();
     let before = plan_sha(&ws.plan);
 
-    // Low operation budget applies inside eval loops too.
+    // Budgets are verified through deterministic engine outcomes and operation counts, not
+    // tight wall-clock assertions: under parallel `cargo test` load a bounded script can be
+    // descheduled for seconds (review-009a saw 7.28 s for the bounded loop below while it
+    // took <1 s alone). run_script is itself bounded by max_script_ops/timeout_ms and every
+    // scenario must return a typed outcome without creating a proposal or touching the plan.
     let mut low_ops = standalone_permissions(CommitMode::Confirm, &[]);
     low_ops.max_script_ops = 2_000;
     low_ops.timeout_ms = 10_000;
-    let ctx_low = standalone_ctx(&ws.ws, &ws.plan, "lowops", low_ops, "s-lowops");
-    let t0 = Instant::now();
+    let ctx_low = standalone_ctx(&ws.ws, &ws.plan, "lowops", low_ops.clone(), "s-lowops");
     let out = run_script(&ctx_low, "let x = 0; loop { x += 1; }", "lowops-direct");
     assert!(!out.ok);
     assert_eq!(out.error.unwrap().code, codes::BUDGET_EXCEEDED);
-    assert!(t0.elapsed() < Duration::from_secs(3), "operation budget was not enforced promptly");
+    assert!(out.operations >= 1, "the loop must have executed operations before the budget stopped it");
+    assert!(
+        out.operations <= low_ops.max_script_ops,
+        "operations {} exceeded max_script_ops {}",
+        out.operations,
+        low_ops.max_script_ops
+    );
     assert!(out.proposal.is_none());
-    // Inside eval the same budget still stops the loop promptly with a typed error.
-    let t0 = Instant::now();
+    // Inside eval the same budget still stops the loop with a typed error.
     let out = run_script(&ctx_low, r#"eval("let y = 0; loop { y += 1; }"); 1"#, "lowops-eval");
     assert!(!out.ok);
     let code = out.error.unwrap().code;
     assert!(code == codes::BUDGET_EXCEEDED || code == codes::SCRIPT_ERROR, "code={code}");
-    assert!(t0.elapsed() < Duration::from_secs(3), "eval operation budget was not enforced promptly");
+    assert!(out.operations >= 1, "the eval loop must have executed operations before stopping");
+    assert!(
+        out.operations <= low_ops.max_script_ops,
+        "eval operations {} exceeded max_script_ops {}",
+        out.operations,
+        low_ops.max_script_ops
+    );
     assert!(out.proposal.is_none());
 
     // Recursion, oversized string/array/map containers and nested eval are bounded typed.
     let mut generous = standalone_permissions(CommitMode::Confirm, &[]);
     generous.max_script_ops = 2_000_000;
     generous.timeout_ms = 10_000;
+    let generous_max_ops = generous.max_script_ops;
     let ctx = standalone_ctx(&ws.ws, &ws.plan, "limits", generous, "s-limits");
 
     let bounded_typed = [
@@ -1342,12 +1357,18 @@ fn codemode_budgets_recursion_containers_source_and_commit_batch_limits() {
         r#"let m = #{}; for i in 0..10005 { m["k" + i] = i; } m.len()"#,
     ];
     for src in bounded_typed {
-        let t0 = Instant::now();
         let out = run_script(&ctx, src, "bounded");
         assert!(!out.ok, "must be bounded typed: {src}");
         let err = out.error.unwrap();
         assert_eq!(err.code, codes::SCRIPT_ERROR, "src={src}: {err}");
-        assert!(t0.elapsed() < Duration::from_secs(5), "bound took {:?} for {src}", t0.elapsed());
+        // Deterministic budget bound instead of a wall-clock deadline (parallel test load can
+        // stretch wall time arbitrarily without the script being unbounded).
+        assert!(
+            out.operations <= generous_max_ops,
+            "src={src}: operations {} exceeded configured max_script_ops {}",
+            out.operations,
+            generous_max_ops
+        );
         assert!(out.proposal.is_none());
     }
 
@@ -1377,6 +1398,7 @@ fn codemode_budgets_recursion_containers_source_and_commit_batch_limits() {
     let mut batch_perms = standalone_permissions(CommitMode::Confirm, &[]);
     batch_perms.max_script_ops = 2_000_000;
     batch_perms.timeout_ms = 10_000;
+    let batch_max_ops = batch_perms.max_script_ops;
     let budget_ctx = standalone_ctx(&ws.ws, &ws.plan, "batch10k", batch_perms, "s-batch10k");
     for (count, expected_code) in [(10_000usize, codes::BUDGET_EXCEEDED), (10_001, codes::INVALID_ARGS)] {
         let names_json = format!("[{}]", vec!["\"layer.set\""; count].join(","));
@@ -1385,7 +1407,6 @@ fn codemode_budgets_recursion_containers_source_and_commit_batch_limits() {
             "let r = commit_batch({literal}); #{{ ok: r.ok, code: r.error.code }}"
         );
         assert!(src.len() <= MAX_SCRIPT_SOURCE_BYTES, "source {} bytes", src.len());
-        let t0 = Instant::now();
         let out = run_script(&budget_ctx, &src, &format!("batch{count}"));
         assert!(out.ok, "script itself should complete for {count}; commit_batch refusal is a value: {:?}", out.error);
         let v = out.value.clone().unwrap();
@@ -1393,7 +1414,12 @@ fn codemode_budgets_recursion_containers_source_and_commit_batch_limits() {
         assert_eq!(v["code"], expected_code, "count={count}: {v}");
         assert!(out.proposal.is_none());
         assert_eq!(before, plan_sha(&ws.plan));
-        assert!(t0.elapsed() < Duration::from_secs(5), "{count} batch took {:?}", t0.elapsed());
+        assert!(
+            out.operations <= batch_max_ops,
+            "{count} batch operations {} exceeded configured max_script_ops {}",
+            out.operations,
+            batch_max_ops
+        );
     }
 
     // Output cap: Unicode print output is truncated on a char boundary and capped.

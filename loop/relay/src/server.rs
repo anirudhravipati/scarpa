@@ -3,7 +3,6 @@
 use std::collections::HashMap;
 use std::future::Future;
 use std::net::SocketAddr;
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -1126,16 +1125,7 @@ async fn run_interface_device(
                 match out {
                     Some(InterfaceOut::Tts { epoch, bytes }) => {
                         let len = bytes.len();
-                        let _ = out_queued_bytes.try_update(
-                            Ordering::AcqRel,
-                            Ordering::Acquire,
-                            |cur| Some(cur.saturating_sub(len)),
-                        );
-                        let _ = state.inner.tts_queued_bytes_total.try_update(
-                            Ordering::AcqRel,
-                            Ordering::Acquire,
-                            |cur| Some(cur.saturating_sub(len)),
-                        );
+                        state.interface_tts_release_queued(&out_queued_bytes, len);
                         // Frames of a stopped epoch are discarded without touching the wire.
                         if epoch <= stopped_epoch {
                             continue;

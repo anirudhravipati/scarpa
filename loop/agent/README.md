@@ -37,7 +37,7 @@ loop/agent/
     session.rs               AgentSession, events, budgets, timeout, cancel
     codemode.rs              sandboxed Rhai engine and host API
     main.rs                  scarpa-agent CLI
-  tests/                     unit tests (in src/) + authored integration suites (83 tests, incl. 6 property tests)
+  tests/                     unit tests (in src/) + authored integration suites (90 tests, incl. 6 property tests)
                              + independent pod suites (independent_tests.rs 23, independent_property_tests.rs 9)
 ```
 
@@ -52,7 +52,7 @@ sensor tests):
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\loop-build.ps1 -SkipCargo   # builds build\scarpa-loop.exe
 Push-Location loop\agent
 cargo fetch            # first time only: rhai 1.28.0, ureq 3.6.1 (native-tls), tempfile + proptest (dev)
-cargo test             # 147 tests: 115 authored here (32 unit + 83 integration, incl. 6 proptest properties)
+cargo test             # 157 tests: 125 authored here (35 unit + 90 integration, incl. 6 proptest properties)
                        #   + 32 independent pod tests (independent_tests 23, independent_property_tests 9);
                        #   all run against the real build\scarpa-loop.exe
 cargo build --release  # binary in $env:CARGO_TARGET_DIR\release\scarpa-agent.exe
@@ -259,6 +259,12 @@ Validation is strict and typed (`InvalidSpec`); **unknown keys are refused at ev
     never preview or commit. Sensor tools require `read` as well. This enforcement is in the
     runtime (not only spec validation), so even a directly constructed `ToolContext`/policy
     cannot preview without both flags.
+  - **No plan hashing with `read:false`.** The session never opens or hashes the plan bytes when
+    `permissions.read` is false: `plan_before_sha256`/`plan_after_sha256` stay `None` and are
+    omitted entirely from the serialized `RunSummary` (`Done` event / JSONL / reports), and
+    `plan_changed` stays false. No plan hash, plan summary, report text or plan content appears
+    in events, the run report or CLI output. A `read:false` run therefore succeeds even when
+    the plan file's bytes are unreadable/invalid (it never touches them).
 - **context**: flags default to `report: true`, others false. `nearby` means the selected
   entities' geometry briefs from `export-json` — a file-based session has no cursor, and pixels
   are never a source of coordinates.
@@ -301,12 +307,28 @@ Every model-facing tool call is audited and returned as JSON; refusals are typed
   `result.results[]` carries per-command results), `base_sha256`, `state`
   (`pending` | `accepted` | `rejected`), optional `accepted` / `rejected`.
 - **Accept** (`scarpa-agent proposals accept ID`, or `ProposalStore::accept`) is serialized
-  within the process (store mutex) and across processes by an exclusively created sibling lock
-  file (`proposals.lock`; a fresh lock held by another operation → typed `ProposalBusy`; a lock
-  older than 120 s is assumed crashed and broken once). Steps, each refused typed with no change
-  on failure:
+  within the process (store mutex) and across processes by a sibling lock file
+  (`proposals.lock`). The lock content carries an ownership token
+  (`v1 pid=… nonce=… created_ms=…`) and is installed atomically (complete content staged in a
+  private temp file, then hard-linked into place / `create_new` fallback), so a fresh lock is
+  never observable empty. A fresh lock held by another operation → typed `ProposalBusy`. A lock
+  older than 120 s is assumed abandoned: a short-lived breaker mutex (`<lock>.breaker`, same
+  token format, held only for the inspect/remove critical section) is acquired first, the lock
+  is re-read under it and removed only if still stale, then contenders race to install a fresh
+  lock atomically (hard-link create-new: exactly one winner). Creators can only install when the
+  lock path is absent, so a stale break never removes or displaces a fresh live lock. `Drop`
+  removes a lock/guard **only if it still carries that handle's nonce**, so an old holder whose
+  lock was broken can never unlink a newer holder's live lock. Steps, each refused typed with no
+  change on failure:
   1. the proposal exists and is `pending` (duplicate accept/reject → `ProposalState` /
-     `ProposalBusy`);
+     `ProposalBusy`), and the target plan is resolved safely — an explicit `--plan` is the
+     human's override; without it the stored `proposal.plan` must be an absolute, normalized
+     path to a plain (non-symlink/non-junction) file inside the proposal store's workspace
+     (`store_workspace`: parent of the store directory, i.e. `<workspace>` for the default
+     `<workspace>/.scarpa-agent/proposals.json` or a custom `<workspace>/state/props.json`).
+     Stored paths outside that workspace, relative paths, `..`, workspace-directory paths and
+     link-like components are refused `ProposalInvalid`; a missing plain file is `Io`. Plans
+     legitimately stored elsewhere require `--plan PLAN` explicitly;
   2. **integrity check against the live catalog**: `actor_kind` is `agent` or `script`,
      `agent_id` is a token, `actor == "<kind>:<agent_id>"`, `base_sha256` is a lowercase hex
      SHA-256, commands are non-empty (≤ 10 000), every command exists, is envelope-executable,
@@ -619,10 +641,18 @@ label) -> ScriptOutcome`.
   authorization predicates, context bound and `read:false` plan-freedom); the independent
   test/property pod may extend them (e.g. adversarial Rhai corpus, proposal state machine loops,
   `commit_batch` near the 10 000-command limit).
-- Proposal store concurrency uses a sibling `.lock` file (exclusive create, 120 s stale-lock
-  break). The audit log still has no cross-process lock (two processes writing the same session
-  concurrently could interleave `seq`), grows unbounded (no rotation), and an audit append
-  failure after a commit is reported as a typed error stating the acceptance already stands.
+- Proposal store concurrency uses a sibling `.lock` file with an ownership token, atomic
+  install, a breaker mutex for stale breaks (120 s) and ownership-checked `Drop`; cross-process
+  accept contention is covered by a multi-process CLI stress test and an 8-thread stale-break
+  stress unit test. A crashed breaker can leave an abandoned `*.breaker` guard (broken after
+  120 s) or a harmless `*.break-*`/`*.tmp-*` sibling behind (never a stale canonical lock). Live
+  guard contention waits up to ~80 ms then returns typed `ProposalBusy`. The audit log still
+  has no cross-process lock (two processes writing the same session concurrently could interleave
+  `seq`), grows unbounded (no rotation), and an audit append failure after a commit is reported
+  as a typed error stating the acceptance already stands.
+- A stored `proposal.plan` accepted without `--plan` must lie inside the proposal store's
+  workspace; `--proposals` pointing at a store outside the plan's workspace therefore needs an
+  explicit `--plan PLAN` at accept time (or keep the store under the workspace).
 - `proposals.json` is trusted local state in the sense that a human who crafts a complete,
   internally valid proposal (matching preview, valid commands/catalog args) can have it executed
   by accepting it; the accept-time integrity checks + fresh preview stop accidental or partial

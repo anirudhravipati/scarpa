@@ -4641,24 +4641,30 @@ impl Shell {
         let models_dir = prefs::effective_models_dir(self.settings.models_dir.as_deref());
         match prefs::remove_model(&exe, &models_dir, &id) {
             Ok(()) => {
-                self.refresh_speech(cx);
                 let mut active_note = String::new();
                 let mut changed = false;
                 if self.settings.speech.model_id == id {
-                    // Never silently fall back to another model the user did not pick: clear the
-                    // selection and let the user choose explicitly via Set active.
+                    // Never silently fall back to another model the user did not pick: clear and
+                    // persist the selection BEFORE refreshing speech state so selected-model
+                    // derivation cannot push a stale SelectedUnavailable/Inbox warning for the
+                    // model that was just removed.
                     self.settings.speech.model_id.clear();
                     active_note = " — selected model cleared, no active model selected; choose Set active on another installed model if you want one".to_string();
                     changed = true;
                 } else if removed_was_active {
                     active_note = " — the removed model was active; your selected model is unchanged (check the selected model state)".to_string();
                 }
-                self.echo(format!("SPEECH: removed model '{id}'{active_note}."), Tone::Success);
                 if changed {
-                    self.persist_settings(cx);
-                } else {
-                    self.refresh(cx);
+                    match prefs::save_settings(&self.settings_path, &self.settings) {
+                        Ok(()) => self.settings_error = None,
+                        Err(e) => {
+                            self.settings_error = Some(e.clone());
+                            self.report_error("SETTINGS", e, vec![]);
+                        }
+                    }
                 }
+                self.echo(format!("SPEECH: removed model '{id}'{active_note}."), Tone::Success);
+                self.refresh_speech(cx);
             }
             Err(e) => {
                 self.report_error("SPEECH", e, vec![]);
@@ -11248,6 +11254,17 @@ mod tests {
         assert!(
             echo_tail(&shell, &vcx).contains("no active model") || shell.read_with(&vcx, |s, _| s.history.iter().rev().take(4).any(|h| h.text.contains("no active model"))),
             "remove echo explicitly says no active model selected"
+        );
+        let warnings_after_remove = shell.read_with(&vcx, |s, _| {
+            s.inbox
+                .iter()
+                .filter(|e| e.source == "SPEECH" && e.severity == Severity::Warning)
+                .map(|e| e.message.clone())
+                .collect::<Vec<_>>()
+        });
+        assert!(
+            !warnings_after_remove.iter().any(|m| m.contains("whisper-small")),
+            "no stale selected-missing SPEECH warning for the removed model: {warnings_after_remove:?}"
         );
         let _ = fs::remove_dir_all(&fake.dir);
         let _ = fs::remove_dir_all(settings_path.parent().unwrap());

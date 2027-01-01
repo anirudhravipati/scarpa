@@ -224,8 +224,8 @@ usage, caps and timeouts.
 No model is bundled; no cloud provider; ASR is turn-based (no streaming in this crate);
 transcribe.cpp runs as a subprocess on a private, randomly named transient temp WAV that is
 removed on success, failure, timeout and cancel (a hard process crash can leave one
-random-named `.wav` in the OS temp directory — this is a documented exception to the
-contract's "no temp files" rule, which the contract owner still needs to amend);
+random-named `.wav` in the OS temp directory — this transient private temp-WAV exception
+is recorded in the normative contract `docs/paper-loop/speech.md`, amended by the manager);
 transcribe timeout/cancel kills only the direct `transcribe-cli` child (a grandchild
 process it might spawn is not killed; the real CLI spawns none); Whisper is feature-gated
 and its timeout/cancel returns typed promptly while the non-interruptible whisper.cpp C

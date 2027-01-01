@@ -315,6 +315,100 @@ fn read_false_sends_no_plan_derived_context_and_never_reads_the_plan() {
         })
         .unwrap();
     assert!(ctx_event < 2048, "blind context should be tiny, got {ctx_event} bytes");
+
+    // read=false: the plan is never hashed or read, so the RunReport, Done event and its summary
+    // carry no plan hashes at all (not even null fields), plan_changed stays false.
+    let garbage_hash = scarpa_agent::util::sha256_hex(&fs::read(&ws.plan).unwrap());
+    assert_eq!(garbage_hash.len(), 64);
+    assert!(report.summary.plan_before_sha256.is_none());
+    assert!(report.summary.plan_after_sha256.is_none());
+    assert!(!report.summary.plan_changed);
+    let summary_value = serde_json::to_value(&report.summary).unwrap();
+    assert!(summary_value.get("plan_before_sha256").is_none(), "{summary_value}");
+    assert!(summary_value.get("plan_after_sha256").is_none(), "{summary_value}");
+    assert_eq!(summary_value["plan_changed"], false);
+    let done_summary = report
+        .events
+        .iter()
+        .find_map(|e| match e {
+            AgentEvent::Done { ok, summary } => Some((*ok, summary.clone())),
+            _ => None,
+        })
+        .expect("Done event");
+    assert!(done_summary.0);
+    let done_value = serde_json::to_value(&done_summary.1).unwrap();
+    assert!(done_value.get("plan_before_sha256").is_none(), "Done summary carries plan hash field: {done_value}");
+    assert!(done_value.get("plan_after_sha256").is_none(), "Done summary carries plan hash field: {done_value}");
+    assert_eq!(done_value["plan_changed"], false);
+    // The full event stream (Done included) carries no plan hash, plan name, report text or
+    // any hash-named field.
+    let events_text = serde_json::to_string(&report.events).unwrap();
+    let short_hash = &garbage_hash[..12];
+    for forbidden in [
+        garbage_hash.as_str(),
+        short_hash,
+        "plan_before_sha256",
+        "plan_after_sha256",
+        "ui0-curves-demo",
+        "DERIVED",
+        "this is not a plan",
+    ] {
+        assert!(!events_text.contains(forbidden), "events leaked `{forbidden}`: {events_text}");
+    }
+}
+
+#[test]
+fn read_false_run_never_opens_plan_bytes_and_done_has_no_hashes() {
+    let ws = temp_ws();
+    let plan_hash = plan_sha(&ws.plan);
+    let spec = blind_spec();
+    let scen = scenario(
+        json!([
+            { "tool_calls": [ { "name": "commands", "args": {} } ] },
+            { "text": "Blind run done.", "tool_calls": [] }
+        ]),
+        "",
+    );
+    let mut session = spawn_session(spec, &ws.ws, &ws.plan, "s-blind-noread", mock(&scen));
+
+    // On Windows hold the plan open with no sharing at all (share_mode(0)): any attempt to open
+    // and read/hash the plan bytes during the run would fail. The run must still succeed.
+    #[cfg(windows)]
+    let exclusive = {
+        use std::os::windows::fs::OpenOptionsExt;
+        fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .share_mode(0)
+            .open(&ws.plan)
+            .expect("hold plan exclusively")
+    };
+    let report = session.run("Summarize", &Default::default());
+    #[cfg(windows)]
+    drop(exclusive);
+
+    assert!(report.ok, "read=false run must not open plan bytes: {:?}", report.errors());
+    assert_eq!(report.summary.stop_reason, "completed");
+    assert_eq!(report.summary.tool_calls, 1);
+    assert!(report.summary.plan_before_sha256.is_none());
+    assert!(report.summary.plan_after_sha256.is_none());
+    assert!(!report.summary.plan_changed);
+    let summary_text = serde_json::to_string(&report.summary).unwrap();
+    let events_text = serde_json::to_string(&report.events).unwrap();
+    let short = &plan_hash[..12];
+    for hay in [&summary_text, &events_text] {
+        for forbidden in [plan_hash.as_str(), short, "plan_before_sha256", "plan_after_sha256"] {
+            assert!(!hay.contains(forbidden), "leaked `{forbidden}`: {hay}");
+        }
+    }
+    // The audit log for the run carries no plan hash either (no plan read happened).
+    let records = audit_records(&audit_path(&ws.ws));
+    for r in &records {
+        let text = serde_json::to_string(r).unwrap();
+        assert!(!text.contains(&plan_hash) && !text.contains(short), "audit leaked plan hash: {text}");
+    }
+    // The plan itself was untouched (we held it exclusively the whole run).
+    assert_eq!(plan_hash, plan_sha(&ws.plan));
 }
 
 fn session_load_texts(ws: &TestWs, spec: &AgentSpec, ctx: &mut SessionContext, explicit: Option<&std::path::Path>) {

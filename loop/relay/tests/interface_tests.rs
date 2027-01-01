@@ -1690,6 +1690,76 @@ fn tts_byte_budgets_are_enforced_per_phone_and_globally_with_drop_accounting() {
     assert_eq!(state.interface_status().tts.queued_bytes_total, 0);
 }
 
+#[test]
+fn tts_budget_accounting_survives_concurrent_unregister_and_say_stress() {
+    // Review 009b P2-3: concurrent interface_say holding cloned sinks while the phone
+    // unregisters must never leak queued bytes, double-subtract, or underflow/corrupt the
+    // per-phone or aggregate counters.
+    use std::sync::atomic::{AtomicBool, AtomicUsize};
+    use std::sync::Arc as Shared;
+
+    let state = Shared::new(bare_state());
+    let id = register_fake_phone(&state, "race-phone");
+    let (rx, _counter) = state.interface_out_register(&id);
+    // Keep retired receivers alive: a stale cloned sink's try_send can then succeed
+    // after unregister (the exact window that used to leak aggregate budget).
+    let mut retired_rx = vec![rx];
+    let stop = Shared::new(AtomicBool::new(false));
+    let calls = Shared::new(AtomicUsize::new(0));
+    let mut workers = Vec::new();
+    for w in 0..4usize {
+        let state = state.clone();
+        let stop = stop.clone();
+        let calls = calls.clone();
+        workers.push(std::thread::spawn(move || {
+            let mut n = 0usize;
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) && n < 5000 {
+                let _ = state.interface_say(
+                    vec![pcm_chunk(2 + 2 * (w % 4), (n + w) as u8)],
+                    1_000 + n as u64,
+                );
+                calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                n += 1;
+            }
+            n
+        }));
+    }
+
+    // Churn the same device registration while the say workers hammer the bridge.
+    let mut cycles = 0usize;
+    while cycles < 300
+        || (calls.load(std::sync::atomic::Ordering::Relaxed) < 3000 && cycles < 5000)
+    {
+        state.interface_out_unregister(&id);
+        let (new_rx, _new_counter) = state.interface_out_register(&id);
+        retired_rx.push(new_rx);
+        cycles += 1;
+        std::thread::yield_now();
+    }
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    let mut total_calls = 0usize;
+    for w in workers {
+        total_calls += w.join().expect("say worker");
+    }
+    assert!(total_calls >= 300, "say workers ran {total_calls} calls");
+
+    // Final unregister releases the active sink (retired sinks were released when
+    // unregistered); no aggregate bytes may remain.
+    state.interface_out_unregister(&id);
+    let st = state.interface_status();
+    assert_eq!(st.tts.queued_bytes_total, 0, "leaked aggregate tts bytes after stress");
+    let sum: usize = st.phones.iter().map(|p| p.tts_queued_bytes).sum();
+    assert_eq!(sum, 0, "leaked per-phone tts bytes after stress: {:?}", st.phones);
+
+    // Draining retired channels must not change accounting (their bytes were already
+    // released by unregister; a stale release is a no-op, never a double subtract).
+    for rx in &mut retired_rx {
+        while rx.try_recv().is_ok() {}
+    }
+    drop(retired_rx);
+    assert_eq!(state.interface_status().tts.queued_bytes_total, 0);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn tts_stop_is_delivered_under_real_socket_backpressure_and_no_frame_follows_it() {
     let server = start_with(|_| {}).await;

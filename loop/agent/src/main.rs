@@ -61,6 +61,10 @@ POLICY:
 STATE:
   Default audit log:  <workspace>/.scarpa-agent/audit.jsonl (append-only JSONL)
   Default proposals:  <workspace>/.scarpa-agent/proposals.json  (workspace = --workspace or the plan's folder)
+  proposals accept: without --plan the stored proposal.plan must be a plain file inside the
+  proposal store's workspace (the parent of the store directory); pass --plan explicitly to
+  accept a plan stored elsewhere. read=false runs never read or hash plan bytes (no plan hash
+  fields in Done/JSONL output).
 
 EXIT CODES:
   0 ok; 1 typed failure (`scarpa-agent for <path>: <code>: <reason>` on stderr); 2 usage.
@@ -1444,18 +1448,28 @@ fn cmd_proposals(args: &[String]) -> i32 {
                     Err(e) => report_err(&path.display().to_string(), &e),
                 }
             } else {
-                let plan_path = plan_override.clone().unwrap_or_else(|| PathBuf::from(&proposal.plan));
-                let err_path = plan_path.display().to_string();
-                let plan_abs = match canonical_plan(&plan_path) {
-                    Ok(p) => p,
-                    Err(e) => return report_err(&err_path, &e),
+                // An explicit --plan is a human override; without it, accept validates the
+                // stored proposal.plan against the proposal store's workspace itself (so the
+                // CLI must not canonicalize and pass the untrusted stored path as an override).
+                let err_path = plan_override
+                    .clone()
+                    .unwrap_or_else(|| PathBuf::from(&proposal.plan))
+                    .display()
+                    .to_string();
+                let ws = match &workspace {
+                    Some(w) => w.clone(),
+                    None => match &plan_override {
+                        Some(p) => p
+                            .parent()
+                            .filter(|p| !p.as_os_str().is_empty())
+                            .map(Path::to_path_buf)
+                            .unwrap_or_else(|| PathBuf::from(".")),
+                        None => match scarpa_agent::proposals::store_workspace(&path) {
+                            Ok(w) => w,
+                            Err(e) => return report_err(&err_path, &e),
+                        },
+                    },
                 };
-                let ws = workspace.clone().unwrap_or_else(|| {
-                    plan_abs
-                        .parent()
-                        .map(Path::to_path_buf)
-                        .unwrap_or_else(|| PathBuf::from("."))
-                });
                 let audit_p = audit_path.unwrap_or_else(|| default_audit_path(&ws));
                 let audit = match AuditLog::open(&audit_p) {
                     Ok(a) => a,
@@ -1466,7 +1480,7 @@ fn cmd_proposals(args: &[String]) -> i32 {
                     Err(e) => return report_err(&err_path, &e),
                 };
                 let loop_cli = LoopCli::new(exe, Duration::from_secs(60), None);
-                match store.accept(&id, Some(&plan_abs), &approver, &loop_cli, &audit) {
+                match store.accept(&id, plan_override.as_deref(), &approver, &loop_cli, &audit) {
                     Ok(out) => {
                         if json_out {
                             write_stdout_line(

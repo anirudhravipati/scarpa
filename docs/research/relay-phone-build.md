@@ -28,26 +28,34 @@ Phase 1 of the phone interface is implemented, tested and captured:
    queue, honest Opus notice, pairing view, reconnect/backoff states, light/dark tokens
    from `DESIGN.md`, 44 px targets, safe-area insets, reduced-motion handling, and a
    `?demo=state` bootstrap that runs through the same `applyState` render path.
-3. **Tests + screenshots**: 117 Rust tests pass (0 failed, 0 warnings) after the Review
-   008b fix pass; `node --check` passes; 9 headless 390×844 screenshots under
+3. **Tests + screenshots**: **141 Rust tests pass** (0 failed, 0 warnings) at current head:
+   118 implementer tests (including 4 seeded property loops and the 009b TTS-accounting
+   concurrency stress test) plus **23 independent-pod tests** in
+   `tests/independent_tests.rs` (the Review 008b P1-4 pod is complete; review 009b passed
+   it). `node --check` passes; 9 headless 390×844 screenshots under
    `loop/relay/screenshots/` (light + dark); a real headless-Chrome E2E over the live
-   WebSocket path passed 53/53 checks after the fix pass (26/26 at first Phase 1 delivery).
+   WebSocket path passed **56/56 checks** after the 009b follow-ups (53/53 at review 009b
+   head `83ed6fa`; 26/26 at first Phase 1 delivery).
 
 Not built (later phases / deferred, stated honestly below): desktop agent/UI wiring
 (publishes state, consumes intents, executes approvals), ASR/TTS engines, View overlay,
 real-phone WiFi verification, Opus decoding in the page.
 
-**Review 008b follow-up (current head):** the independent review's relay findings are
-addressed: P1-1 reliable TTS stop/interrupt under backpressure + page stop gate; P1-2
-atomic `--out` snapshots and honest `saved` acks; P1-3 capture teardown on socket
+**Review 008b fixes + Review 009b follow-ups (current head):** all Review 008b relay
+findings are addressed: P1-1 reliable TTS stop/interrupt under backpressure + page stop
+gate; P1-2 atomic `--out` snapshots and honest `saved` acks; P1-3 capture teardown on socket
 close/error, visibility hidden, pagehide/beforeunload and Stop; P2-1 `proposal_update`
 ordering + prototype-key proposal ids; P2-4 QR payload certificate fingerprint; P2-5
 `--no-tls` loopback-only bind policy; P2-6 single-use pairing code + per-source lockout;
-P2-7 TTS byte budgets, 44 px edit-context cancel, Map-keyed acks. Details, tests and exact
-results are in the [Review 008b fix pass](#review-008b-fix-pass-2027-01-01-follow-up)
-section below. (P1-4 test ownership remains a manager/process action; four seeded property
-loops were added here as the implementer's own tests and do not replace the independent
-test pod.)
+P2-7 TTS byte budgets, 44 px edit-context cancel, Map-keyed acks. The independent relay
+test pod (23 tests, `tests/independent_tests.rs`) is complete and passed review 009b. The
+Review 009b P2 follow-ups are also fixed: locked TTS queued-byte accounting (no
+disconnect/unregister race) with a concurrency stress test, hidden visibility now stops
+local TTS playback, and these reports/README are reconciled with the current 141 tests
+(118 implementer + 23 independent), complete pod and 56/56 E2E. Details and exact results
+are in the [Review 008b fix pass](#review-008b-fix-pass-2027-01-01-follow-up) and
+[Review 009b P2 follow-up](#review-009b-p2-follow-up-2027-01-01)
+sections below.
 
 ## Skills loaded and design process
 
@@ -425,7 +433,8 @@ slices were not touched. Contracts read: `docs/paper-loop/reviews/review-008b-re
   reconnect timers/ping and closes the TTS AudioContext. `pageshow` from bfcache
   reconnects; `startVoice`/`camStart` first tear down any leftover stream/recorder/
   processor/socket/timer so reconnect cannot leak tracks. Hidden visibility and page exit
-  also stop TTS locally (gate closed); visibility-hidden keeps the relay socket and state.
+  also stop TTS locally (gate closed, queued audio discarded); visibility-hidden keeps the
+  relay socket and state.
 - Tests: static page needle checks (`haltLocalCapture`, `teardownForPageExit`,
   `visibilitychange`, `pagehide`, `beforeunload`, `pageshow`, `voice_stop`,
   `camStopInternal`); E2E with fake camera+mic checks: camera Start captures tracks, opens
@@ -485,61 +494,67 @@ slices were not touched. Contracts read: `docs/paper-loop/reviews/review-008b-re
 
 ### P1-4 test ownership
 
-Manager-level process finding; not resolvable inside the relay crate. As the implementer I
-added `tests/property_tests.rs` with four deterministic fixed-seed LCG loops (state seq
-rules, event ring/after/limit, proposal first-wins/desktop-decisions/bounds, TTS
-epochs/budgets/stop-watch accounting) as additional honest coverage. They are **not** an
-independent test pod and do not discharge P1-4; an independent test/property pod should
-still be added after this pass. Existing relay tests edited in this fix pass were updated
-only for the deliberately changed behaviours (single-use code / per-source limiter API,
-`Ack.saved` field, `tts_begin` extra message, atomic snapshot failure path, new page
-content); no assertion was loosened.
+Manager-level process finding. At the Review 008b fix pass the implementer added
+`tests/property_tests.rs` with four deterministic fixed-seed LCG loops (state seq rules,
+event ring/after/limit, proposal first-wins/desktop-decisions/bounds, TTS
+epochs/budgets/stop-watch accounting) as additional honest coverage; those were not an
+independent pod. The independent relay pod has since been added: **23 contract-derived
+tests in `tests/independent_tests.rs`**, passing and reviewed in Review 009b (PASS); P1-4
+is complete. Existing relay tests edited in the 008b fix pass were updated only for the
+deliberately changed behaviours (single-use code / per-source limiter API, `Ack.saved`
+field, `tts_begin` extra message, atomic snapshot failure path, new page content); no
+assertion was loosened.
 
-### Measured results after the fix pass
+### Measured results after 008b fixes + 009b follow-ups (current head)
 
 ```powershell
 . .\scripts\env.ps1
 cd loop\relay
-cargo test                # 117 passed, 0 failed, 0 warnings
-cargo build --release     # see wall time below
-node --check <page script>  # exit 0; 80 736 bytes of JS in a 136 007-byte HTML asset
-node scripts\phone_e2e.mjs <debug exe>   # 53/53 checks passed
+cargo test --offline       # 141 passed, 0 failed, 0 warnings (118 implementer + 23 independent pod)
+cargo build --release      # see wall time below
+node --check <page script> # exit 0
+node scripts\phone_e2e.mjs <exe>   # 56/56 checks passed
 ```
 
 | test target | tests | time (debug) | notes |
 |---|---:|---:|---|
-| `tests/cli_tests.rs` | 5 | ~2.2 s | + no-tls bind policy; TLS run now also asserts QR `&fp=` payload + SVG |
-| `tests/files_tests.rs` | 10 | ~0.04 s | + 4 atomic snapshot write/failure/temp-cleanup tests |
-| `tests/http_tests.rs` | 12 | ~0.23 s | page needles for new UI; code reuse `code_used`; per-source/single-use unit test; Node page syntax test |
-| `tests/interface_tests.rs` | 25 | ~0.31 s | + 6 review-fix tests (queue/stop watch, budgets, real backpressure stop, cancel_run stop, update order, control-char ids) |
-| `tests/invariant_tests.rs` | 6 | ~0.05 s | + no-tls non-loopback config refusals |
-| `tests/property_tests.rs` | 4 | ~0.01 s | new seeded property loops (implementer tests; independent pod still pending) |
-| `tests/protocol_tests.rs` | 15 | ~0.00 s | `ServerControl::Ack` literal includes `saved: None` |
+| `tests/cli_tests.rs` | 5 | ~3.1 s | + no-tls bind policy; TLS run also asserts QR `&fp=` payload + SVG |
+| `tests/files_tests.rs` | 10 | ~0.05 s | + 4 atomic snapshot write/failure/temp-cleanup tests |
+| `tests/http_tests.rs` | 12 | ~0.25 s | page needles for new UI + hidden-page TTS stop; code reuse `code_used`; per-source/single-use unit test; Node page syntax test |
+| `tests/independent_tests.rs` | **23** | ~0.57 s | independent pod (contract-derived, real sockets, independent cert hash, seeded loops); complete per Review 009b |
+| `tests/interface_tests.rs` | 26 | ~0.45 s | + 6 008b tests + 009b concurrency stress test (`tts_budget_accounting_survives_concurrent_unregister_and_say_stress`) |
+| `tests/invariant_tests.rs` | 6 | ~0.08 s | + no-tls non-loopback config refusals |
+| `tests/property_tests.rs` | 4 | ~0.01 s | seeded property loops (implementer tests; not the independent pod) |
+| `tests/protocol_tests.rs` | 15 | ~0.01 s | `ServerControl::Ack` literal includes `saved: None` |
 | `tests/ring_tests.rs` | 8 | ~0.00 s | unchanged |
 | `tests/tls_tests.rs` | 5 | ~2.1 s | unchanged |
 | `tests/token_tests.rs` | 12 | ~0.00 s | single-use redeem, per-source CodeLimiter, bounded buckets, QR payload helper |
 | `tests/ws_tests.rs` | 15 | ~0.26 s | + atomic snapshot failure/recovery test; `ack.saved:true` check |
-| **total** | **117** | **~5.9 s execution** | 0 failed, 0 ignored, 0 warnings |
+| **total** | **141** | **~6.8 s execution** | 0 failed, 0 ignored, 0 warnings |
 
-Final wall times on this host: `cargo test` 24.3 s (including incremental test recompile),
-`cargo build --release` 16.1 s incremental; E2E run against the release binary 53/53 checks
-passed.
+Final `cargo test --offline` wall time on this host: 29.6 s including incremental test
+recompile (was 117 tests / 53 E2E at the 008b fix pass before the independent pod existed);
+`cargo build --release` incremental and E2E were re-run after the 009b follow-ups (exact
+times and counts reported in the Review 009b section and the handoff).
 
 **Browser E2E** (`scripts/phone_e2e.mjs`, headless Chrome/CDP, 390×844, fake camera+mic,
-page opened with `&debug=1` for a test-only `window.__scarpaDebug` hook): **53/53 checks
-passed**, including the original 26 (state before join, Review accept, accepted-state move,
-PCM16/Opus TTS, camera-tab state, PTT audio) plus 27 new checks: TTS gate closed after
-DELETE, late SCV1 discarded, stale `tts_begin` ignored, new epoch opens, stop silences and
-clears queue, in-flight frame after stop never accepted, newer epoch plays; fake-camera
-Start opens tracks + camera relay socket and `SCF1` frames reach the relay; hidden
-visibility stops camera + mic tracks/recorders/processors/timers and sends `voice_stop`;
-pagehide stops capture + closes TTS gate; pageshow reconnects Live with no leaked tracks and
-state redelivered; `__proto__` / `constructor` proposals render enabled, accepting
-`__proto__` queues an intent and stores the ack in the Map; stale `seq 499` update ignored
-and `seq 500` applied; state `speaking:false` closes gate; per-device revoke while
-listening stops tracks/recorder, sets `fatal: device_revoked` and returns to the pairing
-view; zero uncaught page exceptions. E2E runtime is now ~20 s (>10 s, which exposed and
-fixed the CLI `wait()` timeout bug above).
+page opened with `&debug=1` for a test-only `window.__scarpaDebug` hook): **56/56 checks
+passed** at current head (53/53 at review 009b head `83ed6fa`), including the original 26
+(state before join, Review accept, accepted-state move, PCM16/Opus TTS, camera-tab state,
+PTT audio), the 27 008b fix-pass checks (TTS gate closed after DELETE, late SCV1 discarded,
+stale `tts_begin` ignored, new epoch opens, stop silences and clears queue, in-flight frame
+after stop never accepted, newer epoch plays; fake-camera Start opens tracks + camera relay
+socket and `SCF1` frames reach the relay; hidden visibility stops camera + mic
+tracks/recorders/processors/timers and sends `voice_stop`; pagehide stops capture + closes
+TTS gate; pageshow reconnects Live with no leaked tracks and state redelivered;
+`__proto__` / `constructor` proposals render enabled, accepting `__proto__` queues an intent
+and stores the ack in the Map; stale `seq 499` update ignored and `seq 500` applied; state
+`speaking:false` closes gate; per-device revoke while listening stops tracks/recorder, sets
+`fatal: device_revoked` and returns to the pairing view; zero uncaught page exceptions),
+plus 3 009b checks: TTS gate open with queued audio before page hidden, page hidden stops
+TTS locally (gate closed, queued bytes cleared, closedEpoch advanced), and late `SCV1`
+after page hidden is ignored. E2E runtime is ~20 s (>10 s, which exposed and fixed the CLI
+`wait()` timeout bug above).
 
 **Screenshots** regenerated (390×844, demo state): `talk.png` 53 984 B, `review.png`
 60 077 B, `camera.png` 45 264 B, `view.png` 42 004 B (new Session box), `talk-speaking.png`
@@ -548,7 +563,6 @@ fixed the CLI `wait()` timeout bug above).
 
 ### Remaining deferred / risks after the fix pass
 
-- P1-4 independent test/property pod still to be funded (manager process action).
 - Real phone on WiFi, real browser TLS trust UX, iOS/Android MediaRecorder/PCM/audio
   unlock, real camera encoder, background policies and WiFi throughput remain unverified
   (headless Chrome + fake devices are not a phone).
@@ -571,3 +585,105 @@ fixed the CLI `wait()` timeout bug above).
   device-revoke/registration race; open WS survives token expiry; loopback status client
   trusts any local cert; interface mic audio not gated by `voice_start`; decision map
   512/session; no long-poll/desktop WS.
+
+## Review 009b P2 follow-up (2027-01-01)
+
+Scope: `loop/relay/` plus this report and `loop/relay/README.md` only; `loop/ui`, `loop/speech`
+and other crates were not touched. Source: `docs/paper-loop/reviews/review-009b-relay-prefs.md`
+(P2-1 stale reports, P2-3 TTS queued-byte accounting race, P2-4 report vs page on hidden
+visibility; all relay-only items).
+
+### P2-3 — Lock-protected TTS queued-byte accounting
+
+- **Race fixed (`src/interface.rs`, `src/state.rs`, `src/server.rs`)**: queued TTS byte
+  accounting no longer uses independent `fetch_add`/`fetch_sub`/`swap` counters. A single
+  `Mutex<TtsBudget>` (`RelayState.inner.tts_budget`) holds the aggregate `total` and a
+  per-sink `by_sink: HashMap<usize, usize>` keyed by the sink counter `Arc` address (the
+  `Arc<AtomicUsize>` returned by `interface_out_register` is still the observable per-phone
+  counter used by status/tests). Lock order everywhere is `interface_tx -> tts_budget`.
+- `interface_tts_reserve(counter, len)` checks aggregate and per-phone caps and increments
+  both under the same mutex (no rollback window); returns false when the sink was
+  unregistered concurrently, in which case `interface_say` sends nothing and counts a drop.
+- `interface_tts_release_queued(counter, len)` releases bytes on task dequeue and on a
+  failed `try_send`; it is a no-op when the sink is no longer in `by_sink` (unregister
+  already returned its remaining bytes once), so a stale release can never double-subtract.
+- `interface_out_unregister` removes the sink from the map and its budget entry under the
+  same locks, returns the exact remaining bytes to `total` once and zeroes the observable
+  counter. A concurrent `interface_say` holding a cloned sink either reserved before
+  unregister (its bytes are included in the release) or reserves after (refused as
+  unregistered, no send/leak). Re-registering the same device id replaces the old sink and
+  releases the old sink's remaining budget. The server task calls
+  `interface_tts_release_queued(&out_queued_bytes, len)` on every received frame.
+- `interface_status` reads per-device queued bytes and `queued_bytes_total` under the same
+  lock order so reported per-phone sum equals the aggregate snapshot; status JSON shape is
+  unchanged.
+- **Stress test** (`tests/interface_tests.rs::tts_budget_accounting_survives_concurrent_unregister_and_say_stress`):
+  4 threads hammer `interface_say` while the test thread performs 300–5,000
+  unregister/register cycles for the same device keeping retired receivers alive (so stale
+  cloned sinks can attempt sends after unregister — the exact leak window), then joins,
+  unregisters the active sink and asserts aggregate and per-phone queued bytes are exactly
+  0; draining retired channels and dropping them changes accounting nothing (no
+  underflow/double-subtract). `interface_tests` is now 26 tests.
+
+### P2-4 — Hidden visibility stops TTS locally (page + E2E + docs)
+
+- Decided to implement the stronger privacy/UX behaviour rather than weaken the report:
+  `assets/index.html` `visibilitychange` handler now calls
+  `haltLocalCapture('page hidden', true); stopTtsLocal('page hidden');` when hidden. This
+  closes the TTS gate, stops/disconnects WebAudio, clears queued chunks and queued-byte
+  count, and discards late `SCV1` frames (`lateIgnored`); a later `tts_begin` (newer epoch)
+  is required to play again. The relay WebSocket and last applied state stay; no relay
+  `interrupt` intent is sent on hide.
+- E2E (`scripts/phone_e2e.mjs`) adds 3 checks: TTS gate open with queued audio before
+  page hidden (epoch 70), page hidden closes the gate/clears queued audio (`closedEpoch >=
+  70`), and a late `SCV1` after page hidden is ignored. Static page needle in
+  `tests/http_tests.rs` asserts `stopTtsLocal('page hidden')`. E2E count is now 56/56.
+- README Talk/Capture cleanup/privacy notes updated to match the implemented behaviour.
+
+### P2-1 — Stale reports reconciled
+
+- `loop/relay/README.md` and this report now state current head: at review 009b head
+  `83ed6fa` the suite was **140 tests** (117 implementer + **23 independent pod**) and
+  53/53 E2E; after this follow-up's new concurrency stress test and 3 hidden-TTS E2E
+  checks it is **141 Rust tests** (118 implementer tests including 4 seeded property loops
+  and the stress test + **23 independent-pod tests** in `tests/independent_tests.rs`) and
+  **56/56** browser E2E checks. The independent pod is **complete** (review 009b PASS;
+  P1-4 no longer listed as pending/deferred). Historical 008b-pass numbers (117 tests /
+  53 E2E before the pod existed) are labelled as such where kept.
+  `docs/research/relay-build.md` is the dated Phase 0 report (79 tests at its date) and
+  was left as historical.
+
+### Measured results after Review 009b follow-ups
+
+```powershell
+. .\scripts\env.ps1
+cd loop\relay
+cargo test --offline       # 141 passed, 0 failed, 0 warnings
+cargo build --release --offline   # Finished release profile in 18.1 s (incremental)
+node --check <page script> # exit 0; 80 949 bytes JS in 136 220-byte HTML asset
+node scripts\phone_e2e.mjs <release exe>   # 56/56 checks passed in ~12.5 s
+```
+
+- `cargo test --offline`: **141 passed, 0 failed, 0 ignored, 0 warnings** across targets:
+  cli 5, files 10, http 12, independent_tests 23, interface 26, invariant 6, property 4,
+  protocol 15, ring 8, tls 5, token 12, ws 15 (sum ~6.7 s execution; 29.6 s wall including
+  incremental test recompile).
+- `cargo build --release --offline`: finished release profile in 18.1 s (wall 18.3 s).
+- Page script `node --check`: exit 0; 80 949 bytes of JS in a 136 220-byte HTML asset.
+- Browser E2E (`scripts/phone_e2e.mjs`, release binary, headless Chrome/CDP 390×844, fake
+  camera+mic, `?debug=1` hook): **56/56 checks passed** in ~12.5 s.
+- Screenshots unchanged in pixels (no visual CSS/HTML layout change; only the hidden
+  visibility JS handler changed); 9 captures remain under `loop/relay/screenshots/`.
+
+### Remaining deferred / risks after 009b follow-ups
+
+No relay Review 009b P2 item remains open. Previously deferred items still stand: real
+phone/WiFi/TLS trust/permissions/MediaRecorder/audio-unlock verification; Phase 2 desktop
+wiring, Phase 3 ASR/TTS engines, Phase 4 View overlay; Opus TTS not decoded by the page;
+per-source-only pairing-code guessing (single-use code still requires token/rotate for a
+second phone); TTS live-only and drops under budget/channel pressure with counters; crash
+may leave hidden `.frame-*.tmp` (never partial `frame-*`); same-user directory TOCTOU
+remains out of scope; earlier Phase 0/1 limits (loopback control API trust, token in
+URL/QR, unbounded `--out` growth, unbounded TLS/HTTP tasks, open WS until revoke/expiry,
+loopback status client trusting any local cert, interface mic audio not gated by
+`voice_start`, decision map 512/session, no long-poll/desktop WS).

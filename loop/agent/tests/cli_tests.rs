@@ -765,3 +765,89 @@ fn cli_mock_scenario_paths_from_model_config_are_confined_to_the_workspace() {
         eprintln!("file symlinks unavailable on this host; linked-scenario check skipped (documented)");
     }
 }
+
+#[test]
+fn cli_read_false_run_jsonl_and_human_carry_no_plan_hash_or_summary() {
+    let ws = temp_ws();
+    // Garbage plan bytes: a read=false run must never read them (and still succeeds).
+    write_file(&ws.plan, "this is not a plan file at all");
+    let hash = plan_sha(&ws.plan);
+    let short = hash[..12].to_string();
+    let agent_dir = ws.ws.join("blind-agents");
+    write_json(&agent_dir.join("blind.json"), &{
+        let mut v = base_spec("blind");
+        v["permissions"] = json!({"read": false, "preview": false, "commit": "never", "max_commands_per_run": 1, "max_script_ops": 1, "timeout_ms": 10000});
+        v["tools"] = json!({"commands": [], "queries": ["commands"], "sensors": [], "code_mode": false});
+        v
+    });
+    let scen = ws.ws.join("blind-scen.json");
+    write_json(
+        &scen,
+        &scenario(json!([{ "text": "Blind done.", "tool_calls": [ { "name": "commands", "args": {} } ] }]), ""),
+    );
+    let loop_arg = loop_s();
+    let agents = agent_dir.display().to_string();
+    let scen_s = scen.display().to_string();
+    let forbidden_common = [hash.as_str(), short.as_str(), "plan_before_sha256", "plan_after_sha256", "ui0-curves-demo", "DERIVED", "this is not a plan"];
+
+    // JSONL: the Done summary has no plan hash fields at all; nothing in stdout/stderr leaks.
+    let out = run_cli(
+        &ws.ws,
+        &["run", "--agent", "blind", "--plan", "plan.scarpa", "--prompt", "Look blindly", "--scenario", &scen_s, "--loop-exe", &loop_arg, "--agents-dir", &agents, "--session", "s-blind-cli", "--jsonl"],
+    );
+    assert_ok(&out, "blind JSONL run");
+    let events: Vec<Value> = out.stdout.lines().map(|l| serde_json::from_str::<Value>(l).expect("jsonl")).collect();
+    let done = events.iter().find(|e| e["type"] == "done").expect("done event");
+    assert_eq!(done["ok"], true, "{done}");
+    let summary = done["summary"].as_object().unwrap();
+    assert!(!summary.contains_key("plan_before_sha256"), "Done JSONL carries plan_before_sha256: {done}");
+    assert!(!summary.contains_key("plan_after_sha256"), "Done JSONL carries plan_after_sha256: {done}");
+    assert_eq!(summary["plan_changed"], false);
+    for hay in [&out.stdout, &out.stderr] {
+        for forbidden in forbidden_common {
+            assert!(!hay.contains(forbidden), "JSONL CLI output leaked `{forbidden}`");
+        }
+    }
+
+    // Human summary: plan_changed=no, no hash line, no plan/report content.
+    let out = run_cli(
+        &ws.ws,
+        &["run", "--agent", "blind", "--plan", "plan.scarpa", "--prompt", "Look blindly", "--scenario", &scen_s, "--loop-exe", &loop_arg, "--agents-dir", &agents, "--session", "s-blind-human"],
+    );
+    assert_ok(&out, "blind human run");
+    assert!(out.stdout.contains("[done] ok stop=completed"), "{}", out.stdout);
+    assert!(out.stdout.contains("plan_changed=no"), "{}", out.stdout);
+    for hay in [&out.stdout, &out.stderr] {
+        for forbidden in forbidden_common {
+            assert!(!hay.contains(forbidden), "human CLI output leaked `{forbidden}`: {hay}");
+        }
+    }
+
+    // Add an explicit CLI accept-plan confinement check: a stored proposal.plan that is
+    // tampered outside the store workspace is refused without --plan, then accepted with --plan.
+    let ws2 = temp_ws();
+    let before2 = plan_sha(&ws2.plan);
+    let scen2 = single_scenario(&ws2, "single.json", "curves", 0);
+    let out = run_cli(
+        &ws2.ws,
+        &["run", "--agent", "drafter", "--plan", "plan.scarpa", "--prompt", "One line", "--scenario", &scen2.display().to_string(), "--loop-exe", &loop_arg, "--session", "s-cli-planpath"],
+    );
+    assert_ok(&out, "drafter run for plan-path test");
+    let outside = tempfile::tempdir().unwrap();
+    let outside_plan = outside.path().join("other.scarpa");
+    std::fs::copy(&ws2.plan, &outside_plan).unwrap();
+    let outside_before = plan_sha(&outside_plan);
+    let mut store_json: Value = read_json(&proposals_path(&ws2.ws));
+    store_json["proposals"][0]["plan"] = json!(outside_plan.display().to_string());
+    write_json(&proposals_path(&ws2.ws), &store_json);
+    let out = run_cli(&ws2.ws, &["proposals", "accept", "p-s-cli-planpath-1", "--loop-exe", &loop_arg]);
+    let err = typed_err(&out, "other.scarpa", "ProposalInvalid");
+    assert!(err.contains("proposal.plan"), "{err}");
+    assert_eq!(before2, plan_sha(&ws2.plan), "workspace plan untouched");
+    assert_eq!(outside_before, plan_sha(&outside_plan), "outside plan untouched");
+    // Explicit --plan override (workspace plan) is accepted as the human's choice.
+    let out = run_cli(&ws2.ws, &["proposals", "accept", "p-s-cli-planpath-1", "--plan", "plan.scarpa", "--loop-exe", &loop_arg]);
+    assert_ok(&out, "explicit --plan override accept");
+    assert_ne!(before2, plan_sha(&ws2.plan));
+    assert_eq!(outside_before, plan_sha(&outside_plan), "override never writes the tampered stored path");
+}

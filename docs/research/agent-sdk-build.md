@@ -1,11 +1,11 @@
 # Agent SDK build report — `loop/agent` (`scarpa-agent`)
 
 Status: implemented in `loop/agent/` (new crate `scarpa-agent`, library + `scarpa-agent` CLI)
-with built-in agent data, examples, README and **147 passing tests** (115 authored here: 32 unit
-+ 83 integration incl. 6 property tests; plus the independent pod's 32 tests — 23
-`independent_tests.rs`, 9 `independent_property_tests.rs`) after the Review 008a and independent
-pod follow-ups (it was 88 tests at the initial review and 114 after the first follow-up).
-Normative design:
+with built-in agent data, examples, README and **157 passing tests** (125 authored here: 35 unit
++ 90 integration incl. 6 property tests; plus the independent pod's 32 tests — 23
+`independent_tests.rs`, 9 `independent_property_tests.rs`) after the Review 008a, independent pod
+and Review 009a follow-ups (it was 88 tests at the initial review, 114 after the first follow-up
+and 147 after the pod follow-up). Normative design:
 [`docs/paper-loop/agent-sdk.md`](../paper-loop/agent-sdk.md); task brief: declarative agent SDK
 with one runtime, proposals, audit, bounded Rhai code mode and optional OpenAI-compatible
 provider. Everything runs against the real Blood authority (`build/scarpa-loop.exe`) and real
@@ -380,8 +380,9 @@ still list the named command tool, which must then refuse typed on call):
 - Command tools stay listed on the surface when `tools.commands` names them; calling them in
   any mode returns `{ok:false, error:{code:"PermissionDenied",…}}` with no plan-derived fields,
   and the session event stream (preview/tool_result/proposal) carries no plan name, affected
-  ids, register or hashes. The `done` summary still carries the plan file's before/after SHA-256
-  integrity hashes (they identify the file, not its content).
+  ids, register or hashes. (At this follow-up the `done` summary still carried the plan file's
+  before/after SHA-256 hashes; Review 009a P2-1 below removed plan hashing entirely for
+  `read:false` runs.)
 - Tests added in `tests/session_safety_tests.rs`
   (`read_false_or_preview_false_actors_cannot_preview_commands_or_leak_plan_data`): blind spec
   surface listing + tool calls in preview/commit modes, direct `preview_single`/`preview_batch`/
@@ -415,6 +416,107 @@ leading `./` before a real file name (`"./notes.md"`, accepted by the independen
 `preview:false` spec by design of the independent contract, but are inert (typed refusal, no
 plan data, no subprocess, no audit leak); spec validation still permits `tools.commands` with
 `read:false` for the same reason. All limits from the previous follow-up section still apply.
+
+## Review 009a follow-up (2027-01-01)
+
+Review 009a's three agent P2 items are fixed in `loop/agent/` (+ README/help and this report);
+the pod-owned `independent_*` test files were not edited.
+
+**P2-1 — `read:false` no longer reads/hashes the plan or exposes hashes in Done/JSONL/reports.**
+`AgentSession::run_streaming` previously called `sha256_file(plan)` unconditionally before and
+after the loop and published `plan_before_sha256`/`plan_after_sha256` in `RunSummary` (Done event,
+JSONL, CLI output). Now both hashes are computed **only when `permissions.read` is true**; with
+`read:false` both stay `None`, `plan_changed` stays `false`, and the two fields are
+`#[serde(skip_serializing_if = "Option::is_none")]`, so serialized summaries omit them entirely
+rather than emitting nulls. Together with the existing context/tool/preview/code-mode gating, a
+`read:false` run never opens, reads or hashes plan bytes anywhere. Tests (the earlier Done
+exemption is removed):
+
+- `session_safety_tests::read_false_sends_no_plan_derived_context_and_never_reads_the_plan` now
+  asserts `RunSummary`/Done summary have no `plan_before_sha256`/`plan_after_sha256` keys, no
+  hash value (full or 12-char prefix), plan name, report text or hash-named field appears anywhere
+  in the serialized events (Done included), and `plan_changed` is false.
+- New `session_safety_tests::read_false_run_never_opens_plan_bytes_and_done_has_no_hashes`: on
+  Windows the plan file is held open with `share_mode(0)` during the whole run (any open/read
+  would fail) while a `read:false` scenario runs; the run succeeds, Done/events/audit contain no
+  plan hash or hash fields, and the plan is untouched.
+- New CLI test `cli_read_false_run_jsonl_and_human_carry_no_plan_hash_or_summary`: a `read:false`
+  agent runs on garbage plan bytes; JSONL Done summary has no hash keys and neither JSONL nor
+  human stdout/stderr contains the plan hash, plan name, report text or hash fields
+  (`plan_changed=no` in the human summary).
+
+**P2-3 — lock stale-break ownership race fixed (token + breaker mutex, no live lock removed or
+displaced).** Lock files now carry an ownership token
+(`v1 pid=<pid> nonce=<token> created_ms=<unix-ms>`), are installed atomically (complete content
+staged in a private `.tmp-*` file then hard-linked into place, `create_new` fallback), and
+`Drop` removes the lock only if the file still carries that handle's nonce. Stale-lock breaking
+no longer unlinks or renames the lock directly: a short-lived breaker mutex (`<lock>.breaker`,
+same token format/atomic install, ownership-checked `Drop`, abandoned breaker >120 s broken with
+rename + identity verification) is acquired first; under it the lock is re-read and removed only
+if it is still stale. Creators can only install when the lock path is absent, so a fresh live
+lock can never be removed or displaced by a stale break, only one breaker wins, and after the
+breaker releases the guard all contenders race via atomic install (one winner). Transient Windows
+sharing/delete errors are treated as retry/Busy rather than IO. (An earlier rename+restore
+variant was replaced after the new 8-thread × 12-round stress test exposed a two-winner window;
+the breaker-mutex design passes repeated stress runs.) Tests:
+
+- Unit (`src/proposals.rs`): `old_holder_drop_never_unlinks_a_new_holders_lock` (stale lock
+  broken, new holder owns it, old handle drop keeps it, real drop removes it);
+  `fresh_locks_are_never_broken_and_unknown_old_content_is_not_removed` (fresh v1 and fresh
+  legacy locks untouched + `ProposalBusy`); `concurrent_stale_break_has_one_winner_and_never_removes_the_winner_lock`
+  (8 threads × 12 rounds: exactly one `Ok`, losers all `ProposalBusy`, winner nonce intact, no
+  `.break-*` leftovers, simulated ghost drops never remove the winner's lock).
+- Integration (`tests/proposals_tests.rs`): `stale_lock_is_broken_but_fresh_legacy_lock_is_kept`;
+  new `concurrent_accept_from_separate_processes_writes_the_plan_exactly_once` (5 real
+  `scarpa-agent proposals accept` OS processes per round × 2 rounds: exactly one exit 0, losers
+  exit 1 with typed `ProposalBusy`/`ProposalState`, plan gains exactly one line, exactly one
+  `proposal_accepted` audit record, lock cleaned up). Stress-run 10+ additional times without
+  flakes alongside the full suite.
+
+**P2-4 — stored `proposal.plan` confined without an explicit `--plan`.**
+`store_workspace()` defines the workspace of a proposal store as the parent of the store's
+directory (the `<workspace>` for the default `<workspace>/.scarpa-agent/proposals.json`, and also
+for a custom `<workspace>/state/props.json`). `ProposalStore::accept` without an override now
+passes the stored `proposal.plan` through `confined_stored_plan`: it must be absolute and
+normalized (no `..`), lie inside the store workspace, and resolve as a plain file with no
+symlink/junction/reparse point on any component (reuses the sensor confinement walk). Violations
+(`outside the proposal store workspace`, relative path, `..`, workspace-directory path, link-like
+component) are refused `ProposalInvalid` before any read/write and audited as failed accepts; a
+missing plain file inside the workspace keeps the ordinary typed `Io` ("cannot open plan …"; the
+independent pod test expects that code). An explicit `--plan PLAN` remains the human's override
+and can target any canonical plan path. The CLI `proposals accept` no longer canonicalizes the
+untrusted stored path and passes it as an override: it forwards `--plan` only when given, and
+derives the default audit workspace from the store workspace. Tests: unit/CLI-level
+`stored_plan_path_outside_the_store_workspace_is_refused_unless_plan_is_given` (outside,
+relative, `..`, workspace dir, missing file; explicit override still succeeds and writes only the
+override), `stored_plan_through_a_junction_inside_the_workspace_is_refused` (real junction),
+`custom_store_directory_resolves_plan_inside_parent_workspace`, and CLI
+`cli_read_false_run_jsonl_and_human_carry_no_plan_hash_or_summary`'s accept half (tampered outside
+path refused `ProposalInvalid`; `--plan plan.scarpa` override accepted and writes only the
+workspace plan).
+
+**Docs/help.** README and `scarpa-agent help` document: no plan hashing/output for `read:false`;
+lock ownership tokens, atomic install, breaker-mutex stale break and ownership-checked drop; and
+the stored-plan confinement rule (plans stored outside the store workspace need explicit
+`--plan`).
+
+**Exact verification after the Review 009a follow-up** (debug, Windows, Rust 1.101.0):
+
+- `cargo test --no-fail-fast` → **157 passed, 0 failed**: authored here 125 (lib unit 35, cli 10,
+  codemode 17, context 3, env_dir 1, mock_loop 11, openai_provider 5, property 6, proposals 16,
+  registry 5, sensor_tools 6, session_safety 10) + independent pod 32 (`independent_tests` 23,
+  `independent_property_tests` 9). No compiler warnings.
+- `cargo build --release` → `Finished release profile` (27.5 s).
+- Pod files untouched; junctions available and exercised on this host; file symlinks still
+  unavailable (skips as documented).
+
+**Remaining limits:** the breaker guard is held only for the microsecond-scale
+inspect/remove critical section (contenders wait up to ~80 ms then `ProposalBusy`); a crash
+inside a break can leave an abandoned guard that is broken after 120 s, and `*.break-*`/`*.tmp-*`
+sibling files can remain only if a breaker crashes mid-operation (never a stale canonical lock);
+the audit log still has no cross-process lock or rotation; `--proposals` pointing at a store
+outside the plan's workspace requires an explicit `--plan` at accept time; deliberate
+fully-consistent tampered proposals remain trusted local state as before.
 
 ## Honest limits / deferred
 

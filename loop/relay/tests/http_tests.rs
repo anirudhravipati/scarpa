@@ -125,6 +125,7 @@ async fn phone_page_is_embedded_served_at_root_and_join_and_is_self_contained() 
             "haltLocalCapture",
             "teardownForPageExit",
             "visibilitychange",
+            "stopTtsLocal('page hidden')",
             "pagehide",
             "beforeunload",
             "pageshow",

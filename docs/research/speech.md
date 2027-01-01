@@ -12,9 +12,9 @@ responsiveness) and the speech P2 items (P2-S1 TTS-prep operator collapse / chun
 P2-S2 private temp WAV, P2-S3 ETag-only re-verification / exact-loopback URL check /
 atomic manifest save + remove ordering / TTS-prep wiring, P2-S4 test gaps and the `er`
 filler-list decision) are addressed below and covered by tests. The normative contract
-`docs/paper-loop/speech.md` still says "no temp files by default" and was not edited from
-this crate's slice — the carved-out, documented exception is recorded here and in
-`loop/speech/README.md` for the contract owner to amend.
+`docs/paper-loop/speech.md` was amended by the manager to carve out the transient private
+temp-WAV exception and its lifetime (the same exception and limits are recorded here and in
+`loop/speech/README.md`).
 
 **Independent relay/prefs + agent/speech pod follow-ups (also fixed here):**
 `models status [--json]` no longer aborts when the manifest's `active` model file is
@@ -65,19 +65,17 @@ Implemented, tested and built in release on this host:
 - **CLI** `scarpa-speech tts|asr|cleanup|models|info|--help`, exit codes 0/1/2, typed
   stderr `scarpa-speech for <path>: <reason>` / `scarpa-speech for usage: <reason>`.
 
-Default build: **157 crate-owned tests pass, 0 failed, 0 ignored, 0 warnings** (debug; 2
-unit tests in `transcribe.rs` + 155 integration tests across 13 targets; exact per-target
-results in [Build and test results](#build-and-test-results-measured-2027-01-01)).
-Independent-pod files (`tests/independent_*.rs`, not edited here): `independent_models_tests`
-7/7 pass, `independent_tests` 14/14 pass, `independent_property_tests` 10/11 pass — its
-`structured_wav_headers_are_accepted_exactly_when_well_formed` oracle still uses the
-pre-frame-alignment rule (`data_len % 2 == 0`), so one independent property case fails
-against the new decode refusal until the independent pod updates its oracle (details in
-the test-results section). Optional `--features whisper` built and passed 152/152 with all
-env-gated real tests before the pod follow-up changes (real whisper.cpp transcription +
-timeout checks with `ggml-base.bin`; see [Whisper real-model run](#whisper-real-model-run)).
-Release build succeeds (`cargo build --release --offline`, 9.87 s, `scarpa-speech.exe`
-1,860,096 bytes; TTS/ASR smoke runs measured below).
+Current suite (`cargo test --offline --no-fail-fast`, debug, no engine env set):
+**189 passed, 0 failed, 0 ignored, 0 warnings** — 157 crate-owned tests (2 unit tests in
+`transcribe.rs` + 155 integration tests across 13 targets) plus 32 independent-pod tests
+(`independent_models_tests` 7/7, `independent_tests` 14/14, `independent_property_tests`
+11/11). Exact per-target results are in
+[Build and test results](#build-and-test-results-measured-2027-01-01). Optional
+`--features whisper` built and passed 152/152 with all env-gated real tests before the pod
+follow-ups (real whisper.cpp transcription + timeout checks with `ggml-base.bin`; see
+[Whisper real-model run](#whisper-real-model-run)); it was not re-run in the review-009a
+cleanup round. Release build succeeds (`cargo build --release --offline`; binary size and
+TTS/ASR smoke runs measured below).
 
 Not verified / deferred: real-phone WiFi push-to-talk loop (relay + phone page integration
 is out of this crate's paths), streaming ASR (turn-based only), Piper/Kokoro, cloud
@@ -294,8 +292,8 @@ test binary also ran the missing-model typed error and junk-model load failure t
 the bounded-wait checks (1 ms timeout → typed `Timeout` promptly with the detached-worker
 note; pre-cancelled token → typed `Cancelled` before spawning); full
 `cargo test --features whisper --no-fail-fast` with all env-gated real tests enabled
-(transcribe.cpp, whisper.cpp, online download) passed 152/152 with exit 0 and no warnings
-(exact numbers in the test-results section below). Whisper was not built in release mode
+(transcribe.cpp, whisper.cpp, online download) passed with exit 0 and no warnings at the
+time (the suite then had 152 tests; it is 189 tests now — see the test-results section). Whisper was not built in release mode
 (debug measured only); Whisper `auto` language is reported as `None` (no
 detected-language accessor used); streaming/partial Whisper output is not implemented.
 
@@ -725,8 +723,9 @@ points at the repository `LICENSE` (or README for cohere-transcribe-2.0, which h
   and timeouts (JSON `timeouts` object: transcribe/whisper/tts default timeouts, download
   response/idle/poll).
 - **Tests (no large downloads):** a local loopback HTTP fixture server in
-  `tests/download_tests.rs` serves generated fixtures with optional Range/ETag/404/stall/
-  trickle; fake `ModelEntry`s point at it. **28 tests** cover the previous 21 plus: stalled
+  `tests/download_tests.rs` serves generated fixtures on ephemeral ports with optional
+  Range / ETag / 404 / stall / trickle / close-without-response; fake `ModelEntry`s point
+  at it. **29 tests** cover the previous 21 plus: stalled
   body idle timeout typed + `.part` cleanup, cancel token during stalled body within <1 s
   (30 s idle timeout, proving cancel not timeout), cancel marker during stalled body,
   trickling body total-budget timeout, ETag-only re-verification + file repair, atomic
@@ -749,21 +748,19 @@ points at the repository `LICENSE` (or README for cohere-transcribe-2.0, which h
 
 ## Build and test results (measured 2027-01-01)
 
-Specified build (`cargo test --offline --no-fail-fast`, debug, target dir from
-`scripts/env.ps1`, no engine env set): **157 crate-owned tests pass** (2 unit + 155
-integration across 13 targets), 0 failed, 0 ignored, 0 warnings; wall ~10–16 s including
-incremental build. Independent-pod test files (`tests/independent_*.rs`, authored and owned
-by the independent pod, not edited here): `independent_models_tests` 7/7 pass,
-`independent_tests` 14/14 pass, `independent_property_tests` 10/11 pass — the one failure
-is `structured_wav_headers_are_accepted_exactly_when_well_formed`, whose oracle still
-treats any even data length as well-formed (`data_len % 2 == 0`) and does not yet include
-the new frame-alignment rule (`data_len % (channels × 2) == 0`); that file is owned by the
-independent pod and was not edited (see "Independent test oracle status" below). Observed
-full `cargo test --offline` run: 178 passed, 1 failed, 189 total.
+Current build (`cargo test --offline --no-fail-fast`, debug, target dir from
+`scripts/env.ps1`, no engine env set): **exit 0 — 189 passed, 0 failed, 0 ignored, 0
+warnings** (157 crate-owned: 2 unit + 155 integration across 13 targets; 32 independent-pod
+tests: `independent_models_tests` 7, `independent_tests` 14, `independent_property_tests`
+11). Wall ~10–20 s including incremental build; the suite was run twice in a row after the
+review-009a cleanup with the same result. The independent pod updated its WAV property
+oracle at 13:06:59 to `data_len % (channels × 2) == 0` (plus frame-count assertions), so
+`structured_wav_headers_are_accepted_exactly_when_well_formed` now passes 11/11; the
+independent files remain pod-owned and were not edited here (brief history under
+"Independent pod oracle update" below).
 
 Optional feature build with every env-gated real test enabled ran green (152/152) before
-the pod follow-up changes; it was not re-run after the WAV frame-alignment change (the
-independent property oracle above fails in the default build too).
+the pod follow-up changes; it was not re-run in the review-009a cleanup round.
 
 | test target | tests | time (debug) | coverage |
 |---|---:|---:|---|
@@ -771,7 +768,7 @@ independent property oracle above fails in the default build too).
 | `tests/catalog_tests.rs` | 7 | 0.00 s | embedded catalog parse/validate, required ids, pinned metadata, raw fields, duplicate/unsafe/unverifiable entries, filename confinement, URL trust (exact loopback vs lookalike/userinfo/oversized) |
 | `tests/cleanup_tests.rs` | 17 | 0.13 s | styles, verbatim identity, fillers (6-item list, `er`/`ER` kept), question/premature-break/capitals, notes commands, opt-in time/self-correction/restart, language-aware fillers, JSON; proptests: word-order preservation, verbatim identity, arbitrary-Unicode no-panic, dimension-number preservation |
 | `tests/cli_tests.rs` | 16 | 0.85 s | help, 32 usage-error cases exit 2 (incl. `--timeout-ms`/`--idle-timeout-ms` validation), tts mock WAV/PCM, real Windows TTS WAV/PCM, TTS prep default (`synthesize_reply`) + `--raw-text`, typed exit-1 errors, asr mock/errors, 1 Hz WAV regression, slow-helper timeout via `--timeout-ms` + invalid env timeout, real transcribe CLI (skipped unless env), cleanup CLI, info human+JSON (incl. timeouts), models list/status/remove/set-active/cancel/errors, **models status non-fatal for missing/size-mismatched/absent active model (`active_problem`, `active_path: null`, `file_present: false`, human "NOT usable"/"MISSING/size mismatch", consistent with list)**, **UTF-8 BOM manifest accepted (status/list/info; set-active rewrites without BOM) with double-BOM/corrupt/wrong-schema/stray-prefix still typed errors**, opt-in online download (skipped unless env) |
-| `tests/download_tests.rs` | 29 | 2.15 s | local HTTP fixture: earlier 21 + stalled body idle timeout typed + cleanup, cancel token during stalled body (<1 s, 30 s idle timeout), cancel marker during stalled body, trickling body total-budget timeout, ETag-only re-verification/file repair, atomic manifest saves (unique temp siblings, rename failure cleanup), remove failure → consistent manifest + orphan, **manifest load tolerates one leading UTF-8 BOM only (double BOM/wrong schema/trailing garbage/BOM-only refused; save writes no BOM)**; plus Range resume/ignore-Range, SHA/size/HTTP errors, path confinement |
+| `tests/download_tests.rs` | 29 | 2.15 s | local HTTP fixture: earlier 21 + stalled body idle timeout typed + cleanup, cancel token during stalled body (<1 s, 30 s idle timeout), cancel marker during stalled body, trickling body total-budget timeout, ETag-only re-verification/file repair, atomic manifest saves (unique temp siblings, rename failure cleanup), remove failure → consistent manifest + orphan, **manifest load tolerates one leading UTF-8 BOM only (double BOM/wrong schema/trailing garbage/BOM-only refused; save writes no BOM)**; plus Range resume/ignore-Range, SHA/size/HTTP errors, path confinement; **transport failure is exercised by an always-bound ephemeral-port fixture that accepts the request and closes without responding (request reached the server, typed `Http` error, SHA/size/HTTP error, `.part` cleanup) — no bind-then-drop port-reuse race under parallel runs** |
 | `tests/dsp_tests.rs` | 12 | 0.34 s | downmix rounding, linear resample ratios/identity, resample rate bounds + output cap before allocation, to_16k_mono 48 kHz stereo + low-rate/over-duration pre-checks (8/48/192 kHz, 60 s bound), trim frames, prepare/caps, reply validation, f32 scaling; proptests: resample length/range, to_16k_mono length, trim subslice + idempotence |
 | `tests/invariant_tests.rs` | 5 | 0.06 s | no bundled models/audio/binaries and crate < 2 MiB, only download.rs uses ureq, no cloud endpoints, catalog URLs only handy-computer HTTPS, whisper optional feature, only transcribe.rs spawns a subprocess, no telemetry crates, no env mutation in src, manifest/README identity |
 | `tests/mock_tests.rs` | 10 | 0.00 s | MockAsr default/script/exhaustion/bounds, MockTts deterministic sine/silence/config/caps, mock turn pipeline → SCV1 chunks, WER/CER helpers |
@@ -783,7 +780,7 @@ independent property oracle above fails in the default build too).
 | `tests/whisper_tests.rs` | 4 | 0.01 s | missing-model typed error, existing junk file (Model load error or Unsupported per feature), feature flag reporting, optional real model (+ timeout/cancel checks when feature+model env set) |
 | `tests/independent_models_tests.rs` (independent pod, not edited) | 7 | 0.41 s | CLI contract for UI Preferences: list/status JSON, set-active/remove, manifest errors, info; **all 7 pass, including `models_status_json_reports_missing_active_file_without_failing`** |
 | `tests/independent_tests.rs` (independent pod, not edited) | 14 | 0.31 s | independent unit/property-style contract checks (cleanup, TTS prep, WAV, DSP, catalog, URL validation, downloads, manifest, SCV1, transcribe); **all 14 pass** (includes `tts_prep_strips_markdown_image_bang_prefix`) |
-| `tests/independent_property_tests.rs` (independent pod, not edited) | 11 | 0.05 s | independent proptests; **10 pass, 1 fails** — `structured_wav_headers_are_accepted_exactly_when_well_formed` oracle line 296 uses `data_len % 2 == 0` instead of also requiring `data_len % (channels × 2) == 0` (stale relative to the new decode frame-alignment rule) |
+| `tests/independent_property_tests.rs` (independent pod, not edited) | 11 | 0.05 s | independent proptests; **all 11 pass** — pod updated `structured_wav_headers_are_accepted_exactly_when_well_formed` to `data_len % (channels × 2) == 0` plus frame-count assertions (WAV frame alignment, decode/encode, resample/to_16k bounds, cleanup/TTS-prep properties) |
 
 Measured real-host results (re-run after review 008a fixes):
 
@@ -802,9 +799,8 @@ Measured real-host results (re-run after review 008a fixes):
 - **whisper.cpp + ggml-base.bin** (`--features whisper`, opt-in env test, run before the
   pod follow-up changes): real transcription of 11.0 s `jfk.wav` in **1445 ms** (debug,
   includes model load), plus bounded-wait checks (1 ms timeout → typed `Timeout` promptly;
-  pre-cancelled token → typed `Cancelled`); that full feature run passed 152/152, exit 0.
-  After the pod follow-up the default build has 157/157 crate-owned tests passing and the
-  only failing test in `cargo test --offline` is the independent property oracle below.
+  pre-cancelled token → typed `Cancelled`); that full feature run passed 152/152, exit 0
+  (suite size then; current full offline suite is 189/189 green — see the results table).
 - **Online catalog download** (opt-in test): moonshine-tiny via CLI HTTPS download,
   35,466,912 bytes, SHA-256 matched, **14 progress lines**, installed/active/status/remove
   verified (2.60 s total test).
@@ -824,23 +820,16 @@ Measured real-host results (re-run after review 008a fixes):
   which exceeds cmd.exe's PATH limit; test helper scripts therefore invoke
   `%SystemRoot%\System32\ping.exe` by full path (product code is unaffected).
 
-### Independent test oracle status (pod follow-up)
+### Independent pod oracle update (brief history)
 
-Final `cargo test --offline --no-fail-fast` run in `loop/speech` (2027-01-01, after the
-WAV frame-alignment fix): **178 passed, 1 failed, 189 tests total** (exit 101). All 157
-crate-owned tests pass; `independent_models_tests` 7/7 pass (including
-`models_status_json_reports_missing_active_file_without_failing`), `independent_tests`
-14/14 pass (including `tts_prep_strips_markdown_image_bang_prefix`), and
-`independent_property_tests` is 10/11. The single failure is
-`structured_wav_headers_are_accepted_exactly_when_well_formed` at
-`tests/independent_property_tests.rs:296-298`: its oracle defines well-formed as
-`tag == 1 && channels 1..=8 && rate 8–192 kHz && bits == 16 && data_len % 2 == 0` and
-expects `decode_wav` to return `Ok`; the product change explicitly requested for this
-follow-up refuses non-frame-aligned data (`data_len % (channels × 2) != 0`) typed at
-decode, so those cases now return `Err(Audio(... "not frame-aligned ..."))`. The
-independent test file was **not edited** (read-only pod ownership); the oracle needs
-`&& data_len % (channels as usize * 2) == 0` added by its owner. No product behaviour can
-satisfy both the new refusal contract and the old oracle for the same inputs.
+When the WAV frame-alignment rule was added at the agent/speech pod's request,
+`tests/independent_property_tests.rs` briefly still had the pre-alignment oracle
+(`data_len % 2 == 0`); that file is owned read-only by the independent pod and was not
+edited here. The pod then updated its own oracle (2027-01-01 13:06:59) to
+`data_len % (channels as usize * 2) == 0` with frame-count assertions, and the test now
+passes. Current final state: **`cargo test --offline --no-fail-fast` → 189 passed, 0
+failed, 0 ignored, 0 warnings** (157 crate-owned + `independent_models_tests` 7/7 +
+`independent_tests` 14/14 + `independent_property_tests` 11/11).
 
 ## What is tested vs deferred
 
@@ -888,8 +877,8 @@ Known honest limits (after review 008a):
   spawn is not killed; the real CLI spawns none); on timeout/cancel reader threads are
   detached so an inherited pipe cannot delay the typed return; a hard process crash can
   leave one random-named `scarpa-speech-asr-<32 hex>.wav` in the OS temp directory. The
-  contract's "no temp files by default" is still unamended in `docs/paper-loop/speech.md`
-  (out of this slice's edit scope).
+  normative contract `docs/paper-loop/speech.md` was amended by the manager to record this
+  transient private temp-WAV exception and its lifetime.
 - **Whisper:** timeout/cancel returns typed promptly, but whisper.cpp's FFI call finishes
   in a detached worker holding the shared model context; do not overlap calls after a
   timeout. Model load is synchronous with no timeout. Feature build requires CMake/MSVC

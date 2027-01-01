@@ -29,7 +29,6 @@ use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 pub const PROPOSALS_SCHEMA: &str = "scarpa.agent.proposals/1";
 
@@ -51,6 +50,48 @@ pub fn default_proposals_path(workspace: &Path) -> PathBuf {
 /// The cross-process lock file used beside a proposal store (`<store>.lock`).
 pub fn lock_path_for(store_path: &Path) -> PathBuf {
     store_path.with_extension("lock")
+}
+
+/// The workspace directory associated with a proposal store: the parent of the directory that
+/// contains the store file. For the default `<workspace>/.scarpa-agent/proposals.json` this is
+/// `<workspace>`; for a custom `<workspace>/state/props.json` it is `<workspace>` as well. A
+/// stored `proposal.plan` accepted without an explicit `--plan` override must resolve inside
+/// this directory (symlink/junction-safe plain file); a plan stored elsewhere needs `--plan`.
+pub fn store_workspace(store_path: &Path) -> AgentResult<PathBuf> {
+    let store_parent = store_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let parent_abs = normalize_path(&fs::canonicalize(store_parent).map_err(|e| {
+        AgentError::new(
+            codes::IO,
+            format!(
+                "cannot resolve proposal store directory '{}': {e}",
+                store_parent.display()
+            ),
+        )
+    })?);
+    let ws = parent_abs.parent().map(Path::to_path_buf).ok_or_else(|| {
+        AgentError::new(
+            codes::IO,
+            format!(
+                "proposal store directory '{}' has no parent workspace",
+                parent_abs.display()
+            ),
+        )
+    })?;
+    if !ws.is_dir() {
+        return Err(AgentError::new(
+            codes::IO,
+            format!("workspace '{}' is not a directory", ws.display()),
+        ));
+    }
+    Ok(normalize_path(&fs::canonicalize(&ws).map_err(|e| {
+        AgentError::new(
+            codes::IO,
+            format!("cannot resolve workspace '{}': {e}", ws.display()),
+        )
+    })?))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -239,18 +280,251 @@ pub struct AcceptOutcome {
     pub after_sha256: String,
 }
 
+/// Age after which a lock file is considered abandoned by a crashed process and may be broken.
+const LOCK_STALE_MS: u64 = 120_000;
+
+fn now_unix_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis().min(u64::MAX as u128) as u64)
+        .unwrap_or(0)
+}
+
+/// Lock file contents: one line, `v1 pid=<pid> nonce=<token> created_ms=<unix-ms>`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct LockInfo {
+    pid: u32,
+    nonce: String,
+    created_ms: u64,
+}
+
+fn parse_lock(content: &str) -> Option<LockInfo> {
+    let line = content.lines().next()?;
+    let mut parts = line.split_whitespace();
+    if parts.next()? != "v1" {
+        return None;
+    }
+    let pid = parts.next()?.strip_prefix("pid=")?.parse().ok()?;
+    let nonce = parts.next()?.strip_prefix("nonce=")?.to_string();
+    let created_ms = parts.next()?.strip_prefix("created_ms=")?.parse().ok()?;
+    if nonce.is_empty() || parts.next().is_some() {
+        return None;
+    }
+    Some(LockInfo {
+        pid,
+        nonce,
+        created_ms,
+    })
+}
+
+/// Is the lock described by `content`/`modified` older than [`LOCK_STALE_MS`]? Unknown/legacy
+/// content falls back to the file modification time; if neither can be aged the lock is treated
+/// as live (never break what cannot be aged).
+fn lock_is_stale(content: &str, modified: Option<std::time::SystemTime>) -> bool {
+    let now = now_unix_ms();
+    if let Some(info) = parse_lock(content) {
+        return now.saturating_sub(info.created_ms) > LOCK_STALE_MS;
+    }
+    modified
+        .and_then(|t| t.elapsed().ok())
+        .map(|d| d.as_millis() as u64 > LOCK_STALE_MS)
+        .unwrap_or(false)
+}
+
 /// Cross-process advisory lock for the proposal store: a sibling `.lock` file created
-/// exclusively (`create_new`). Removed on drop. A lock older than 120 s is assumed to belong to
-/// a crashed process and is broken once; a fresh lock makes the caller fail typed
-/// (`ProposalBusy`) instead of racing. Together with the store mutex this serializes
+/// exclusively (`create_new`) whose content carries an ownership token
+/// (`v1 pid=… nonce=… created_ms=…`). Together with the store mutex this serializes
 /// `add`/`accept`/`reject` within and across processes.
+///
+/// Ownership rules:
+/// - `Drop` removes the lock file **only if it still carries this handle's nonce**; an old
+///   holder whose lock was broken as stale can never unlink a newer holder's live lock.
+/// - A stale lock (older than 120 s) is broken by **atomically renaming** it to a unique
+///   sibling name: only one breaker can win that rename. The captured file is re-verified to
+///   still be the stale lock that was inspected; if a fresh lock replaced it in the meantime it
+///   is restored instead of broken. The breaker then races to create a fresh lock with
+///   `create_new`, so at most one new holder wins.
+#[derive(Debug)]
 struct StoreLock {
     path: PathBuf,
+    nonce: String,
 }
 
 impl Drop for StoreLock {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
+        let Ok(content) = fs::read_to_string(&self.path) else {
+            return;
+        };
+        // Ownership check: only unlink a lock that is still ours.
+        if parse_lock(&content)
+            .map(|info| info.nonce == self.nonce)
+            .unwrap_or(false)
+        {
+            let _ = fs::remove_file(&self.path);
+        }
+    }
+}
+
+/// Stage `content` in a private temp file and install it at `target` atomically via hard_link
+/// (fails cleanly with `Ok(false)` if `target` already exists), so a freshly created lock file is
+/// never observable empty/partial. Falls back to `create_new` + immediate write on filesystems
+/// without hard links. Returns `Ok(true)` when installed, `Ok(false)` when `target` exists.
+fn install_lock_content(target: &Path, content: &str, nonce: &str) -> AgentResult<bool> {
+    let file_name = target
+        .file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "lock".to_string());
+    let tmp_path = target.with_file_name(format!(
+        "{file_name}.tmp-{}",
+        crate::util::sanitize_token(nonce, "lock")
+    ));
+    {
+        use std::io::Write as _;
+        let mut f = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp_path)
+            .map_err(|e| {
+                AgentError::new(
+                    codes::IO,
+                    format!("cannot create lock temp '{}': {e}", tmp_path.display()),
+                )
+            })?;
+        if let Err(e) = f.write_all(content.as_bytes()).and_then(|_| f.flush()) {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(AgentError::new(
+                codes::IO,
+                format!("cannot write lock temp '{}': {e}", tmp_path.display()),
+            ));
+        }
+    }
+    let installed: AgentResult<bool> = match fs::hard_link(&tmp_path, target) {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+        Err(_) => {
+            // Either the filesystem lacks hard links or target changed concurrently; try
+            // create_new and interpret AlreadyExists / transient sharing errors as "exists".
+            // Filesystem without hard links: fall back to create_new + immediate write.
+            match fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(target)
+            {
+                Ok(mut f) => {
+                    use std::io::Write as _;
+                    if let Err(e) = f.write_all(content.as_bytes()).and_then(|_| f.flush()) {
+                        let _ = fs::remove_file(target);
+                        Err(AgentError::new(
+                            codes::IO,
+                            format!("cannot write lock '{}': {e}", target.display()),
+                        ))
+                    } else {
+                        Ok(true)
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+                Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied || target.exists() => {
+                    // Transient Windows sharing/delete races while another caller creates or
+                    // removes the lock: report "exists" so the caller re-inspects/retries.
+                    Ok(false)
+                }
+                Err(e) => Err(AgentError::new(
+                    codes::IO,
+                    format!("cannot create lock '{}': {e}", target.display()),
+                )),
+            }
+        }
+    };
+    let _ = fs::remove_file(&tmp_path);
+    installed
+}
+
+/// Short-lived breaker mutex (`<lock>.breaker`) serializing stale-lock breaks: only the holder
+/// may inspect and remove an abandoned lock file, so creators (which can only install when the
+/// lock path is absent) and breakers can never displace a fresh live lock. A live guard is held
+/// for microseconds; an abandoned guard older than `LOCK_STALE_MS` is broken by atomic
+/// rename + identity re-verification. Removal checks the ownership nonce.
+struct BreakGuard {
+    path: PathBuf,
+    nonce: String,
+}
+
+impl Drop for BreakGuard {
+    fn drop(&mut self) {
+        let Ok(content) = fs::read_to_string(&self.path) else {
+            return;
+        };
+        if parse_lock(&content)
+            .map(|info| info.nonce == self.nonce)
+            .unwrap_or(false)
+        {
+            let _ = fs::remove_file(&self.path);
+        }
+    }
+}
+
+impl BreakGuard {
+    fn acquire(lock_path: &Path) -> AgentResult<Option<BreakGuard>> {
+        let file_name = lock_path
+            .file_name()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "proposals.lock".to_string());
+        let path = lock_path.with_file_name(format!("{file_name}.breaker"));
+        let nonce = format!("{}-{}", std::process::id(), unique_suffix());
+        let line = format!(
+            "v1 pid={} nonce={} created_ms={}\n",
+            std::process::id(),
+            nonce,
+            now_unix_ms()
+        );
+        for _ in 0..40 {
+            if install_lock_content(&path, &line, &nonce)? {
+                return Ok(Some(BreakGuard { path, nonce }));
+            }
+            let snapshot = match fs::read_to_string(&path) {
+                Ok(s) => s,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                    // Transient sharing race with another caller replacing the guard.
+                    std::thread::sleep(std::time::Duration::from_millis(2));
+                    continue;
+                }
+                Err(e) => {
+                    return Err(AgentError::new(
+                        codes::IO,
+                        format!("cannot read lock breaker '{}': {e}", path.display()),
+                    ))
+                }
+            };
+            let modified = fs::metadata(&path).ok().and_then(|m| m.modified().ok());
+            if lock_is_stale(&snapshot, modified) {
+                // Abandoned breaker (crashed during a microsecond-scale critical section):
+                // break it with the same rename + identity re-verification rule.
+                let break_path = path.with_file_name(format!(
+                    "{file_name}.breaker.break-{}",
+                    crate::util::sanitize_token(&nonce, "breaker")
+                ));
+                match fs::rename(&path, &break_path) {
+                    Ok(()) => {
+                        let captured = fs::read_to_string(&break_path).unwrap_or_default();
+                        let captured_modified =
+                            fs::metadata(&break_path).ok().and_then(|m| m.modified().ok());
+                        if captured != snapshot && !lock_is_stale(&captured, captured_modified) {
+                            if !path.exists() {
+                                let _ = fs::rename(&break_path, &path);
+                            }
+                            return Ok(None);
+                        }
+                        let _ = fs::remove_file(&break_path);
+                        continue;
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                    Err(_) => return Ok(None),
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        Ok(None)
     }
 }
 
@@ -267,57 +541,125 @@ impl StoreLock {
                 })?;
             }
         }
-        for attempt in 0..2 {
-            match fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&lock_path)
-            {
-                Ok(mut f) => {
-                    use std::io::Write as _;
-                    let _ = writeln!(
-                        f,
-                        "pid={} ts={}",
-                        std::process::id(),
-                        rfc3339_now()
-                    );
-                    return Ok(StoreLock { path: lock_path });
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                    if attempt == 0 {
-                        let stale = fs::metadata(&lock_path)
-                            .ok()
-                            .and_then(|m| m.modified().ok())
-                            .and_then(|t| t.elapsed().ok())
-                            .map(|d| d > Duration::from_secs(120))
-                            .unwrap_or(false);
-                        if stale {
-                            let _ = fs::remove_file(&lock_path);
-                            continue;
-                        }
-                    }
-                    return Err(AgentError::new(
-                        codes::PROPOSAL_BUSY,
-                        format!(
-                            "proposal store is locked by another add/accept/reject operation ('{}'); retry after it finishes",
-                            lock_path.display()
-                        ),
-                    ));
+        let nonce = format!("{}-{}", std::process::id(), unique_suffix());
+        let line = format!(
+            "v1 pid={} nonce={} created_ms={}\n",
+            std::process::id(),
+            nonce,
+            now_unix_ms()
+        );
+        for _attempt in 0..16 {
+            // 1. Try to become the holder atomically (install complete content; fails if any
+            //    lock file exists).
+            if install_lock_content(&lock_path, &line, &nonce)? {
+                return Ok(StoreLock {
+                    path: lock_path,
+                    nonce,
+                });
+            }
+
+            // 2. A lock exists: inspect it.
+            let snapshot = match fs::read_to_string(&lock_path) {
+                Ok(s) => s,
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::NotFound
+                        || e.kind() == std::io::ErrorKind::PermissionDenied =>
+                {
+                    // Released or being replaced between install and read: retry.
+                    continue
                 }
                 Err(e) => {
                     return Err(AgentError::new(
                         codes::IO,
-                        format!("cannot create proposal lock '{}': {e}", lock_path.display()),
+                        format!("cannot read proposal lock '{}': {e}", lock_path.display()),
                     ))
                 }
+            };
+            let modified = fs::metadata(&lock_path).ok().and_then(|m| m.modified().ok());
+            if !lock_is_stale(&snapshot, modified) {
+                return Err(AgentError::new(
+                    codes::PROPOSAL_BUSY,
+                    format!(
+                        "proposal store is locked by another add/accept/reject operation ('{}'); retry after it finishes",
+                        lock_path.display()
+                    ),
+                ));
             }
+
+            // 3. Stale: take the breaker mutex, re-read the lock under it and remove it only if
+            //    it is still the stale lock. Creators cannot replace an existing lock file and
+            //    no other breaker can run concurrently, so a fresh live lock is never removed or
+            //    displaced; after the guard is released everyone races via atomic install.
+            let guard = match BreakGuard::acquire(&lock_path)? {
+                Some(g) => g,
+                None => {
+                    return Err(AgentError::new(
+                        codes::PROPOSAL_BUSY,
+                        format!(
+                            "proposal store lock '{}' is being broken by another caller; retry",
+                            lock_path.display()
+                        ),
+                    ))
+                }
+            };
+            let current = match fs::read_to_string(&lock_path) {
+                Ok(s) => s,
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::NotFound
+                        || e.kind() == std::io::ErrorKind::PermissionDenied =>
+                {
+                    // Removed by a creator's Drop or transiently busy: retry without breaking.
+                    drop(guard);
+                    continue;
+                }
+                Err(e) => {
+                    drop(guard);
+                    return Err(AgentError::new(
+                        codes::IO,
+                        format!("cannot read proposal lock '{}': {e}", lock_path.display()),
+                    ));
+                }
+            };
+            let current_modified = fs::metadata(&lock_path).ok().and_then(|m| m.modified().ok());
+            if lock_is_stale(&current, current_modified) {
+                match fs::remove_file(&lock_path) {
+                    Ok(()) => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e)
+                        if e.kind() == std::io::ErrorKind::PermissionDenied
+                            || e.kind() == std::io::ErrorKind::AlreadyExists =>
+                    {
+                        drop(guard);
+                        return Err(AgentError::new(
+                            codes::PROPOSAL_BUSY,
+                            format!(
+                                "proposal store lock '{}' changed while being broken; retry",
+                                lock_path.display()
+                            ),
+                        ));
+                    }
+                    Err(e) => {
+                        drop(guard);
+                        return Err(AgentError::new(
+                            codes::IO,
+                            format!("cannot break stale proposal lock '{}': {e}", lock_path.display()),
+                        ));
+                    }
+                }
+            }
+            drop(guard);
+            // Loop: race to install a fresh lock atomically (hard_link create-new semantics).
         }
         Err(AgentError::new(
             codes::PROPOSAL_BUSY,
-            "proposal store lock could not be acquired",
+            format!(
+                "proposal store lock '{}' could not be acquired (contention); retry",
+                lock_path.display()
+            ),
         ))
     }
 }
+
 
 /// Fingerprint taken from a proposal's stored preview that must match a fresh preview.
 #[derive(Debug)]
@@ -339,6 +681,87 @@ fn bad_proposal(proposal: &Proposal, msg: impl Into<String>) -> AgentError {
             msg.into()
         ),
     )
+}
+
+/// Validate the stored `proposal.plan` when accepting without an explicit `--plan` override.
+/// It must be an absolute, normalized path naming a plain file inside the proposal store's
+/// workspace ([`store_workspace`]); symlinks, junctions and reparse points anywhere on the path
+/// are refused exactly like every other workspace-confined path. A plan legitimately stored
+/// elsewhere requires an explicit `--plan` (human override).
+fn confined_stored_plan(store_path: &Path, proposal: &Proposal) -> AgentResult<PathBuf> {
+    let bad = |msg: String| {
+        AgentError::new(
+            codes::PROPOSAL_INVALID,
+            format!(
+                "proposal '{}' failed integrity check: proposal.plan {}; nothing was written (pass --plan explicitly to accept a plan stored outside the proposal store's workspace)",
+                proposal.id, msg
+            ),
+        )
+    };
+    let raw = proposal.plan.as_str();
+    if raw.is_empty() || raw.contains('\0') {
+        return Err(bad("is empty or contains NUL".to_string()));
+    }
+    let p = Path::new(raw);
+    if !p.is_absolute() {
+        return Err(bad(format!("{raw:?} is not an absolute path")));
+    }
+    let mut normalized = PathBuf::new();
+    for comp in p.components() {
+        match comp {
+            std::path::Component::Prefix(pre) => normalized.push(pre.as_os_str()),
+            std::path::Component::RootDir => {
+                normalized.push(std::path::MAIN_SEPARATOR.to_string())
+            }
+            std::path::Component::Normal(c) => normalized.push(c),
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                return Err(bad(format!("{raw:?} contains '..'")))
+            }
+        }
+    }
+    let normalized = normalize_path(&normalized);
+    let root = store_workspace(store_path)
+        .map_err(|e| bad(format!("cannot resolve the proposal store workspace: {}", e.message)))?;
+    let rel = normalized.strip_prefix(&root).map_err(|_| {
+        bad(format!(
+            "{raw:?} lies outside the proposal store workspace '{}'",
+            root.display()
+        ))
+    })?;
+    let rel_parts: Vec<String> = rel
+        .components()
+        .filter_map(|c| match c {
+            std::path::Component::Normal(n) => Some(n.to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .collect();
+    if rel_parts.is_empty() {
+        return Err(bad(format!(
+            "{raw:?} names the workspace directory, not a plan file"
+        )));
+    }
+    let rel_str = rel_parts.join("/");
+    let resolved = match crate::sensor::confined_input(&root, &rel_str) {
+        Ok(p) => p,
+        // A link/junction/reparse point (or any other escape) is an integrity violation.
+        Err(e) if e.code == codes::PATH_OUTSIDE_WORKSPACE => {
+            return Err(bad(format!(
+                "{raw:?} is not a confined, symlink-safe plan file inside '{}': {}",
+                root.display(),
+                e.message
+            )))
+        }
+        // A plain path inside the workspace whose plan file is missing (or not a file) keeps
+        // the ordinary typed IO error ("cannot open plan ..."), as for an explicit --plan.
+        Err(e) => {
+            return Err(AgentError::new(
+                codes::IO,
+                format!("cannot open plan '{raw}': {}", e.message),
+            ))
+        }
+    };
+    Ok(resolved)
 }
 
 /// Re-validate a stored proposal against the live command catalog before accepting it. The
@@ -666,15 +1089,22 @@ impl ProposalStore {
             }};
         }
 
-        let plan_path = plan_override
-            .map(Path::to_path_buf)
-            .unwrap_or_else(|| PathBuf::from(&proposal.plan));
-        let plan_abs = match fs::canonicalize(&plan_path) {
-            Ok(p) => normalize_path(&p),
-            Err(e) => fail_accept!(AgentError::new(
-                codes::IO,
-                format!("cannot open plan '{}': {e}", plan_path.display())
-            )),
+        // Explicit --plan from the human overrides the stored path (canonicalized as given).
+        // Without an override the stored proposal.plan must lie inside the proposal store's
+        // workspace as a plain, symlink-safe file (a tampered store cannot redirect the write
+        // to an arbitrary path on disk).
+        let plan_abs = match plan_override {
+            Some(p) => match fs::canonicalize(p) {
+                Ok(c) => normalize_path(&c),
+                Err(e) => fail_accept!(AgentError::new(
+                    codes::IO,
+                    format!("cannot open plan '{}': {e}", p.display())
+                )),
+            },
+            None => match confined_stored_plan(&store_path, &proposal) {
+                Ok(p) => p,
+                Err(e) => fail_accept!(e),
+            },
         };
         let workspace = plan_abs
             .parent()
@@ -1073,6 +1503,122 @@ mod tests {
         assert!(store.list().unwrap().is_empty());
         // The lock file is removed after recognized operations.
         assert!(!lock_path_for(&dir.path().join("proposals.json")).exists());
+    }
+
+    fn legacy_lock_line(nonce: &str, created_ms: u64) -> String {
+        format!("v1 pid=4242 nonce={nonce} created_ms={created_ms}\n")
+    }
+
+    #[test]
+    fn old_holder_drop_never_unlinks_a_new_holders_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        let store_path = dir.path().join("proposals.json");
+        let lock_path = lock_path_for(&store_path);
+        // Stale lock left behind by an old/crashed holder.
+        fs::write(
+            &lock_path,
+            legacy_lock_line("old-holder", now_unix_ms().saturating_sub(LOCK_STALE_MS + 5_000)),
+        )
+        .unwrap();
+        let new_lock = StoreLock::acquire(&store_path).expect("stale lock broken and reacquired");
+        let info = parse_lock(&fs::read_to_string(&lock_path).unwrap()).unwrap();
+        assert_ne!(info.nonce, "old-holder");
+        assert_eq!(info.nonce, new_lock.nonce);
+        assert!(now_unix_ms().saturating_sub(info.created_ms) < 5_000);
+
+        // The old holder wakes up late and drops its handle: ownership check must keep the new lock.
+        let old_holder = StoreLock {
+            path: lock_path.clone(),
+            nonce: "old-holder".to_string(),
+        };
+        drop(old_holder);
+        assert!(lock_path.exists(), "old holder's Drop must not unlink the new live lock");
+        assert_eq!(
+            parse_lock(&fs::read_to_string(&lock_path).unwrap()).unwrap().nonce,
+            new_lock.nonce
+        );
+
+        // The real holder's Drop removes its own lock.
+        drop(new_lock);
+        assert!(!lock_path.exists());
+    }
+
+    #[test]
+    fn fresh_locks_are_never_broken_and_unknown_old_content_is_not_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let store_path = dir.path().join("proposals.json");
+        let lock_path = lock_path_for(&store_path);
+        // Fresh v1 lock.
+        fs::write(&lock_path, legacy_lock_line("live-holder", now_unix_ms())).unwrap();
+        let err = StoreLock::acquire(&store_path).err().expect("fresh lock must refuse");
+        assert_eq!(err.code, codes::PROPOSAL_BUSY, "{err}");
+        assert!(fs::read_to_string(&lock_path).unwrap().contains("nonce=live-holder"));
+
+        // Fresh legacy/unparseable content falls back to mtime (fresh) and is left untouched.
+        fs::write(&lock_path, "pid=999999 ts=fresh\n").unwrap();
+        let err = StoreLock::acquire(&store_path).err().expect("fresh legacy lock must refuse");
+        assert_eq!(err.code, codes::PROPOSAL_BUSY, "{err}");
+        assert_eq!(fs::read_to_string(&lock_path).unwrap(), "pid=999999 ts=fresh\n");
+    }
+
+    #[test]
+    fn concurrent_stale_break_has_one_winner_and_never_removes_the_winner_lock() {
+        use std::sync::Barrier;
+        let dir = tempfile::tempdir().unwrap();
+        let store_path = dir.path().join("proposals.json");
+        let lock_path = lock_path_for(&store_path);
+        for round in 0..12 {
+            fs::write(
+                &lock_path,
+                legacy_lock_line(&format!("stale-{round}"), now_unix_ms().saturating_sub(LOCK_STALE_MS + 1_000)),
+            )
+            .unwrap();
+            let threads = 8;
+            let barrier = Arc::new(Barrier::new(threads));
+            let mut handles = Vec::new();
+            for _ in 0..threads {
+                let store_path = store_path.clone();
+                let barrier = barrier.clone();
+                handles.push(std::thread::spawn(move || {
+                    barrier.wait();
+                    StoreLock::acquire(&store_path)
+                }));
+            }
+            let results: Vec<_> = handles.into_iter().map(|h| h.join().expect("thread")).collect();
+            let wins: Vec<&StoreLock> = results.iter().filter_map(|r| r.as_ref().ok()).collect();
+            assert_eq!(wins.len(), 1, "round {round}: exactly one breaker must win, got {results:?}");
+            let loser_codes: Vec<&str> = results
+                .iter()
+                .filter_map(|r| r.as_ref().err().map(|e| e.code.as_str()))
+                .collect();
+            assert!(
+                loser_codes.iter().all(|c| *c == codes::PROPOSAL_BUSY),
+                "round {round}: losers must be typed ProposalBusy: {loser_codes:?}"
+            );
+            // The winner's lock is intact and carries the winner's nonce; no .break-* files remain.
+            let content = fs::read_to_string(&lock_path).unwrap();
+            let info = parse_lock(&content).unwrap();
+            assert_eq!(&info.nonce, &wins[0].nonce, "round {round}");
+            let stray_breaks: Vec<String> = fs::read_dir(dir.path())
+                .unwrap()
+                .filter_map(|e| e.ok())
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| n.contains(".break-"))
+                .collect();
+            assert!(stray_breaks.is_empty(), "round {round}: stray break files {stray_breaks:?}");
+            // Simulate every losing thread's stale snapshot as an "old holder" drop: none may
+            // remove the winner's lock.
+            for i in 0..threads {
+                let ghost = StoreLock {
+                    path: lock_path.clone(),
+                    nonce: format!("stale-{round}-ghost-{i}"),
+                };
+                drop(ghost);
+                assert!(lock_path.exists(), "round {round}: ghost drop removed the live lock");
+            }
+            drop(results.into_iter().find_map(|r| r.ok()).unwrap());
+            assert!(!lock_path.exists(), "round {round}: winner drop removes its lock");
+        }
     }
 
     #[test]

@@ -19,26 +19,29 @@ The embedded phone page is the only JavaScript in the product: one static self-c
 **bus**: the desktop agent host/UI publishes state and consumes phone intents; the phone can
 only **request** actions — it never executes an approval and cannot raise permissions.
 
-Status: bounded v0 + interface Phase 1, plus the **Review 008b fix pass** (reliable TTS
+Status: bounded v0 + interface Phase 1, the **Review 008b fix pass** (reliable TTS
 stop/interrupt under backpressure with a page stop gate, atomic `--out` snapshots with
 `accepted:true` only after persist, local capture teardown on socket loss / hide / page exit,
 reliable ordered control delivery, QR certificate fingerprint, `--no-tls` loopback-only
 policy, single-use pairing code with per-source lockout, TTS memory budgets and prototype-key
-hardening). Tested on loopback and in headless Chrome/CDP with fake media devices. **Not yet
-run against a real phone on WiFi**, and the desktop agent host/UI wiring, ASR/TTS engines and
-View overlay are later phases — see [Limitations and deferred](#limitations-and-deferred).
+hardening), and the **Review 009b P2 follow-ups** (lock-protected TTS queued-byte accounting
+with a concurrency stress test, hidden visibility now also stops local TTS playback, docs
+reconciled with the 23-test independent pod). Tested on loopback and in headless Chrome/CDP
+with fake media devices. **Not yet run against a real phone on WiFi**, and the desktop agent
+host/UI wiring, ASR/TTS engines and View overlay are later phases — see
+[Limitations and deferred](#limitations-and-deferred).
 Normative contracts: [docs/paper-loop/relay.md](../../docs/paper-loop/relay.md),
 [docs/paper-loop/phone-interface.md](../../docs/paper-loop/phone-interface.md). Build
 reports: [docs/research/relay-build.md](../../docs/research/relay-build.md) (Phase 0) and
 [docs/research/relay-phone-build.md](../../docs/research/relay-phone-build.md) (Phase 1 +
-008b fixes).
+008b/009b fixes).
 
 ## Build and test
 
 ```powershell
 . .\scripts\env.ps1          # CARGO_TARGET_DIR etc. (worktree/caches on C:)
 cd loop\relay
-cargo test                   # 117 tests, 0 failed (debug)
+cargo test                   # 141 tests, 0 failed (debug; includes 23 independent-pod tests)
 cargo build --release        # binary: $env:CARGO_TARGET_DIR\release\scarpa-relay.exe
 ```
 
@@ -115,9 +118,10 @@ The relay prints a live, bounded event log (`device_connected`, `device_disconne
    chunks inside a gated speech epoch (`tts_begin {epoch}` opens playback; `tts_stop
    {epoch, reason}`, `state.tts.speaking:false`, interrupt/cancel or disconnect close it
    immediately, silence WebAudio and discard queued/in-flight chunks until a newer epoch
-   begins). A tap anywhere unlocks sound if the browser suspended audio (`Play audio`
-   button appears when queued). Opus TTS chunks are **not** decoded by the page — it shows
-   an honest notice instead.
+   begins). Page hidden (`visibilitychange`), page exit, socket loss and fatal disconnect
+   also close the gate and stop local playback. A tap anywhere unlocks sound if the browser
+   suspended audio (`Play audio` button appears when queued). Opus TTS chunks are **not**
+   decoded by the page — it shows an honest notice instead.
 6. **Review**: register chip `FACTS · DERIVED · ESTIMATES · PROPOSED · not claimed` (counts
    from `state.register`), pending proposal cards (agent, summary, affected ids, register
    delta) with **Accept / Reject / Edit** (Edit opens Talk with a proposal-edit context
@@ -147,7 +151,10 @@ The relay prints a live, bounded event log (`device_connected`, `device_disconne
    every camera and microphone `MediaStream` track, stops MediaRecorder, disconnects and
    closes WebAudio PCM processors/AudioContexts, clears the camera frame timer, closes the
    camera socket and sends `voice_stop` best effort while the interface socket is still
-   open. `pageshow` from bfcache reconnects cleanly; reconnect never reuses leaked tracks.
+   open. Hidden visibility, pagehide and beforeunload also close the TTS gate and silence
+   local playback (queued audio discarded; no relay interrupt is sent for hide). Hidden
+   visibility keeps the relay socket and last state. `pageshow` from bfcache reconnects
+   cleanly; reconnect never reuses leaked tracks.
 10. **Demo for screenshots / UI checks**: `/?demo=state` (optionally `&tab=talk|review|camera|view`
     and `&demo_status=idle|listening|thinking|proposing|speaking`) injects a synthetic sample
     state through the same `applyState` render path with no server, labelled **Demo —
@@ -290,15 +297,19 @@ Each interface connection has three independent outbound paths:
   ≤2 MiB queued TTS bytes per phone (`MAX_TTS_QUEUED_BYTES_PER_PHONE`) and ≤8 MiB across
   all phones (`MAX_TTS_QUEUED_BYTES_TOTAL`); a frame of up to 1 MiB fits. Frames refused by
   capacity, budget or closed phone are counted in `tts.dropped` (and logged via
-  `tts_dropped` when a request drops any); budgets are released as frames are dequeued or
-  the phone unregisters.
+  `tts_dropped` when a request drops any); budgets are reserved, released and unregistered
+  under one accounting mutex (lock order `interface_tx → tts_budget`), so a concurrent
+  unregister can never leak bytes or double-subtract a stale sink's frame; budgets are
+  released as frames are dequeued, on a failed enqueue, or when the phone unregisters
+  (remaining bytes returned once).
 
 Phone-side **stop gate**: `S.tts.gateOpen` starts closed. `tts_begin {epoch}` opens it for
 that epoch (stale `epoch <= closedEpoch` ignored); `tts_stop`, any state with
-`tts.speaking:false` (even false→false), interrupt/cancel and disconnect close it
-immediately, `source.stop()` WebAudio, clear the queue and queue bytes; `SCV1` frames
-arriving while closed are discarded and counted (`lateIgnored`). The page queue is bounded
-to 32 chunks / 8 MiB decoded Float32 (oldest dropped, `dropped` counter).
+`tts.speaking:false` (even false→false), interrupt/cancel, disconnect, page hide
+(`visibilitychange` hidden) and page exit close it immediately, `source.stop()` WebAudio,
+clear the queue and queue bytes; `SCV1` frames arriving while closed are discarded and
+counted (`lateIgnored`). The page queue is bounded to 32 chunks / 8 MiB decoded Float32
+(oldest dropped, `dropped` counter).
 
 ### Desktop → phone messages
 
@@ -451,7 +462,8 @@ decision. The desktop remains the authority.
   binds unless `--allow-insecure-lan` is passed explicitly (plaintext on WiFi).
 - **Capture privacy**: Stop, socket close/error, fatal revoke, hidden visibility,
   `pagehide` and `beforeunload` all stop tracks/recorders/PCM processors/timers and send
-  `voice_stop` best effort. Push-to-talk audio is streamed live, never stored in history
+  `voice_stop` best effort; hidden visibility and page exit also close the TTS gate and
+  silence local playback. Push-to-talk audio is streamed live, never stored in history
   or on disk.
 - **Bounds**: camera ring 8 frames/64 MiB; WS message 8 MiB+64 KiB; audio 1 MiB; TTS 1 MiB/
   chunk, 2 MiB/request, 2 MiB queued/phone, 8 MiB total; 64-slot audio queue; control text
@@ -493,11 +505,12 @@ node scripts\phone_shot.mjs "$page?demo=state&tab=talk" screenshots\talk-dark.pn
 ```
 
 `scripts\phone_e2e.mjs <scarpa-relay exe>` is the optional real-browser check (headless
-Chrome/Edge + fake camera/mic, CDP, page opened with `&debug=1`): 53 checks covering state
+Chrome/Edge + fake camera/mic, CDP, page opened with `&debug=1`): 56 checks covering state
 delivery (including before join), Review accept → queued intent, state updates, PCM16/Opus
 TTS handling, TTS stop gate/epoch logic (late frames after `tts_stop`, stale `tts_begin`,
-state `speaking:false`), fake-camera capture + `SCF1` ingest, `visibilitychange`/`pagehide`
-capture teardown, `pageshow` reconnect without leaks, prototype-key proposal ids, stale
+state `speaking:false`), fake-camera capture + `SCF1` ingest, `visibilitychange` capture and
+local TTS teardown (gate closed, queued audio discarded, late `SCV1` ignored), `pagehide`
+teardown, `pageshow` reconnect without leaks, prototype-key proposal ids, stale
 `proposal_update` guard, push-to-talk `SCA1` audio, per-device revoke while listening, and
 no uncaught page exceptions. See the build report for the measured run.
 
@@ -505,12 +518,15 @@ no uncaught page exceptions. See the build report for the measured run.
 
 Implemented: camera/mic relay v0; interface bridge (state validation + ordered fan-out,
 intent queue + after-seq, proposal idempotency, SCV1 TTS forwarding with epochs/reliable
-stops/byte budgets, interface status); embedded four-tab phone interface (PTT hold/tap,
-typed prompts, quick actions, proposal cards, register chip, Error Inbox summary, gated
-PCM16 playback, honest Opus notice, camera tab, View placeholder, pairing view, theme
-tokens, safe areas, capture teardown, demo bootstrap); atomic `--out` snapshots; QR
-fingerprint payload; single-use code + per-source lockout; `--no-tls` loopback policy;
-117 Rust tests (incl. 4 seeded property loops) and 53 browser E2E checks.
+stops/lock-protected byte budgets, interface status); embedded four-tab phone interface
+(PTT hold/tap, typed prompts, quick actions, proposal cards, register chip, Error Inbox
+summary, gated PCM16 playback, honest Opus notice, camera tab, View placeholder, pairing
+view, theme tokens, safe areas, capture teardown, hidden-page TTS stop, demo bootstrap);
+atomic `--out` snapshots; QR fingerprint payload; single-use code + per-source lockout;
+`--no-tls` loopback policy; **141 Rust tests** (118 implementer tests including 4 seeded
+property loops and the TTS-accounting concurrency stress test, plus **23 independent-pod
+tests** in `tests/independent_tests.rs`; the Review 008b P1-4 independent test pod is
+complete and passed review 009b) and **56 browser E2E checks**.
 
 Deferred / not done (honest list):
 
@@ -523,8 +539,6 @@ Deferred / not done (honest list):
   (CDP, fake media devices, 390×844). iOS/Android hardware certificate UX, permissions,
   real camera encoder, MediaRecorder/PCM paths, audio unlock, keyboard/safe areas, background
   policy and WiFi throughput remain device-lab checks.
-- **Independent test/property pod (review P1-4)**: process action owned by the manager; the
-  four seeded property loops added here are the implementer's own and do not replace it.
 - **No long-poll / `/ws/desktop`**; polling `after=<seq>` only. **TTS live-only** (no queue
   for later phones; drops counted). **Decision map** 512/session and pending snapshots
   never clear decisions (use a new proposal id to re-decide from the phone). **Interface
@@ -543,7 +557,7 @@ Deferred / not done (honest list):
 | File | Contents |
 |---|---|
 | `src/protocol.rs` | `SCF1`/`SCA1`/`SCV1` headers encode/strict decode, caps, JSON control messages (`ack.saved`) |
-| `src/interface.rs` | `scarpa.phone/1` state types + validation, intents, event queue, proposal decisions, TTS epochs/budgets/stop watch, `InterfaceStatusReport` |
+| `src/interface.rs` | `scarpa.phone/1` state types + validation, intents, event queue, proposal decisions, TTS epochs/locked budgets/stop watch, `InterfaceStatusReport` |
 | `src/token.rs` | CSPRNG token/code, constant-time compare, single-use `redeem_code`, expiry, revoke, rotate, per-source `CodeLimiter`, pairing/QR-fingerprint URLs |
 | `src/tls.rs` | ephemeral rcgen certificate, SHA-256 fingerprint, rustls server config, loopback status client config |
 | `src/net.rs` | bind parsing, LAN IPv4 route probe, advertised/loopback hosts, certificate SANs |
@@ -551,7 +565,7 @@ Deferred / not done (honest list):
 | `src/ring.rs` | bounded frame ring buffer |
 | `src/registry.rs` | device registry, roles/names, fps, streaming window, device stats |
 | `src/files.rs` | `OutDir`, `confine_join`, atomic temp+fsync+replace snapshot writes |
-| `src/state.rs` | config (incl. `--no-tls` loopback policy), shared state, auth/code limiter, events, status, interface bridge fields |
+| `src/state.rs` | config (incl. `--no-tls` loopback policy), shared state, auth/code limiter, events, status, interface bridge + TTS budget fields |
 | `src/server.rs` | axum router, control API + interface handlers, camera/mic loop, interface phone loop (biased reliable control), TLS listener, `RelayServer` |
 | `src/client.rs` | loopback-only blocking HTTPS/HTTP status client |
 | `src/page.rs` + `assets/index.html` | embedded phone interface page (the only JS) |
@@ -560,7 +574,7 @@ Deferred / not done (honest list):
 | `examples/frame_probe.rs` | manual loopback load probe used for camera measurements |
 | `scripts/phone_shot.mjs`, `scripts/phone_e2e.mjs` | optional Node 22+ headless Chrome screenshot / browser E2E helpers (no npm) |
 | `screenshots/` | 390×844 headless captures (light + dark, Talk/Review/Camera/View, speaking demo) |
-| `tests/` | 117 tests: protocol, token, ring, files, http, ws, tls, cli, interface, property, invariants |
+| `tests/` | 141 tests: protocol, token, ring, files, http, ws, tls, cli, interface, property, invariants, independent pod (`independent_tests.rs`, 23) |
 
 North-star: consulted — the interface and bridge claim only what is measured:
 `streaming`/`sensing`/measured `fps`, remote status hides pairing secrets, `view` is a
