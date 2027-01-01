@@ -279,7 +279,10 @@ async fn serve_no_tls_once_prints_pairing_qr_serves_status_and_exits_after_disco
         qr_path.to_str().unwrap(),
     ]);
 
-    let header = serve.read_until("banner", |l| l.starts_with("scarpa-relay 0.1.0")).await;
+    let expected_banner = format!("scarpa-relay {} — local WiFi device relay", scarpa_relay::VERSION);
+    let header = serve
+        .read_until("banner", |l| l.starts_with(&expected_banner))
+        .await;
     assert!(header.contains("local WiFi device relay"));
     serve.read_until("TLS-off bind", |l| l.contains("(TLS OFF, plain HTTP)")).await;
     let local = serve.read_until("local url", |l| l.starts_with("local url ")).await;
@@ -420,7 +423,10 @@ async fn serve_tls_with_auto_token_prints_fingerprint_and_serves_https_status_an
     let qr_path_s = qr_path.to_string_lossy().into_owned();
     args.push(&qr_path_s);
     let mut serve = CliServe::spawn(&args);
-    serve.read_until("banner", |l| l.starts_with("scarpa-relay 0.1.0")).await;
+    let expected_banner = format!("scarpa-relay {} — local WiFi device relay", scarpa_relay::VERSION);
+    serve
+        .read_until("banner", |l| l.starts_with(&expected_banner))
+        .await;
     serve.read_until("TLS bind", |l| l.contains("(TLS on, ephemeral self-signed certificate)")).await;
     let local = serve.read_until("local url", |l| l.starts_with("local url ")).await;
     assert!(local.starts_with("local url   https://127.0.0.1:"), "{local}");

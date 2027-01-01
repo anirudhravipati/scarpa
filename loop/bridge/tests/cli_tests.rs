@@ -135,7 +135,8 @@ fn help_version_and_usage_exit_codes() {
     );
     let out = run(&["version"]);
     assert_eq!(out.status.code(), Some(0));
-    assert!(String::from_utf8_lossy(&out.stdout).contains("scarpa-bridge 0.1.0"));
+    assert!(String::from_utf8_lossy(&out.stdout)
+        .contains(&format!("scarpa-bridge {}", scarpa_bridge::VERSION)));
     assert_eq!(
         String::from_utf8_lossy(&out.stdout).trim(),
         expected_version.as_str()

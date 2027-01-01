@@ -845,8 +845,9 @@ fn info_cli_human_and_json() {
     let o = run(&["info"]);
     assert_eq!(code(&o), 0, "stderr={}", err(&o));
     let s = out(&o);
+    let expected_version = format!("scarpa-speech {}", scarpa_speech::VERSION);
     for needle in [
-        "scarpa-speech 0.1.0",
+        expected_version.as_str(),
         "asr providers:",
         "transcribe.cpp: not configured",
         "whisper:",

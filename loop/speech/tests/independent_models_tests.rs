@@ -606,7 +606,10 @@ fn info_human_and_json_contract_for_ui_voice_and_tts_availability() {
     assert_eq!(exit_code(&o), 0, "stderr={}", stderr(&o));
     assert!(stderr(&o).is_empty());
     let text = stdout(&o);
-    assert!(text.contains("scarpa-speech 0.1.0"), "{text}");
+    assert!(
+        text.contains(&format!("scarpa-speech {}", scarpa_speech::VERSION)),
+        "{text}"
+    );
     assert!(text.contains("asr providers:"), "{text}");
     assert!(text.contains("transcribe.cpp: not configured"), "{text}");
     assert!(text.contains("whisper:"), "{text}");
@@ -651,7 +654,7 @@ fn info_human_and_json_contract_for_ui_voice_and_tts_availability() {
     assert_eq!(exit_code(&o), 0, "stderr={}", stderr(&o));
     let j = json_of(&o);
     assert_eq!(j["schema"], "scarpa.speech.info/1");
-    assert_eq!(j["version"], "0.1.0");
+    assert_eq!(j["version"], scarpa_speech::VERSION);
     assert_eq!(j["platform"]["os"], std::env::consts::OS);
     assert!(j["platform"]["arch"].as_str().is_some_and(|s| !s.is_empty()));
     assert_eq!(j["asr"]["transcribe_cpp"]["configured"], false);

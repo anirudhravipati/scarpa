@@ -208,7 +208,7 @@ async fn status_api_reports_config_pairing_and_empty_state() {
     let st = r.json();
     assert_eq!(st["schema"], "scarpa.relay/1");
     assert_eq!(st["service"], "scarpa-relay");
-    assert_eq!(st["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(st["version"], scarpa_relay::VERSION);
     assert_eq!(st["tls"], false);
     assert_eq!(st["bind"], "127.0.0.1");
     assert_eq!(st["port"], server.port());
