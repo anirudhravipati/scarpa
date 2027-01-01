@@ -962,10 +962,16 @@ fn display_rel(root: &Path, path: &Path) -> String {
 fn cmd_ci(args: &[String]) -> Result<(), String> {
     reject_unknown(
         args,
-        &["--skip-blood", "--skip-cargo", "--skip-eval"],
+        &[
+            "--skip-blood",
+            "--skip-cargo",
+            "--skip-eval",
+            "--release-tests",
+        ],
         &[],
     )?;
     let root = find_root()?;
+    let release_tests = has_flag(args, "--release-tests") || env_flag("SCARPA_CI_RELEASE_TESTS");
     let version_message = version_check(&root, None)?;
     println!("version check: {version_message}");
     write_blood_build_info(&root)?;
@@ -979,7 +985,7 @@ fn cmd_ci(args: &[String]) -> Result<(), String> {
     // The full release build happens after tests (and reuses these release artifacts).
     if !has_flag(args, "--skip-cargo") {
         prebuild_test_dependencies(&root, has_flag(args, "--skip-blood"))?;
-        cargo_tests(&root)?;
+        cargo_tests(&root, release_tests)?;
     }
     let mut build_args: Vec<String> = Vec::new();
     if has_flag(args, "--skip-blood") {
@@ -1046,7 +1052,9 @@ fn blood_test(root: &Path) -> Result<(), String> {
     run_checked(cmd, "blood test")
 }
 
-fn cargo_tests(root: &Path) -> Result<(), String> {
+fn cargo_tests(root: &Path, release: bool) -> Result<(), String> {
+    let profile_flag = if release { Some("--release") } else { None };
+    let profile_label = if release { " --release" } else { "" };
     for crate_name in CRATES {
         let dir = root.join("loop").join(crate_name);
         if !dir.join("Cargo.toml").is_file() {
@@ -1062,17 +1070,37 @@ fn cargo_tests(root: &Path) -> Result<(), String> {
             let mut cmd = Command::new("xvfb-run");
             cmd.arg("-a")
                 .arg(env::var("CARGO").unwrap_or_else(|_| "cargo".to_string()))
-                .arg("test")
-                .current_dir(&dir);
+                .arg("test");
+            if let Some(flag) = profile_flag {
+                cmd.arg(flag);
+            }
+            cmd.current_dir(&dir);
             cmd.env("LIBGL_ALWAYS_SOFTWARE", "1");
-            run_checked(cmd, &format!("cargo test loop/{crate_name} (xvfb-run)"))?;
+            run_checked(
+                cmd,
+                &format!("cargo test loop/{crate_name}{profile_label} (xvfb-run)"),
+            )?;
         } else {
             let mut cmd = cargo_command();
-            cmd.arg("test").current_dir(&dir);
-            run_checked(cmd, &format!("cargo test loop/{crate_name}"))?;
+            cmd.arg("test");
+            if let Some(flag) = profile_flag {
+                cmd.arg(flag);
+            }
+            cmd.current_dir(&dir);
+            run_checked(cmd, &format!("cargo test loop/{crate_name}{profile_label}"))?;
         }
     }
     Ok(())
+}
+
+fn env_flag(name: &str) -> bool {
+    match env::var(name) {
+        Ok(value) => matches!(
+            value.trim().to_ascii_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        ),
+        Err(_) => false,
+    }
 }
 
 #[cfg(target_os = "linux")]
