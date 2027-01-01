@@ -709,6 +709,24 @@ fn state_writes_are_atomic_and_boot_ok_roundtrips() {
 
 #[test]
 fn flat_layout_swap_handles_first_install_and_failure_restore() {
+    // linux-arm64 uses the same FlatBin layout as windows-x64 / linux-x64.
+    for target in ["windows-x64", "linux-x64", "linux-arm64"] {
+        let l = layout_for_target(target).unwrap();
+        assert_eq!(l, Layout::FlatBin, "{target}");
+        let probe = Path::new("install-root");
+        assert_eq!(l.current_dir(probe), probe.join("bin"));
+        assert_eq!(l.previous_dir(probe), probe.join("bin.previous"));
+        assert_eq!(l.next_dir(probe), probe.join("bin.next"));
+        assert_eq!(
+            l.ui_binary(probe),
+            probe
+                .join("bin")
+                .join(format!("scarpa-ui{}", std::env::consts::EXE_SUFFIX))
+        );
+    }
+    assert_eq!(layout_for_target("macos-arm64").unwrap(), Layout::MacApp);
+    assert!(layout_for_target("windows-arm64").is_err());
+
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("install");
     let layout = Layout::FlatBin;

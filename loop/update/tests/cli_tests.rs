@@ -57,6 +57,9 @@ fn version_help_and_usage_exit_codes() {
     for word in ["check", "download", "install", "rollback", "status", "keygen", "sign"] {
         assert!(help.contains(word), "help missing {word}");
     }
+    for target in ["windows-x64", "macos-arm64", "linux-x64", "linux-arm64"] {
+        assert!(help.contains(target), "help missing target {target}");
+    }
     // apply is hidden from the main help, documented for tests through `apply --help`.
     assert!(!help.lines().any(|l| l.trim_start().starts_with("scarpa-update apply")));
     let out = run(&["apply", "--help"], None);
@@ -184,7 +187,7 @@ fn keygen_sign_and_check_cli_with_env_pubkey() {
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(err.starts_with(&format!("scarpa-update for {}: ", manifest_path.display())), "{err}");
     assert!(err.contains("downgrade"), "{err}");
-    // Without the right public key (embedded placeholder does not match) -> Signature.
+    // Without the right public key (embedded project key does not match the test key) -> Signature.
     let out = run(
         &[
             "check",
@@ -392,6 +395,84 @@ fn install_wait_relaunch_status_and_rollback_cli() {
     assert_eq!(v["current"], "0.1.0");
     assert_eq!(v["previous"], "0.2.0");
     assert_eq!(v["last_rollback"]["reason"], "manual rollback");
+}
+
+#[test]
+fn cli_data_dir_env_override_and_flag_precedence() {
+    let fixture = HttpFixture::new();
+    let key = TestKey::new();
+    let dir = tempfile::tempdir().unwrap();
+    let env_dir = dir.path().join("env-updates");
+    let flag_dir = dir.path().join("flag-updates");
+    let target = host();
+    let artifact = make_host_artifact(&target);
+    let ext = if target == "windows-x64" { "zip" } else { "tar.gz" };
+    let artifact_path = format!("/scarpa-0.2.0-{target}.{ext}");
+    fixture.route_bytes(&artifact_path, artifact.clone());
+    let text = manifest_json(
+        "0.2.0",
+        "stable",
+        &[(&target, &fixture.url(&artifact_path), &artifact)],
+    );
+    let manifest_url = publish_manifest(&fixture, "/scarpa-update.json", &text, &key);
+
+    // download with only SCARPA_UPDATE_DATA_DIR set stages under that dir.
+    let out = Command::new(bin())
+        .args([
+            "download",
+            "--manifest",
+            &manifest_url,
+            "--target",
+            &target,
+            "--json",
+        ])
+        .env("SCARPA_UPDATE_DATA_DIR", &env_dir)
+        .env("SCARPA_UPDATE_PUBKEY", &key.pub_hex)
+        .env_remove("SCARPA_UPDATE_MANIFEST")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+    let v = stdout_json(&out);
+    let staged_dir = Path::new(v["staged_dir"].as_str().unwrap());
+    assert!(staged_dir.starts_with(&env_dir), "{}", staged_dir.display());
+    assert!(env_dir.join("staged").join("0.2.0").join("staged.json").is_file());
+    assert!(!flag_dir.exists());
+
+    // status with env only reports env_dir and the staged entry.
+    let out = Command::new(bin())
+        .args(["status", "--json"])
+        .env("SCARPA_UPDATE_DATA_DIR", &env_dir)
+        .env("SCARPA_UPDATE_PUBKEY", &key.pub_hex)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+    let v = stdout_json(&out);
+    assert_eq!(v["data_dir"], env_dir.display().to_string());
+    assert_eq!(v["staged"].as_array().unwrap().len(), 1);
+    assert_eq!(v["staged"][0]["valid"], true);
+
+    // Explicit --data-dir wins over the env var (status reports flag_dir, no staged).
+    let out = Command::new(bin())
+        .args(["status", "--data-dir", flag_dir.to_str().unwrap(), "--json"])
+        .env("SCARPA_UPDATE_DATA_DIR", &env_dir)
+        .env("SCARPA_UPDATE_PUBKEY", &key.pub_hex)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+    let v = stdout_json(&out);
+    assert_eq!(v["data_dir"], flag_dir.display().to_string());
+    assert_eq!(v["staged"].as_array().unwrap().len(), 0);
+
+    // An empty env var falls back to the platform default.
+    let out = Command::new(bin())
+        .args(["status", "--json"])
+        .env("SCARPA_UPDATE_DATA_DIR", "")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+    let v = stdout_json(&out);
+    let default_dir = scarpa_update::default_updates_dir().unwrap();
+    assert_eq!(v["data_dir"], default_dir.display().to_string());
 }
 
 #[test]

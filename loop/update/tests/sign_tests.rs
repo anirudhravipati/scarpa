@@ -5,8 +5,9 @@ use std::fs;
 use common::TestKey;
 use scarpa_update::error::UpdateError;
 use scarpa_update::sign::{
-    generate_keypair, hex_encode, parse_public_key, read_key_file, sign_bytes, sign_file,
-    verify_signature, write_key_file,
+    generate_keypair, hex_encode, parse_public_key, read_key_file, resolve_verifying_key,
+    sign_bytes, sign_file, verify_signature, write_key_file, EMBEDDED_PUBKEY,
+    EMBEDDED_PUBKEY_IS_PROJECT_DEFAULT, PROJECT_UPDATE_PUBKEY,
 };
 
 #[test]
@@ -99,6 +100,41 @@ fn sign_file_default_and_custom_output() {
     let (out2, sig2, _) = sign_file(&manifest, &key_path, Some(&custom)).unwrap();
     assert_eq!(out2, custom);
     assert_eq!(sig2, sig);
+}
+
+#[test]
+fn project_update_pubkey_is_committed_real_key_not_placeholder() {
+    // The manager's real project update public key (private half only in the CI
+    // secret SCARPA_UPDATE_SIGNING_KEY).
+    const COMMITTED: &str =
+        "2ce8823d9b7788f191c3054ea9d5298befe05ac955ee545ffa7be06b5735fa92";
+    const OLD_PLACEHOLDER: &str =
+        "02c6274be8cae84eb6affc29b4d38265f1be031aca3281424916293966959195";
+    assert_eq!(PROJECT_UPDATE_PUBKEY, COMMITTED);
+    assert_ne!(PROJECT_UPDATE_PUBKEY, OLD_PLACEHOLDER);
+    assert_eq!(PROJECT_UPDATE_PUBKEY.len(), 64);
+    assert!(PROJECT_UPDATE_PUBKEY
+        .bytes()
+        .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)));
+    let raw = parse_public_key(PROJECT_UPDATE_PUBKEY, "project-key").unwrap();
+    assert_eq!(raw.len(), 32);
+    assert!(raw.iter().any(|&b| b != 0));
+    let verifying = resolve_verifying_key(Some(PROJECT_UPDATE_PUBKEY), "project-key").unwrap();
+    assert_eq!(hex_encode(verifying.as_bytes()), COMMITTED);
+    // Default builds embed the committed project key (no placeholder). A build-time
+    // SCARPA_UPDATE_PUBKEY override may replace it for tests/dev, but still parses.
+    if EMBEDDED_PUBKEY_IS_PROJECT_DEFAULT {
+        assert_eq!(EMBEDDED_PUBKEY, COMMITTED);
+    } else {
+        assert!(parse_public_key(EMBEDDED_PUBKEY, "embedded").is_ok());
+    }
+    // Without the secret we cannot produce a signature that verifies under the project
+    // key: any fresh key's signature must be rejected.
+    let fresh = TestKey::new();
+    let sig = fresh.sign(b"manifest bytes");
+    let err = verify_signature(b"manifest bytes", &sig, Some(PROJECT_UPDATE_PUBKEY), "m")
+        .unwrap_err();
+    assert!(matches!(err, UpdateError::Signature { .. }), "{err:?}");
 }
 
 #[test]

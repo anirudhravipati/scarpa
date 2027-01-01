@@ -263,6 +263,39 @@ fn download_stages_macos_app_tar_gz_for_explicit_target() {
 }
 
 #[test]
+fn download_stages_linux_arm64_tar_gz_for_explicit_target() {
+    let fixture = HttpFixture::new();
+    let key = TestKey::new();
+    let artifact = make_host_artifact("linux-arm64");
+    let url = fixture.url("/scarpa-0.2.0-linux-arm64.tar.gz");
+    fixture.route_bytes("/scarpa-0.2.0-linux-arm64.tar.gz", artifact.clone());
+    let text = manifest_json(
+        "0.2.0",
+        "stable",
+        &[("linux-arm64", &url, &artifact)],
+    );
+    let manifest_url = publish_manifest(&fixture, "/scarpa-update.json", &text, &key);
+    let dir = tempfile::tempdir().unwrap();
+    let opts = dl_opts(&manifest_url, &dir.path().join("updates"), "linux-arm64", &key);
+    let report = download_update(&opts).unwrap();
+    assert_eq!(report.target, "linux-arm64");
+    let staged = std::path::PathBuf::from(&report.staged_dir);
+    assert_eq!(
+        fs::read(staged.join("payload/scarpa-ui")).unwrap(),
+        b"new-ui-binary"
+    );
+    assert_eq!(
+        fs::read(staged.join("payload/scarpa-core")).unwrap(),
+        b"new-core-binary"
+    );
+    let (meta, manifest) = verify_staged(&staged, Some(&key.pub_hex)).unwrap();
+    assert_eq!(meta.target, "linux-arm64");
+    assert!(manifest.targets.contains_key("linux-arm64"));
+    // Extract path is flat: no Scarpa.app wrapper required.
+    assert!(!staged.join("payload/Scarpa.app").exists());
+}
+
+#[test]
 fn download_checksum_and_size_mismatch_cleanup_and_preserve_previous() {
     let fixture = HttpFixture::new();
     let key = TestKey::new();

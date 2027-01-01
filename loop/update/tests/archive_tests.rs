@@ -5,8 +5,8 @@ use std::path::Path;
 
 use common::{make_tar_gz, make_zip, TarSpec, ZipSpec};
 use scarpa_update::archive::{
-    copy_payload_tree, extract_archive, extract_archive_with_limits, safe_relative_path,
-    validate_payload_layout, ArchiveKind, ExtractLimits,
+    archive_kind_for_target, copy_payload_tree, extract_archive, extract_archive_with_limits,
+    safe_relative_path, validate_payload_layout, ArchiveKind, ExtractLimits,
 };
 use scarpa_update::error::UpdateError;
 
@@ -96,6 +96,25 @@ fn zip_and_tar_extract_valid_archives() {
     let empty = dir.path().join("empty-dest");
     fs::create_dir(&empty).unwrap();
     assert!(validate_payload_layout("linux-x64", &empty).is_err());
+
+    // linux-arm64 uses the tar.gz flat-bin layout (same as linux-x64).
+    assert_eq!(archive_kind_for_target("linux-arm64").unwrap(), ArchiveKind::TarGz);
+    assert_eq!(archive_kind_for_target("linux-x64").unwrap(), ArchiveKind::TarGz);
+    assert_eq!(archive_kind_for_target("windows-x64").unwrap(), ArchiveKind::Zip);
+    assert_eq!(archive_kind_for_target("macos-arm64").unwrap(), ArchiveKind::TarGz);
+    assert!(archive_kind_for_target("windows-arm64").is_err());
+    let arm = make_tar_gz(&[
+        TarSpec::file("scarpa-ui", b"arm-ui"),
+        TarSpec::file("scarpa-core", b"arm-core"),
+    ]);
+    let ap = write_bytes(dir.path(), "arm64.tar.gz", &arm);
+    let dest_arm = dir.path().join("out-arm64");
+    fs::create_dir(&dest_arm).unwrap();
+    extract_archive(ArchiveKind::TarGz, &ap, &dest_arm).unwrap();
+    validate_payload_layout("linux-arm64", &dest_arm).unwrap();
+    assert!(validate_payload_layout("linux-arm64", &empty).is_err());
+    // A flat regular file satisfies linux-arm64 even without Scarpa.app.
+    validate_payload_layout("linux-arm64", &bad_layout).unwrap();
 }
 
 #[test]

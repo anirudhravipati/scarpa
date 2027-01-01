@@ -189,9 +189,79 @@ fn check_up_to_date_available_downgrade_and_refusals() {
     let err = check_update(&opts(Some(path.clone()), "garbage", "windows-x64", "stable", &key)).unwrap_err();
     assert_eq!(err.kind(), "version", "{err:?}");
     assert_eq!(err.context("check"), path);
-    // unsupported explicit target
+    // unsupported explicit target; error message lists all four supported targets
     let err = check_update(&opts(Some(path.clone()), "0.1.0", "windows-arm64", "stable", &key)).unwrap_err();
     assert!(matches!(err, UpdateError::Unsupported(_)), "{err:?}");
+    for t in ["windows-x64", "macos-arm64", "linux-x64", "linux-arm64"] {
+        assert!(err.reason().contains(t), "{}", err.reason());
+    }
+}
+
+#[test]
+fn linux_arm64_is_a_supported_target_and_platform_mapping() {
+    use scarpa_update::manifest::{
+        host_target, host_target_triple, resolve_target, target_for_platform, SUPPORTED_TARGETS,
+    };
+    assert_eq!(SUPPORTED_TARGETS.len(), 4);
+    for t in ["windows-x64", "macos-arm64", "linux-x64", "linux-arm64"] {
+        assert!(SUPPORTED_TARGETS.contains(&t), "missing {t}");
+        assert_eq!(resolve_target(Some(t)).unwrap(), t);
+    }
+    assert_eq!(
+        target_for_platform("linux", "aarch64"),
+        Some(("linux-arm64", "aarch64-unknown-linux-gnu"))
+    );
+    assert_eq!(
+        target_for_platform("linux", "x86_64"),
+        Some(("linux-x64", "x86_64-unknown-linux-gnu"))
+    );
+    assert_eq!(
+        target_for_platform("macos", "aarch64"),
+        Some(("macos-arm64", "aarch64-apple-darwin"))
+    );
+    assert_eq!(
+        target_for_platform("windows", "x86_64"),
+        Some(("windows-x64", "x86_64-pc-windows-msvc"))
+    );
+    for (os, arch) in [
+        ("windows", "aarch64"),
+        ("macos", "x86_64"),
+        ("linux", "arm"),
+        ("freebsd", "x86_64"),
+    ] {
+        assert_eq!(target_for_platform(os, arch), None, "{os}/{arch}");
+    }
+    // The compiled host maps to its own target/triple pair.
+    let host = host_target().expect("test host is supported");
+    let triple = host_target_triple().expect("test host triple");
+    assert_eq!(
+        target_for_platform(std::env::consts::OS, std::env::consts::ARCH),
+        Some((host, triple))
+    );
+    // A manifest with a linux-arm64 entry is accepted and selected by check.
+    let key = TestKey::new();
+    let dir = tempfile::tempdir().unwrap();
+    let artifact = b"linux-arm64-tar-gz";
+    let text = manifest_json(
+        "0.2.0",
+        "stable",
+        &[
+            ("windows-x64", "https://example.test/a.zip", artifact),
+            ("linux-arm64", "https://example.test/a.tar.gz", artifact),
+        ],
+    );
+    let path = write_signed(dir.path(), "arm64.json", text.as_bytes(), &key);
+    let report = check_update(&opts(
+        Some(path),
+        "0.1.0",
+        "linux-arm64",
+        "stable",
+        &key,
+    ))
+    .unwrap();
+    assert_eq!(report.status, "available");
+    assert_eq!(report.target, "linux-arm64");
+    assert_eq!(report.url, "https://example.test/a.tar.gz");
 }
 
 #[test]
@@ -250,6 +320,79 @@ fn manifest_cap_and_sig_cap_from_local_file() {
     ))
     .unwrap_err();
     assert!(matches!(err, UpdateError::Limit { .. }), "{err:?}");
+}
+
+#[test]
+fn stable_channel_refuses_prerelease_and_beta_accepts_it() {
+    let key = TestKey::new();
+    let dir = tempfile::tempdir().unwrap();
+    let artifact = b"artifact-bytes";
+
+    // stable refuses every pre-release suffix (parse + check, typed VersionAt/version).
+    for version in ["0.2.0-alpha", "0.2.0-alpha.1", "0.2.0-beta.1", "0.2.0-rc.1"] {
+        let text = manifest_json(
+            version,
+            "stable",
+            &[("windows-x64", "https://example.test/a.zip", artifact)],
+        );
+        let err = parse_manifest(text.as_bytes(), "m").unwrap_err();
+        assert_eq!(err.kind(), "version", "{version}: {err:?}");
+        assert!(err.reason().contains("stable"), "{}", err.reason());
+        assert!(err.reason().contains("pre-release"), "{}", err.reason());
+        let path = write_signed(
+            dir.path(),
+            &format!("stable-{version}.json"),
+            text.as_bytes(),
+            &key,
+        );
+        let err = check_update(&opts(Some(path), "0.1.0", "windows-x64", "stable", &key)).unwrap_err();
+        assert_eq!(err.kind(), "version", "{version}: {err:?}");
+        assert!(err.reason().contains("stable"), "{}", err.reason());
+        // Even requesting beta cannot accept a manifest labelled stable + prerelease.
+        let path = write_signed(
+            dir.path(),
+            &format!("stable-beta-request-{version}.json"),
+            text.as_bytes(),
+            &key,
+        );
+        let err = check_update(&opts(Some(path), "0.1.0", "windows-x64", "beta", &key)).unwrap_err();
+        assert_eq!(err.kind(), "version", "{version}: {err:?}");
+        assert!(err.reason().contains("stable"), "{}", err.reason());
+    }
+
+    // beta accepts pre-release versions.
+    let pre_text = manifest_json(
+        "0.2.0-beta.1",
+        "beta",
+        &[("windows-x64", "https://example.test/a.zip", artifact)],
+    );
+    parse_manifest(pre_text.as_bytes(), "m").unwrap();
+    let path = write_signed(dir.path(), "beta-pre.json", pre_text.as_bytes(), &key);
+    let report = check_update(&opts(Some(path.clone()), "0.1.0", "windows-x64", "beta", &key)).unwrap();
+    assert_eq!(report.status, "available");
+    assert_eq!(report.version, "0.2.0-beta.1");
+    let report = check_update(&opts(Some(path.clone()), "0.2.0-beta.1", "windows-x64", "beta", &key)).unwrap();
+    assert_eq!(report.status, "up_to_date");
+    // Channel mismatch is still refused: requested stable vs beta manifest.
+    let err = check_update(&opts(Some(path.clone()), "0.1.0", "windows-x64", "stable", &key)).unwrap_err();
+    assert!(matches!(err, UpdateError::Manifest { .. }), "{err:?}");
+    assert!(err.reason().contains("channel"), "{}", err.reason());
+
+    // beta also accepts a stable (non-prerelease) version.
+    let stable_text = manifest_json(
+        "0.3.0",
+        "beta",
+        &[("windows-x64", "https://example.test/a.zip", artifact)],
+    );
+    parse_manifest(stable_text.as_bytes(), "m").unwrap();
+    let path = write_signed(dir.path(), "beta-stable.json", stable_text.as_bytes(), &key);
+    let report = check_update(&opts(Some(path.clone()), "0.1.0", "windows-x64", "beta", &key)).unwrap();
+    assert_eq!(report.status, "available");
+    assert_eq!(report.version, "0.3.0");
+    // Channel mismatch still refused in the other direction.
+    let err = check_update(&opts(Some(path), "0.1.0", "windows-x64", "stable", &key)).unwrap_err();
+    assert!(matches!(err, UpdateError::Manifest { .. }), "{err:?}");
+    assert!(err.reason().contains("channel"), "{}", err.reason());
 }
 
 #[test]

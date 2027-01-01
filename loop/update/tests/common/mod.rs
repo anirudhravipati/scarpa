@@ -430,7 +430,7 @@ pub fn make_host_artifact(target: &str) -> Vec<u8> {
             ZipSpec::file("scarpa-ui.exe", b"new-ui-binary"),
             ZipSpec::file("scarpa-core.exe", b"new-core-binary"),
         ]),
-        "linux-x64" => make_tar_gz(&[
+        "linux-x64" | "linux-arm64" => make_tar_gz(&[
             TarSpec::file("scarpa-ui", b"new-ui-binary"),
             TarSpec::file("scarpa-core", b"new-core-binary"),
         ]),
