@@ -7,6 +7,12 @@ All notable user-visible changes to Scarpa are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Bridge: accept the local relay's ephemeral self-signed certificate for loopback HTTPS
+  URLs (`127.0.0.1`, `::1`, `localhost`), while keeping normal verification for all
+  non-loopback HTTPS URLs.
+
 ## [0.1.0] - 2027-01-01
 
 ### Added

@@ -19,7 +19,9 @@ deterministic geometry code, not from an LLM.
 ## Install
 
 Release assets are published on [GitHub Releases](https://github.com/anirudhravipati/scarpa/releases)
-(tags `v<version>`; repository `VERSION` is `0.1.0`).
+tagged `v<version>` — the first release is
+[`v0.1.0`](https://github.com/anirudhravipati/scarpa/releases/tag/v0.1.0); `main` carries
+`VERSION` `0.2.0` for the next release.
 
 | Platform | Requirements | Options |
 |---|---|---|
