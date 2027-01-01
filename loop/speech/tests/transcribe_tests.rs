@@ -38,13 +38,13 @@ fn parses_cli_stdout_text_line() {
 #[test]
 fn new_validates_binary_and_model_paths_typed() {
     let dir = tempdir().unwrap();
-    let bin = dir.path().join("transcribe-cli.exe");
+    let bin = dir.path().join(format!("transcribe-cli{}", std::env::consts::EXE_SUFFIX));
     let model = dir.path().join("model.gguf");
     std::fs::write(&bin, b"fake").unwrap();
     std::fs::write(&model, b"fake").unwrap();
 
     // Missing binary.
-    let missing_bin = dir.path().join("nope.exe");
+    let missing_bin = dir.path().join(format!("nope{}", std::env::consts::EXE_SUFFIX));
     match TranscribeCppAsr::new(&missing_bin, &model, AsrLanguage::Auto) {
         Err(SpeechError::Model { path, reason }) => {
             assert_eq!(path, missing_bin.display().to_string());
@@ -79,7 +79,7 @@ fn new_validates_binary_and_model_paths_typed() {
 #[test]
 fn args_match_cli_contract() {
     let dir = tempdir().unwrap();
-    let bin = dir.path().join("transcribe-cli.exe");
+    let bin = dir.path().join(format!("transcribe-cli{}", std::env::consts::EXE_SUFFIX));
     let model = dir.path().join("model.gguf");
     std::fs::write(&bin, b"fake").unwrap();
     std::fs::write(&model, b"fake").unwrap();
@@ -122,11 +122,11 @@ fn input_bounds_are_checked_before_spawning_anything() {
     // temp WAV, which must not race another test's leak snapshot.
     let _guard = TEMP_GUARD.lock().unwrap_or_else(|e| e.into_inner());
     let dir = tempdir().unwrap();
-    let bin = dir.path().join("does-not-exist.exe");
+    let bin = dir.path().join(format!("does-not-exist{}", std::env::consts::EXE_SUFFIX));
     let model = dir.path().join("model.gguf");
     std::fs::write(&model, b"fake").unwrap();
     // Construct a provider whose bin exists (temp file) so bounds are reached before spawn.
-    let fake_bin = dir.path().join("bin.exe");
+    let fake_bin = dir.path().join(format!("bin{}", std::env::consts::EXE_SUFFIX));
     std::fs::write(&fake_bin, b"not an executable").unwrap();
     let provider = TranscribeCppAsr::new(&fake_bin, &model, AsrLanguage::Auto).unwrap();
     assert!(matches!(

@@ -735,8 +735,11 @@ fn try_make_junction(link: &std::path::Path, target: &std::path::Path) -> bool {
     }
     #[cfg(not(windows))]
     {
-        let _ = (link, target);
-        false
+        // Unix equivalent of a junction: a directory symbolic link.
+        std::os::unix::fs::symlink(target, link).is_ok()
+            && fs::symlink_metadata(link)
+                .map(|md| scarpa_agent::sensor::is_link_like(&md))
+                .unwrap_or(false)
     }
 }
 
@@ -762,5 +765,8 @@ fn try_make_file_symlink(link: &std::path::Path, target: &std::path::Path) -> bo
     #[cfg(not(windows))]
     {
         std::os::unix::fs::symlink(target, link).is_ok()
+            && fs::symlink_metadata(link)
+                .map(|md| scarpa_agent::sensor::is_link_like(&md))
+                .unwrap_or(false)
     }
 }

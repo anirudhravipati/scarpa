@@ -740,16 +740,7 @@ fn cli_mock_scenario_paths_from_model_config_are_confined_to_the_workspace() {
     let target = outside.path().join("outside.json");
     write_json(&target, &scen);
     let link = ws.ws.join("link-scenario.json");
-    let made = std::process::Command::new("cmd")
-        .args(["/C", "mklink"])
-        .arg(&link)
-        .arg(&target)
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
-        || std::os::windows::fs::symlink_file(&target, &link).is_ok();
+    let made = make_file_symlink(&link, &target);
     if made && std::fs::symlink_metadata(&link).map(|md| scarpa_agent::sensor::is_link_like(&md)).unwrap_or(false) {
         let mut linked = base_spec("link-scen");
         linked["model"] = json!({ "provider": "mock", "model": "link-scenario.json" });
@@ -850,4 +841,38 @@ fn cli_read_false_run_jsonl_and_human_carry_no_plan_hash_or_summary() {
     assert_ok(&out, "explicit --plan override accept");
     assert_ne!(before2, plan_sha(&ws2.plan));
     assert_eq!(outside_before, plan_sha(&outside_plan), "override never writes the tampered stored path");
+}
+
+/// Create a file symlink where the host allows it: `cmd /C mklink` first on Windows (plus the
+/// std fallback), plain `symlink` on Unix. Returns true only when the link exists and is
+/// recognised as link-like.
+fn make_file_symlink(link: &std::path::Path, target: &std::path::Path) -> bool {
+    #[cfg(windows)]
+    {
+        let status = std::process::Command::new("cmd")
+            .args(["/C", "mklink"])
+            .arg(link)
+            .arg(target)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+        if let Ok(s) = status {
+            if s.success() {
+                return std::fs::symlink_metadata(link)
+                    .map(|md| scarpa_agent::sensor::is_link_like(&md))
+                    .unwrap_or(false);
+            }
+        }
+        std::os::windows::fs::symlink_file(target, link).is_ok()
+            && std::fs::symlink_metadata(link)
+                .map(|md| scarpa_agent::sensor::is_link_like(&md))
+                .unwrap_or(false)
+    }
+    #[cfg(not(windows))]
+    {
+        std::os::unix::fs::symlink(target, link).is_ok()
+            && std::fs::symlink_metadata(link)
+                .map(|md| scarpa_agent::sensor::is_link_like(&md))
+                .unwrap_or(false)
+    }
 }

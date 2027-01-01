@@ -276,3 +276,417 @@ fn windows_tts_is_unsupported_on_non_windows() {
         _ => panic!("expected Unsupported"),
     }
 }
+
+// ---------------------------------------------------------------------------
+// SystemTts (macOS say / Linux espeak-ng): parsers + argv are tested on every platform;
+// fake engine scripts run on Unix; the real engine test is cfg-gated per OS.
+// ---------------------------------------------------------------------------
+
+use scarpa_speech::tts::{
+    espeak_synthesize_args, parse_espeak_voices_output, parse_say_voices_output,
+    say_synthesize_args, SystemTts,
+};
+
+#[test]
+fn system_say_voice_parser_handles_comments_enhanced_names_and_default_marker() {
+    let output = "\
+Alex                en_US    # Most people recognize me by my voice.
+Agnes               de_DE    # German (Germany)
+Ava (Premium)       en_US    # a premium voice
+*Samantha           en_US    # default marker
+Header line without locale
+";
+    let voices = parse_say_voices_output(output);
+    assert_eq!(voices.len(), 4, "voices={voices:?}");
+    assert_eq!(voices[0].id, "Alex");
+    assert_eq!(voices[0].display_name, "Alex");
+    assert_eq!(voices[0].language, "en-US");
+    assert_eq!(voices[0].gender, "unknown");
+    assert!(!voices[0].is_default);
+    assert_eq!(voices[1].id, "Agnes");
+    assert_eq!(voices[1].language, "de-DE");
+    assert_eq!(voices[2].id, "Ava (Premium)");
+    assert_eq!(voices[2].display_name, "Ava (Premium)");
+    assert_eq!(voices[3].id, "Samantha");
+    assert!(voices[3].is_default);
+    // Empty/garbage output yields no voices, never a panic.
+    assert!(parse_say_voices_output("").is_empty());
+    assert!(parse_say_voices_output("just a header\n").is_empty());
+}
+
+#[test]
+fn system_espeak_voice_parser_handles_header_rows_genders_and_variants() {
+    let output = "\
+Pty Language Age/Gender VoiceName          File                 Other Languages
+ 5  af             M  afrikaans            gm/af
+ 5  en             M  english              gm/en
+ 2  en-gb          M  english-b            gm/en-gb
+ 3  en-us          F  english-us           gm/en-us
+ 5  zh             F  chinese              gm/zh
+not a row
+";
+    let voices = parse_espeak_voices_output(output);
+    assert_eq!(voices.len(), 5, "voices={voices:?}");
+    assert_eq!(voices[0].id, "af");
+    assert_eq!(voices[0].display_name, "afrikaans");
+    assert_eq!(voices[0].language, "af");
+    assert_eq!(voices[0].gender, "male");
+    assert_eq!(voices[1].id, "en");
+    assert_eq!(voices[1].display_name, "english");
+    assert_eq!(voices[2].id, "en-gb");
+    assert_eq!(voices[2].display_name, "english-b");
+    assert_eq!(voices[3].id, "en-us");
+    assert_eq!(voices[3].gender, "female");
+    assert_eq!(voices[4].id, "zh");
+    assert!(voices.iter().all(|v| !v.is_default));
+    assert!(parse_espeak_voices_output("Pty Language Age/Gender VoiceName File\n").is_empty());
+    assert!(parse_espeak_voices_output("").is_empty());
+}
+
+#[test]
+fn system_tts_argv_matches_platform_contract() {
+    let tmp = std::path::Path::new("/tmp/scarpa-speech-tts-test.wav");
+    let say: Vec<String> = say_synthesize_args(Some("Samantha"), tmp, "Hello architect.")
+        .into_iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        say,
+        vec![
+            "-v".to_string(),
+            "Samantha".to_string(),
+            "-o".to_string(),
+            tmp.display().to_string(),
+            "--data-format=LEI16@16000".to_string(),
+            "Hello architect.".to_string(),
+        ]
+    );
+    // Text that looks like an option is separated by `--`.
+    let dash: Vec<String> = say_synthesize_args(Some("Samantha"), tmp, "-v evil")
+        .into_iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(dash[dash.len() - 2], "--");
+    assert_eq!(dash[dash.len() - 1], "-v evil");
+    // No voice: engine default (omits -v).
+    let no_voice: Vec<String> = say_synthesize_args(None, tmp, "Hi")
+        .into_iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(no_voice[0], "-o");
+    assert_eq!(no_voice[2], "--data-format=LEI16@16000");
+
+    let espeak: Vec<String> = espeak_synthesize_args(Some("en-us"), tmp)
+        .into_iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        espeak,
+        vec![
+            "-w".to_string(),
+            tmp.display().to_string(),
+            "-v".to_string(),
+            "en-us".to_string(),
+            "-s".to_string(),
+            "165".to_string(),
+        ]
+    );
+    let espeak_default: Vec<String> = espeak_synthesize_args(None, tmp)
+        .into_iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        espeak_default,
+        vec![
+            "-w".to_string(),
+            tmp.display().to_string(),
+            "-s".to_string(),
+            "165".to_string(),
+        ]
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn system_tts_is_unsupported_on_windows() {
+    assert!(matches!(SystemTts::new(), Err(SpeechError::Unsupported(_))));
+    assert!(matches!(SystemTts::voices(), Err(SpeechError::Unsupported(_))));
+    assert!(matches!(
+        SystemTts::with_voice("any"),
+        Err(SpeechError::Unsupported(_))
+    ));
+    assert!(!SystemTts::platform_supported());
+    assert_eq!(SystemTts::engine_name(), "unsupported");
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+mod system_engine_tests {
+    use super::*;
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::{Path, PathBuf};
+    use std::sync::Mutex;
+    use tempfile::tempdir;
+
+    /// Serializes tests that snapshot the shared OS temp directory for private TTS WAVs.
+    static TTS_TEMP_GUARD: Mutex<()> = Mutex::new(());
+
+    fn temp_tts_files() -> Vec<String> {
+        let mut names = Vec::new();
+        if let Ok(entries) = fs::read_dir(std::env::temp_dir()) {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if name.starts_with("scarpa-speech-tts-") && name.ends_with(".wav") {
+                    names.push(name);
+                }
+            }
+        }
+        names
+    }
+
+    fn write_script(dir: &Path, name: &str, body: &str) -> PathBuf {
+        let path = dir.join(name);
+        fs::write(&path, body).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    fn fixture_wav(dir: &Path) -> PathBuf {
+        let path = dir.join("fixture-22050.wav");
+        // 22050 Hz mono forces the resample path to 16 kHz.
+        let pcm: Vec<i16> = (0..4000)
+            .map(|i| (((i as f32 * 0.05).sin() * 8000.0) as i16))
+            .collect();
+        let audio = scarpa_speech::AudioPcm {
+            sample_rate: 22_050,
+            channels: 1,
+            pcm16: pcm,
+        };
+        scarpa_speech::wav::write_wav(&path, &audio).unwrap();
+        path
+    }
+
+    /// Build a fake engine script for the current Unix platform. It answers the voice-list
+    /// invocation and on synthesis copies a 22.05 kHz fixture WAV to the `-o`/`-w` path.
+    fn fake_engine(dir: &Path, fixture: &Path, stdin_out: &Path, args_out: &Path) -> PathBuf {
+        if cfg!(target_os = "macos") {
+            let body = format!(
+                "#!/bin/sh\n\
+                 if [ \"$1\" = \"-v\" ] && [ \"$2\" = \"?\" ]; then\n\
+                   printf '* Samantha           en_US    # fake default\\n'\n\
+                   exit 0\n\
+                 fi\n\
+                 out=\"\"\n\
+                 while [ $# -gt 0 ]; do\n\
+                   case \"$1\" in\n\
+                     -o) out=\"$2\"; printf '%s\\n' \"$1 $2\" >> '{args}'; shift 2;;\n\
+                     *) printf '%s\\n' \"$1\" >> '{args}'; shift;;\n\
+                   esac\n\
+                 done\n\
+                 cp '{fixture}' \"$out\"\n",
+                args = args_out.display(),
+                fixture = fixture.display()
+            );
+            write_script(dir, "fake-say", &body)
+        } else {
+            let body = format!(
+                "#!/bin/sh\n\
+                 if [ \"$1\" = \"--voices\" ]; then\n\
+                   printf 'Pty Language Age/Gender VoiceName File Other Languages\\n 5  en             M  english              gm/en\\n'\n\
+                   exit 0\n\
+                 fi\n\
+                 out=\"\"\n\
+                 while [ $# -gt 0 ]; do\n\
+                   case \"$1\" in\n\
+                     -w) out=\"$2\"; printf '%s\\n' \"$1 $2\" >> '{args}'; shift 2;;\n\
+                     *) printf '%s\\n' \"$1\" >> '{args}'; shift;;\n\
+                   esac\n\
+                 done\n\
+                 cat > '{stdin}'\n\
+                 cp '{fixture}' \"$out\"\n",
+                args = args_out.display(),
+                stdin = stdin_out.display(),
+                fixture = fixture.display()
+            );
+            write_script(dir, "fake-espeak-ng", &body)
+        }
+    }
+
+    #[test]
+    fn system_tts_with_fake_engine_synthesizes_decodes_cleans_temp_and_passes_contract_args() {
+        let _guard = TTS_TEMP_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tempdir().unwrap();
+        let fixture = fixture_wav(dir.path());
+        let stdin_out = dir.path().join("stdin.txt");
+        let args_out = dir.path().join("args.txt");
+        let script = fake_engine(dir.path(), &fixture, &stdin_out, &args_out);
+        let before = temp_tts_files();
+        let tts = SystemTts::with_program(&script).expect("fake engine voices should load");
+        assert_eq!(tts.voice().unwrap().id, if cfg!(target_os = "macos") { "Samantha" } else { "en" });
+        let audio = tts.synthesize("Hello system TTS.").expect("fake synthesis");
+        assert_eq!(audio.sample_rate, 16_000);
+        assert_eq!(audio.channels, 1);
+        assert!(!audio.pcm16.is_empty());
+        check_reply_pcm(&audio).expect("valid 16 kHz mono reply PCM");
+        let args = fs::read_to_string(&args_out).unwrap();
+        if cfg!(target_os = "macos") {
+            assert!(args.contains("-v Samantha"), "args={args:?}");
+            assert!(args.contains("-o "), "args={args:?}");
+            assert!(args.contains("--data-format=LEI16@16000"), "args={args:?}");
+            assert!(args.contains("Hello system TTS."), "args={args:?}");
+        } else {
+            assert!(args.contains("-w "), "args={args:?}");
+            assert!(args.contains("-v en"), "args={args:?}");
+            assert!(args.contains("-s 165"), "args={args:?}");
+            assert_eq!(
+                fs::read_to_string(&stdin_out).unwrap(),
+                "Hello system TTS.",
+                "espeak text must be passed on stdin"
+            );
+        }
+        let after = temp_tts_files();
+        assert_eq!(before, after, "private temp WAV must be removed on success");
+    }
+
+    #[test]
+    fn system_tts_missing_binary_is_typed_and_names_the_binary() {
+        let dir = tempdir().unwrap();
+        let missing = dir.path().join("no-such-tts-engine");
+        match SystemTts::with_program(&missing) {
+            Err(SpeechError::Model { path, reason }) => {
+                assert!(path.contains("no-such-tts-engine"), "path={path}");
+                assert!(reason.contains("no-such-tts-engine"), "reason={reason}");
+                assert!(reason.contains("not found"), "reason={reason}");
+            }
+            other => panic!("expected Model error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn system_tts_unknown_voice_is_typed_config() {
+        let dir = tempdir().unwrap();
+        let fixture = fixture_wav(dir.path());
+        let stdin_out = dir.path().join("stdin.txt");
+        let args_out = dir.path().join("args.txt");
+        let script = fake_engine(dir.path(), &fixture, &stdin_out, &args_out);
+        match SystemTts::with_program_and_voice(&script, "definitely-no-such-voice") {
+            Err(SpeechError::Config(reason)) => {
+                assert!(reason.contains("not found"), "reason={reason}");
+            }
+            other => panic!("expected Config error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn system_tts_timeout_and_cancel_are_typed_and_clean_temp() {
+        let _guard = TTS_TEMP_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tempdir().unwrap();
+        let script = if cfg!(target_os = "macos") {
+            write_script(
+                dir.path(),
+                "slow-say",
+                "#!/bin/sh\n\
+                 if [ \"$1\" = \"-v\" ] && [ \"$2\" = \"?\" ]; then\n\
+                   printf '* Samantha           en_US    # fake\\n'\n\
+                   exit 0\n\
+                 fi\n\
+                 sleep 5\n",
+            )
+        } else {
+            write_script(
+                dir.path(),
+                "slow-espeak-ng",
+                "#!/bin/sh\n\
+                 if [ \"$1\" = \"--voices\" ]; then\n\
+                   printf 'Pty Language Age/Gender VoiceName File\\n 5  en             M  english              gm/en\\n'\n\
+                   exit 0\n\
+                 fi\n\
+                 sleep 5\n",
+            )
+        };
+        let before = temp_tts_files();
+        let tts = SystemTts::with_program(&script)
+            .unwrap()
+            .with_timeout_ms(120);
+        let start = Instant::now();
+        match tts.synthesize("long text that must time out") {
+            Err(SpeechError::Timeout(reason)) => {
+                assert!(reason.contains("did not finish within 120 ms"), "{reason}");
+            }
+            other => panic!("expected Timeout, got {other:?}"),
+        }
+        assert!(start.elapsed() < Duration::from_secs(2));
+        assert_eq!(before, temp_tts_files(), "temp WAV removed on timeout");
+
+        let cancel = CancelToken::new();
+        let tts = SystemTts::with_program(&script)
+            .unwrap()
+            .with_timeout_ms(10_000)
+            .with_cancel_token(cancel.clone());
+        let handle = std::thread::spawn(move || tts.synthesize("cancel me"));
+        std::thread::sleep(Duration::from_millis(250));
+        let cancel_at = Instant::now();
+        cancel.cancel();
+        let result = handle.join().unwrap();
+        match result {
+            Err(SpeechError::Cancelled(reason)) => {
+                assert!(reason.contains("cancelled"), "{reason}");
+            }
+            other => panic!("expected Cancelled, got {other:?}"),
+        }
+        assert!(cancel_at.elapsed() < Duration::from_secs(2));
+        assert_eq!(before, temp_tts_files(), "temp WAV removed on cancel");
+    }
+
+    #[test]
+    fn system_tts_real_engine_voices_and_synthesis_when_available() {
+        // cfg-gated real engine: on Linux espeak-ng may not be installed, in which case the
+        // typed missing-binary error is asserted (never a fake pass); macOS always has say.
+        match SystemTts::new() {
+            Ok(tts) => {
+                let voices = SystemTts::voices().expect("real system voice list");
+                assert!(!voices.is_empty(), "no system voices installed");
+                assert_eq!(
+                    voices.iter().filter(|v| v.is_default).count(),
+                    1,
+                    "exactly one default voice expected: {voices:?}"
+                );
+                let default = SystemTts::default_voice().expect("default voice");
+                assert!(default.is_default);
+                assert_eq!(tts.voice().unwrap().id, default.id);
+                let audio = tts
+                    .synthesize("Hello architect. The soffit is two point four metres.")
+                    .expect("real system TTS synthesis");
+                assert_eq!(audio.sample_rate, 16_000);
+                assert_eq!(audio.channels, 1);
+                assert!(!audio.pcm16.is_empty());
+                check_reply_pcm(&audio).expect("valid reply PCM");
+                let non_zero = audio.pcm16.iter().filter(|&&s| s != 0).count();
+                assert!(
+                    non_zero > audio.pcm16.len() / 4,
+                    "PCM is mostly zeros ({non_zero} non-zero of {})",
+                    audio.pcm16.len()
+                );
+                println!(
+                    "MEASURED system tts ({}): {} voices, {} samples, default {}",
+                    SystemTts::engine_name(),
+                    voices.len(),
+                    audio.pcm16.len(),
+                    default.label()
+                );
+            }
+            Err(SpeechError::Model { path, reason }) => {
+                assert!(
+                    reason.contains("was not found on PATH"),
+                    "unexpected missing-engine error: {path}: {reason}"
+                );
+                assert!(!path.is_empty());
+                if cfg!(target_os = "macos") {
+                    panic!("macOS say must exist: {path}: {reason}");
+                }
+                println!("SKIP system_tts_real_engine: espeak-ng not installed ({reason})");
+            }
+            Err(other) => panic!("unexpected SystemTts::new error: {other:?}"),
+        }
+    }
+}

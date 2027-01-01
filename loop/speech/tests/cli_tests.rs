@@ -56,8 +56,8 @@ fn run(args: &[&str]) -> Output {
     run_env(args, &[])
 }
 
-/// Like `run_env`, but stdout/stderr go to files instead of pipes, so a killed `.cmd` test
-/// helper's orphaned `ping` grandchild (which inherits the handles) cannot delay the CLI
+/// Like `run_env`, but stdout/stderr go to files instead of pipes, so a killed script test
+/// helper's orphaned grandchild (which inherits the handles) cannot delay the CLI
 /// process's own exit from being observed. Returns (exit code, stdout, stderr, elapsed).
 fn run_env_to_files(
     args: &[&str],
@@ -116,6 +116,28 @@ fn code(o: &Output) -> i32 {
 }
 
 #[test]
+fn version_flag_prints_name_version_and_target() {
+    let expected = format!(
+        "scarpa-speech {} ({})",
+        scarpa_speech::VERSION,
+        scarpa_speech::TARGET_TRIPLE
+    );
+    for flag in ["--version", "-V"] {
+        let o = run(&[flag]);
+        assert_eq!(code(&o), 0, "stderr={}", err(&o));
+        assert_eq!(out(&o).trim(), expected);
+        assert!(err(&o).is_empty(), "version must not write stderr: {}", err(&o));
+    }
+    let line = out(&run(&["--version"]));
+    let rest = line.trim().strip_prefix("scarpa-speech ").unwrap();
+    let (version, target) = rest.split_once(" (").unwrap();
+    assert_eq!(version, scarpa_speech::VERSION);
+    assert_eq!(target.strip_suffix(')').unwrap(), scarpa_speech::TARGET_TRIPLE);
+    assert!(!version.is_empty() && version.chars().next().unwrap().is_ascii_digit());
+    assert!(target.contains('-'), "target triple looks wrong: {target}");
+}
+
+#[test]
 fn help_exits_zero_for_every_command() {
     for args in [
         vec!["--help"],
@@ -148,6 +170,9 @@ fn help_exits_zero_for_every_command() {
         "--timeout-ms",
         "--idle-timeout-ms",
         "prepare_tts_text",
+        "--version",
+        "espeak-ng",
+        "system",
     ] {
         assert!(help.contains(needle), "help missing {needle}");
     }
@@ -296,6 +321,125 @@ fn tts_cli_real_windows_voice_writes_valid_wav() {
     assert!(raw.len() > 3200 && raw.len() % 2 == 0);
     assert_ne!(&raw[0..4], b"RIFF");
     println!("MEASURED cli tts: {}", s.trim());
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn tts_cli_uses_system_provider_automatically_on_non_windows() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempdir().unwrap();
+    let bin_dir = dir.path().join("bin");
+    fs::create_dir(&bin_dir).unwrap();
+    let fixture = dir.path().join("fixture-22050.wav");
+    let pcm: Vec<i16> = (0..4000)
+        .map(|i| (((i as f32 * 0.05).sin() * 8000.0) as i16))
+        .collect();
+    wav::write_wav(
+        &fixture,
+        &scarpa_speech::AudioPcm {
+            sample_rate: 22_050,
+            channels: 1,
+            pcm16: pcm,
+        },
+    )
+    .unwrap();
+
+    let is_macos = cfg!(target_os = "macos");
+    let engine = if is_macos { "say" } else { "espeak-ng" };
+    let script = bin_dir.join(engine);
+    let body = if is_macos {
+        format!(
+            "#!/bin/sh\n\
+             if [ \"$1\" = \"-v\" ] && [ \"$2\" = \"?\" ]; then\n\
+               printf '* Samantha           en_US    # fake\\n'\n\
+               exit 0\n\
+             fi\n\
+             out=\"\"\n\
+             while [ $# -gt 0 ]; do\n\
+               case \"$1\" in\n\
+                 -o) out=\"$2\"; shift 2;;\n\
+                 *) shift;;\n\
+               esac\n\
+             done\n\
+             cp '{fixture}' \"$out\"\n",
+            fixture = fixture.display()
+        )
+    } else {
+        format!(
+            "#!/bin/sh\n\
+             if [ \"$1\" = \"--voices\" ]; then\n\
+               printf 'Pty Language Age/Gender VoiceName File Other Languages\\n 5  en             M  english              gm/en\\n'\n\
+               exit 0\n\
+             fi\n\
+             out=\"\"\n\
+             while [ $# -gt 0 ]; do\n\
+               case \"$1\" in\n\
+                 -w) out=\"$2\"; shift 2;;\n\
+                 *) shift;;\n\
+               esac\n\
+             done\n\
+             cat >/dev/null\n\
+             cp '{fixture}' \"$out\"\n",
+            fixture = fixture.display()
+        )
+    };
+    fs::write(&script, body).unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!(
+        "{}{}{}",
+        bin_dir.display(),
+        if cfg!(windows) { ";" } else { ":" },
+        std::env::var("PATH").unwrap_or_default()
+    );
+
+    // Default provider on macOS/Linux is the system provider automatically.
+    let out_wav = dir.path().join("reply.wav");
+    let o = run_env(
+        &[
+            "tts",
+            "--text",
+            "Hello system.",
+            "--out",
+            out_wav.to_str().unwrap(),
+        ],
+        &[("PATH", &path)],
+    );
+    assert_eq!(code(&o), 0, "stderr={}", err(&o));
+    let s = out(&o);
+    assert!(s.contains("provider system"), "stdout={s}");
+    let audio = wav::read_wav(&out_wav).unwrap();
+    assert_eq!(audio.sample_rate, 16_000);
+    assert_eq!(audio.channels, 1);
+    assert!(!audio.pcm16.is_empty());
+
+    // Explicit --provider system + --voice selector; WAV is written and no temp WAV stays.
+    let out2 = dir.path().join("reply2.wav");
+    let selector = if is_macos { "Samantha" } else { "en" };
+    let o = run_env(
+        &[
+            "tts",
+            "--provider",
+            "system",
+            "--voice",
+            selector,
+            "--text",
+            "Yes.",
+            "--out",
+            out2.to_str().unwrap(),
+        ],
+        &[("PATH", &path)],
+    );
+    assert_eq!(code(&o), 0, "stderr={}", err(&o));
+    assert!(out(&o).contains("provider system"), "stdout={}", out(&o));
+    assert!(!wav::read_wav(&out2).unwrap().pcm16.is_empty());
+    for entry in fs::read_dir(cli_temp_dir()).unwrap().flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        assert!(
+            !(name.starts_with("scarpa-speech-tts-") && name.ends_with(".wav")),
+            "private temp WAV leaked: {name}"
+        );
+    }
 }
 
 #[test]
@@ -715,10 +859,12 @@ fn info_cli_human_and_json() {
     ] {
         assert!(s.contains(needle), "info missing {needle:?}: {s}");
     }
+    assert!(s.contains("system:"), "info: {s}");
     #[cfg(windows)]
     {
         assert!(s.contains("windows: available"), "info: {s}");
         assert!(s.contains("windows voices (") || s.contains("windows voices (0)"), "info: {s}");
+        assert!(s.contains("system: unavailable"), "info: {s}");
     }
 
     let o = run(&["info", "--json"]);
@@ -730,6 +876,20 @@ fn info_cli_human_and_json() {
     assert_eq!(j["asr"]["whisper"]["compiled"], cfg!(feature = "whisper"));
     assert_eq!(j["asr"]["mock"]["available"], true);
     assert_eq!(j["tts"]["mock"]["available"], true);
+    assert_eq!(j["version"], scarpa_speech::VERSION);
+    assert_eq!(j["target"], scarpa_speech::TARGET_TRIPLE);
+    let sys = j["tts"]["system"].as_object().expect("tts.system object");
+    assert_eq!(
+        sys["platform_supported"],
+        cfg!(any(target_os = "macos", target_os = "linux"))
+    );
+    assert!(sys["available"].is_boolean());
+    assert!(sys["voices"].is_array());
+    if cfg!(windows) {
+        assert_eq!(sys["available"], false);
+        assert!(sys["error"].as_str().is_some_and(|s| !s.is_empty()));
+        assert!(sys["default_voice"].is_null());
+    }
     assert_eq!(j["caps"]["max_ptt_seconds"], 60);
     assert_eq!(j["caps"]["max_reply_audio_bytes"], 2_097_152);
     assert_eq!(j["caps"]["target_sample_rate"], 16_000);
@@ -750,7 +910,9 @@ fn info_cli_human_and_json() {
 
     // Configured fake transcribe paths show up (model_found false).
     let dir = tempdir().unwrap();
-    let fake_bin = dir.path().join("cli.exe");
+    let fake_bin = dir
+        .path()
+        .join(format!("cli{}", std::env::consts::EXE_SUFFIX));
     let fake_model = dir.path().join("m.gguf");
     fs::write(&fake_bin, b"x").unwrap();
     let o = run_env(

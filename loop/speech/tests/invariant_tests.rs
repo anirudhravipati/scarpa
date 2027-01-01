@@ -79,6 +79,9 @@ fn only_the_download_module_uses_the_http_client() {
     // The HTTP client dependency is optional? No: only the download module may reference it.
     let cargo = fs::read_to_string(crate_root().join("Cargo.toml")).unwrap();
     assert!(cargo.contains("ureq = { version = \"=3.6.1\""));
+    assert!(cargo.contains("rustls-no-provider"));
+    assert!(cargo.contains("rustls-webpki-roots"));
+    assert!(!cargo.contains("native-tls"), "native-tls must not be a dependency");
     assert!(cargo.contains("sha2"));
 }
 
@@ -119,7 +122,8 @@ fn whisper_is_behind_the_optional_feature_and_transcribe_is_the_only_subprocess(
     assert!(cargo.contains("default = []"), "default features must not enable whisper");
     assert!(cargo.contains("whisper = [\"dep:whisper-rs\"]"));
     assert!(cargo.contains("whisper-rs = { version = \"=0.16.0\", optional = true }"));
-    // Subprocess use only in the transcribe.cpp provider source; no Command in providers/TTS.
+    // Subprocess use only in the transcribe.cpp provider and the OS system TTS provider
+    // (macOS say / Linux espeak-ng); no Command in other providers/frontends.
     let files = source_files();
     let mut command_users = Vec::new();
     for (rel, text) in &files {
@@ -127,15 +131,22 @@ fn whisper_is_behind_the_optional_feature_and_transcribe_is_the_only_subprocess(
             command_users.push(rel.clone());
         }
     }
-    assert_eq!(command_users, vec!["src/transcribe.rs".to_string()], "unexpected Command use: {command_users:?}");
+    command_users.sort();
+    assert_eq!(
+        command_users,
+        vec!["src/transcribe.rs".to_string(), "src/tts.rs".to_string()],
+        "unexpected Command use: {command_users:?}"
+    );
     // WhisperAsr is feature-gated: the whisper-rs calls appear only behind cfg(feature = "whisper").
     let whisper = fs::read_to_string(crate_root().join("src/whisper.rs")).unwrap();
     assert!(whisper.contains("#[cfg(feature = \"whisper\")]"));
     assert!(whisper.contains("fn not_compiled()"));
-    // TTS: non-Windows returns Unsupported.
+    // TTS: WindowsTts is Windows-only and SystemTts handles macOS/Linux via OS engines.
     let tts = fs::read_to_string(crate_root().join("src/tts.rs")).unwrap();
     assert!(tts.contains("#[cfg(not(windows))]"));
     assert!(tts.contains("SpeechError::Unsupported"));
+    assert!(tts.contains("pub struct SystemTts"));
+    assert!(tts.contains("espeak-ng"));
     // No telemetry crates in the dependency list.
     for banned in ["sentry", "posthog", "segment", "mixpanel", "opentelemetry"] {
         assert!(!cargo.to_lowercase().contains(banned), "Cargo.toml must not include telemetry ({banned})");

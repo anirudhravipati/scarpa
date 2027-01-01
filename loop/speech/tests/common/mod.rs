@@ -1,4 +1,4 @@
-//! Shared test helpers: tiny fake "engine" scripts (Windows `.cmd` via cmd.exe, Unix `.sh`),
+//! Shared test helpers: tiny fake "engine" scripts (Windows batch via cmd.exe, Unix `.sh`),
 //! used to exercise timeouts, cancellation, bounded output capture and argv safety without
 //! needing a real speech engine.
 #![allow(dead_code)]

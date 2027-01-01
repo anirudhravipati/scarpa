@@ -1,8 +1,10 @@
 //! Shared helpers for `scarpa-agent` integration tests.
 //!
-//! Tests use the real Blood authority (`build/scarpa-loop.exe`, built by
-//! `scripts/loop-build.ps1`), real plan fixtures copied into temporary workspaces, and the real
-//! compiled `scarpa-agent` binary for CLI tests. Nothing is mocked except the model provider.
+//! Tests use the real Blood authority (`build/scarpa-loop`, `.exe` on Windows), real plan
+//! fixtures copied into temporary workspaces, and the real compiled `scarpa-agent` binary for
+//! CLI tests. Nothing is mocked except the model provider. Binary names are platform-aware via
+//! `std::env::consts::EXE_SUFFIX`; Windows `.cmd` helpers are `cfg(windows)`-only with Unix
+//! equivalents or cfg-gated skips.
 
 #![allow(dead_code)]
 
@@ -34,15 +36,23 @@ pub fn repo_root() -> PathBuf {
         .to_path_buf()
 }
 
+/// Platform-aware executable name (`<base>.exe` on Windows, bare `<base>` elsewhere).
+pub fn exe_name(base: &str) -> String {
+    format!("{base}{}", std::env::consts::EXE_SUFFIX)
+}
+
 pub fn loop_exe() -> PathBuf {
     let exe = resolve_loop_exe(None).unwrap_or_else(|e| {
-        panic!("scarpa-loop.exe is required for integration tests ({e}); run scripts/loop-build.ps1 first")
+        panic!(
+            "{} is required for integration tests ({e}); build the Blood scarpa-loop authority first",
+            exe_name("scarpa-loop")
+        )
     });
     exe
 }
 
 pub fn sense_exe() -> Option<PathBuf> {
-    let p = repo_root().join("build").join(if cfg!(windows) { "scarpa-sense.exe" } else { "scarpa-sense" });
+    let p = repo_root().join("build").join(exe_name("scarpa-sense"));
     if p.is_file() {
         Some(p)
     } else {

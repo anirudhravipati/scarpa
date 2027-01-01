@@ -18,7 +18,10 @@ use std::sync::OnceLock;
 
 fn live_catalog() -> &'static CommandCatalog {
     static CATALOG: OnceLock<CommandCatalog> = OnceLock::new();
-    CATALOG.get_or_init(|| CommandCatalog::load_from_exe(&loop_exe()).expect("scarpa-loop.exe catalog"))
+    CATALOG.get_or_init(|| {
+        CommandCatalog::load_from_exe(&loop_exe())
+            .unwrap_or_else(|e| panic!("{} catalog: {e}", exe_name("scarpa-loop")))
+    })
 }
 
 proptest! {

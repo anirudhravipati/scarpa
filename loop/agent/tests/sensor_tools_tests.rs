@@ -78,7 +78,12 @@ fn paths_are_confined_to_the_workspace() {
     assert_eq!(confined_output(&ws.ws, "top.json").unwrap(), ws.ws.join("top.json"));
     let before: Vec<_> = fs::read_dir(outside_dir.path()).unwrap().collect();
     let outside_out = outside_dir.path().join("escaped.json").display().to_string();
-    for bad in ["../escaped.json", "..\\escaped.json", "out/../../escaped.json", &outside_out] {
+    let mut bad_outputs: Vec<&str> = vec!["../escaped.json", "out/../../escaped.json"];
+    // A backslash is a path separator only on Windows; on Unix it is an ordinary file name.
+    #[cfg(windows)]
+    bad_outputs.push("..\\escaped.json");
+    bad_outputs.push(&outside_out);
+    for bad in bad_outputs {
         let err = confined_output(&ws.ws, bad).unwrap_err();
         assert_eq!(err.code, codes::PATH_OUTSIDE_WORKSPACE, "output {bad}: {err}");
     }
@@ -241,8 +246,11 @@ fn make_junction(link: &std::path::Path, target: &std::path::Path) -> bool {
     }
     #[cfg(not(windows))]
     {
-        let _ = (link, target);
-        false
+        // Unix equivalent of a junction: a directory symbolic link.
+        std::os::unix::fs::symlink(target, link).is_ok()
+            && std::fs::symlink_metadata(link)
+                .map(|md| is_link_like(&md))
+                .unwrap_or(false)
     }
 }
 
@@ -267,6 +275,9 @@ fn make_file_symlink(link: &std::path::Path, target: &std::path::Path) -> bool {
     #[cfg(not(windows))]
     {
         std::os::unix::fs::symlink(target, link).is_ok()
+            && std::fs::symlink_metadata(link)
+                .map(|md| is_link_like(&md))
+                .unwrap_or(false)
     }
 }
 
