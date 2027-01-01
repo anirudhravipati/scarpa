@@ -49,6 +49,9 @@ jobs:
       - name: Build packages
         run: cargo xtask package --skip-build
 
+      - name: Build native setup installer (Scarpa-Setup-*)
+        run: cargo xtask setup --skip-build --target ${{ matrix.target }} --dist dist
+
       - name: Upload package artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -57,6 +60,7 @@ jobs:
             dist/scarpa-*.zip
             dist/scarpa-*.tar.gz
             dist/scarpa_*.deb
+            dist/Scarpa-Setup-*
             dist/Scarpa-*.exe
             dist/Scarpa-*.dmg
           if-no-files-found: error

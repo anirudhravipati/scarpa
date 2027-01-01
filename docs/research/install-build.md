@@ -123,9 +123,10 @@ Invoked from the repository root through `.cargo/config.toml`
 
 | Command | What it does |
 | --- | --- |
-| `ci` | Runs `version check` (SemVer + CHANGELOG check described below); regenerates Blood build info; `blood check --all-errors`; `blood test --engine native --timeout 180`; `cargo test` in each present `loop/<crate>` (`sense`, `eval`, `trace`, `ui`, `relay`, `agent`, `speech`, `bridge`, `update`; `ui` under `xvfb-run -a` on Linux when available); builds the Blood core + all Rust crates into `build/`; runs `build/scarpa-eval` (with `SCARPA_LOOP_EXE`/`SCARPA_SENSE_EXE` pointed at `build/`); checks `--version` of every built shipped binary equals `<name> <VERSION> (<target-triple>)`. |
+| `ci` | Runs `version check` (SemVer + CHANGELOG check described below); regenerates Blood build info; `blood check --all-errors`; `blood test --engine native --timeout 180`; `cargo test` in each present `loop/<crate>` (`sense`, `eval`, `trace`, `ui`, `relay`, `agent`, `speech`, `bridge`, `update`, `install`; `ui` under `xvfb-run -a` on Linux when available); builds the Blood core + all Rust crates (including `loop/install`, producing `scarpa-install`/`scarpa-uninstall`) into `build/`; runs `build/scarpa-eval` (with `SCARPA_LOOP_EXE`/`SCARPA_SENSE_EXE` pointed at `build/`); checks `--version` of every built shipped binary equals `<name> <VERSION> (<target-triple>)`. |
 | `build` | Regenerates `loop/src/build_info.blood`, builds `build/scarpa-loop(.exe)` with Blood, builds each Rust crate with `cargo build --release`, and copies `scarpa-<crate>(.exe)` flat into `build/`. |
 | `package` | Runs `build` (unless `--skip-build`), stages `dist/payload/<target>/` with shipped binaries + the nine flattened examples + a generated normalized `gallery.json`, then invokes the platform script under `packaging/`. Host detection covers `windows-x64`, `macos-arm64`, `linux-x64` and `linux-arm64` (`aarch64`); both Linux targets call `packaging/linux/package.sh <ver> <payload> <dist> <target>` and require `scarpa-<ver>-linux-{x64,arm64}.tar.gz` + `scarpa_<ver>_{amd64,arm64}.deb`. |
+| `setup [--target TARGET] [--dist DIR] [--skip-build]` | Builds the bare `scarpa-install` release stub from `loop/install`, stages the same flat payload as `package`, appends the zstd-compressed deterministic archive + `SCARPA-SETUP/1` footer through `scarpa_install::append_setup`, then independently reads the written file back with `scarpa_install::read_setup_payload` and checks footer target/version/entry count plus payload/archive SHA-256 against the append report. Writes `Scarpa-Setup-<version>-<target>` (`.exe` only for `windows-x64`) into `dist/`. `--target` defaults to the host target and must equal it (installer stubs are built natively, not cross-compiled); unknown targets are rejected. |
 | `manifest` | Reads packaged archives from `dist/` (override `--dist`), requires all four target archives, writes `dist/scarpa-update.json` (`scarpa.update/1`, targets `windows-x64`/`macos-arm64`/`linux-x64`/`linux-arm64` with URL, SHA-256, size) and `dist/SHA256SUMS.txt`. Supports `--version`, `--channel`, `--published-at`, `--notes-url`, `--base-url`; `SOURCE_DATE_EPOCH` supplies the timestamp when set. |
 | `sign-manifest` | Reads `SCARPA_UPDATE_SIGNING_KEY` from the environment only (32-byte Ed25519 seed or 64-byte keypair, hex or base64), signs the exact bytes of `dist/scarpa-update.json` with Ed25519 (`ring`), writes lowercase hex (128 chars, no trailing newline) to `dist/scarpa-update.json.sig`, and refreshes `dist/SHA256SUMS.txt`. Fails with a clear error naming `SCARPA_UPDATE_SIGNING_KEY` when the env secret/variable is missing, empty or malformed. |
 | `verify-manifest [--manifest FILE] [--sig FILE] [--pubkey KEY]` | Verifies `dist/scarpa-update.json` (or `--manifest`) against its detached signature (default `<manifest>.sig`) with the committed default update public key: `DEFAULT_PROJECT_PUBKEY` parsed from `loop/update/build.rs` (fixed fallback `2ce8823d9b7788f191c3054ea9d5298befe05ac955ee545ffa7be06b5735fa92` if the source file cannot be read); `--pubkey` overrides for tests/dev. Exits 1 naming the compared key when the signature does not verify (mismatched `SCARPA_UPDATE_SIGNING_KEY` or tampered manifest). |
@@ -201,23 +202,46 @@ metadata written in `tools/xtask/src/main.rs` is used. The nine files are the si
 examples. The architect-study blurbs keep the honesty note (original authored geometry,
 not a survey or the architect's drawing).
 
+### Native Rust setup installer (`Scarpa-Setup-*`, primary)
+
+- `cargo xtask setup [--target T] [--dist DIR]` builds `loop/install` in release and
+  produces the single-file self-extracting installer per contract
+  `docs/paper-loop/installer.md`:
+  - `Scarpa-Setup-<ver>-windows-x64.exe` (primary Windows installer),
+  - `Scarpa-Setup-<ver>-linux-x64` and `Scarpa-Setup-<ver>-linux-arm64` executables,
+  - `Scarpa-Setup-<ver>-macos-arm64` helper (offered inside the DMG and uploaded as an
+    asset).
+- The setup appends the deterministic `SCARPA-AR/1` archive of the same flat staged
+  payload (7 shipped binaries + `examples/` + `gallery.json`; macOS assembles
+  `Scarpa.app/`) compressed with zstd (level 1, default) plus the 256-byte
+  `SCARPA-SETUP/1` footer; xtask verifies footer bounds, payload SHA-256 and archive
+  SHA-256 by reading the file back through `scarpa_install::read_setup_payload`.
+- Installed layout is exactly the updater layout: Windows/Linux `<root>/bin` +
+  `install.json` + companion `scarpa-uninstall[.exe]` (`Layout::FlatBin`), macOS
+  `<root>/Scarpa.app` (`Layout::MacApp`). No PowerShell/cmd/bash/NSIS runs at install
+  time; unsigned until certificates exist (sign the finished `Scarpa-Setup-*`, after
+  payload append).
+- **Updater manifest targets are unchanged**: `scarpa-update.json` points only at
+  `scarpa-<ver>-<target>.zip` / `.tar.gz` update archives, not at setup executables.
+  Setup files are GitHub Release assets and are listed in `SHA256SUMS.txt` alongside
+  archives, `.deb` packages, DMG and manifest/signature.
+
 ### Windows (`windows-x64`)
 
 - `scarpa-<ver>-windows-x64.zip`: portable archive and updater payload with binaries at
   the zip root and `examples/` beside them (entries use forward slashes; no `bin/` prefix).
   `package.ps1` opens the finished zip and fails if `scarpa-ui.exe`, `scarpa-loop.exe` or
   `examples/gallery.json` is missing from the root or a `bin/` prefix appears.
-- `Scarpa-<ver>-windows-x64-setup.exe`: NSIS installer built with `makensis` when present
-  (`packaging/windows/installer.nsi`); per-user `RequestExecutionLevel user`, default
-  install root `%LOCALAPPDATA%\Programs\Scarpa`. The flat payload is installed into
-  `$INSTDIR\bin` to match updater `Layout::FlatBin` (`<install_root>/bin` swapped with
-  `bin.previous/`); the Start Menu shortcut, `.scarpa` association icon and open command
-  all target `$INSTDIR\bin\scarpa-ui.exe`; the uninstaller stays at
-  `$INSTDIR\Uninstall.exe` (outside `bin/`, so an update swap never moves/removes it) and
-  its uninstall section removes `$INSTDIR` including updater swap siblings but never user
-  plans/settings/models/agent data. Optional `.scarpa` association section (HKCU
-  `Software\Classes`). `SCARPA_REQUIRE_NSIS=1` turns a missing `makensis` into an error
-  (release workflow sets it; CI installs NSIS via Chocolatey in the setup action).
+- `Scarpa-Setup-<ver>-windows-x64.exe`: **primary** Windows installer built by
+  `cargo xtask setup` (native Rust `scarpa-install` stub + appended payload). It installs
+  the flat payload into `%LOCALAPPDATA%\Programs\Scarpa\bin` (`Layout::FlatBin`), creates
+  the Start Menu shortcut, HKCU Apps & Features entry and `.scarpa` association directly
+  via Win32 COM/registry (no scripts), and installs `scarpa-uninstall.exe`.
+- `Scarpa-<ver>-windows-x64-setup.exe` (NSIS, `packaging/windows/installer.nsi`):
+  **legacy/optional** installer, built by `package.ps1` only when `makensis` is present
+  on the machine (CI/release runners do not install NSIS; `SCARPA_REQUIRE_NSIS=1` remains
+  an opt-in local strictness switch). Its layout also writes `$INSTDIR\bin` and keeps
+  the uninstaller at `$INSTDIR\Uninstall.exe`.
 - Optional Authenticode: `SCARPA_WINDOWS_CERT_PFX_BASE64` + `SCARPA_WINDOWS_CERT_PASSWORD`
   (and optional `SCARPA_WINDOWS_TIMESTAMP_URL`, default DigiCert) drive `signtool.exe` over
   payload binaries and the installer. With no cert env, the script prints that it built an
@@ -239,7 +263,12 @@ not a survey or the architect's drawing).
   `Scarpa.app/Contents/MacOS/scarpa-ui` and
   `Scarpa.app/Contents/Resources/examples/gallery.json` are present at that root.
 - `Scarpa-<ver>-macos-arm64.dmg` is built with `hdiutil` (`UDZO`) from a staging folder
-  containing `Scarpa.app` and an `/Applications` symlink.
+  containing `Scarpa.app` and an `/Applications` symlink. Pass the setup helper as the
+  optional 4th argument (or `SCARPA_MACOS_SETUP_HELPER`) to
+  `packaging/macos/package.sh` to copy `Scarpa-Setup-<ver>-macos-arm64` into the DMG root
+  beside `Scarpa.app` (the `.tar.gz` update archive stays `Scarpa.app`-only for
+  `Layout::MacApp`). The release workflow runs `cargo xtask setup`, rebuilds the DMG with
+  the helper, and also uploads the helper as a standalone release asset.
 - Optional signing: `SCARPA_MACOS_SIGN_IDENTITY` runs `codesign --force --deep --options
   runtime --timestamp`. Optional notarization: `SCARPA_MACOS_NOTARY_PROFILE` or
   `SCARPA_MACOS_NOTARY_APPLE_ID` + `SCARPA_MACOS_NOTARY_TEAM_ID` +
@@ -281,6 +310,12 @@ target `linux-x64`, deb arch `amd64`; `linux-arm64` → target `linux-arm64`, de
   The `.deb` is package-manager-managed: `scarpa-update install --install-dir
   /usr/lib/scarpa` requires root and swaps `bin/` outside dpkg's tracking (dpkg would no
   longer own the updated files), so prefer dpkg/apt upgrades for a `.deb` install.
+- Native Rust setup executables `Scarpa-Setup-<ver>-linux-x64` and
+  `Scarpa-Setup-<ver>-linux-arm64` (built by `cargo xtask setup` on the matching runner)
+  are the scripted/CLI installer path: default root `$XDG_DATA_HOME/scarpa` or
+  `~/.local/share/scarpa`, flat payload in `<root>/bin` (`Layout::FlatBin`), `install.json`,
+  desktop/MIME entries and optional `~/.local/bin/scarpa-ui` symlink
+  (`docs/paper-loop/installer.md`).
 - Best-effort AppImage recipe: `packaging/linux/appimage.sh` accepts the same target/arch
   argument (`ARCH=x86_64` or `aarch64`, default output
   `Scarpa-<ver>-<linux-x64|linux-arm64>.AppImage`), uses the same `/usr/lib/scarpa/bin`
@@ -293,9 +328,11 @@ target `linux-x64`, deb arch `amd64`; `linux-arm64` → target `linux-arm64`, de
 - `.github/workflows/ci.yml`: matrix `windows-latest` / `macos-15` / `ubuntu-24.04` /
   `ubuntu-24.04-arm` (targets `windows-x64`, `macos-arm64`, `linux-x64`, `linux-arm64`),
   each runs the composite setup action (validates target → pinned Blood archive/SHA-256
-  mapping, verifies the archive, Rust 1.101.0, LLVM/Clang, NSIS on Windows, Linux gpui
-  packages + xvfb on x64 and arm64), then `cargo xtask ci`, then
-  `cargo xtask package --skip-build`, and uploads the packaged artifacts per target.
+  mapping, verifies the archive, Rust 1.101.0, LLVM/Clang, Linux gpui packages + xvfb on
+  x64 and arm64; NSIS is no longer installed), then `cargo xtask ci`, then
+  `cargo xtask package --skip-build`, then
+  `cargo xtask setup --skip-build --target <target> --dist dist`, and uploads the packaged
+  artifacts plus `Scarpa-Setup-*` per target.
 - `.github/workflows/ci.yml`: `cargo xtask ci` now runs `version check` first (untagged;
   current `VERSION` plus `## [Unreleased]` or `## [<version>]` in `CHANGELOG.md`).
 - `.github/workflows/release.yml` on tag `v*`:
@@ -304,16 +341,20 @@ target `linux-x64`, deb arch `amd64`; `linux-arm64` → target `linux-arm64`, de
      tag == `v<VERSION>`, exact `## [<version>]` CHANGELOG heading), then `cargo xtask ci`.
   2. `package` (four-target matrix: `windows-latest`, `macos-15`, `ubuntu-24.04`,
      `ubuntu-24.04-arm`): sets up, imports optional macOS certificate secret, runs
-     `cargo xtask package` with `SCARPA_REQUIRE_ALL_SHIPPED=1` and
-     `SCARPA_REQUIRE_NSIS=1`, with optional signing secrets passed only as environment
-     variables, and uploads artifacts.
+     `cargo xtask package` with `SCARPA_REQUIRE_ALL_SHIPPED=1`, builds the native setup
+     with `cargo xtask setup --skip-build --target <target> --dist dist`, on macOS rebuilds
+     the DMG with the setup helper, with optional signing secrets passed only as
+     environment variables, and uploads artifacts including `Scarpa-Setup-*` (NSIS is not
+     installed or required in CI/release; the zip/tar.gz/deb/DMG outputs are kept).
   3. `release`: downloads all artifacts into `dist/`, derives the manifest channel
      (`beta` for `-alpha.N` / `-beta.N` / `-rc.N` versions, `stable` otherwise) and runs
-     `cargo xtask manifest --channel <channel>`, checks `SCARPA_UPDATE_SIGNING_KEY`
+     `cargo xtask manifest --channel <channel>` (manifest targets remain the zip/tar.gz
+     update archives, never setup executables), checks `SCARPA_UPDATE_SIGNING_KEY`
      explicitly with a `::error::` message naming the secret before signing, runs
      `cargo xtask sign-manifest` (which also reports the missing secret clearly), runs
      `cargo xtask verify-manifest` to confirm the signature verifies with the committed
-     default update public key, verifies `sha256sum -c SHA256SUMS.txt`, runs
+     default update public key, verifies `sha256sum -c SHA256SUMS.txt` (which now lists
+     `Scarpa-Setup-*` and `.deb` assets too), runs
      `cargo xtask release-notes --version "$(cat VERSION)" --out dist/release-notes.md`,
      and publishes the GitHub Release with `gh release create --notes-file
      dist/release-notes.md` (no `--generate-notes` copy). Tags whose version has
@@ -356,8 +397,8 @@ Rust `1.101.0` (`cargo 1.101.0`). Measured on the working tree:
   `dist/payload/windows-x64/`; wrote `dist/scarpa-0.1.0-windows-x64.zip` containing the
   seven `.exe` files at the archive root and `examples/` with the nine `.scarpa` plans +
   `gallery.json`; printed `makensis not found: skipped NSIS installer (portable zip built)`
-  (this host has no `makensis`; the release workflow sets `SCARPA_REQUIRE_NSIS=1` and
-  installs NSIS).
+  (historical run: this host has no `makensis`; NSIS is legacy/optional now and the
+  native Rust setup below is the primary Windows installer).
 - `cargo xtask manifest` / `sign-manifest` — exercised on a temporary `dist/` with dummy
   9.9.9 artifacts: `scarpa-update.json` written with `scarpa.update/1`, three target rows
   (now four after adding `linux-arm64`; URL/SHA-256/size) and matching `SHA256SUMS.txt`;
@@ -496,10 +537,64 @@ SHA-256 `d91624e00ac7560d213b17b6e0e44bd147710971a15a4fbd6985bf6efb506d7e`.
   Blood linux-arm64 archive is documented upstream as cross-built and QEMU-smoked. The
   Linux packaging scripts were syntax-checked and covered by unit assertions only here.
 
+### Native Rust installer wiring follow-up (2027-01-01)
+
+- `tools/xtask`: added path dependency `scarpa-install = { path = "../../loop/install" }`;
+  `CRATES` includes `install` so `cargo xtask ci` runs `loop/install` tests and builds
+  `scarpa-install`/`scarpa-uninstall` in release; added `cargo xtask setup
+  [--target TARGET] [--dist DIR] [--skip-build]` (native host-target stub + staged flat
+  payload + zstd append via `scarpa_install::append_setup` + independent
+  `read_setup_payload` readback checking footer target/version/entry count and both
+  SHA-256 digests; cross-target requests fail clearly); added unit tests
+  `setup_file_names_and_target_mapping` and `release_asset_list_includes_setup_helpers`;
+  `is_release_asset` now includes `Scarpa-Setup-*` helpers (extension-less Linux/macOS
+  too) and `.deb` files in `SHA256SUMS.txt`.
+- `.github`: `setup-scarpa` no longer installs NSIS; `ci.yml` and `release.yml` build
+  `Scarpa-Setup-*` via `cargo xtask setup --skip-build --target <target> --dist dist`
+  after packaging and upload them. Release package job rebuilds the macOS DMG with the
+  setup helper via `packaging/macos/package.sh <ver> <payload> <dist> <helper>`;
+  `SCARPA_REQUIRE_NSIS` is gone from the release workflow (NSIS `installer.nsi` remains
+  as legacy/optional). Release job manifest still targets only zip/tar.gz archives;
+  `verify-manifest` unchanged.
+- `packaging/macos/package.sh`: optional 4th arg / `SCARPA_MACOS_SETUP_HELPER` copies
+  the native setup helper into the DMG root beside `Scarpa.app`; the `.tar.gz` update
+  archive remains `Scarpa.app`-only.
+- Local validation (Windows x64 host, 2027-01-01):
+  - `cargo test --manifest-path tools/xtask/Cargo.toml --offline` → **13 passed, 0
+    failed**; `cargo test --manifest-path loop/install/Cargo.toml --offline` → **69
+    passed, 0 failed** (59 unit + 10 integration, including isolated-registry Windows
+    shell-integration and setup install tests).
+  - `cargo xtask setup --target windows-x64` → **exit 0**: built `scarpa-install.exe`
+    stub (748,544 B), staged the flat payload (7 binaries + 9 examples + gallery), wrote
+    `dist/Scarpa-Setup-0.1.0-windows-x64.exe` **19,958,593 B** (stub 748,544 B;
+    compressed 19,209,793 B; archive 45,384,457 B; 17 files; zstd compression); readback
+    verification passed — footer + payload SHA-256
+    `fe9bcbe1245076a3c0e5b5807224a923397905fccb04ef4b599af77a5f1623c4` + archive
+    SHA-256 `f072aadc5f32b7d257068880bd3345bbc5fe67a05c5022517af4f9cfad87bab6` OK.
+  - Ran the produced setup into a fresh temp root:
+    `Scarpa-Setup-0.1.0-windows-x64.exe --dir <temp> --no-shell-integration --yes
+    --json` → **exit 0**, external wall **531 ms**, internal `elapsed_ms` **216 ms**
+    (`read_verify_ms` 31, `decompress_ms` 121, `extract_ms` 46, `swap_ms` 18,
+    `shell_ms` 0), 17 files / 45,383,713 bytes; layout confirmed
+    `<root>/bin/{scarpa-ui,scarpa-loop,scarpa-speech,scarpa-bridge,scarpa-relay,scarpa-agent,scarpa-update}.exe`,
+    `<root>/bin/examples/` (9 plans + `gallery.json`), `<root>/install.json`,
+    `<root>/scarpa-uninstall.exe` — matching updater `Layout::FlatBin`.
+  - `bash -n packaging/linux/package.sh`, `bash -n packaging/linux/appimage.sh`,
+    `bash -n packaging/macos/package.sh` → exit 0 each; PowerShell parser check on
+    `packaging/windows/package.ps1` → OK; `git diff --check` clean.
+  - **Not tested locally**: Linux/macOS setup builds and runtime installs (no
+    Linux/macOS host; run on the CI `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-15`
+    matrix), macOS DMG-with-helper rebuild, and Windows shell integration in this smoke
+    (deliberately `--no-shell-integration`; the crate's isolated-registry integration
+    test covers shell integration in `cargo test`). Setup executables are unsigned until
+    Authenticode/Developer ID certificates exist; sign the finished `Scarpa-Setup-*`
+    file after payload append.
+
 Known limits: Windows Authenticode and macOS Developer ID/notarization are hooks only until
 certificates exist; `linux-arm64` is built/tested on CI `ubuntu-24.04-arm` (not on the
-Windows host), Windows arm64, macOS x64, musl and 32-bit are not built; the AppImage
-recipe is best effort; NSIS is optional on developer machines without `makensis`;
-package-manager `.deb` installs are not a supported target for the in-app updater (use
-dpkg/apt upgrades there; updater installs use `<install_root>/bin` for tarball/ZIP
-installs and `~/Applications/Scarpa.app` on macOS).
+Windows host), Windows arm64, macOS x64, musl and 32-bit are not built; native setup
+installers for Linux/macOS are built and tested on CI runners only; the AppImage recipe is
+best effort; NSIS is legacy/optional on developer machines with `makensis` (CI/release use
+the native Rust setup instead); package-manager `.deb` installs are not a supported target
+for the in-app updater (use dpkg/apt upgrades there; updater installs use
+`<install_root>/bin` for tarball/ZIP installs and `~/Applications/Scarpa.app` on macOS).

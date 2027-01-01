@@ -89,7 +89,6 @@ jobs:
         shell: bash
         env:
           SCARPA_REQUIRE_ALL_SHIPPED: "1"
-          SCARPA_REQUIRE_NSIS: "1"
           # Optional Windows Authenticode hook (empty secrets leave unsigned dev builds).
           SCARPA_WINDOWS_CERT_PFX_BASE64: ${{ secrets.SCARPA_WINDOWS_CERT_PFX_BASE64 }}
           SCARPA_WINDOWS_CERT_PASSWORD: ${{ secrets.SCARPA_WINDOWS_CERT_PASSWORD }}
@@ -102,6 +101,26 @@ jobs:
           SCARPA_MACOS_NOTARY_PASSWORD: ${{ secrets.SCARPA_MACOS_NOTARY_PASSWORD }}
         run: cargo xtask package
 
+      - name: Build native setup installer (cargo xtask setup)
+        shell: bash
+        run: cargo xtask setup --skip-build --target ${{ matrix.target }} --dist dist
+
+      - name: Include macOS setup helper in DMG
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          SCARPA_MACOS_SIGN_IDENTITY: ${{ secrets.SCARPA_MACOS_SIGN_IDENTITY }}
+          SCARPA_MACOS_NOTARY_PROFILE: ${{ secrets.SCARPA_MACOS_NOTARY_PROFILE }}
+          SCARPA_MACOS_NOTARY_APPLE_ID: ${{ secrets.SCARPA_MACOS_NOTARY_APPLE_ID }}
+          SCARPA_MACOS_NOTARY_TEAM_ID: ${{ secrets.SCARPA_MACOS_NOTARY_TEAM_ID }}
+          SCARPA_MACOS_NOTARY_PASSWORD: ${{ secrets.SCARPA_MACOS_NOTARY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < VERSION)"
+          helper="dist/Scarpa-Setup-${version}-macos-arm64"
+          test -f "$helper" || { echo "missing macOS setup helper: $helper" >&2; exit 1; }
+          bash packaging/macos/package.sh "$version" "dist/payload/macos-arm64" "dist" "$helper"
+
       - name: Upload package artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -110,6 +129,7 @@ jobs:
             dist/scarpa-*.zip
             dist/scarpa-*.tar.gz
             dist/scarpa_*.deb
+            dist/Scarpa-Setup-*
             dist/Scarpa-*.exe
             dist/Scarpa-*.dmg
           if-no-files-found: error

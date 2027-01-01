@@ -177,22 +177,32 @@ available after a successful swap.
 - `tools/xtask` (Rust): `cargo xtask ci`, `cargo xtask build`, `cargo xtask package`,
   `cargo xtask manifest`, `cargo xtask sign-manifest`, `cargo xtask setup`. Packaging
   scripts under `packaging/` invoked by xtask:
-  - Windows: portable zip + per-user installer (`Scarpa-<ver>-windows-x64-setup.exe`,
-    NSIS via `makensis` when available; unsigned until cert exists). Start Menu shortcut,
-    optional `.scarpa` file association.
+  - Native Rust self-extracting setup installers built by `cargo xtask setup`:
+    `Scarpa-Setup-<ver>-windows-x64.exe` is the **primary Windows installer**;
+    `Scarpa-Setup-<ver>-linux-{x64,arm64}` executables; `Scarpa-Setup-<ver>-macos-arm64`
+    helper included in the DMG and uploaded as an asset. Update manifest targets stay the
+    zip/tar.gz archives; setup files are release assets in `SHA256SUMS.txt`. Unsigned
+    until cert exists.
+  - Windows: portable zip + legacy per-user NSIS installer
+    (`Scarpa-<ver>-windows-x64-setup.exe`, built only when `makensis` is already present;
+    CI/release no longer install NSIS and use the native Rust setup as primary). Start
+    Menu shortcut, optional `.scarpa` file association.
   - macOS: `Scarpa.app` bundle (Info.plist with `CFBundleDocumentTypes` for `.scarpa`,
-    `Info.plist` version from `VERSION`, `Contents/MacOS/` binaries) + DMG (`hdiutil`);
-    optional codesign/notarytool hooks activated by env secrets only.
-  - Linux: tarball + `.deb` (dpkg-deb) + best-effort AppImage recipe; `.desktop` file and
-    MIME type; document Vulkan/OpenGL + Wayland/X11 runtime deps.
+    `Info.plist` version from `VERSION`, `Contents/MacOS/` binaries) + DMG (`hdiutil`,
+    optionally containing the native setup helper); optional codesign/notarytool hooks
+    activated by env secrets only.
+  - Linux: tarball + `.deb` (dpkg-deb) + best-effort AppImage recipe + native setup
+    executables; `.desktop` file and MIME type; document Vulkan/OpenGL + Wayland/X11
+    runtime deps.
 - `.github/workflows/ci.yml`: matrix `windows-latest`, `macos-15` (arm64), `ubuntu-24.04`,
   `ubuntu-24.04-arm`; pinned Blood `0.0.23` release archive per OS with pinned SHA-256
   from the official release notes (linux-x86_64 `22bc7b48…`, linux-arm64 `d91624e0…`,
   macos-arm64 `f211878a…`, windows-x86_64 `5db3eb5c…`), pinned Rust, LLVM/Clang, Linux
   gpui system deps + xvfb; runs `cargo xtask ci`; builds packages on PRs as artifacts.
-- `.github/workflows/release.yml` on tag `v*`: gate → build → package all four targets →
-  sign manifest with `SCARPA_UPDATE_SIGNING_KEY` (fail clearly if secret missing) →
-  `SHA256SUMS.txt` → GitHub Release with manifest, sig, archives, installers.
+- `.github/workflows/release.yml` on tag `v*`: gate → build → package all four targets
+  (including `Scarpa-Setup-*` native setup installers) → sign manifest with
+  `SCARPA_UPDATE_SIGNING_KEY` (fail clearly if secret missing) → `SHA256SUMS.txt` →
+  GitHub Release with manifest, sig, archives, native setup installers, installers/DMG.
 
 ## UI Preferences → Updates (follow-up slice, after updater crate lands)
 

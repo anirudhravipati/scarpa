@@ -5,14 +5,26 @@ flat payload produced by xtask (`dist/payload/<target>/`): shipped binaries at t
 payload root plus `examples/` with the nine starter plans and a generated
 `gallery.json`.
 
+Separately, `cargo xtask setup [--target TARGET] [--dist DIR]` builds the **native Rust
+self-extracting setup** (`Scarpa-Setup-<ver>-<target>`; `.exe` on Windows) from the bare
+`loop/install` release stub plus the same flat payload (zstd archive + `SCARPA-SETUP/1`
+footer via `scarpa_install::append_setup`, readback SHA-256 verified). It is the primary
+Windows installer; the NSIS script below is legacy/optional (built only when `makensis`
+is already present). Linux gets `Scarpa-Setup-<ver>-linux-x64` /
+`Scarpa-Setup-<ver>-linux-arm64` executables; macOS gets a
+`Scarpa-Setup-<ver>-macos-arm64` helper that `macos/package.sh` can place in the DMG root
+via its optional 4th argument / `SCARPA_MACOS_SETUP_HELPER`. Update manifest targets
+remain the zip/tar.gz archives (not setup files); setup assets are release assets and are
+included in `SHA256SUMS.txt`.
+
 The payload layout matches the updater's `Layout` contract:
 
 | Target | Update payload artifact | Installed layout | Script / outputs |
 | --- | --- | --- | --- |
-| `windows-x64` | `scarpa-<ver>-windows-x64.zip` (flat: binaries + `examples/` at zip root) | NSIS installs the flat payload into `%LOCALAPPDATA%\Programs\Scarpa\bin` (`Layout::FlatBin`: `<install_root>/bin` swapped with `bin.previous`); shortcut, `.scarpa` association and icon use `$INSTDIR\bin\scarpa-ui.exe`; uninstaller stays at `$INSTDIR\Uninstall.exe` | `windows/package.ps1`, `windows/installer.nsi` → zip + `Scarpa-<ver>-windows-x64-setup.exe` (NSIS when `makensis` exists) |
-| `macos-arm64` | `scarpa-<ver>-macos-arm64.tar.gz` (archive root contains `Scarpa.app/`) | `Scarpa.app/` at the install root (`Layout::MacApp`: `<install_root>/Scarpa.app`, default `~/Applications/Scarpa.app`; `Contents/MacOS/scarpa-ui`) | `macos/package.sh`, `macos/Info.plist.in` → tar.gz + `Scarpa-<ver>-macos-arm64.dmg` |
-| `linux-x64` | `scarpa-<ver>-linux-x64.tar.gz` (flat: binaries + `examples/` at archive root) | Manual install: extract into `~/.local/share/scarpa/bin` (`<install_root>=~/.local/share/scarpa`). `.deb` is package-manager-managed: payload in `/usr/lib/scarpa/bin`, `/usr/bin/*` symlinks to `../lib/scarpa/bin/*`, desktop `Exec=/usr/lib/scarpa/bin/scarpa-ui %F` | `linux/package.sh` (+ `scarpa.desktop`, `scarpa.xml`, `appimage.sh`) → tar.gz + `scarpa_<ver>_amd64.deb` |
-| `linux-arm64` | `scarpa-<ver>-linux-arm64.tar.gz` (flat: binaries + `examples/` at archive root) | Same `Layout::FlatBin` layout/paths as `linux-x64` (`/usr/lib/scarpa/bin`, `~/.local/share/scarpa/bin` manual extract) | Same `linux/package.sh` with target `linux-arm64` → tar.gz + `scarpa_<ver>_arm64.deb` (`Architecture: arm64`) |
+| `windows-x64` | `scarpa-<ver>-windows-x64.zip` (flat: binaries + `examples/` at zip root) | Native `Scarpa-Setup-<ver>-windows-x64.exe` installs flat payload into `%LOCALAPPDATA%\Programs\Scarpa\bin` (`Layout::FlatBin`, Win32 shortcut/registry/association, no scripts). Legacy NSIS (`installer.nsi`, optional when `makensis` exists) installs into `$INSTDIR\bin`; shortcut/association/icon use `$INSTDIR\bin\scarpa-ui.exe`; uninstaller at `$INSTDIR\Uninstall.exe` | `windows/package.ps1`, `windows/installer.nsi` → zip + legacy `Scarpa-<ver>-windows-x64-setup.exe`; `cargo xtask setup` → native `Scarpa-Setup-<ver>-windows-x64.exe` |
+| `macos-arm64` | `scarpa-<ver>-macos-arm64.tar.gz` (archive root contains `Scarpa.app/`) | `Scarpa.app/` at the install root (`Layout::MacApp`: `<install_root>/Scarpa.app`, default `~/Applications/Scarpa.app`; `Contents/MacOS/scarpa-ui`); DMG may include `Scarpa-Setup-<ver>-macos-arm64` helper | `macos/package.sh`, `macos/Info.plist.in` → tar.gz + `Scarpa-<ver>-macos-arm64.dmg` (+ helper when 4th arg / `SCARPA_MACOS_SETUP_HELPER` given); `cargo xtask setup` → helper |
+| `linux-x64` | `scarpa-<ver>-linux-x64.tar.gz` (flat: binaries + `examples/` at archive root) + native `Scarpa-Setup-<ver>-linux-x64` executable | `Scarpa-Setup` or manual extract into `~/.local/share/scarpa/bin` (`<install_root>=~/.local/share/scarpa`). `.deb` is package-manager-managed: payload in `/usr/lib/scarpa/bin`, `/usr/bin/*` symlinks to `../lib/scarpa/bin/*`, desktop `Exec=/usr/lib/scarpa/bin/scarpa-ui %F` | `linux/package.sh` (+ `scarpa.desktop`, `scarpa.xml`, `appimage.sh`) → tar.gz + `scarpa_<ver>_amd64.deb`; `cargo xtask setup` → native setup executable |
+| `linux-arm64` | `scarpa-<ver>-linux-arm64.tar.gz` (flat: binaries + `examples/` at archive root) + native `Scarpa-Setup-<ver>-linux-arm64` executable | Same `Layout::FlatBin` layout/paths as `linux-x64` (`/usr/lib/scarpa/bin`, `~/.local/share/scarpa/bin` manual extract) | Same `linux/package.sh` with target `linux-arm64` → tar.gz + `scarpa_<ver>_arm64.deb` (`Architecture: arm64`); `cargo xtask setup` → native setup executable |
 
 Linux notes:
 

@@ -5,6 +5,7 @@
 //!   ci             Blood check/test/build + cargo test + build + eval harness + version smoke
 //!   build          generate blood build info, build Blood core + all Rust crates into build/
 //!   package        build + stage payload (examples + gallery.json) + platform packaging script
+//!   setup          build loop/install stub + append zstd payload → native self-extracting setup
 //!   manifest       write dist/scarpa-update.json and dist/SHA256SUMS.txt from packaged artifacts
 //!   sign-manifest  Ed25519-sign scarpa-update.json with SCARPA_UPDATE_SIGNING_KEY (env only)
 //!
@@ -33,7 +34,7 @@ const SHIPPED_BINS: &[&str] = &[
 
 /// Rust crates under `loop/` (Blood core is built separately).
 const CRATES: &[&str] = &[
-    "sense", "eval", "trace", "ui", "relay", "agent", "speech", "bridge", "update",
+    "sense", "eval", "trace", "ui", "relay", "agent", "speech", "bridge", "update", "install",
 ];
 
 const BLOOD_VERSION: &str = "0.0.23";
@@ -167,6 +168,7 @@ fn main() -> ExitCode {
         "ci" => cmd_ci(rest),
         "build" => cmd_build(rest),
         "package" => cmd_package(rest),
+        "setup" => cmd_setup(rest),
         "manifest" => cmd_manifest(rest),
         "sign-manifest" => cmd_sign_manifest(rest),
         "verify-manifest" => cmd_verify_manifest(rest),
@@ -192,6 +194,7 @@ USAGE:
   cargo xtask ci [--skip-blood] [--skip-cargo] [--skip-eval]
   cargo xtask build [--skip-blood] [--skip-cargo]
   cargo xtask package [--skip-build] [--dist DIR]
+  cargo xtask setup [--target TARGET] [--dist DIR] [--skip-build]
   cargo xtask manifest [--dist DIR] [--version VER] [--channel CH]
                        [--published-at RFC3339] [--notes-url URL] [--base-url URL]
   cargo xtask sign-manifest [--manifest FILE] [--out FILE]
@@ -201,6 +204,13 @@ USAGE:
   cargo xtask version bump <major|minor|patch>
   cargo xtask version bump pre <alpha|beta|rc>
   cargo xtask release-notes [--version VER] [--out FILE]
+
+`setup` builds the bare `scarpa-install` release stub for the host, stages the same flat
+payload as `package` (7 shipped binaries + examples/ + gallery.json), appends the zstd
+payload archive + SCARPA-SETUP/1 footer via the `scarpa_install` library, verifies the
+written file by reading footer + both SHA-256 digests back, and writes
+`Scarpa-Setup-<version>-<target>[.exe]` into dist. `--target` must match the host target
+(installer stubs are native, not cross-compiled); `--skip-build` reuses `build/`.
 
 VERSION: repository-root VERSION is the single product version source, SemVer
 MAJOR.MINOR.PATCH with optional -(alpha|beta|rc).N (N >= 1, no leading zeros; build
@@ -1297,6 +1307,133 @@ fn cmd_package(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+// ---------------------------------------------------------------------------
+// setup (native Rust self-extracting installer)
+// ---------------------------------------------------------------------------
+
+fn supported_target_ids() -> String {
+    SUPPORTED_TARGETS
+        .iter()
+        .map(|t| t.0)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn setup_file_name(version: &str, target: &str) -> Result<String, String> {
+    if !SUPPORTED_TARGETS.iter().any(|t| t.0 == target) {
+        return Err(format!(
+            "unknown setup target '{target}' (expected one of {})",
+            supported_target_ids()
+        ));
+    }
+    let extension = if target == "windows-x64" { ".exe" } else { "" };
+    Ok(format!("Scarpa-Setup-{version}-{target}{extension}"))
+}
+
+fn cmd_setup(args: &[String]) -> Result<(), String> {
+    reject_unknown(args, &["--skip-build"], &["--target", "--dist"])?;
+    let root = find_root()?;
+    let version = read_version(&root)?;
+    let (host_id, host_triple) = host_target()?;
+    let target_id = match option_value(args, "--target")? {
+        Some(t) => t,
+        None => host_id.to_string(),
+    };
+    let setup_name = setup_file_name(&version, &target_id)?;
+    if target_id != host_id {
+        return Err(format!(
+            "cargo xtask setup --target {target_id} cannot run on host {host_id} ({host_triple}): \
+             the scarpa-install stub is built natively for the host target; run setup on the \
+             {target_id} runner (supported targets: {})",
+            supported_target_ids()
+        ));
+    }
+    let dist_dir = match option_value(args, "--dist")? {
+        Some(d) => abs_path(Path::new(&d))?,
+        None => root.join("dist"),
+    };
+    fs::create_dir_all(&dist_dir)
+        .map_err(|e| format!("cannot create {}: {e}", dist_dir.display()))?;
+
+    if !has_flag(args, "--skip-build") {
+        cmd_build(&[])?;
+    }
+
+    let install_dir = root.join("loop/install");
+    if !install_dir.join("Cargo.toml").is_file() {
+        return Err(format!(
+            "missing installer crate at {}",
+            install_dir.display()
+        ));
+    }
+    let mut cmd = cargo_command();
+    cmd.args(["build", "--release"]).current_dir(&install_dir);
+    run_checked(cmd, "cargo build --release loop/install")?;
+    let release_dir = crate_release_dir(&root, &install_dir, "install");
+    let stub = release_dir.join(bin_name("scarpa-install"));
+    if !stub.is_file() {
+        return Err(format!(
+            "scarpa-install release stub missing at {}",
+            stub.display()
+        ));
+    }
+
+    let payload_dir = dist_dir.join("payload").join(&target_id);
+    stage_payload(&root, &root.join("build"), &payload_dir, &version)?;
+    let output = dist_dir.join(&setup_name);
+    let report = scarpa_install::append_setup(
+        &stub,
+        &payload_dir,
+        &target_id,
+        &version,
+        scarpa_install::DEFAULT_COMPRESSION,
+        &output,
+    )
+    .map_err(|e| format!("setup append failed: {e}"))?;
+    if !report.verified {
+        return Err(format!(
+            "setup append did not report a verified output: {}",
+            output.display()
+        ));
+    }
+
+    // Independent readback verification through the installer's own reader:
+    // footer magic/bounds plus payload and archive SHA-256 digests.
+    let readback = scarpa_install::read_setup_payload(&output)
+        .map_err(|e| format!("setup readback failed for {}: {e}", output.display()))?;
+    let payload_sha = hex_lower(&readback.footer.payload_sha256);
+    let archive_sha = hex_lower(&readback.footer.archive_sha256);
+    if readback.footer.target != target_id
+        || readback.footer.version != version
+        || readback.footer.entry_count != report.entry_count
+        || !payload_sha.eq_ignore_ascii_case(&report.payload_sha256)
+        || !archive_sha.eq_ignore_ascii_case(&report.archive_sha256)
+    {
+        return Err(format!(
+            "setup readback verification mismatch for {}: footer target/version/entry count or \
+             payload/archive SHA-256 does not match the append report",
+            output.display()
+        ));
+    }
+    println!(
+        "setup: {} ({} bytes; stub {} B; compressed {} B; archive {} B; {} files; {} compression)",
+        output.display(),
+        report.installer_bytes,
+        report.stub_bytes,
+        report.compressed_bytes,
+        report.uncompressed_bytes,
+        report.entry_count,
+        report.compression
+    );
+    println!(
+        "verified readback: {} footer + payload SHA-256 {} + archive SHA-256 {} OK",
+        output.display(),
+        payload_sha,
+        archive_sha
+    );
+    Ok(())
+}
+
 fn stage_payload(root: &Path, build_dir: &Path, payload_dir: &Path, _version: &str) -> Result<(), String> {
     if payload_dir.exists() {
         fs::remove_dir_all(payload_dir)
@@ -1575,8 +1712,15 @@ fn is_release_asset(name: &str) -> bool {
             || name == "scarpa-update.json"
             || name == "scarpa-update.json.sig";
     }
+    if name.starts_with("scarpa_") {
+        return name.ends_with(".deb");
+    }
     if name.starts_with("Scarpa-") {
-        return name.ends_with(".exe") || name.ends_with(".dmg");
+        // NSIS installer / Rust setup on Windows, DMG, and extension-less Rust setup
+        // helpers on Linux/macOS (Scarpa-Setup-<version>-<target>).
+        return name.ends_with(".exe")
+            || name.ends_with(".dmg")
+            || name.starts_with("Scarpa-Setup-");
     }
     false
 }
@@ -2150,6 +2294,9 @@ Intro text.
             mac_pkg.contains("Scarpa.app/Contents/MacOS/scarpa-ui"),
             "{mac_pkg}"
         );
+        // Optional 4th arg / SCARPA_MACOS_SETUP_HELPER adds the native setup helper to the DMG.
+        assert!(mac_pkg.contains("SETUP_HELPER"), "{mac_pkg}");
+        assert!(mac_pkg.contains("macOS DMG includes native setup helper"), "{mac_pkg}");
     }
 
     #[test]
@@ -2182,6 +2329,46 @@ Intro text.
             artifact_name("macos-arm64", "0.1.0").unwrap(),
             "scarpa-0.1.0-macos-arm64.tar.gz"
         );
+    }
+
+    #[test]
+    fn setup_file_names_and_target_mapping() {
+        assert_eq!(
+            setup_file_name("0.1.0", "windows-x64").unwrap(),
+            "Scarpa-Setup-0.1.0-windows-x64.exe"
+        );
+        for target in ["macos-arm64", "linux-x64", "linux-arm64"] {
+            assert_eq!(
+                setup_file_name("0.2.0-beta.1", target).unwrap(),
+                format!("Scarpa-Setup-0.2.0-beta.1-{target}")
+            );
+        }
+        assert!(setup_file_name("0.1.0", "windows-arm64").is_err());
+        assert!(setup_file_name("0.1.0", "linux-x64").unwrap().ends_with("linux-x64"));
+        let ids: Vec<&str> = SUPPORTED_TARGETS.iter().map(|t| t.0).collect();
+        assert_eq!(
+            ids,
+            vec!["windows-x64", "macos-arm64", "linux-x64", "linux-arm64"]
+        );
+    }
+
+    #[test]
+    fn release_asset_list_includes_setup_helpers() {
+        for name in [
+            "Scarpa-Setup-0.1.0-windows-x64.exe",
+            "Scarpa-Setup-0.1.0-macos-arm64",
+            "Scarpa-Setup-0.1.0-linux-x64",
+            "Scarpa-Setup-0.1.0-linux-arm64",
+            "Scarpa-0.1.0-macos-arm64.dmg",
+            "scarpa-0.1.0-linux-arm64.tar.gz",
+            "scarpa_0.1.0_arm64.deb",
+            "scarpa-update.json",
+            "scarpa-update.json.sig",
+        ] {
+            assert!(is_release_asset(name), "{name} should be a release asset");
+        }
+        assert!(!is_release_asset("SHA256SUMS.txt"));
+        assert!(!is_release_asset("release-notes.md"));
     }
 }
 

@@ -4,6 +4,10 @@
 #   - scarpa-<ver>-macos-arm64.tar.gz  (contains Scarpa.app/)
 #   - Scarpa-<ver>-macos-arm64.dmg     (hdiutil)
 #
+# Optional 4th arg / SCARPA_MACOS_SETUP_HELPER: path to the native Rust setup helper
+# (Scarpa-Setup-<ver>-macos-arm64) to include in the DMG root beside Scarpa.app. The
+# tar.gz update archive stays Scarpa.app-only (updater Layout::MacApp).
+#
 # Optional signing/notarization hooks (environment only; unsigned dev builds otherwise):
 #   SCARPA_MACOS_SIGN_IDENTITY            codesign identity (Developer ID Application: ...)
 #   SCARPA_MACOS_NOTARY_PROFILE           notarytool keychain profile
@@ -13,6 +17,7 @@ set -euo pipefail
 VERSION="${1:-${SCARPA_VERSION:?missing version}}"
 PAYLOAD="${2:-${SCARPA_PAYLOAD_DIR:?missing payload dir}}"
 DIST="${3:-${SCARPA_DIST_DIR:?missing dist dir}}"
+SETUP_HELPER="${4:-${SCARPA_MACOS_SETUP_HELPER:-}}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="${SCARPA_ROOT:-$(cd "$SCRIPT_DIR/../.." && pwd)}"
 
@@ -83,6 +88,16 @@ rm -rf "$DMG_ROOT" "$DMG"
 mkdir -p "$DMG_ROOT"
 cp -R "$APP" "$DMG_ROOT/Scarpa.app"
 ln -s /Applications "$DMG_ROOT/Applications"
+if [[ -n "$SETUP_HELPER" ]]; then
+  [[ -f "$SETUP_HELPER" ]] || {
+    echo "macOS setup helper not found: $SETUP_HELPER" >&2
+    exit 1
+  }
+  helper_name="$(basename "$SETUP_HELPER")"
+  cp -p "$SETUP_HELPER" "$DMG_ROOT/$helper_name"
+  chmod 755 "$DMG_ROOT/$helper_name"
+  echo "macOS DMG includes native setup helper: $helper_name"
+fi
 hdiutil create -volname "Scarpa ${VERSION}" -srcfolder "$DMG_ROOT" -ov -format UDZO "$DMG" >/dev/null
 echo "wrote $DMG"
 
