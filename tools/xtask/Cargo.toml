@@ -1,6 +1,7 @@
 [package]
 name = "xtask"
 version = "0.1.0"
+license = "AGPL-3.0-or-later"
 edition = "2021"
 publish = false
 description = "Scarpa build, test, packaging, manifest and signing tasks (cargo xtask ...)"

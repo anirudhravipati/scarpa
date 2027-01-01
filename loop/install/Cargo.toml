@@ -1,6 +1,7 @@
 [package]
 name = "scarpa-install"
 version = "0.1.0"
+license = "AGPL-3.0-or-later"
 edition = "2021"
 description = "Scarpa native self-extracting installer: single-file setup with appended payload, direct Win32/Unix shell integration, atomic layout swap and companion uninstaller"
 publish = false

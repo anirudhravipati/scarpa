@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 description = "Scarpa UI-0 — native gpui drafting shell for the paper loop (Tokyonight/Catppuccin, 2D viewport, command line, drawing tools)"
-license = "Apache-2.0"
+license = "AGPL-3.0-or-later"
 
 [dependencies]
 gpui = "=0.3.0"

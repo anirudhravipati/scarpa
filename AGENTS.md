@@ -137,6 +137,14 @@ reviewed change by someone other than the author, and loosening a threshold is f
   `.deb`/DMG/tar.gz/zip/AppImage (NSIS legacy). Keep installer/updater layout and shell integration
   consistent; installer/update assets unsigned until certificates exist.
 
+## Licence and third-party notices
+
+- Scarpa is **AGPL-3.0-or-later** (`LICENSE`); it is free software with a strong copyleft and a
+  network-use clause. Keep licence/NOTICE information accurate (see `THIRD_PARTY.md`); do not
+  add dependencies, bundled assets or engines whose licences are incompatible with AGPL-3.0
+  distribution, and do not remove attribution/licence files (IBM Plex fonts OFL 1.1, HABS
+  public-domain NOTICE, etc.). Source must remain available to network users of modified builds.
+
 ## Working style
 
 - Read the task, acceptance criteria, contracts and tests before deciding; the task wins over the

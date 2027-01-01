@@ -1,6 +1,7 @@
 [package]
 name = "scarpa-trace"
 version = "0.1.0"
+license = "AGPL-3.0-or-later"
 edition = "2021"
 description = "Deterministic curve trace/fit/check sensor for the Scarpa paper loop (scarpa.trace/1)"
 publish = false

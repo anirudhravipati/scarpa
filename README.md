@@ -222,9 +222,25 @@ Scarpa is pre-1.0 (`0.x` SemVer) and under active construction. What is not clai
   were measured on a warm file cache on one SSD; Linux/macOS runtime timings await CI runners.
 - **No real office pilot / real project plans yet**; the six architect studies and UI-0 fixtures are
   authored examples.
-- The project licence file is not finalised; bundled fonts are open-licence (IBM Plex, OFL 1.1),
-  gpui is Apache-2.0, transcribe.cpp is MIT, and downloaded speech models carry their own
-  attribution/NOTICE files.
+
+## Licence
+
+Scarpa is free software: you can redistribute it and/or modify it under the terms of the
+**GNU Affero General Public License as published by the Free Software Foundation, either
+version 3 of the License, or (at your option) any later version** (**AGPL-3.0-or-later**).
+See [LICENSE](LICENSE) for the full text. It is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
+A PARTICULAR PURPOSE.
+
+Source: https://github.com/anirudhravipati/scarpa. AGPL is a strong copyleft licence with a
+network clause: anyone who distributes a modified Scarpa, or runs a modified version as a
+network service (including the local relay/phone interface), must offer users the
+corresponding source under the same licence.
+
+Third-party components keep their own licences: bundled IBM Plex fonts (SIL OFL 1.1, see
+`loop/ui/assets/fonts/IBM-Plex-LICENSE.txt`), gpui (Apache-2.0), transcribe.cpp (MIT,
+downloaded separately), and user-downloaded speech models (their own attribution/NOTICE
+files). See [THIRD_PARTY.md](THIRD_PARTY.md).
 
 ## Documentation
 

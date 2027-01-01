@@ -1,6 +1,7 @@
 [package]
 name = "scarpa-eval"
 version = "0.1.0"
+license = "AGPL-3.0-or-later"
 edition = "2021"
 publish = false
 description = "Scarpa paper-loop eval/E2E harness: scenarios, assertions, timings and scarpa.eval/1 report (Rust only)"
