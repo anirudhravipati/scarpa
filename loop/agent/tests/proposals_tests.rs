@@ -706,7 +706,10 @@ fn stored_plan_path_outside_the_store_workspace_is_refused_unless_plan_is_given(
     let out = store
         .accept(&id, Some(&outside_plan), "human:cli", &loop_cli(), &audit)
         .expect("explicit plan override");
-    assert_eq!(out.plan_path, outside_plan);
+    assert_eq!(
+        out.plan_path,
+        scarpa_agent::util::normalize_path(&fs::canonicalize(&outside_plan).unwrap())
+    );
     assert_eq!(before, plan_sha(&ws.plan), "override writes only the override");
     assert_ne!(outside_before, plan_sha(&outside_plan));
     assert_eq!(out.proposal.state, ProposalState::Accepted);
