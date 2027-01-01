@@ -150,8 +150,13 @@ fn install_wait_relaunch_success_swap_status_and_manual_rollback() {
     assert!(marker_in(layout, &previous, "old-marker.txt").exists());
     match layout {
         Layout::FlatBin => {
-            assert_eq!(fs::read(current.join("scarpa-ui.exe")).unwrap(), b"new-ui-binary");
-            assert_eq!(fs::read(current.join("scarpa-core.exe")).unwrap(), b"new-core-binary");
+            let (ui_name, core_name) = if target == "windows-x64" {
+                ("scarpa-ui.exe", "scarpa-core.exe")
+            } else {
+                ("scarpa-ui", "scarpa-core")
+            };
+            assert_eq!(fs::read(current.join(ui_name)).unwrap(), b"new-ui-binary");
+            assert_eq!(fs::read(current.join(core_name)).unwrap(), b"new-core-binary");
         }
         Layout::MacApp => {
             assert_eq!(
@@ -577,6 +582,7 @@ fn detached_install_spawns_worker_and_reaches_applied() {
         if state.current.as_deref() == Some("0.2.0")
             && state.pending.is_none()
             && state.pending_boot.is_none()
+            && !Path::new(&staged).exists()
         {
             break;
         }
