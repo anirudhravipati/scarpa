@@ -918,37 +918,41 @@ fn audit_accept_failed(audit: &AuditLog, proposal: &Proposal, approver: &str, e:
     );
 }
 
+/// Read a proposal store file from disk (a missing file is an empty store).
+fn load_store_file(path: &Path) -> AgentResult<(u64, Vec<Proposal>)> {
+    if !path.exists() {
+        return Ok((1, Vec::new()));
+    }
+    let text = fs::read_to_string(path).map_err(|e| {
+        AgentError::new(
+            codes::IO,
+            format!("cannot read proposal store '{}': {e}", path.display()),
+        )
+    })?;
+    let file: ProposalsFile = serde_json::from_str(&text).map_err(|e| {
+        AgentError::new(
+            codes::IO,
+            format!("proposal store '{}' is malformed: {e}", path.display()),
+        )
+    })?;
+    if file.schema != PROPOSALS_SCHEMA {
+        return Err(AgentError::new(
+            codes::IO,
+            format!(
+                "proposal store '{}' has schema {:?}, expected {PROPOSALS_SCHEMA:?}",
+                path.display(),
+                file.schema
+            ),
+        ));
+    }
+    let max_seq = file.proposals.iter().map(|p| p.seq).max().unwrap_or(0);
+    Ok((file.next_seq.max(max_seq + 1).max(1), file.proposals))
+}
+
 impl ProposalStore {
     /// Open the store at `path` (a missing file is an empty store).
     pub fn open(path: &Path) -> AgentResult<ProposalStore> {
-        let (next_seq, proposals) = if path.exists() {
-            let text = fs::read_to_string(path).map_err(|e| {
-                AgentError::new(
-                    codes::IO,
-                    format!("cannot read proposal store '{}': {e}", path.display()),
-                )
-            })?;
-            let file: ProposalsFile = serde_json::from_str(&text).map_err(|e| {
-                AgentError::new(
-                    codes::IO,
-                    format!("proposal store '{}' is malformed: {e}", path.display()),
-                )
-            })?;
-            if file.schema != PROPOSALS_SCHEMA {
-                return Err(AgentError::new(
-                    codes::IO,
-                    format!(
-                        "proposal store '{}' has schema {:?}, expected {PROPOSALS_SCHEMA:?}",
-                        path.display(),
-                        file.schema
-                    ),
-                ));
-            }
-            let max_seq = file.proposals.iter().map(|p| p.seq).max().unwrap_or(0);
-            (file.next_seq.max(max_seq + 1).max(1), file.proposals)
-        } else {
-            (1, Vec::new())
-        };
+        let (next_seq, proposals) = load_store_file(path)?;
         Ok(ProposalStore {
             inner: Arc::new(Mutex::new(StoreInner {
                 path: path.to_path_buf(),
@@ -956,6 +960,16 @@ impl ProposalStore {
                 proposals,
             })),
         })
+    }
+
+    /// Refresh the in-memory snapshot from disk while holding the cross-process lock and the
+    /// process mutex, so a contender that opened the store before another process committed an
+    /// accept/reject sees the committed state (e.g. `ProposalState`, not a stale `StaleBase`).
+    fn refresh_locked(&self, inner: &mut StoreInner) -> AgentResult<()> {
+        let (next_seq, proposals) = load_store_file(&inner.path)?;
+        inner.next_seq = next_seq;
+        inner.proposals = proposals;
+        Ok(())
     }
 
     pub fn path(&self) -> PathBuf {
@@ -1062,6 +1076,7 @@ impl ProposalStore {
         let store_path = self.path();
         let _guard = StoreLock::acquire(&store_path)?;
         let mut inner = self.lock()?;
+        self.refresh_locked(&mut inner)?;
         let proposal = match inner.proposals.iter().find(|p| p.id == id) {
             Some(p) => p.clone(),
             None => {
@@ -1398,6 +1413,7 @@ impl ProposalStore {
         let store_path = self.path();
         let _guard = StoreLock::acquire(&store_path)?;
         let mut inner = self.lock()?;
+        self.refresh_locked(&mut inner)?;
         let updated = {
             let p = inner
                 .proposals

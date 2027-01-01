@@ -14,11 +14,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 fn exe_name(base: &str) -> String {
-    if cfg!(windows) {
-        format!("{base}.exe")
-    } else {
-        base.to_string()
-    }
+    format!("{base}{}", std::env::consts::EXE_SUFFIX)
 }
 
 /// Find `scarpa-sense` (kind `sense`) or `scarpa-trace` (kind `trace`).

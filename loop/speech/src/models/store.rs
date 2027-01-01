@@ -121,35 +121,78 @@ impl InstalledManifest {
     }
 }
 
-/// Default models directory without environment override:
-/// Windows `%LOCALAPPDATA%\Scarpa\models`; other platforms `$XDG_DATA_HOME/scarpa/models`
-/// or `$HOME/.local/share/scarpa/models`. Falls back to `<temp>/Scarpa/models` when the
-/// environment variables are missing (documented, deterministic).
-pub fn default_models_dir() -> PathBuf {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ModelsPlatform {
+    Windows,
+    MacOs,
+    Other,
+}
+
+fn current_models_platform() -> ModelsPlatform {
     if cfg!(windows) {
-        if let Some(local) = non_empty_env("LOCALAPPDATA") {
-            return PathBuf::from(local).join("Scarpa").join("models");
-        }
-        if let Some(profile) = non_empty_env("USERPROFILE") {
-            return PathBuf::from(profile)
-                .join("AppData")
-                .join("Local")
-                .join("Scarpa")
-                .join("models");
-        }
-        return std::env::temp_dir().join("Scarpa").join("models");
+        ModelsPlatform::Windows
+    } else if cfg!(target_os = "macos") {
+        ModelsPlatform::MacOs
+    } else {
+        ModelsPlatform::Other
     }
-    if let Some(data) = non_empty_env("XDG_DATA_HOME") {
+}
+
+fn default_models_dir_for(
+    platform: ModelsPlatform,
+    get_env: &dyn Fn(&str) -> Option<String>,
+    temp_dir: &Path,
+) -> PathBuf {
+    match platform {
+        ModelsPlatform::Windows => {
+            if let Some(local) = get_env("LOCALAPPDATA") {
+                return PathBuf::from(local).join("Scarpa").join("models");
+            }
+            if let Some(profile) = get_env("USERPROFILE") {
+                return PathBuf::from(profile)
+                    .join("AppData")
+                    .join("Local")
+                    .join("Scarpa")
+                    .join("models");
+            }
+            return temp_dir.join("Scarpa").join("models");
+        }
+        ModelsPlatform::MacOs => {
+            if let Some(home) = get_env("HOME") {
+                return PathBuf::from(home)
+                    .join("Library")
+                    .join("Application Support")
+                    .join("Scarpa")
+                    .join("models");
+            }
+        }
+        ModelsPlatform::Other => {}
+    }
+    if let Some(data) = get_env("XDG_DATA_HOME") {
         return PathBuf::from(data).join("scarpa").join("models");
     }
-    if let Some(home) = non_empty_env("HOME") {
+    if let Some(home) = get_env("HOME") {
         return PathBuf::from(home)
             .join(".local")
             .join("share")
             .join("scarpa")
             .join("models");
     }
-    std::env::temp_dir().join("scarpa").join("models")
+    temp_dir.join("scarpa").join("models")
+}
+
+/// Default models directory without environment override:
+/// - Windows: `%LOCALAPPDATA%\Scarpa\models` (fallback `%USERPROFILE%\AppData\Local\Scarpa\models`,
+///   then `<temp>/Scarpa/models`);
+/// - macOS: `~/Library/Application Support/Scarpa/models`;
+/// - Linux/other: `$XDG_DATA_HOME/scarpa/models` or `$HOME/.local/share/scarpa/models`.
+///
+/// Falls back to `<temp>/scarpa/models` when the environment variables are missing
+/// (documented, deterministic). `SCARPA_MODEL_DIR` always overrides via
+/// [`models_dir_from_env`].
+pub fn default_models_dir() -> PathBuf {
+    let temp = std::env::temp_dir();
+    default_models_dir_for(current_models_platform(), &non_empty_env, &temp)
 }
 
 /// Models directory honouring `SCARPA_MODEL_DIR`, else [`default_models_dir`].
@@ -428,4 +471,99 @@ pub fn catalog_entry_or_error<'a>(
             "unknown model id {id:?}; run `scarpa-speech models list` to see the catalog"
         ))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn env_of<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
+        move |name| {
+            pairs
+                .iter()
+                .find(|(k, _)| *k == name)
+                .map(|(_, v)| (*v).to_string())
+        }
+    }
+
+    #[test]
+    fn models_dir_windows_uses_localappdata_then_userprofile_then_temp() {
+        let temp = Path::new("T:/tmp");
+        let local = default_models_dir_for(
+            ModelsPlatform::Windows,
+            &env_of(&[("LOCALAPPDATA", "C:/Users/a/AppData/Local"), ("USERPROFILE", "C:/Users/a")]),
+            temp,
+        );
+        assert_eq!(
+            local,
+            PathBuf::from("C:/Users/a/AppData/Local").join("Scarpa").join("models")
+        );
+        let profile = default_models_dir_for(
+            ModelsPlatform::Windows,
+            &env_of(&[("USERPROFILE", "C:/Users/a")]),
+            temp,
+        );
+        assert_eq!(
+            profile,
+            PathBuf::from("C:/Users/a").join("AppData").join("Local").join("Scarpa").join("models")
+        );
+        let fallback = default_models_dir_for(ModelsPlatform::Windows, &env_of(&[]), temp);
+        assert_eq!(fallback, temp.join("Scarpa").join("models"));
+    }
+
+    #[test]
+    fn models_dir_macos_uses_application_support_before_xdg() {
+        let temp = Path::new("/tmp");
+        let mac = default_models_dir_for(
+            ModelsPlatform::MacOs,
+            &env_of(&[
+                ("HOME", "/Users/a"),
+                ("XDG_DATA_HOME", "/Users/a/xdg"),
+            ]),
+            temp,
+        );
+        assert_eq!(
+            mac,
+            PathBuf::from("/Users/a")
+                .join("Library")
+                .join("Application Support")
+                .join("Scarpa")
+                .join("models")
+        );
+        // Without HOME the deterministic XDG/temp fallback still applies.
+        let xdg = default_models_dir_for(
+            ModelsPlatform::MacOs,
+            &env_of(&[("XDG_DATA_HOME", "/x")]),
+            temp,
+        );
+        assert_eq!(xdg, PathBuf::from("/x").join("scarpa").join("models"));
+        let fallback = default_models_dir_for(ModelsPlatform::MacOs, &env_of(&[]), temp);
+        assert_eq!(fallback, temp.join("scarpa").join("models"));
+    }
+
+    #[test]
+    fn models_dir_linux_uses_xdg_data_home_then_home_then_temp() {
+        let temp = Path::new("/tmp");
+        let xdg = default_models_dir_for(
+            ModelsPlatform::Other,
+            &env_of(&[("XDG_DATA_HOME", "/x"), ("HOME", "/home/a")]),
+            temp,
+        );
+        assert_eq!(xdg, PathBuf::from("/x").join("scarpa").join("models"));
+        let home = default_models_dir_for(
+            ModelsPlatform::Other,
+            &env_of(&[("HOME", "/home/a")]),
+            temp,
+        );
+        assert_eq!(
+            home,
+            PathBuf::from("/home/a")
+                .join(".local")
+                .join("share")
+                .join("scarpa")
+                .join("models")
+        );
+        let fallback = default_models_dir_for(ModelsPlatform::Other, &env_of(&[]), temp);
+        assert_eq!(fallback, temp.join("scarpa").join("models"));
+    }
 }

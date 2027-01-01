@@ -8,7 +8,8 @@
 //! - ASR engines: [`TranscribeCppAsr`] (transcribe.cpp CLI subprocess, preferred) and
 //!   [`WhisperAsr`] (whisper.cpp via whisper-rs, behind the `whisper` cargo feature);
 //! - TTS: [`WindowsTts`] (Windows SAPI/OneCore via `Windows.Media.SpeechSynthesis`, PCM16
-//!   16 kHz mono); other platforms return [`SpeechError::Unsupported`];
+//!   16 kHz mono) and [`SystemTts`] (macOS `say`, Linux `espeak-ng`, PCM16 16 kHz mono);
+//!   unsupported platforms return [`SpeechError::Unsupported`];
 //! - deterministic transcript cleanup ([`cleanup`]), TTS text preparation ([`tts_prep`]);
 //! - WAV read/write ([`wav`]), PCM helpers ([`dsp`]) and `SCV1` frame chunking ([`scv1`]);
 //! - the curated model catalog and download manager ([`models`]).
@@ -58,8 +59,16 @@ pub use scv1::{
     SCV1_HEADER_LEN, SCV1_MAGIC,
 };
 pub use transcribe::TranscribeCppAsr;
-pub use tts::{select_voice, WindowsTts, VoiceInfo};
+pub use tts::{
+    espeak_synthesize_args, parse_espeak_voices_output, parse_say_voices_output,
+    say_synthesize_args, select_voice, SystemTts, WindowsTts, VoiceInfo,
+};
 pub use tts::{DEFAULT_TTS_TIMEOUT_MS, MAX_TTS_TEXT_CHARS};
+
+/// Crate version: repository-root `VERSION` when present at build time, else `0.1.0`.
+pub const VERSION: &str = env!("SCARPA_VERSION");
+/// Target triple this binary was built for, e.g. `x86_64-pc-windows-msvc`.
+pub const TARGET_TRIPLE: &str = env!("SCARPA_TARGET");
 pub use tts_prep::{
     prepare_tts_text, synthesize_reply, text_to_ssml, PreparedTts, SynthesizedReply, TtsChunk,
     TtsPrepOptions,

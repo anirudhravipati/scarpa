@@ -167,16 +167,27 @@ fn emit(
     });
 }
 
-fn build_agent(opts: &DownloadOptions) -> ureq::Agent {
-    // ureq's default TLS provider is Rustls; this build enables only the `native-tls`
-    // feature (Windows SChannel, no C toolchain) so the provider must be selected
-    // explicitly. Platform verification uses the OS trust store.
+#[allow(deprecated)] // ring `default_provider()` is deprecated only for lacking post-quantum
+// kx groups; ring keeps the build free of OpenSSL/aws-lc and matches the relay provider.
+fn rustls_ring_provider() -> rustls::crypto::CryptoProvider {
+    rustls::crypto::ring::default_provider()
+}
+
+fn build_agent(opts: &DownloadOptions, https_only: bool) -> ureq::Agent {
+    // rustls + Mozilla webpki roots with the ring provider: no OpenSSL / platform TLS
+    // stack required on any OS. The provider is configured explicitly so no process-wide
+    // default installation is needed.
+    let provider = std::sync::Arc::new(rustls_ring_provider());
     let tls = ureq::tls::TlsConfig::builder()
-        .provider(ureq::tls::TlsProvider::NativeTls)
-        .root_certs(ureq::tls::RootCerts::PlatformVerifier)
+        .provider(ureq::tls::TlsProvider::Rustls)
+        .root_certs(ureq::tls::RootCerts::WebPki)
+        .unversioned_rustls_crypto_provider(provider)
         .build();
     let config = ureq::Agent::config_builder()
         .http_status_as_error(false)
+        // HTTPS catalog URLs may redirect only to HTTPS (no downgrade to plain http);
+        // loopback http fixtures stay allowed for tests.
+        .https_only(https_only)
         .timeout_global(None)
         .timeout_connect(Some(opts.connect_timeout))
         .timeout_recv_response(Some(opts.response_timeout))
@@ -384,7 +395,7 @@ pub fn download_entry_with_options(
         );
 
         if offset < entry.size_bytes {
-            let agent = build_agent(options);
+            let agent = build_agent(options, entry.url.starts_with("https://"));
             let mut request = agent
                 .get(&entry.url)
                 .header("User-Agent", "scarpa-speech/0.1");

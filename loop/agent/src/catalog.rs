@@ -218,16 +218,12 @@ pub fn loop_exe_candidates() -> Vec<PathBuf> {
             out.push(PathBuf::from(p));
         }
     }
-    let exe_name = if cfg!(windows) {
-        "scarpa-loop.exe"
-    } else {
-        "scarpa-loop"
-    };
+    let exe_name = format!("scarpa-loop{}", std::env::consts::EXE_SUFFIX);
     if let Ok(exe) = std::env::current_exe() {
         let mut dir = exe.parent().map(Path::to_path_buf);
         while let Some(d) = dir {
-            out.push(d.join(exe_name));
-            let build = d.join("build").join(exe_name);
+            out.push(d.join(&exe_name));
+            let build = d.join("build").join(&exe_name);
             out.push(build);
             dir = d.parent().map(Path::to_path_buf);
         }
@@ -235,15 +231,15 @@ pub fn loop_exe_candidates() -> Vec<PathBuf> {
     if let Ok(cwd) = std::env::current_dir() {
         let mut dir = Some(cwd);
         while let Some(d) = dir {
-            out.push(d.join("build").join(exe_name));
-            out.push(d.join(exe_name));
+            out.push(d.join("build").join(&exe_name));
+            out.push(d.join(&exe_name));
             dir = d.parent().map(Path::to_path_buf);
         }
     }
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut dir = Some(manifest);
     while let Some(d) = dir {
-        out.push(d.join("build").join(exe_name));
+        out.push(d.join("build").join(&exe_name));
         dir = d.parent();
     }
     out
@@ -268,7 +264,7 @@ pub fn resolve_loop_exe(explicit: Option<&Path>) -> AgentResult<PathBuf> {
     }
     Err(AgentError::new(
         codes::LOOP_UNAVAILABLE,
-        "cannot find scarpa-loop (set SCARPA_LOOP_EXE or build with scripts/loop-build.ps1)",
+        "cannot find scarpa-loop (set SCARPA_LOOP_EXE or build scarpa-loop in build/)",
     ))
 }
 

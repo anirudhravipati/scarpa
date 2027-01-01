@@ -344,8 +344,18 @@ impl OpenAiCompatibleProvider {
                 ),
             ));
         };
+        // rustls + ring provider + webpki roots (no native-tls/OpenSSL on any platform).
+        // ring is the portable crypto provider (no CMake/NASM C build); rustls 0.23.48 marks
+        // ring's default provider deprecated only because it has no post-quantum key exchange.
+        #[allow(deprecated)]
+        let provider = std::sync::Arc::new(rustls::crypto::ring::default_provider());
+        let tls_config = ureq::tls::TlsConfig::builder()
+            .provider(ureq::tls::TlsProvider::Rustls)
+            .unversioned_rustls_crypto_provider(provider)
+            .build();
         let agent = ureq::Agent::new_with_config(
             ureq::Agent::config_builder()
+                .tls_config(tls_config)
                 .timeout_global(Some(timeout))
                 .timeout_recv_body(Some(timeout))
                 // Redirects are never followed: the Authorization header (API key) must not be

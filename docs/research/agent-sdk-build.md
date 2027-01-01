@@ -1,11 +1,11 @@
 # Agent SDK build report — `loop/agent` (`scarpa-agent`)
 
 Status: implemented in `loop/agent/` (new crate `scarpa-agent`, library + `scarpa-agent` CLI)
-with built-in agent data, examples, README and **157 passing tests** (125 authored here: 35 unit
-+ 90 integration incl. 6 property tests; plus the independent pod's 32 tests — 23
-`independent_tests.rs`, 9 `independent_property_tests.rs`) after the Review 008a, independent pod
-and Review 009a follow-ups (it was 88 tests at the initial review, 114 after the first follow-up
-and 147 after the pod follow-up). Normative design:
+with built-in agent data, examples, README and **159 passing tests** (127 authored here: 35 unit
++ 92 integration incl. 6 property tests; plus the independent pod's 32 tests — 23
+`independent_tests.rs`, 9 `independent_property_tests.rs`) after the Review 008a, independent pod,
+Review 009a and portability follow-ups (it was 88 tests at the initial review, 114 after the first
+follow-up, 147 after the pod follow-up and 157 after Review 009a). Normative design:
 [`docs/paper-loop/agent-sdk.md`](../paper-loop/agent-sdk.md); task brief: declarative agent SDK
 with one runtime, proposals, audit, bounded Rhai code mode and optional OpenAI-compatible
 provider. Everything runs against the real Blood authority (`build/scarpa-loop.exe`) and real
@@ -26,7 +26,7 @@ sensor executables; only model replies are scripted in tests.
 | `src/context.rs` | bounded context builder (≤ 16 KiB) from export-json/report/selection/conventions/notes/recent proposals | 704 |
 | `src/tools.rs` | tool surface from catalog + spec; preview cache; `ToolContext`; permission gate (`never`/`confirm`/`auto`); queries | 1424 |
 | `src/sensor.rs` | `sensor_dxf`/`sensor_image`/`sensor_trace` subprocesses; lexical + canonical workspace path confinement | 527 |
-| `src/provider.rs` | `ModelProvider`, strict `MockProvider` scenario, `OpenAiCompatibleProvider` (ureq + native-tls), request/response mapping | 638 |
+| `src/provider.rs` | `ModelProvider`, strict `MockProvider` scenario, `OpenAiCompatibleProvider` (ureq + rustls/ring/webpki roots), request/response mapping | — |
 | `src/session.rs` | `AgentSession`, events, budgets (tools/commands/tokens/time), cancel, JSONL-ready event values | 685 |
 | `src/codemode.rs` | sandboxed Rhai engine, limits, host API, proposal batching, per-call script audit | 1296 |
 | `src/main.rs` | CLI `list`, `show`, `run`, `script`, `proposals list|accept|reject`, exit codes 0/1/2 | 1417 |
@@ -38,9 +38,10 @@ sensor executables; only model replies are scripted in tests.
 
 Dependencies added (fetched online once; `serde`/`serde_json`/`sha2`/`tempfile` were already in
 the local cargo cache): `rhai = "=1.28.0"` (`default-features = false`, features `std`, `serde`,
-`no_time`, `no_module`) and `ureq = "=3.6.1"` (`default-features = false`, feature `native-tls`,
-which uses Windows schannel / OpenSSL elsewhere and avoids a C crypto build on this host).
-`cargo build --release` succeeds (42 s cold); `cargo test` debug ~8 s.
+`no_time`, `no_module`) and `ureq = "=3.6.1"` (`default-features = false`; initially `native-tls`,
+replaced in the portability follow-up below with `rustls-no-provider` + `rustls-webpki-roots` plus
+`rustls = "=0.23.48"` with the `ring` provider, so Linux builds need no OpenSSL and no CMake/NASM
+C toolchain; see the portability follow-up for exact results).
 
 ## Behaviour highlights
 
@@ -517,6 +518,64 @@ sibling files can remain only if a breaker crashes mid-operation (never a stale 
 the audit log still has no cross-process lock or rotation; `--proposals` pointing at a store
 outside the plan's workspace requires an explicit `--plan` at accept time; deliberate
 fully-consistent tampered proposals remain trusted local state as before.
+
+## Portability follow-up (2027-01-01)
+
+Per `docs/paper-loop/install-update.md` (Windows x64 + macOS arm64 + Linux x64), inside
+`loop/agent/` only (+ README and this report; `independent_*` test files untouched):
+
+- **TLS**: `loop/agent/Cargo.toml` replaces `ureq`'s `native-tls` feature with
+  `rustls-no-provider` + `rustls-webpki-roots` and declares `rustls = "=0.23.48"`
+  (`default-features = false`, features `ring`, `std`, `tls12`, `logging`). The provider builds
+  its `ureq::Agent` with `TlsProvider::Rustls` and an explicit `rustls::crypto::ring`
+  `CryptoProvider`, so no platform needs OpenSSL or a CMake/NASM C build. Body caps (2 MiB
+  response / 64 KiB error), `timeout_global` + `timeout_recv_body`, and no-redirects
+  (`max_redirects(0)`, `max_redirects_will_error(false)`, `http_status_as_error(false)`) are
+  unchanged. `rustls 0.23.48` marks `ring::default_provider` deprecated (no post-quantum
+  key exchange); that single call is locally `#[allow(deprecated)]` with a comment. `Cargo.lock`
+  contains `rustls`, `ring`, `webpki-roots`, `rustls-webpki`, `rustls-pki-types`, `ureq` and no
+  `native-tls`, `openssl*`, `schannel`, `security-framework*`, `rustls-native-certs` or
+  `aws-lc-*`. New `tests/version_portability_tests.rs` guards the lockfile/Cargo.toml (2 tests).
+- **Version**: new `build.rs` reads repository-root `VERSION` when present and non-empty
+  (fallback `0.1.0`) and bakes `SCARPA_VERSION` + `SCARPA_TARGET` (`TARGET`); `lib.rs` exports
+  `VERSION` and `TARGET`; `version` / `--version` / `-V` prints
+  `scarpa-agent <version> (<target-triple>)`. No root `VERSION` exists in this checkout, so the
+  fallback prints `scarpa-agent 0.1.0 (x86_64-pc-windows-msvc)`.
+- **Cross-platform tests**: `tests/common/mod.rs` adds `exe_name` using
+  `std::env::consts::EXE_SUFFIX` (loop authority, `scarpa-sense`, panic message); `src/catalog.rs`
+  and `src/sensor.rs` use `EXE_SUFFIX` too, so `scarpa-loop` discovery on Unix looks for
+  `scarpa-loop` (no hard-coded `.exe`). `tests/cli_tests.rs` file-symlink helper is `cfg(windows)`
+  (`cmd /C mklink` + `symlink_file` fallback) with a Unix `std::os::unix::fs::symlink` equivalent;
+  `tests/proposals_tests.rs`, `tests/sensor_tools_tests.rs` and
+  `tests/session_safety_tests.rs` directory-junction helpers are `cfg(windows)` `cmd /C mklink /J`
+  with Unix directory-symlink equivalents; the Windows-only backslash escape case in
+  `sensor_tools_tests.rs` is `#[cfg(windows)]` (on Unix `..\x` is a plain filename, not an
+  escape). The Windows share-mode rename-failure and exclusive-open injections stay cfg-gated
+  skips on non-Windows. No test in `loop/agent` uses a `.cmd` mock helper or PowerShell (the only
+  Windows shell use was `cmd /C mklink`, now cfg-gated); `independent_*` files are unmodified.
+- **Proposal store refresh (pre-existing race exposed by the full-suite run)**: `accept` and
+  `reject` now re-read the proposal store from disk while holding the cross-process store lock
+  and process mutex (`refresh_locked`, using the same parser as `open`). Before, a contender
+  process that had opened `proposals.json` before another process committed an accept kept its
+  stale pending snapshot and failed with `StaleBase` after the lock was released instead of the
+  typed `ProposalState` the concurrent-accept test (and README step 1) requires. This does not
+  change any single-process semantics.
+- **Exact verification** (Windows x64, Rust 1.101.0, latest post-change run):
+  - `cargo test --offline --no-fail-fast` from `loop/agent` → **159 passed, 0 failed**
+    (lib unit 35; cli 10; codemode 17; context 3; env_dir 1; independent_property 9;
+    independent_tests 23; mock_loop 11; openai_provider 5; property 6; proposals 16;
+    registry 5; sensor_tools 6; session_safety 10; version_portability 2), no compiler warnings.
+  - `cargo build --release --offline` → `Finished release profile [optimized] target(s) in 19.73s`
+    (incremental after the debug/test build; cold first run 1m 24s), no warnings;
+    `target/release/scarpa-agent.exe` (7,773,184 B);
+    `scarpa-agent --version` → `scarpa-agent 0.1.0 (x86_64-pc-windows-msvc)`.
+  - Note: `rustls 0.23.48` was fetched once into the local cargo cache during resolution
+    (the pre-existing cache had 0.23.46, below `ureq 3.6.1`'s `0.23.48` minimum); both reported
+    commands then ran with `--offline`. The equivalent Unix/macOS runs were not executed on this
+    Windows host.
+  - Oracle note: `loop/agent/tests/**` is inside the frozen oracle set
+    (`docs/testing/oracle-guard.md`); the portability edits to existing test files above are
+    mixed with product changes and need the manager's `Oracle-change` declaration/split.
 
 ## Honest limits / deferred
 

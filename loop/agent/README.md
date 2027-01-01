@@ -44,27 +44,31 @@ loop/agent/
 ## Build and test
 
 Prerequisites: Rust 1.101 (see `viewer/rust-toolchain.toml`; `scripts/env.ps1` puts cargo on
-PATH) and the Blood authority built at `build/scarpa-loop.exe` (plus `build/scarpa-sense.exe` for
-sensor tests):
+PATH) and the Blood authority built at `build/scarpa-loop` (`build/scarpa-loop.exe` on Windows;
+plus `build/scarpa-sense` / `scarpa-sense.exe` for sensor tests):
 
 ```powershell
 . .\scripts\env.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\loop-build.ps1 -SkipCargo   # builds build\scarpa-loop.exe
 Push-Location loop\agent
-cargo fetch            # first time only: rhai 1.28.0, ureq 3.6.1 (native-tls), tempfile + proptest (dev)
-cargo test             # 157 tests: 125 authored here (35 unit + 90 integration, incl. 6 proptest properties)
+cargo fetch            # first time only: rhai 1.28.0, ureq 3.6.1 (rustls + ring + webpki roots), tempfile + proptest (dev)
+cargo test             # 159 tests: 127 authored here (35 unit + 92 integration, incl. 6 proptest properties)
                        #   + 32 independent pod tests (independent_tests 23, independent_property_tests 9);
-                       #   all run against the real build\scarpa-loop.exe
+                       #   all run against the real build\scarpa-loop(.exe)
 cargo build --release  # binary in $env:CARGO_TARGET_DIR\release\scarpa-agent.exe
 Pop-Location
 ```
 
 `scripts/loop-build.ps1` does not yet build `loop/agent` (that script is outside this slice);
 build it with `cargo build --release` in `loop/agent`, or copy the release binary beside the
-other tools yourself. All integration tests locate `scarpa-loop.exe` via `SCARPA_LOOP_EXE`,
-the current directory, or the repository's `build/` directory; the built-in agent directory is
-resolved at compile time (`loop/agent/agents`) or via `SCARPA_BUILTIN_AGENTS_DIR`. No test talks
-to a real LLM; the OpenAI provider is tested against a local fake HTTP server.
+other tools yourself. All integration tests locate `scarpa-loop` (`scarpa-loop.exe` on Windows)
+via `SCARPA_LOOP_EXE`, the current directory, or the repository's `build/` directory; the
+built-in agent directory is resolved at compile time (`loop/agent/agents`) or via
+`SCARPA_BUILTIN_AGENTS_DIR`. Tests use platform-aware binary names
+(`std::env::consts::EXE_SUFFIX`); Windows `cmd /C mklink` helpers are `cfg(windows)`-only with
+Unix symlink equivalents (or cfg-gated skips), so `cargo test` needs no PowerShell. No test talks
+to a real LLM; the OpenAI provider is tested against a local fake HTTP server and its TLS stack
+is rustls with the ring provider and webpki roots (no native-tls/OpenSSL).
 
 ## CLI
 
@@ -85,8 +89,13 @@ scarpa-agent proposals list | accept ID | reject ID
                          [--proposals PATH] [--plan PLAN.scarpa] [--audit PATH]
                          [--approver NAME] [--reason TEXT] [--workspace DIR]
                          [--loop-exe PATH] [--json]
-scarpa-agent help | version
+scarpa-agent help | version | --version
 ```
+
+`scarpa-agent --version` (also `version` and `-V`) prints `scarpa-agent <version> (<target-triple>)`.
+The version comes from repository-root `VERSION` when present and non-empty (fallback `0.1.0`),
+and the compile target triple is baked at build time (`build.rs` -> `SCARPA_VERSION` /
+`SCARPA_TARGET`).
 
 Exit codes: `0` ok, `1` typed failure (stderr `scarpa-agent for <path>: <Code>: <reason>`),
 `2` usage (`scarpa-agent for usage: <reason>`). The workspace defaults to the plan's directory
@@ -543,7 +552,8 @@ pub trait ModelProvider {
   parameters), `tool_choice: "auto"`, `temperature`, `max_tokens`; parses `choices[0].message`
   (`content` string/null/text parts, `tool_calls[].function.arguments` as JSON text) and `usage`.
   No streaming; the request (headers and body) is bounded by `timeout_ms`
-  (`timeout_global` + `timeout_recv_body`, `ureq` 3.6 with `native-tls`).
+  (`timeout_global` + `timeout_recv_body`, `ureq` 3.6 with rustls, the ring crypto provider
+  and webpki roots — no native-tls/OpenSSL on any platform).
   - **Response body cap**: successful bodies are read through `limit(2 MiB)`
     (`MAX_PROVIDER_RESPONSE_BYTES`); a larger body stops with a typed `ProviderError` naming the
     cap instead of being buffered. Error bodies are capped at 64 KiB
@@ -657,9 +667,10 @@ label) -> ScriptOutcome`.
   internally valid proposal (matching preview, valid commands/catalog args) can have it executed
   by accepting it; the accept-time integrity checks + fresh preview stop accidental or partial
   tampering, not a deliberate forged batch.
-- The symlink/junction sensor tests exercise real directory junctions on Windows; file symlinks
-  could not be created on the review host (no Developer Mode/elevation), so the file-symlink
-  branches are implemented and unit-guarded but skip with a message there.
+- The link-confinement tests create real directory junctions via `cmd /C mklink /J` on Windows
+  (`cfg(windows)` only) and directory symlinks via `std::os::unix::fs::symlink` on Unix; file
+  symlinks fall back to `symlink_file` on Windows and skip with a message only when the host
+  cannot create them (e.g. no Developer Mode/elevation).
 - Confirm-mode code mode validates every queued call against the pending batch prefix, so the
   "individually valid but batch-conflicting" case is refused at the conflicting call and the
   earlier valid queue is kept; the script-end final preview is a defensive re-check whose failure

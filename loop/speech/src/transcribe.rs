@@ -326,7 +326,7 @@ impl TranscribeCppAsr {
                 kill_and_reap(&mut child);
                 // Detach the reader threads: they exit as soon as the killed child's pipe
                 // write ends close. Joining them unboundedly would let a grandchild that
-                // inherited the pipes (e.g. a `.cmd` test helper's `ping`) delay return.
+                // inherited the pipes (e.g. a Windows batch test helper's `ping`) delay return.
                 drop(stdout_handle);
                 drop(stderr_handle);
                 return Err(SpeechError::Cancelled(format!(

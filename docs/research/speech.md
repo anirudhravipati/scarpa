@@ -16,6 +16,18 @@ filler-list decision) are addressed below and covered by tests. The normative co
 temp-WAV exception and its lifetime (the same exception and limits are recorded here and in
 `loop/speech/README.md`).
 
+**Portability pass (2027-01-01, `docs/paper-loop/install-update.md`):** `loop/speech` now
+has a `SystemTts` provider for macOS (`say`) and Linux (`espeak-ng`) alongside
+`WindowsTts`; the models-dir default adds the macOS
+`~/Library/Application Support/Scarpa/models` branch before XDG; model downloads use
+`ureq` + `rustls` (ring provider, Mozilla webpki roots) instead of `native-tls`, so Linux
+builds need no OpenSSL (bounded redirects/timeouts kept, HTTPS URLs refuse redirects to
+plain HTTP); and the binary accepts `--version` and prints
+`scarpa-speech <version> (<target-triple>)` from repository-root `VERSION` (fallback
+`0.1.0`). Test fixtures in crate-owned test files use platform-aware executable names
+(`EXE_SUFFIX`, no `.cmd` outside `cfg(windows)`, fake engines as Unix scripts where
+possible; real system engines are cfg-gated per OS).
+
 **Independent relay/prefs + agent/speech pod follow-ups (also fixed here):**
 `models status [--json]` no longer aborts when the manifest's `active` model file is
 missing, size-mismatched or the active id is absent from the manifest — it exits 0 and
@@ -43,7 +55,12 @@ Implemented, tested and built in release on this host:
   `--features whisper`, real model run documented below; bounded wait/cancel with a
   detached worker on timeout), **`WindowsTts`** (real WinRT
   `Windows.Media.SpeechSynthesis` / OneCore voices, real non-silent PCM16 16 kHz mono
-  synthesis measured on this host; bounded status polling with timeout/cancel).
+  synthesis measured on this host; bounded status polling with timeout/cancel), and
+  **`SystemTts`** (macOS `say` / Linux `espeak-ng`, PCM16 16 kHz mono via
+  `decode_wav` + `to_16k_mono`, private exclusive temp WAV removed on every path, typed
+  missing-binary/voice errors; non-Windows `voices`/TTS CLI use it automatically; parsers
+  and argv builders are tested on every platform, fake-engine scripts and real engine
+  tests are cfg-gated for macOS/Linux).
 - **Helpers:** WAV 16-bit PCM read/write (rates 8–192 kHz; 1 Hz and other implausible
   rates refused from the header before any PCM/resample allocation), downmix + linear
   resample to 16 kHz mono (duration checked before resampling; hard input/output sample
@@ -62,12 +79,14 @@ Implemented, tested and built in release on this host:
   (or pinned ETag) verification, atomic rename, remove, active selection, disk usage, path
   confinement; CLI `models list|status|download|cancel|remove|set-active`; one real online
   download (moonshine-tiny, 35 466 912 bytes) verified against its pinned SHA-256.
-- **CLI** `scarpa-speech tts|asr|cleanup|models|info|--help`, exit codes 0/1/2, typed
-  stderr `scarpa-speech for <path>: <reason>` / `scarpa-speech for usage: <reason>`.
+- **CLI** `scarpa-speech tts|asr|cleanup|models|info|--version|--help`, exit codes 0/1/2,
+  typed stderr `scarpa-speech for <path>: <reason>` / `scarpa-speech for usage: <reason>`;
+  `--version`/`-V` print `scarpa-speech <version> (<target-triple>)` (`VERSION` at repo
+  root when present, fallback `0.1.0`).
 
 Current suite (`cargo test --offline --no-fail-fast`, debug, no engine env set):
-**189 passed, 0 failed, 0 ignored, 0 warnings** — 157 crate-owned tests (2 unit tests in
-`transcribe.rs` + 155 integration tests across 13 targets) plus 32 independent-pod tests
+**197 passed, 0 failed, 0 ignored, 0 warnings** — 165 crate-owned tests (5 unit tests + 160
+integration tests across 13 targets) plus 32 independent-pod tests
 (`independent_models_tests` 7/7, `independent_tests` 14/14, `independent_property_tests`
 11/11). Exact per-target results are in
 [Build and test results](#build-and-test-results-measured-2027-01-01). Optional
@@ -89,7 +108,8 @@ GPU builds of transcribe.cpp/whisper.cpp. See [What is tested vs deferred](#what
 |---|---|---|
 | `serde` / `serde_json` | `=1.0.230` / `=1.0.157` | catalog, manifest, progress/info JSON (cached) |
 | `sha2` | `=0.10.9` | SHA-256 verification and streaming file hashing (cached) |
-| `ureq` (`native-tls`; default features off) | `=3.6.1` | model downloads only (HTTP in tests + HTTPS to Hugging Face via Windows SChannel; no C toolchain). ureq's default TLS provider is Rustls, so the agent explicitly selects `TlsProvider::NativeTls` + `RootCerts::PlatformVerifier`. |
+| `ureq` (`rustls-no-provider`, `rustls-webpki-roots`; default features off) | `=3.6.1` | model downloads only (HTTP in tests + HTTPS to Hugging Face via rustls + Mozilla webpki roots; no OpenSSL). The agent explicitly selects `TlsProvider::Rustls`, `RootCerts::WebPki` and the ring `CryptoProvider`. |
+| `rustls` (`ring`, `std`, `tls12`, `logging`; default features off) | `=0.23.48` | TLS backend for model downloads (same ring provider family as `loop/relay`) |
 | `ctrlc` | `=3.5.4` | Ctrl+C during `models download` and `asr` sets the cooperative cancel token (fetched online) |
 | `windows-future` | `=0.3.2` | explicit `IAsyncOperation`/`AsyncStatus` for bounded WinRT polling (same version `windows 0.62.2` uses; cached) |
 | `windows` (`Media_SpeechSynthesis`, `Media_Core`, `Foundation`, `Foundation_Collections`, `Storage_Streams`, `Win32_System_WinRT`, `Win32_Foundation`) | `=0.62.2` | WinRT `SpeechSynthesizer` + `RoInitialize` (cached) |
@@ -103,9 +123,11 @@ dev-dependency was removed after review because it coupled this crate's test bui
 another crate under concurrent edit). The relay's own `loop/relay/src/protocol.rs` remains
 the normative wire format and the explicit byte-layout tests pin it here.
 
-Fetched online at first build: `ureq 3.6.1`, `ureq-proto 0.7.3`, `ctrlc 3.5.4`,
-`native-tls 0.2.18`, `schannel 0.1.31`, `der 0.8.3`, `webpki-root-certs 1.0.12` (cached
-transitives otherwise). `Cargo.lock` is committed.
+Fetched online at first build: `ureq 3.6.1`, `ureq-proto 0.7.3`, `ctrlc 3.5.4` (cached
+transitives otherwise). The portability pass removed `native-tls`/`schannel`/`openssl` from
+the lockfile and resolved `rustls 0.23.48`, `ring 0.17.14`, `webpki-roots 1.0.12`,
+`rustls-webpki 0.103.17`, `subtle 2.6.1`, `untrusted 0.9.0`, `getrandom 0.2.17` and
+`windows-targets 0.52` offline from the local cargo cache. `Cargo.lock` is committed.
 
 ## ASR engines
 
@@ -293,7 +315,7 @@ the bounded-wait checks (1 ms timeout → typed `Timeout` promptly with the deta
 note; pre-cancelled token → typed `Cancelled` before spawning); full
 `cargo test --features whisper --no-fail-fast` with all env-gated real tests enabled
 (transcribe.cpp, whisper.cpp, online download) passed with exit 0 and no warnings at the
-time (the suite then had 152 tests; it is 189 tests now — see the test-results section). Whisper was not built in release mode
+time (the suite then had 152 tests; it is 197 tests now — see the test-results section). Whisper was not built in release mode
 (debug measured only); Whisper `auto` language is reported as `None` (no
 detected-language accessor used); streaming/partial Whisper output is not implemented.
 
@@ -365,9 +387,50 @@ encode path and WinRT glue; both are included for honesty.
   synthesises each chunk sequentially, concatenating the PCM under the 2 MiB cap, so a
   caller can start playing chunk 1 while later chunks synthesise; `WindowsTts` itself
   remains one call per chunk.
-- Non-Windows builds compile the same API and return `SpeechError::Unsupported` for
-  `new`/`with_voice`/`voices`/`default_voice`/`synthesize` (not run on a non-Windows host
-  here).
+- Non-Windows builds compile the same `WindowsTts` API and return
+  `SpeechError::Unsupported` for `new`/`with_voice`/`voices`/`default_voice`/`synthesize`;
+  macOS/Linux use `SystemTts` below.
+
+## TTS — macOS `say` / Linux `espeak-ng` (`SystemTts`)
+
+`SystemTts` (`src/tts.rs`) implements the same `TtsProvider` trait and output contract on
+non-Windows platforms:
+
+- **macOS:** arguments `-v <voice> -o <tmp.wav> --data-format=LEI16@16000 <text>` (`--`
+  separates text that starts with `-`); voices parsed from `say -v ?`
+  (`<name> <locale> # comment`, names with spaces/qualifiers like `(Premium)`, leading `*`
+  default marker; locale `en_US` → `en-US`). Voice id = voice name.
+- **Linux:** arguments `-w <tmp.wav> -v <voice> -s 165` with the text written to stdin;
+  voices parsed from `espeak-ng --voices` (`Pty Language Age/Gender VoiceName File …`,
+  header/malformed rows skipped, M/F → male/female). Voice id = language code (e.g.
+  `en-us`), display name = engine voice name (e.g. `english-us`). A missing `espeak-ng`
+  (or `say`) process is a typed `SpeechError::Model` naming the binary and installation
+  hint; a missing/ambiguous voice selector is a typed `Config` error (`select_voice`), and
+  a voice that disappeared after selection is checked again at synthesis.
+- **Output:** the engine WAV is read (bounded by `MAX_WAV_BYTES`), decoded with
+  `decode_wav`, converted with `to_16k_mono`, and checked non-empty/under
+  `MAX_REPLY_SAMPLES_16K` (espeak-ng's 22.05 kHz WAV is resampled; `say` already emits
+  16 kHz mono). Non-zero engine exit returns typed `Synthesis` with a bounded stderr tail.
+- **Private temp WAV:** reserved with exclusive `create_new` (0600 on Unix) as
+  `<temp>/scarpa-speech-tts-<32 random hex>.wav` and removed by an RAII guard on success,
+  failure, timeout, cancellation and decode errors; a hard crash can leave one random-named
+  `.wav` in the OS temp directory.
+- **Bounded waits:** synthesis spawns the engine with piped stdout/stderr (64 KiB bounded
+  capture), polls `try_wait` every 10 ms against `with_timeout_ms` (default 30 s) and a
+  cancel token; timeout/cancel kills and reaps the direct child (a grandchild, if any, is
+  not killed) and returns typed `Timeout`/`Cancelled`. Pre-cancelled tokens return
+  `Cancelled` before spawning.
+- **Wiring:** `scarpa-speech tts` defaults to `system` on macOS/Linux (`windows` on
+  Windows), `--provider native` selects the OS default, `--provider windows|system|mock`
+  chooses explicitly, and `--voice` applies to the native provider in use. `info` /
+  `info --json` report both `tts.windows` and `tts.system`.
+- **Tests on this Windows host:** voice parsers, argv builders and `SystemTts` unsupported
+  on Windows run cross-platform; fake-engine script tests (synthesis resample, args/stdin,
+  private temp cleanup, missing binary, unknown voice, timeout/cancel) and the real-engine
+  test are `cfg`-gated to macOS/Linux and were **not executed on this Windows host** (no
+  claim of real `say`/`espeak-ng` synthesis measured here). CI on `macos-15` and
+  `ubuntu-24.04` runs them; on Linux without espeak-ng the real-engine test asserts the
+  typed missing-binary error and skips synthesis explicitly.
 
 **TTS options compared:**
 
@@ -610,9 +673,12 @@ points at the repository `LICENSE` (or README for cohere-transcribe-2.0, which h
 ## Download manager (`src/models/`)
 
 - **Directory:** `default_models_dir()` = `%LOCALAPPDATA%\Scarpa\models` on Windows (fallback
-  `%USERPROFILE%\AppData\Local\Scarpa\models`, then temp), `$XDG_DATA_HOME/scarpa/models`
-  or `~/.local/share/scarpa/models` elsewhere; `models_dir_from_env()` honours
-  `SCARPA_MODEL_DIR`; CLI `--models-dir DIR` overrides.
+  `%USERPROFILE%\AppData\Local\Scarpa\models`, then temp),
+  `~/Library/Application Support/Scarpa/models` on macOS (branch before XDG; fallback
+  XDG/temp when `HOME` is unset), `$XDG_DATA_HOME/scarpa/models` or
+  `~/.local/share/scarpa/models` on Linux/other; `models_dir_from_env()` honours
+  `SCARPA_MODEL_DIR`; CLI `--models-dir DIR` overrides. Unit tests cover the Windows,
+  macOS and Linux branches platform-independently.
 - **Manifest:** `<dir>/installed.json`, schema `scarpa.models/1`:
   `{ schema, active: Option<id>, models: { id: { id, file, sha256, size_bytes,
   installed_at (UTC YYYY-MM-DDTHH:MM:SSZ), engine, name, source_url } } }`. Loaded strictly:
@@ -660,8 +726,10 @@ points at the repository `LICENSE` (or README for cohere-transcribe-2.0, which h
      is repaired). ETag-only entries also never resume a leftover `.part` (fresh request so
      the ETag is verified).
   3. Stream to `<file>.part` with a 64 KiB read loop using `ureq` (bounded timeouts above,
-     ≤10 redirects, User-Agent `scarpa-speech/0.1`, HTTPS via native-tls/SChannel platform
-     trust). Leftover `.part` from a killed process (SHA-256-pinned entries) →
+     ≤10 redirects, User-Agent `scarpa-speech/0.1`, HTTPS via rustls + ring with Mozilla
+     webpki roots — no OpenSSL/platform TLS; HTTPS catalog URLs set `https_only(true)` so a
+     redirect cannot downgrade to plain HTTP, while exact-loopback HTTP fixtures remain
+     allowed). Leftover `.part` from a killed process (SHA-256-pinned entries) →
      `Range: bytes=<n>-`; 206 appends, 200 restarts from zero, 416 accepted only when the
      part is already the full pinned size; a part larger than the pinned size is
      discarded. Content-Length must equal remaining pinned bytes; more bytes than pinned
@@ -738,7 +806,9 @@ points at the repository `LICENSE` (or README for cohere-transcribe-2.0, which h
 - **Real online download measured (opt-in test `SCARPA_TEST_ONLINE_DOWNLOAD=1`):**
   `scarpa-speech models download moonshine-tiny --json-progress` from
   `https://huggingface.co/handy-computer/moonshine-tiny-gguf/resolve/c71a93b8…/moonshine-tiny-Q8_0.gguf`
-  via HTTPS (native-tls/SChannel): 35,466,912 bytes, SHA-256 matched
+  via HTTPS (measured before the rustls switch, when the download path used
+  native-tls/SChannel; the portability pass ran only local loopback HTTP tests offline and
+  did not re-run this online test): 35,466,912 bytes, SHA-256 matched
   `2fd348d7…3a1`, JSON progress lines (`start`, `started`, `progress`…, `verifying`,
   `done`), then `set-active`, `status --json`, `remove` (re-run results in the test
   results section). Raw `curl` of the same file took 1.2 s (~30 MB/s);
@@ -748,34 +818,37 @@ points at the repository `LICENSE` (or README for cohere-transcribe-2.0, which h
 
 ## Build and test results (measured 2027-01-01)
 
-Current build (`cargo test --offline --no-fail-fast`, debug, target dir from
-`scripts/env.ps1`, no engine env set): **exit 0 — 189 passed, 0 failed, 0 ignored, 0
-warnings** (157 crate-owned: 2 unit + 155 integration across 13 targets; 32 independent-pod
+Current build after the portability pass (`cargo test --offline --no-fail-fast`, debug,
+from `loop/speech`, no engine env set): **exit 0 — 197 passed, 0 failed, 0 ignored, 0
+warnings** (165 crate-owned: 5 unit + 160 integration across 13 targets; 32 independent-pod
 tests: `independent_models_tests` 7, `independent_tests` 14, `independent_property_tests`
-11). Wall ~10–20 s including incremental build; the suite was run twice in a row after the
-review-009a cleanup with the same result. The independent pod updated its WAV property
-oracle at 13:06:59 to `data_len % (channels × 2) == 0` (plus frame-count assertions), so
-`structured_wav_headers_are_accepted_exactly_when_well_formed` now passes 11/11; the
-independent files remain pod-owned and were not edited here (brief history under
-"Independent pod oracle update" below).
+11). Incremental build + suite: `Finished test profile ... in 19.33s` (includes rebuild after
+the repo-root `VERSION` file appeared). The independent files remain pod-owned and were not
+edited here (brief history under "Independent pod oracle update" below). Changed targets:
+unit tests 5 (2 transcribe + 3 models-dir platform branches), `cli_tests` 17 on Windows
+(17 on macOS/Linux too: the Windows real-voice test and the Unix fake-engine system test
+are each cfg-gated in its place), `tts_tests` 12 on Windows (11 on
+macOS/Linux; parser/argv tests run everywhere, fake-engine/real-engine tests are
+`cfg(any(target_os = "macos", target_os = "linux"))`), `invariant_tests` 5 (subprocess use
+is transcribe.rs + tts.rs; Cargo.toml must not contain `native-tls`).
 
 Optional feature build with every env-gated real test enabled ran green (152/152) before
 the pod follow-up changes; it was not re-run in the review-009a cleanup round.
 
 | test target | tests | time (debug) | coverage |
 |---|---:|---:|---|
-| `src/transcribe.rs` unit tests | 2 | 0.01 s | unique exclusive random-suffix temp WAV + removal on drop; bounded reader truncation/draining |
+| unit tests (`src/transcribe.rs` 2 + `src/models/store.rs` 3) | 5 | 0.01 s | unique exclusive random-suffix temp WAV + removal on drop; bounded reader truncation/draining; models-dir Windows/macOS/Linux branch rules (macOS Application Support before XDG, env overrides/fallbacks) |
 | `tests/catalog_tests.rs` | 7 | 0.00 s | embedded catalog parse/validate, required ids, pinned metadata, raw fields, duplicate/unsafe/unverifiable entries, filename confinement, URL trust (exact loopback vs lookalike/userinfo/oversized) |
 | `tests/cleanup_tests.rs` | 17 | 0.13 s | styles, verbatim identity, fillers (6-item list, `er`/`ER` kept), question/premature-break/capitals, notes commands, opt-in time/self-correction/restart, language-aware fillers, JSON; proptests: word-order preservation, verbatim identity, arbitrary-Unicode no-panic, dimension-number preservation |
-| `tests/cli_tests.rs` | 16 | 0.85 s | help, 32 usage-error cases exit 2 (incl. `--timeout-ms`/`--idle-timeout-ms` validation), tts mock WAV/PCM, real Windows TTS WAV/PCM, TTS prep default (`synthesize_reply`) + `--raw-text`, typed exit-1 errors, asr mock/errors, 1 Hz WAV regression, slow-helper timeout via `--timeout-ms` + invalid env timeout, real transcribe CLI (skipped unless env), cleanup CLI, info human+JSON (incl. timeouts), models list/status/remove/set-active/cancel/errors, **models status non-fatal for missing/size-mismatched/absent active model (`active_problem`, `active_path: null`, `file_present: false`, human "NOT usable"/"MISSING/size mismatch", consistent with list)**, **UTF-8 BOM manifest accepted (status/list/info; set-active rewrites without BOM) with double-BOM/corrupt/wrong-schema/stray-prefix still typed errors**, opt-in online download (skipped unless env) |
+| `tests/cli_tests.rs` | 17 (also 17 on macOS/Linux) | 2.05 s | help, **`--version`/`-V` exact `scarpa-speech <version> (<target-triple>)`**, 32 usage-error cases exit 2 (incl. `--timeout-ms`/`--idle-timeout-ms` validation), tts mock WAV/PCM, real Windows TTS WAV/PCM, TTS prep default (`synthesize_reply`) + `--raw-text`, typed exit-1 errors, asr mock/errors, 1 Hz WAV regression, slow-helper timeout via `--timeout-ms` + invalid env timeout, real transcribe CLI (skipped unless env), cleanup CLI, info human+JSON (incl. timeouts, `tts.system`, version/target), models list/status/remove/set-active/cancel/errors, **models status non-fatal for missing/size-mismatched/absent active model (`active_problem`, `active_path: null`, `file_present: false`, human "NOT usable"/"MISSING/size mismatch", consistent with list)**, **UTF-8 BOM manifest accepted (status/list/info; set-active rewrites without BOM) with double-BOM/corrupt/wrong-schema/stray-prefix still typed errors**, opt-in online download (skipped unless env); `cfg(any(macos,linux))`: fake `say`/`espeak-ng` on PATH proves the default CLI provider is system and `--voice` selects, with no leaked temp WAV (not compiled/run on this Windows host) |
 | `tests/download_tests.rs` | 29 | 2.15 s | local HTTP fixture: earlier 21 + stalled body idle timeout typed + cleanup, cancel token during stalled body (<1 s, 30 s idle timeout), cancel marker during stalled body, trickling body total-budget timeout, ETag-only re-verification/file repair, atomic manifest saves (unique temp siblings, rename failure cleanup), remove failure → consistent manifest + orphan, **manifest load tolerates one leading UTF-8 BOM only (double BOM/wrong schema/trailing garbage/BOM-only refused; save writes no BOM)**; plus Range resume/ignore-Range, SHA/size/HTTP errors, path confinement; **transport failure is exercised by an always-bound ephemeral-port fixture that accepts the request and closes without responding (request reached the server, typed `Http` error, SHA/size/HTTP error, `.part` cleanup) — no bind-then-drop port-reuse race under parallel runs** |
 | `tests/dsp_tests.rs` | 12 | 0.34 s | downmix rounding, linear resample ratios/identity, resample rate bounds + output cap before allocation, to_16k_mono 48 kHz stereo + low-rate/over-duration pre-checks (8/48/192 kHz, 60 s bound), trim frames, prepare/caps, reply validation, f32 scaling; proptests: resample length/range, to_16k_mono length, trim subslice + idempotence |
-| `tests/invariant_tests.rs` | 5 | 0.06 s | no bundled models/audio/binaries and crate < 2 MiB, only download.rs uses ureq, no cloud endpoints, catalog URLs only handy-computer HTTPS, whisper optional feature, only transcribe.rs spawns a subprocess, no telemetry crates, no env mutation in src, manifest/README identity |
+| `tests/invariant_tests.rs` | 5 | 1.61 s | no bundled models/audio/binaries and crate < 2 MiB, only download.rs uses ureq (with rustls-no-provider + rustls-webpki-roots and no `native-tls`), no cloud endpoints, catalog URLs only handy-computer HTTPS, whisper optional feature, only transcribe.rs and tts.rs spawn subprocesses, SystemTts present, no telemetry crates, no env mutation in src, manifest/README identity |
 | `tests/mock_tests.rs` | 10 | 0.00 s | MockAsr default/script/exhaustion/bounds, MockTts deterministic sine/silence/config/caps, mock turn pipeline → SCV1 chunks, WER/CER helpers |
 | `tests/scv1_tests.rs` | 7 | 0.88 s | exact 25-byte layout, independent reference codec cross-check (encode/decode both ways, max payload, byte-identical), chunk bounds/seq/timestamps/overflow, validation caps, Opus frame helpers, proptest chunk roundtrip/bounds/monotonicity |
 | `tests/transcribe_tests.rs` | 12 | 2.92 s | stdout parsing, path validation, args contract, input bounds, timeout configuration, slow-helper timeout kills/reaps + marker absent + no leaked temp WAV + repeatable, cancel token prompt kill + cleanup, pre-cancelled token never spawns, chatty child 300 KB+300 KB streams capped/drained, failing child typed + no leftovers, argv safety (spaces/parens/quotes/`&`/`echo PWNED` payload), optional real model (skipped unless env); tests isolate their temp dir (`TMP`/`TEMP`/`TMPDIR`) so their transient WAVs never pollute the shared OS temp snapshot |
 | `tests/tts_prep_tests.rs` | 16 | 0.08 s | markdown/headings/links/lists/code fences/HTML/URLs/tables, **image `![alt](url)` drops URL and `!` marker (`see ![img](…) here` → `see img here`; real `!` kept)**, unit+abbreviation expansion, operator/digit preservation (`2*3` → `2 3`, not `23`), sentence chunking, long word split, cap, limit clamp to 4000, SSML escaping, `synthesize_reply` wiring/chunk concat/typed caps/errors; proptests: chunk limits/word preservation, arbitrary-Unicode no panic |
-| `tests/tts_tests.rs` | 8 | 0.18 s | voice selector logic, real Windows voice enumeration + default, real synthesis PCM16 16 kHz mono non-silent, selected-voice synthesis, typed empty/overlong errors, real 1 ms timeout → typed `Timeout` promptly + fresh synthesis works after, pre-cancelled token, cancel 25 ms into a long real synthesis → typed `Cancelled` promptly; Chinese voice if installed (skipped on this host: no zh voice) |
+| `tests/tts_tests.rs` | 12 (Windows; 11 on macOS/Linux) | 0.18 s | voice selector logic, real Windows voice enumeration + default, real synthesis PCM16 16 kHz mono non-silent, selected-voice synthesis, typed empty/overlong errors, real 1 ms timeout → typed `Timeout` promptly + fresh synthesis works after, pre-cancelled token, cancel 25 ms into a long real synthesis → typed `Cancelled` promptly, Chinese voice if installed (skipped on this host: no zh voice), **SystemTts `say -v ?` / `espeak-ng --voices` parsers and `say`/`espeak-ng` argv contract on every platform**, SystemTts unsupported on the opposite OS; `cfg(any(macos,linux))` (not compiled/run on this Windows host): fake-engine synthesis through `decode_wav`/`to_16k_mono` (22.05 kHz fixture) with exact args/stdin and temp WAV cleanup, missing binary typed `Model` naming binary, unknown voice typed `Config`, timeout/cancel kill child + temp cleanup, real engine test (on Linux without `espeak-ng`, asserts the typed missing-binary error and skips synthesis) |
 | `tests/wav_tests.rs` | 12 | 0.19 s | canonical header bytes, roundtrip rates/channels, file + 16k mono conversion, unknown chunks/word alignment, all typed rejects, oversize refusal, **non-frame-aligned data refused typed at decode (stereo 2-byte chunk, 3-channel 4-byte, 8-channel 14-byte; aligned multi-channel roundtrips)**, 1 Hz small + 2 MB WAV refused from header in bounded time, rate boundaries 7999/8000/192000/192001, 8-channel + over-duration pre-checks, decode proptests (arbitrary bytes and mutated valid WAV never panic, decoded buffers frame-aligned) |
 | `tests/whisper_tests.rs` | 4 | 0.01 s | missing-model typed error, existing junk file (Model load error or Unsupported per feature), feature flag reporting, optional real model (+ timeout/cancel checks when feature+model env set) |
 | `tests/independent_models_tests.rs` (independent pod, not edited) | 7 | 0.41 s | CLI contract for UI Preferences: list/status JSON, set-active/remove, manifest errors, info; **all 7 pass, including `models_status_json_reports_missing_active_file_without_failing`** |
@@ -800,14 +873,20 @@ Measured real-host results (re-run after review 008a fixes):
   pod follow-up changes): real transcription of 11.0 s `jfk.wav` in **1445 ms** (debug,
   includes model load), plus bounded-wait checks (1 ms timeout → typed `Timeout` promptly;
   pre-cancelled token → typed `Cancelled`); that full feature run passed 152/152, exit 0
-  (suite size then; current full offline suite is 189/189 green — see the results table).
+  (suite size then; current full offline suite is 197/197 green on this host — see the results table).
 - **Online catalog download** (opt-in test): moonshine-tiny via CLI HTTPS download,
   35,466,912 bytes, SHA-256 matched, **14 progress lines**, installed/active/status/remove
   verified (2.60 s total test).
-- **Release build (after pod follow-up):** `cargo build --release --offline` → 9.87 s
-  (`exit 0`), `scarpa-speech.exe` **1,860,096 bytes**. Earlier release build was 17.93 s /
-  1,859,072 bytes; release CLI TTS smoke (3 texts) succeeded with the same PCM sizes as
-  before; release ASR CLI 431 ms for 11.0 s.
+- **Release build (portability pass):** `cargo build --release --offline` → clean release
+  compile **1m 11s (72.13 s)**, `exit 0`; final incremental rebuild after a message-only
+  edit **29.25 s**, `exit 0`; `scarpa-speech.exe` **3,262,464 bytes** (larger because
+  rustls + ring are statically linked instead of native-tls/SChannel). Release smoke:
+  `--version`
+  prints `scarpa-speech 0.1.0 (x86_64-pc-windows-msvc)`; `info --json` has `version 0.1.0`,
+  `target x86_64-pc-windows-msvc`, `tts.windows.available true`,
+  `tts.system.available false` with the typed unsupported reason. Earlier release build
+  (pre-portability, after pod follow-up) was 9.87 s / 1,860,096 bytes; release CLI TTS
+  smoke (3 texts) and ASR CLI 431 ms for 11.0 s were measured then.
 - **Stall/cancel test timings** (debug, local fixture): stalled body with 250 ms idle
   timeout returned typed `Timeout` well under the 3 s bound; cancel token and marker
   during a stalled body (30 s idle timeout) returned typed `Cancelled` in <1 s (actual
@@ -827,9 +906,10 @@ When the WAV frame-alignment rule was added at the agent/speech pod's request,
 (`data_len % 2 == 0`); that file is owned read-only by the independent pod and was not
 edited here. The pod then updated its own oracle (2027-01-01 13:06:59) to
 `data_len % (channels as usize * 2) == 0` with frame-count assertions, and the test now
-passes. Current final state: **`cargo test --offline --no-fail-fast` → 189 passed, 0
-failed, 0 ignored, 0 warnings** (157 crate-owned + `independent_models_tests` 7/7 +
-`independent_tests` 14/14 + `independent_property_tests` 11/11).
+passes. Current final state after the portability pass:
+**`cargo test --offline --no-fail-fast` → 197 passed, 0 failed, 0 ignored, 0 warnings**
+(165 crate-owned + `independent_models_tests` 7/7 + `independent_tests` 14/14 +
+`independent_property_tests` 11/11).
 
 ## What is tested vs deferred
 
@@ -848,9 +928,12 @@ formats; structural invariants.
 
 **Tested only against fakes / skipped on this host:** all catalog models except
 moonshine-tiny (accuracy/speed not measured); Chinese Windows voice synthesis (no zh voice
-installed; test skips typed); non-Windows `Unsupported` TTS path (not run); local-HTTP
-download fixtures are fake entries (real HF path covered only by moonshine-tiny online
-test); transcribe.cpp GPU backends; transcribe.cpp streaming flags (`--stream-chunk-ms`);
+installed; test skips typed); SystemTts real `say`/`espeak-ng` synthesis and the Unix
+fake-engine/timeout/cancel tests (all `cfg`-gated to macOS/Linux; not compiled or run on
+this Windows host — only the parsers, argv builders and Windows-side `Unsupported` paths
+ran here); local-HTTP download fixtures are fake entries (real HF path covered only by the
+earlier moonshine-tiny online test, not re-run after the rustls switch); transcribe.cpp
+GPU backends; transcribe.cpp streaming flags (`--stream-chunk-ms`);
 Whisper cancel-while-running with a real model (only timeout + pre-cancel are exercised;
 worker detachment is the same path for both); Ctrl+C console events (token/marker paths
 are tested instead).
@@ -886,13 +969,23 @@ Known honest limits (after review 008a):
 - **Windows TTS:** bounded polling timeout/cancel is tested with real synthesis; plain
   text only (SSML unused by WinRT), full-clip synthesis per chunk (time-to-first-audio not
   measured).
+- **SystemTts (macOS/Linux):** OS engines only (`say` / `espeak-ng`); real synthesis was
+  not measured on this Windows host, and on Linux `espeak-ng` must be installed (typed
+  missing-binary error otherwise). The text is passed to `say` as the last argument and to
+  `espeak-ng` on stdin; each synthesis validates the voice against the engine's voice list
+  first, so a provider with a missing voice returns typed `Config`, and timeout/cancel kills
+  the direct child (a grandchild is not killed). Private temp WAVs use
+  `scarpa-speech-tts-<32 hex>.wav`, exclusive `create_new` (0600 Unix), removed on every
+  path; a hard crash can leave one random-named `.wav` in the OS temp directory.
 - **Audio bounds:** rates are restricted to 8–192 kHz; linear resampling has no
   anti-alias filter; 60 s/PTT and resample caps are enforced before allocation.
 - **Cleanup:** deterministic heuristics, English-only filler list (six items; `er`
   excluded) and sentence repair; opt-in self-correction replaces from the last sentence
   terminator.
 - **Downloads:** ureq per-read polling timeout (`timeout_per_read`) is what makes stalled
-  bodies cancellable/timeout-able; the single-writer manifest has no cross-process lock;
+  bodies cancellable/timeout-able; TLS is rustls + ring + Mozilla webpki roots (no OS trust
+  store / OpenSSL; HTTPS URLs refuse downgrade redirects, max 10 redirects); the
+  single-writer manifest has no cross-process lock;
   provenance/sha256 is verified before install and re-verified on every ETag-only install;
   model licence metadata is taken from the Hugging Face repo cards / LICENSE / NOTICE files
   as of 2027-01-01 and is not legal advice; `whisper-large-v3-turbo` / `whisper-small`

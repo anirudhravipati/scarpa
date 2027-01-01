@@ -88,7 +88,7 @@ fn run(args: &[String]) -> i32 {
             0
         }
         "version" | "--version" | "-V" => {
-            println!("scarpa-agent {}", scarpa_agent::VERSION);
+            println!("scarpa-agent {} ({})", scarpa_agent::VERSION, scarpa_agent::TARGET);
             0
         }
         "list" => cmd_list(rest),

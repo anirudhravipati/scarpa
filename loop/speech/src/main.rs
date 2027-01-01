@@ -24,9 +24,9 @@ use scarpa_speech::transcribe::{
 use scarpa_speech::whisper::{WhisperAsr, WHISPER_MODEL_ENV, WHISPER_TIMEOUT_ENV};
 use scarpa_speech::{
     check_reply_pcm, prepare_pcm16_16k, synthesize_reply, wav, AsrLanguage, AsrProvider, MockAsr,
-    MockTts, SpeechError, TtsPrepOptions, TtsProvider, WindowsTts, DEFAULT_TTS_CHUNK_SAMPLES,
-    DEFAULT_TTS_TIMEOUT_MS, MAX_PTT_SECONDS, MAX_REPLY_AUDIO_BYTES, MAX_SCV1_PAYLOAD_BYTES,
-    MAX_TTS_CHUNK_BYTES, TARGET_SAMPLE_RATE,
+    MockTts, SpeechError, SystemTts, TtsPrepOptions, TtsProvider, WindowsTts,
+    DEFAULT_TTS_CHUNK_SAMPLES, DEFAULT_TTS_TIMEOUT_MS, MAX_PTT_SECONDS, MAX_REPLY_AUDIO_BYTES,
+    MAX_SCV1_PAYLOAD_BYTES, MAX_TTS_CHUNK_BYTES, TARGET_SAMPLE_RATE, TARGET_TRIPLE, VERSION,
 };
 use scarpa_speech::transcribe::DEFAULT_TRANSCRIBE_TIMEOUT_MS;
 use scarpa_speech::whisper::DEFAULT_WHISPER_TIMEOUT_MS;
@@ -36,7 +36,7 @@ scarpa-speech — local speech-to-text and text-to-speech for the Scarpa phone i
 (local-first, no cloud; no models bundled)
 
 USAGE:
-  scarpa-speech tts --text \"TEXT\" --out FILE [--pcm] [--provider windows|mock] [--voice SELECTOR]
+  scarpa-speech tts --text \"TEXT\" --out FILE [--pcm] [--provider windows|system|mock] [--voice SELECTOR]
                    [--raw-text]
   scarpa-speech asr --file in.wav [--model PATH] [--language auto|en|zh]
                    [--provider auto|transcribe|whisper|mock] [--timeout-ms N]
@@ -50,15 +50,19 @@ USAGE:
   scarpa-speech models remove <id> [--models-dir DIR]
   scarpa-speech models set-active <id> [--models-dir DIR]
   scarpa-speech info [--json]
+  scarpa-speech --version
   scarpa-speech --help
 
 TTS OPTIONS:
   --text TEXT        text to synthesise (required, non-empty)
   --out FILE         output file (required)
   --pcm              write raw PCM16 little-endian to --out instead of a WAV container
-  --provider NAME    windows (default; SAPI/OneCore, PCM16 16 kHz mono) or mock (tests/dev)
-  --voice SELECTOR   Windows voice id, display name, or unique display-name substring
-                     (default: system default voice; see `scarpa-speech info`)
+  --provider NAME    native (OS default; see below), windows (SAPI/OneCore), system
+                     (macOS say / Linux espeak-ng), or mock (tests/dev). On Windows the
+                     default is windows; on macOS/Linux the default is system (espeak-ng
+                     must be installed on Linux). All providers output PCM16 16 kHz mono.
+  --voice SELECTOR   native voice id, display name, or unique display-name substring
+                     (default: provider default voice; see `scarpa-speech info`)
   --raw-text         skip TTS text preparation. By default reply text is prepared first:
                      markdown/code is stripped, units/abbreviations expanded, and long text
                      is split into sentence chunks (prepare_tts_text / synthesize_reply);
@@ -113,11 +117,14 @@ MODELS (catalog + downloads; models are never bundled and never fetched silently
   remove <id>                  remove an installed model file and its manifest entry
   set-active <id>              select an installed model as active
   --models-dir DIR             models directory (default: SCARPA_MODEL_DIR, else
-                               %LOCALAPPDATA%\\Scarpa\\models on Windows; prints the path)
+                               %LOCALAPPDATA%\\Scarpa\\models on Windows,
+                               ~/Library/Application Support/Scarpa/models on macOS,
+                               $XDG_DATA_HOME/scarpa/models or ~/.local/share/scarpa/models
+                               on Linux; prints the path)
   --json outputs are compact JSON; --json-progress prints one JSON event per line.
 
 INFO:
-  info [--json]                providers, Windows voices/default voice, ASR engine + model
+  info [--json]                providers, native voices/default voice, ASR engine + model
                                status, models directory/installed/active/disk, caps
 
 EXIT CODES:
@@ -130,9 +137,12 @@ HONEST LIMITS:
   transient, uniquely named private temp WAV removed when the call returns or is killed
   (a hard process crash can leave one random-named .wav in the OS temp directory). Whisper
   needs --features whisper; on timeout/cancel whisper returns typed promptly but the C call
-  finishes in a detached worker. Windows TTS is OS voices only (non-Windows: unsupported);
-  synthesis waits are bounded by a 30 s timeout and cancel via IAsyncInfo::Cancel. No cloud
-  provider. Audio and transcripts are not persisted unless you pass --out (TTS).
+  finishes in a detached worker. TTS is OS voices only: WindowsTts uses WinRT SAPI/OneCore;
+  SystemTts uses macOS `say` or Linux `espeak-ng` (typed error naming the binary if
+  missing) on a transient, private temp WAV removed on every path; synthesis waits are
+  bounded by a 30 s timeout and cancel kills the engine child (IAsyncInfo::Cancel on
+  Windows). No cloud provider. Audio and transcripts are not persisted unless you pass
+  --out (TTS).
 ";
 
 fn usage_fail(reason: &str) -> i32 {
@@ -160,6 +170,10 @@ fn run(args: &[String]) -> i32 {
         return usage_fail("missing command (expected tts, asr, cleanup, models, info or --help)");
     }
     match args[0].as_str() {
+        "--version" | "-V" => {
+            println!("scarpa-speech {VERSION} ({TARGET_TRIPLE})");
+            0
+        }
         "--help" | "-h" | "help" => {
             print!("{HELP}");
             0
@@ -328,15 +342,18 @@ fn cmd_tts(args: &[String]) -> i32 {
     let Some(out) = parsed.value("--out") else {
         return usage_fail("tts requires --text and --out");
     };
-    let provider_name = parsed.value("--provider").unwrap_or("windows");
+    let provider_name = match parsed.value("--provider") {
+        None | Some("native") => default_tts_provider_name().to_string(),
+        Some(other) => other.to_string(),
+    };
     let voice = parsed.value("--voice");
     if voice.is_some() && provider_name == "mock" {
-        return usage_fail("tts: --voice applies to the windows provider only");
+        return usage_fail("tts: --voice applies to the native provider (windows/system), not mock");
     }
     let raw_pcm = parsed.flag("--pcm");
     let raw_text = parsed.flag("--raw-text");
 
-    let (provider, provider_label): (Box<dyn TtsProvider>, String) = match provider_name {
+    let (provider, provider_label): (Box<dyn TtsProvider>, String) = match provider_name.as_str() {
         "windows" => {
             let provider = match voice {
                 Some(selector) => WindowsTts::with_voice(selector),
@@ -352,10 +369,25 @@ fn cmd_tts(args: &[String]) -> i32 {
             };
             (Box::new(provider), label)
         }
+        "system" => {
+            let provider = match voice {
+                Some(selector) => SystemTts::with_voice(selector),
+                None => SystemTts::new(),
+            };
+            let provider = match provider {
+                Ok(p) => p,
+                Err(e) => return fail(&e, "tts"),
+            };
+            let label = match provider.voice() {
+                Some(v) => format!("system ({})", v.label()),
+                None => "system".to_string(),
+            };
+            (Box::new(provider), label)
+        }
         "mock" => (Box::new(MockTts::new()), "mock".to_string()),
         other => {
             return usage_fail(&format!(
-                "tts: unknown provider {other:?} (expected windows or mock)"
+                "tts: unknown provider {other:?} (expected windows, system or mock)"
             ))
         }
     };
@@ -395,6 +427,15 @@ fn cmd_tts(args: &[String]) -> i32 {
         prep_note.as_deref(),
     );
     0
+}
+
+/// The native TTS provider for this platform: WindowsTts on Windows, SystemTts elsewhere.
+fn default_tts_provider_name() -> &'static str {
+    if cfg!(windows) {
+        "windows"
+    } else {
+        "system"
+    }
 }
 
 fn write_tts_output(path: &Path, audio: &scarpa_speech::AudioPcm, raw_pcm: bool) -> Result<(), SpeechError> {
@@ -680,7 +721,6 @@ fn cmd_info(args: &[String]) -> i32 {
             parsed.positional[0]
         ));
     }
-    let platform = format!("{} {}", std::env::consts::OS, std::env::consts::ARCH);
     let bin = non_empty_env(TRANSCRIBE_BIN_ENV);
     let tr_model = non_empty_env(TRANSCRIBE_MODEL_ENV);
     let tr_bin_ok = bin.as_deref().map(|p| Path::new(p).is_file());
@@ -693,6 +733,18 @@ fn cmd_info(args: &[String]) -> i32 {
     let voices = voices_result.clone().unwrap_or_default();
     let default_voice = voices.iter().find(|v| v.is_default).cloned();
     let tts_error = voices_result.err().map(|e| e.reason());
+    let system_voices_result = SystemTts::voices();
+    let system_voices = system_voices_result.clone().unwrap_or_default();
+    let system_default_voice = system_voices.iter().find(|v| v.is_default).cloned();
+    let system_tts_error = system_voices_result.err().map(|e| e.reason());
+    let system_platform_supported = SystemTts::platform_supported();
+    let system_provider_label = if cfg!(target_os = "macos") {
+        "macOS say"
+    } else if cfg!(target_os = "linux") {
+        "espeak-ng"
+    } else {
+        "system"
+    };
 
     let models_dir = models_dir_from_env();
     let catalog = ModelCatalog::load();
@@ -708,7 +760,8 @@ fn cmd_info(args: &[String]) -> i32 {
     if parsed.flag("--json") {
         let doc = serde_json::json!({
             "schema": "scarpa.speech.info/1",
-            "version": env!("CARGO_PKG_VERSION"),
+            "version": VERSION,
+            "target": TARGET_TRIPLE,
             "platform": { "os": std::env::consts::OS, "arch": std::env::consts::ARCH },
             "asr": {
                 "transcribe_cpp": {
@@ -737,6 +790,15 @@ fn cmd_info(args: &[String]) -> i32 {
                     "error": tts_error,
                     "default_voice": default_voice,
                     "voices": voices,
+                },
+                "system": {
+                    "platform_supported": system_platform_supported,
+                    "provider": system_provider_label,
+                    "engine": SystemTts::engine_name(),
+                    "available": system_tts_error.is_none(),
+                    "error": system_tts_error,
+                    "default_voice": system_default_voice,
+                    "voices": system_voices,
                 },
                 "mock": { "available": true, "purpose": "tests/dev" }
             },
@@ -772,7 +834,7 @@ fn cmd_info(args: &[String]) -> i32 {
             Err(e) => return fail(&SpeechError::Config(format!("cannot serialize info: {e}")), "info"),
         }
     } else {
-        println!("scarpa-speech {} ({platform})", env!("CARGO_PKG_VERSION"));
+        println!("scarpa-speech {} ({TARGET_TRIPLE})", VERSION);
         println!("asr providers:");
         if tr_configured {
             println!(
@@ -825,6 +887,30 @@ fn cmd_info(args: &[String]) -> i32 {
             }
             Some(reason) => {
                 println!("  windows: unavailable — {reason}");
+            }
+        }
+        match &system_tts_error {
+            None => {
+                println!(
+                    "  system: available ({}, output PCM16 16 kHz mono; default voice: {})",
+                    system_provider_label,
+                    system_default_voice
+                        .as_ref()
+                        .map(|v| format!("{} [{}]", v.display_name, v.language))
+                        .unwrap_or_else(|| "unknown".to_string())
+                );
+                println!("  system voices ({}):", system_voices.len());
+                for v in &system_voices {
+                    println!(
+                        "    {} {}{}",
+                        if v.is_default { "*" } else { "-" },
+                        v.label(),
+                        if v.is_default { " [default]" } else { "" }
+                    );
+                }
+            }
+            Some(reason) => {
+                println!("  system: unavailable — {reason}");
             }
         }
         println!("  mock: available (tests/dev)");

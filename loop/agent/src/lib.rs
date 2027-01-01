@@ -55,4 +55,7 @@ pub use session::{AgentEvent, AgentSession, RunAcceptance, RunReport, RunSummary
 pub use spec::{AgentSpec, CommitMode, Permissions};
 pub use tools::{build_tool_surface, AgentPolicy, ToolContext, ToolOutcome, ToolSpec};
 
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Version read at build time from repository-root `VERSION` (fallback `0.1.0`).
+pub const VERSION: &str = env!("SCARPA_VERSION");
+/// Compile target triple (e.g. `x86_64-pc-windows-msvc`), baked at build time.
+pub const TARGET: &str = env!("SCARPA_TARGET");

@@ -23,9 +23,10 @@ whisper = ["dep:whisper-rs"]
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
 sha2 = "=0.10.9"
-# Model downloads only (HTTP in tests + HTTPS to Hugging Face). Windows SChannel via
-# native-tls; no C toolchain needed for the TLS backend.
-ureq = { version = "=3.6.1", default-features = false, features = ["native-tls"] }
+# Model downloads only (HTTP in tests + HTTPS to Hugging Face). rustls + Mozilla
+# webpki roots with the ring provider: no OpenSSL / native TLS stack required on any OS.
+ureq = { version = "=3.6.1", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+rustls = { version = "=0.23.48", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 # Ctrl+C during `models download` sets the cooperative cancel token (clean .part removal).
 ctrlc = "=3.5.4"
 whisper-rs = { version = "=0.16.0", optional = true }
