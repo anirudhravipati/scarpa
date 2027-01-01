@@ -767,3 +767,73 @@ push-to-talk audio to the desktop". No other crate was touched.
   the `scarpa.phone.audio/1` JSON envelope, which carries exactly the contract fields.
 - Real-phone PTT audio, real ASR of delivered PCM, and the desktop bridge consumer remain
   device/bridge-slice work.
+
+## Portability follow-up (2027-01-01)
+
+Scope: `loop/relay/` plus this report and `loop/relay/README.md` only; no other crate was
+touched. Contract: [install-update.md](../paper-loop/install-update.md) (Version,
+TLS / HTTP, Tests and gate, Supported OS matrix).
+
+### Implemented
+
+- **`--version`**: `scarpa-relay --version` (also `-V` and `version`) prints
+  `scarpa-relay <version> (<target-triple>)` and exits 0. `loop/relay/build.rs` bakes
+  `SCARPA_VERSION` from repository-root `VERSION` when present and non-empty, otherwise
+  `0.1.0`, and `SCARPA_TARGET` from Cargo's `TARGET`. The startup banner and `/api/status`
+  `version` field now use the same `scarpa_relay::VERSION` constant. Existing commands and
+  flags (`serve`, `status`, `--help`) are preserved; help usage now also lists
+  `scarpa-relay --version`. On this host: `scarpa-relay 0.1.0 (x86_64-pc-windows-msvc)`.
+- **Cross-platform tests reviewed**: tests already use `CARGO_BIN_EXE_scarpa-relay` (Cargo
+  supplies the platform executable path/`.exe` suffix); no hard-coded `.exe` exists in
+  tests; OS-specific fixtures/assertions are under `cfg(windows)` / `cfg(unix)` /
+  `cfg(not(windows))` (`files_tests.rs`, `independent_tests.rs`). No test outside
+  `cfg(windows)` calls PowerShell or `.cmd`; the only subprocesses are the relay binary and
+  optional `node --check` (skipped when node is absent). The optional E2E/screenshot
+  helpers are a plain Node 22+ script whose Chrome/Edge lookup already covers Windows,
+  macOS and Linux.
+- **TLS dependency audit**: no OpenSSL/native-tls anywhere in the graph.
+  `cargo tree --offline --edges normal,build,dev` matches **0** lines for
+  `openssl|native-tls|schannel|security-framework`; `Cargo.lock` contains no `openssl*`,
+  `native-tls`, `schannel`, `security-framework*`, `boring*` or `rustls-native-certs`
+  package; runtime TLS is `rustls 0.23.46` + `ring` + `rcgen` (`windows-sys` is
+  `cfg(windows)` only). Added `tests/version_portability_tests.rs` (2 tests) covering the
+  `--version` contract and this dependency guard.
+- **Docs OS matrix**: `loop/relay/README.md` states the supported matrix (`windows-x64` =
+  Windows 10/11 x64, `macos-arm64` = macOS 15+ Apple Silicon, `linux-x64` = x86-64 glibc
+  >= 2.34 / Ubuntu 24.04+), cross-platform build/test commands (Windows `scripts/env.ps1`
+  kept as an optional helper), the `--version` contract and the no-OpenSSL stack.
+
+### Measured results (Windows x64, 2027-01-01)
+
+```powershell
+. .\scripts\env.ps1
+cd loop\relay
+cargo test --offline              # 152 passed, 0 failed, 0 ignored, 0 warnings; exit 0
+cargo build --release --offline   # Finished release profile in 33.23 s (wall 33.34 s)
+scarpa-relay.exe --version        # scarpa-relay 0.1.0 (x86_64-pc-windows-msvc)
+```
+
+- `cargo test --offline`: **152 passed, 0 failed, 0 ignored, 0 warnings** (129 implementer
+  + 23 independent pod). Targets: cli 5, files 10, http 12, independent 23, interface 35,
+  invariant 6, property 4, protocol 15, ring 8, tls 5, token 12, version_portability 2,
+  ws 15; lib/main/doc-tests 0. Test-profile compile: 9.59 s (wall 22.85 s including all
+  test execution). Per-target test times: cli 2.24 s, files 0.04 s, http 0.22 s,
+  independent 0.38 s, interface 0.33 s, invariant 0.05 s, property 0.01 s, protocol 0.00 s,
+  ring 0.00 s, tls 2.05 s, token 0.00 s, version_portability 0.04 s, ws 0.27 s.
+- `cargo build --release --offline`: finished release profile in **33.23 s** (wall
+  33.34 s); `scarpa-relay --version` and `-V` print
+  `scarpa-relay 0.1.0 (x86_64-pc-windows-msvc)` and exit 0.
+- `cargo tree --offline --edges normal,build,dev` lines matching
+  `openssl|native-tls|schannel|security-framework`: **0**.
+- Browser E2E and screenshots were not re-run because this follow-up changes no page asset
+  or runtime behaviour; the last measured 59/59 browser E2E remains the reference run.
+
+### Honest limits
+
+- Only Windows x64 was built and tested here. macOS arm64 and Linux x64 are the documented
+  supported targets, and the test/source audit found no Windows-only exe name or
+  PowerShell/`.cmd` assumption outside `cfg(windows)`, but this follow-up did not execute
+  the suite on those hosts (CI/xtask execution there remains the contract gate).
+- The repository-root `VERSION` file (present as `0.1.0` during this follow-up; `build.rs`
+  tracks `../../VERSION` and falls back to `0.1.0` when absent or empty) is the version
+  source; a future version bump needs only a rebuild, not a code edit.

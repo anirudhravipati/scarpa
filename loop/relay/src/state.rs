@@ -676,7 +676,7 @@ impl RelayState {
         StatusReport {
             schema: "scarpa.relay/1",
             service: "scarpa-relay",
-            version: env!("CARGO_PKG_VERSION"),
+            version: crate::VERSION,
             tls: !self.inner.config.no_tls,
             bind: self.inner.config.bind.to_string(),
             port: self.bound().map(|b| b.port).unwrap_or(self.inner.config.port),

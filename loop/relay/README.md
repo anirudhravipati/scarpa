@@ -34,15 +34,43 @@ Normative contracts: [docs/paper-loop/relay.md](../../docs/paper-loop/relay.md),
 [docs/paper-loop/phone-interface.md](../../docs/paper-loop/phone-interface.md). Build
 reports: [docs/research/relay-build.md](../../docs/research/relay-build.md) (Phase 0) and
 [docs/research/relay-phone-build.md](../../docs/research/relay-phone-build.md) (Phase 1 +
-008b/009b fixes).
+008b/009b fixes + portability follow-up).
+
+## Supported platforms
+
+| Target id | OS / runtime | Status |
+|---|---|---|
+| `windows-x64` | Windows 10/11 x64 | Supported |
+| `macos-arm64` | macOS 15+ Apple Silicon (arm64) | Supported |
+| `linux-x64` | x86-64, glibc >= 2.34 (Ubuntu 24.04+) | Supported |
+
+The relay builds and tests on these host targets (no other targets claimed). It has **no
+OpenSSL/native-tls dependency**: TLS is `rustls 0.23.46` with the `ring` crypto provider
+(certificates from `rcgen`), the status client is loopback-only, and `windows-sys` is a
+`cfg(windows)`-only dependency. Tests are cross-platform: executable paths use
+`CARGO_BIN_EXE_scarpa-relay` (platform-aware `.exe` suffix on Windows), OS-specific test
+code is gated with `cfg(windows)` / `cfg(unix)`, and no test outside `cfg(windows)` requires
+PowerShell or `.cmd` scripts. The optional browser E2E/screenshot helpers are a plain
+Node 22+ script (`CHROME_PATH` overrides browser lookup; Windows, macOS and Linux Chrome
+paths are searched).
 
 ## Build and test
 
+Any supported platform (from the repository root; `--offline` works with a warm cargo cache):
+
+```sh
+cd loop/relay
+cargo test --offline              # 152 tests, 0 failed (debug; includes 23 independent-pod tests)
+cargo build --release --offline   # binary: target/release/scarpa-relay (.exe on Windows)
+```
+
+Windows dev helper (optional; sets `CARGO_TARGET_DIR` and caches on `C:`):
+
 ```powershell
-. .\scripts\env.ps1          # CARGO_TARGET_DIR etc. (worktree/caches on C:)
+. .\scripts\env.ps1
 cd loop\relay
-cargo test                   # 150 tests, 0 failed (debug; includes 23 independent-pod tests)
-cargo build --release        # binary: $env:CARGO_TARGET_DIR\release\scarpa-relay.exe
+cargo test --offline              # 152 tests, 0 failed
+cargo build --release --offline   # binary: $env:CARGO_TARGET_DIR\release\scarpa-relay.exe
 ```
 
 Exact versions are pinned in `Cargo.toml` and `Cargo.lock` (`axum 0.8.9`, `tokio 1.55.1`,
@@ -53,11 +81,12 @@ scripts under `scripts/` use plain Node 22+ built-ins and Chrome/Edge (no npm pa
 
 ## Run
 
-```powershell
+```sh
+scarpa-relay --version                     # scarpa-relay 0.1.0 (x86_64-pc-windows-msvc) style
 scarpa-relay serve                         # HTTPS on 0.0.0.0:47653, prints URL/token/code/fingerprint
 scarpa-relay serve --qr                    # also prints an ASCII QR (payload carries &fp=<cert sha256>)
 scarpa-relay serve --qr-out pairing.svg    # also writes the pairing URL QR as an SVG file
-scarpa-relay serve --out .\frames          # save accepted frames atomically as frames\frame-00000001.jpg ...
+scarpa-relay serve --out ./frames          # save accepted frames atomically as frames/frame-00000001.jpg ...
 scarpa-relay serve --bind 127.0.0.1 --port 0 --no-tls --token test-token-0123456789
 scarpa-relay status --port 47653           # pretty-printed /api/status JSON from the loopback relay
 ```
@@ -177,8 +206,14 @@ scarpa-relay serve [--port N] [--bind IP] [--out DIR] [--fps N] [--max-width N]
                    [--token auto|TOKEN] [--qr] [--qr-out FILE.svg] [--no-tls]
                    [--allow-insecure-lan] [--once] [--max-devices N] [--token-ttl SECS]
 scarpa-relay status [--port N] [--host 127.0.0.1] [--token TOKEN]
+scarpa-relay --version
 scarpa-relay --help
 ```
+
+`--version` (also `-V` or `version`) prints `scarpa-relay <version> (<target-triple>)` and
+exits 0. The version is read at build time from the repository-root `VERSION` file when
+present, otherwise `0.1.0` (`build.rs` bakes `SCARPA_VERSION`/`SCARPA_TARGET`; the startup
+banner and `/api/status` `version` field use the same value).
 
 | Option | Default | Meaning |
 |---|---|---|
@@ -531,9 +566,10 @@ summary, gated PCM16 playback, honest Opus notice, camera tab, View placeholder,
 view, theme tokens, safe areas, capture teardown, hidden-page TTS stop, demo bootstrap);
 atomic `--out` snapshots; QR fingerprint payload; single-use code + per-source lockout;
 `--no-tls` loopback policy; Phase 2 relay addition — push-to-talk utterance queue and
-`/api/interface/audio` delivery, page PTT prefers codec 0 PCM16 16 kHz; **150 Rust tests**
-(127 implementer tests including 4 seeded property loops, the TTS-accounting concurrency
-stress test and 9 audio-delivery tests, plus **23 independent-pod tests** in
+`/api/interface/audio` delivery, page PTT prefers codec 0 PCM16 16 kHz; `--version` with
+platform/target output; **152 Rust tests** (129 implementer tests including 4 seeded
+property loops, the TTS-accounting concurrency stress test, 9 audio-delivery tests and 2
+version/portability tests, plus **23 independent-pod tests** in
 `tests/independent_tests.rs`; the Review 008b P1-4 independent test pod is complete and
 passed review 009b) and **59 browser E2E checks**.
 
@@ -585,11 +621,12 @@ Deferred / not done (honest list):
 | `src/client.rs` | loopback-only blocking HTTPS/HTTP status client |
 | `src/page.rs` + `assets/index.html` | embedded phone interface page (the only JS) |
 | `src/error.rs` | typed `RelayError` with codes, HTTP statuses and CLI stderr lines |
-| `src/main.rs` | CLI `serve` / `status`, startup output (fingerprint/QR payload), event log, Ctrl+C |
+| `src/main.rs` | CLI `serve` / `status` / `--version`, startup output (fingerprint/QR payload), event log, Ctrl+C |
+| `build.rs` | bakes `SCARPA_VERSION` (root `VERSION` else `0.1.0`) and `SCARPA_TARGET` at build time |
 | `examples/frame_probe.rs` | manual loopback load probe used for camera measurements |
 | `scripts/phone_shot.mjs`, `scripts/phone_e2e.mjs` | optional Node 22+ headless Chrome screenshot / browser E2E helpers (no npm) |
 | `screenshots/` | 390×844 headless captures (light + dark, Talk/Review/Camera/View, speaking demo) |
-| `tests/` | 150 tests: protocol, token, ring, files, http, ws, tls, cli, interface (incl. PTT audio delivery), property, invariants, independent pod (`independent_tests.rs`, 23) |
+| `tests/` | 152 tests: protocol, token, ring, files, http, ws, tls, cli, interface (incl. PTT audio delivery), property, invariants, version/portability, independent pod (`independent_tests.rs`, 23) |
 
 North-star: consulted — the interface and bridge claim only what is measured:
 `streaming`/`sensing`/measured `fps`, remote status hides pairing secrets, `view` is a

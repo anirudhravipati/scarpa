@@ -23,3 +23,8 @@ pub mod token;
 pub use error::RelayError;
 pub use server::{router, RelayServer};
 pub use state::{RelayState, ServerConfig, TokenSpec};
+
+/// Version read at build time from repository-root `VERSION` (fallback `0.1.0`).
+pub const VERSION: &str = env!("SCARPA_VERSION");
+/// Compile target triple (e.g. `x86_64-pc-windows-msvc`), baked at build time.
+pub const TARGET: &str = env!("SCARPA_TARGET");

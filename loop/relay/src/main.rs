@@ -25,6 +25,7 @@ scarpa-relay — local WiFi device relay for the Scarpa paper loop (HTTPS + WebS
 USAGE:
   scarpa-relay serve [options]
   scarpa-relay status [--port N] [--host 127.0.0.1] [--token TOKEN]
+  scarpa-relay --version
   scarpa-relay --help
 
 SERVE OPTIONS:
@@ -123,6 +124,10 @@ fn run(args: &[String]) -> i32 {
     match args[0].as_str() {
         "--help" | "-h" | "help" => {
             print!("{HELP}");
+            0
+        }
+        "--version" | "-V" | "version" => {
+            println!("scarpa-relay {} ({})", scarpa_relay::VERSION, scarpa_relay::TARGET);
             0
         }
         "serve" => match parse_serve(&args[1..]) {
@@ -360,7 +365,7 @@ async fn run_serve(opts: ServeOptions) -> i32 {
         None => "unknown".to_string(),
     };
 
-    println!("scarpa-relay {} — local WiFi device relay (LAN only, no cloud)", env!("CARGO_PKG_VERSION"));
+    println!("scarpa-relay {} — local WiFi device relay (LAN only, no cloud)", scarpa_relay::VERSION);
     println!("bind        {bound_text}");
     println!("local url   {local_url}");
     if let Some(lan) = &lan_url {
