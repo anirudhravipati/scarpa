@@ -314,6 +314,12 @@ pub fn registry_version_for_root(root: &Path) -> Option<String> {
     imp::reg_query_string(REG_SOFTWARE_SCARPA, "Version")
 }
 
+/// Non-Windows hosts have no HKCU registry fallback.
+#[cfg(not(windows))]
+pub fn registry_version_for_root(_root: &Path) -> Option<String> {
+    None
+}
+
 #[cfg(windows)]
 mod imp {
     use std::ffi::c_void;
