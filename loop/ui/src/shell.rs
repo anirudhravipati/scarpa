@@ -708,6 +708,27 @@ thread_local! {
     static KB_FOCUS_ID: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
 }
 
+/// Test-only probe for the CSD fallback titlebar child bounds. GPUI's
+/// `debug_selector`/`debug_bounds` are compiled out when `debug_assertions` is
+/// off (release-profile tests), so the layout assertions use the ordinary
+/// `on_children_prepainted` hook instead.
+#[cfg(test)]
+thread_local! {
+    static CSD_BOUNDS_PROBE: std::cell::RefCell<
+        std::collections::HashMap<&'static str, gpui::Bounds<gpui::Pixels>>,
+    > = std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+#[cfg(test)]
+fn clear_csd_bounds_probe() {
+    CSD_BOUNDS_PROBE.with(|cell| cell.borrow_mut().clear());
+}
+
+#[cfg(test)]
+fn csd_bounds_probe(name: &'static str) -> Option<gpui::Bounds<gpui::Pixels>> {
+    CSD_BOUNDS_PROBE.with(|cell| cell.borrow().get(name).copied())
+}
+
 #[derive(Clone, Debug)]
 struct FocusItem {
     id: String,
@@ -6466,7 +6487,23 @@ fn small_note(theme: Theme, text: impl Into<SharedString>) -> AnyElement {
 /// server-side titlebars on Windows/macOS/cooperating Linux WMs render this bar never.
 fn render_csd_titlebar(t: Theme, title: &str) -> AnyElement {
     let title_text = title.to_string();
-    div()
+    let bar_inner = div();
+    #[cfg(test)]
+    let bar_inner = bar_inner.on_children_prepainted(|bounds, _window, _cx| {
+        const NAMES: [&str; 4] = [
+            "scarpa-csd-drag",
+            "scarpa-csd-min",
+            "scarpa-csd-max",
+            "scarpa-csd-close",
+        ];
+        CSD_BOUNDS_PROBE.with(|cell| {
+            let mut map = cell.borrow_mut();
+            for (name, bounds) in NAMES.iter().zip(bounds.into_iter()) {
+                map.insert(*name, bounds);
+            }
+        });
+    });
+    let bar = bar_inner
         .id("scarpa-csd-titlebar")
         .debug_selector(|| "scarpa-csd-titlebar".to_string())
         .role(gpui::accesskit::Role::Group)
@@ -6560,8 +6597,8 @@ fn render_csd_titlebar(t: Theme, title: &str) -> AnyElement {
                 .active(|s| s.bg(hex_a(t.error, 0.35)))
                 .on_click(|_ev: &ClickEvent, window: &mut Window, _cx: &mut App| window.remove_window())
                 .child(div().text_size(px(14.0)).text_color(hex(t.ink)).child("×")),
-        )
-        .into_any_element()
+        );
+    bar.into_any_element()
 }
 
 fn render_title(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
@@ -13211,24 +13248,56 @@ exit 2
         let tmp = test_tmp("csd-fallback");
         let settings = test_settings_path(&tmp, "settings.json");
         let (shell, mut vcx) = open_test_shell_with_settings(cx, None, Some(settings)).await;
+        clear_csd_bounds_probe();
         redraw_window(&shell, &mut vcx);
-        assert!(vcx.debug_bounds("scarpa-csd-titlebar").is_none(), "no app-drawn titlebar when native Server decorations are active");
+        assert!(
+            csd_bounds_probe("scarpa-csd-drag").is_none()
+                && csd_bounds_probe("scarpa-csd-min").is_none(),
+            "no app-drawn titlebar when native Server decorations are active"
+        );
 
         let handle = vcx.cx.windows().into_iter().next().expect("window handle");
         vcx.cx.simulate_window_decorations_change(handle, Decorations::Client { tiling: gpui::Tiling::default() });
+        clear_csd_bounds_probe();
         redraw_window(&shell, &mut vcx);
-        let bar = vcx.debug_bounds("scarpa-csd-titlebar").expect("CSD fallback bar renders under Client decorations");
-        assert!((bar.size.height.as_f32() - 32.0).abs() < 1.0, "fallback bar height: {:?}", bar);
-        assert!(bar.size.width.as_f32() > 500.0, "fallback bar spans window width: {:?}", bar);
-        for sel in ["scarpa-csd-min", "scarpa-csd-max", "scarpa-csd-close"] {
-            let b = vcx.debug_bounds(sel).unwrap_or_else(|| panic!("missing CSD control bounds {sel}"));
-            assert!(b.size.height.as_f32() >= 30.0 && b.size.height.as_f32() <= 32.0, "{sel} height: {:?}", b);
+        let drag = csd_bounds_probe("scarpa-csd-drag")
+            .expect("CSD fallback bar renders under Client decorations");
+        let min = csd_bounds_probe("scarpa-csd-min")
+            .expect("missing CSD control bounds scarpa-csd-min");
+        let max = csd_bounds_probe("scarpa-csd-max")
+            .expect("missing CSD control bounds scarpa-csd-max");
+        let close = csd_bounds_probe("scarpa-csd-close")
+            .expect("missing CSD control bounds scarpa-csd-close");
+        // The bar has a 1px bottom border; its children fill the 32px bar's content box.
+        let bar_height = drag.size.height.as_f32() + 1.0;
+        assert!((bar_height - 32.0).abs() <= 1.0, "fallback bar height: {bar_height}");
+        // The CSD bar is a flex row of drag area + min + max + close.
+        let bar_width = drag.size.width.as_f32()
+            + min.size.width.as_f32()
+            + max.size.width.as_f32()
+            + close.size.width.as_f32();
+        assert!(bar_width > 500.0, "fallback bar spans window width: {bar_width}");
+        for (sel, b) in [
+            ("scarpa-csd-min", min),
+            ("scarpa-csd-max", max),
+            ("scarpa-csd-close", close),
+        ] {
+            assert!(
+                b.size.height.as_f32() >= 30.0 && b.size.height.as_f32() <= 32.0,
+                "{sel} height: {:?}",
+                b
+            );
             assert!(b.size.width.as_f32() >= 34.0, "{sel} width: {:?}", b);
         }
         // Back to Server decorations: fallback disappears and the native bar is the only bar.
         vcx.cx.simulate_window_decorations_change(handle, Decorations::Server);
+        clear_csd_bounds_probe();
         redraw_window(&shell, &mut vcx);
-        assert!(vcx.debug_bounds("scarpa-csd-titlebar").is_none(), "CSD fallback hidden when Server decorations return");
+        assert!(
+            csd_bounds_probe("scarpa-csd-drag").is_none()
+                && csd_bounds_probe("scarpa-csd-min").is_none(),
+            "CSD fallback hidden when Server decorations return"
+        );
         let _ = fs::remove_dir_all(&tmp);
     }
 
