@@ -288,26 +288,48 @@ mod tests {
     fn uninstall_removes_payload_manifest_and_uninstaller_but_keeps_user_state() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("Scarpa");
-        let bin = root.join("bin");
-        fs::create_dir_all(bin.join("examples")).unwrap();
-        fs::write(bin.join("scarpa-ui.exe"), b"ui").unwrap();
-        fs::write(bin.join("examples").join("gallery.json"), b"{}").unwrap();
-        // Updater state siblings and user data that must survive.
-        fs::create_dir_all(root.join("bin.previous")).unwrap();
-        fs::write(root.join("bin.previous").join("scarpa-ui.exe"), b"old").unwrap();
-        fs::create_dir_all(root.join("bin.next")).unwrap();
-        fs::write(root.join("bin.next").join("scarpa-ui.exe"), b"next").unwrap();
-        let manifest = crate::install::InstallManifest {
-            schema: crate::install::INSTALL_MANIFEST_SCHEMA.to_string(),
-            version: "0.1.0".to_string(),
-            target: host_target().unwrap_or("windows-x64").to_string(),
-            files: vec!["bin/scarpa-ui.exe".into()],
-            file_count: 1,
-            created_at: "2027-01-01T00:00:00Z".to_string(),
+        let layout = host_layout().unwrap();
+        let payload = payload_dir(&root, layout);
+        let (sibling_a, sibling_b) = match layout {
+            Layout::FlatBin => {
+                fs::create_dir_all(payload.join("examples")).unwrap();
+                let ui_name = if cfg!(windows) { "scarpa-ui.exe" } else { "scarpa-ui" };
+                fs::write(payload.join(ui_name), b"ui").unwrap();
+                fs::write(payload.join("examples").join("gallery.json"), b"{}").unwrap();
+                let manifest = crate::install::InstallManifest {
+                    schema: crate::install::INSTALL_MANIFEST_SCHEMA.to_string(),
+                    version: "0.1.0".to_string(),
+                    target: host_target().unwrap_or("windows-x64").to_string(),
+                    files: vec![format!("bin/{ui_name}")],
+                    file_count: 1,
+                    created_at: "2027-01-01T00:00:00Z".to_string(),
+                };
+                let mut text = serde_json::to_string_pretty(&manifest).unwrap();
+                text.push('\n');
+                atomic_write_bytes(&root.join("install.json"), text.as_bytes()).unwrap();
+                // Updater state siblings and user data that must survive.
+                fs::create_dir_all(root.join("bin.previous")).unwrap();
+                fs::write(root.join("bin.previous").join(ui_name), b"old").unwrap();
+                fs::create_dir_all(root.join("bin.next")).unwrap();
+                fs::write(root.join("bin.next").join(ui_name), b"next").unwrap();
+                ("bin.previous", "bin.next")
+            }
+            Layout::MacApp => {
+                let macos = payload.join("Contents").join("MacOS");
+                fs::create_dir_all(&macos).unwrap();
+                fs::write(macos.join("scarpa-ui"), b"ui").unwrap();
+                fs::write(
+                    payload.join("Contents").join("Info.plist"),
+                    b"<?xml version=\"1.0\"?><plist><dict><key>CFBundleShortVersionString</key><string>0.1.0</string></dict></plist>",
+                )
+                .unwrap();
+                fs::create_dir_all(root.join("Scarpa.previous.app")).unwrap();
+                fs::write(root.join("Scarpa.previous.app").join("marker"), b"old").unwrap();
+                fs::create_dir_all(root.join("Scarpa.next.app")).unwrap();
+                fs::write(root.join("Scarpa.next.app").join("marker"), b"next").unwrap();
+                ("Scarpa.previous.app", "Scarpa.next.app")
+            }
         };
-        let mut text = serde_json::to_string_pretty(&manifest).unwrap();
-        text.push('\n');
-        atomic_write_bytes(&root.join("install.json"), text.as_bytes()).unwrap();
         let uninstaller = root.join(format!("scarpa-uninstall{}", std::env::consts::EXE_SUFFIX));
         fs::write(&uninstaller, b"stub").unwrap();
         let settings_dir = dir.path().join("settings");
@@ -322,15 +344,18 @@ mod tests {
         let mut progress = |_: &str| {};
         let report = uninstall_with_current_exe(&opts, &mut progress, None).unwrap();
         assert!(report.payload_removed);
-        assert!(report.manifest_removed);
+        match layout {
+            Layout::FlatBin => assert!(report.manifest_removed),
+            Layout::MacApp => assert!(!report.manifest_removed),
+        }
         assert!(report.uninstaller_removed);
         assert_eq!(report.version, Some("0.1.0".to_string()));
-        assert!(!bin.exists());
+        assert!(!payload.exists());
         assert!(!root.join("install.json").exists());
         assert!(!uninstaller.exists());
         // Updater state siblings are untouched, so the root remains.
-        assert!(root.join("bin.previous").exists());
-        assert!(root.join("bin.next").exists());
+        assert!(root.join(sibling_a).exists());
+        assert!(root.join(sibling_b).exists());
         assert_eq!(
             fs::read(settings_dir.join("settings.json")).unwrap(),
             b"{\"keep\":true}"

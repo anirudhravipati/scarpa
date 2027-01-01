@@ -81,17 +81,19 @@ fn hex_val(c: u8) -> Option<u8> {
 
 /// Parse a 32-byte Ed25519 public key from hex or base64.
 pub fn parse_public_key(text: &str, subject: &str) -> UpdateResult<[u8; 32]> {
-    let t = text.trim();
-    let t = t.strip_prefix("0x").unwrap_or(t);
-    if t.is_empty() {
+    let raw = text.trim();
+    if raw.is_empty() {
         return Err(UpdateError::signature(subject, "empty public key"));
     }
-    let candidate: Vec<u8> = if t.len() == 64 && t.bytes().all(|c| c.is_ascii_hexdigit()) {
-        hex_decode_exact(t, 32, subject)?
+    // `0x` is a hex prefix only: a standard base64 key can legitimately start with
+    // the characters "0x", so strip the prefix only for the hex branch.
+    let hex_text = raw.strip_prefix("0x").unwrap_or(raw);
+    let candidate: Vec<u8> = if hex_text.len() == 64 && hex_text.bytes().all(|c| c.is_ascii_hexdigit()) {
+        hex_decode_exact(hex_text, 32, subject)?
     } else {
         let decoded = base64::engine::general_purpose::STANDARD
-            .decode(t)
-            .or_else(|_| base64::engine::general_purpose::STANDARD_NO_PAD.decode(t))
+            .decode(raw)
+            .or_else(|_| base64::engine::general_purpose::STANDARD_NO_PAD.decode(raw))
             .ok();
         match decoded {
             Some(b) => b,

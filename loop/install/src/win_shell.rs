@@ -10,7 +10,13 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::target::{ui_binary, uninstaller_path, Layout};
+fn windows_ui_binary(root: &Path) -> PathBuf {
+    root.join("bin").join("scarpa-ui.exe")
+}
+
+fn windows_uninstaller_binary(root: &Path) -> PathBuf {
+    root.join("scarpa-uninstall.exe")
+}
 
 pub const REG_SOFTWARE_SCARPA: &str = r"Software\Scarpa";
 pub const REG_UNINSTALL_KEY: &str =
@@ -62,7 +68,7 @@ pub fn start_menu_shortcut_path(appdata: &Path) -> PathBuf {
 pub fn assoc_open_command(root: &Path) -> String {
     format!(
         "\"{}\" \"%1\"",
-        ui_binary(root, Layout::FlatBin).display()
+        windows_ui_binary(root).display()
     )
 }
 
@@ -70,21 +76,21 @@ pub fn assoc_open_command(root: &Path) -> String {
 pub fn uninstall_string(root: &Path) -> String {
     format!(
         "\"{}\"",
-        uninstaller_path(root, Layout::FlatBin).display()
+        windows_uninstaller_binary(root).display()
     )
 }
 
 /// `"<root>\bin\scarpa-ui.exe",0`.
 pub fn icon_location(root: &Path) -> String {
-    format!("{},0", ui_binary(root, Layout::FlatBin).display())
+    format!("{},0", windows_ui_binary(root).display())
 }
 
 /// Pure construction of every shell-integration write for an install root.
 pub fn windows_shell_plan(root: &Path, version: &str, appdata: &Path) -> WindowsShellPlan {
     let root_s = root.display().to_string();
-    let ui = ui_binary(root, Layout::FlatBin);
+    let ui = windows_ui_binary(root);
     let ui_s = ui.display().to_string();
-    let uninstaller = uninstaller_path(root, Layout::FlatBin);
+    let uninstaller = windows_uninstaller_binary(root);
     let entry = |value: &str| RegValue::Sz(value.to_string());
     let mut writes = vec![
         RegWrite {
@@ -231,7 +237,7 @@ pub fn parse_quoted_command_exe(command: &str) -> Option<String> {
 /// Does the association open command belong to this install root?
 pub fn assoc_command_matches_root(root: &Path, open_command: &str) -> bool {
     match parse_quoted_command_exe(open_command) {
-        Some(exe) => same_windows_path(Path::new(&exe), &ui_binary(root, Layout::FlatBin)),
+        Some(exe) => same_windows_path(Path::new(&exe), &windows_ui_binary(root)),
         None => false,
     }
 }
@@ -258,7 +264,7 @@ pub fn uninstall_key_matches_root(
     }
     if let Some(cmd) = uninstall_command {
         if let Some(exe) = parse_quoted_command_exe(cmd) {
-            if same_windows_path(Path::new(&exe), &uninstaller_path(root, Layout::FlatBin)) {
+            if same_windows_path(Path::new(&exe), &windows_uninstaller_binary(root)) {
                 return true;
             }
         }
@@ -268,7 +274,7 @@ pub fn uninstall_key_matches_root(
 
 /// Is this shortcut target the UI binary of this install root?
 pub fn shortcut_target_matches_root(root: &Path, target: &str) -> bool {
-    same_windows_path(Path::new(target), &ui_binary(root, Layout::FlatBin))
+    same_windows_path(Path::new(target), &windows_ui_binary(root))
 }
 
 /// Should `.scarpa` be deleted? Only when it still points at our ProgID and the
