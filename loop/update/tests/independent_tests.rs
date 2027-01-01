@@ -668,7 +668,7 @@ fn fake_ui_sleep(dir: &Path, secs: u32) -> PathBuf {
         "\"%SystemRoot%\\System32\\ping.exe\" -n {} 127.0.0.1 >nul",
         secs + 1
     );
-    let unix = format!("sleep {secs}");
+    let unix = format!("exec sleep {secs}");
     write_script(dir, &format!("fake-ui-sleep-{secs}"), &win, &unix)
 }
 

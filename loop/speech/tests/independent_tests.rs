@@ -43,7 +43,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -1739,11 +1739,29 @@ fn wire_with_payload(header: &Scv1Header, payload: &[u8]) -> Vec<u8> {
 // Transcribe subprocess: argv safety, stdout parsing, temp WAV cleanup, timeout
 // ============================================================================
 
+/// A fake transcribe binary that exits 0 with no output, built for the host platform:
+/// a `.cmd` batch on Windows, an executable `#!/bin/sh` script on macOS/Linux.
+fn fake_transcribe_ok(dir: &Path, name: &str) -> PathBuf {
+    #[cfg(windows)]
+    {
+        let path = dir.join(format!("{name}.cmd"));
+        fs::write(&path, b"@echo off\r\nexit /b 0\r\n").unwrap();
+        path
+    }
+    #[cfg(not(windows))]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.join(name);
+        fs::write(&path, b"#!/bin/sh\nexit 0\n").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+}
+
 #[test]
 fn transcribe_argv_stdout_temp_cleanup_and_timeout() {
     let dir = tempdir().unwrap();
-    let bin = dir.path().join("fake-transcribe.cmd");
-    fs::write(&bin, b"@echo off\r\nexit /b 0\r\n").unwrap();
+    let bin = fake_transcribe_ok(dir.path(), "fake-transcribe");
     let model = dir.path().join("-模型 model 'x' &.gguf");
     fs::write(&model, b"fake").unwrap();
     let wav = Path::new("-weird wav 'q' & 100%.wav");
@@ -1797,7 +1815,7 @@ fn transcribe_argv_stdout_temp_cleanup_and_timeout() {
 
     // Constructor validates binary/model paths typed (missing or directory).
     for (label, b, m) in [
-        ("missing bin", dir.path().join("no-bin.cmd"), model.clone()),
+        ("missing bin", dir.path().join("no-bin"), model.clone()),
         ("missing model", bin.clone(), dir.path().join("no-model.gguf")),
         ("bin is dir", dir.path().to_path_buf(), model.clone()),
         ("model is dir", bin.clone(), dir.path().to_path_buf()),
