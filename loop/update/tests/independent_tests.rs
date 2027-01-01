@@ -301,7 +301,7 @@ fn make_host_artifact(target: &str) -> Vec<u8> {
             ("scarpa-ui.exe", b"fake new ui binary"),
             ("scarpa-core.exe", b"fake new core binary"),
         ]),
-        "linux-x64" => make_tar_gz_entries(&[
+        "linux-x64" | "linux-arm64" => make_tar_gz_entries(&[
             tar_file("new-marker.txt", b"new payload marker"),
             tar_file("scarpa-ui", b"fake new ui binary"),
             tar_file("scarpa-core", b"fake new core binary"),
@@ -326,7 +326,7 @@ fn make_host_artifact(target: &str) -> Vec<u8> {
 fn target_artifact_bytes(target: &str, files: &[(&str, &[u8])]) -> Vec<u8> {
     match target {
         "windows-x64" => make_zip_files(files),
-        "linux-x64" => {
+        "linux-x64" | "linux-arm64" => {
             let entries: Vec<TarEntry> = files.iter().map(|(n, b)| tar_file(n, b)).collect();
             make_tar_gz_entries(&entries)
         }
@@ -1640,19 +1640,24 @@ fn check_semver_outcomes_downgrade_channel_and_prerelease_ordering() {
     .unwrap_err();
     assert_eq!(err.kind(), "version", "{err:?}");
 
-    // Missing target entry, unsupported explicit target, garbage current.
-    let linux_only = write_signed_text(
+    // Missing host target entry: the manifest lists another supported target only.
+    let other_target = if target == "windows-x64" {
+        "macos-arm64"
+    } else {
+        "windows-x64"
+    };
+    let other_only = write_signed_text(
         dir.path(),
-        "linux-only.json",
+        "other-target-only.json",
         &manifest_json(
             "0.2.0",
             "stable",
-            &[("linux-x64", "https://example.test/l.tar.gz", artifact)],
+            &[(other_target, "https://example.test/other.bin", artifact)],
         ),
         &key,
     );
     let err = check_update(&check_opts(
-        linux_only.display().to_string(),
+        other_only.display().to_string(),
         "0.1.0",
         &target,
         "stable",
@@ -1660,6 +1665,7 @@ fn check_semver_outcomes_downgrade_channel_and_prerelease_ordering() {
     ))
     .unwrap_err();
     assert!(matches!(err, UpdateError::Manifest { .. }), "{err:?}");
+    // Unsupported explicit target, garbage current.
     let err = check_update(&check_opts(
         stable_020.display().to_string(),
         "0.1.0",
@@ -2365,9 +2371,9 @@ fn archive_extraction_refuses_traversal_links_specials_duplicates_and_limits() {
 
 #[test]
 fn target_artifact_builders_match_payload_layout_for_every_target() {
-    // Guards the cross-host artifact builders: Windows zip and Linux tar.gz are flat,
-    // while macOS tar.gz must wrap files in Scarpa.app/Contents/MacOS/.
-    for target in ["windows-x64", "linux-x64", "macos-arm64"] {
+    // Guards the cross-host artifact builders: Windows zip and Linux (x64/arm64)
+    // tar.gz are flat, while macOS tar.gz must wrap files in Scarpa.app/Contents/MacOS/.
+    for target in ["windows-x64", "linux-x64", "linux-arm64", "macos-arm64"] {
         let bytes = target_artifact_bytes(
             target,
             &[
@@ -3298,11 +3304,10 @@ fn lifecycle_ui_running_abort_cancel_rollback_and_path_confinement() {
     let staged_other = stage_update(&fixture, &key, dir.path(), &data, "0.6.0", &target, "stable")
         .unwrap()
         .staged_dir;
-    let other_target = if target == "linux-x64" {
-        "windows-x64"
-    } else {
-        "linux-x64"
-    };
+    let other_target = ["windows-x64", "linux-x64", "macos-arm64", "linux-arm64"]
+        .into_iter()
+        .find(|t| *t != target.as_str())
+        .expect("a supported target other than the host");
     let mut state = load_state(&data).unwrap();
     state.current = Some("0.1.0".to_string());
     state.pending = Some(Pending {
