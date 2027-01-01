@@ -50,6 +50,10 @@ End users install self-contained binaries (no Blood/LLVM/Rust required).
   existing behaviour). Never hard-code `.exe` — use `std::env::consts::EXE_SUFFIX` /
   `EXE_EXTENSION`.
 - `scarpa-sense`, `scarpa-trace`, `scarpa-eval` are developer tools and are not shipped.
+- **Built-in examples:** the installers package the small starter plans beside the binaries:
+  `<install>/examples/` (macOS `Scarpa.app/Contents/Resources/examples/`) containing the nine
+  `.scarpa` plans from `loop/ui/examples/` and `examples/architects/` plus `gallery.json`
+  (see `docs/paper-loop/start-state.md`). The UI's no-file start state lists them.
 
 ### Version
 
