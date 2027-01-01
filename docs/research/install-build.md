@@ -1,13 +1,18 @@
 # Install, build, packaging and release pipeline — implementation record
 
-Status: implementation record for `docs/paper-loop/install-update.md` and
-`docs/paper-loop/start-state.md` (2027-01-01). This document records what was built,
-where each pinned input came from, and what was measured locally. It does not widen the
-supported matrix or claim code signing that does not yet exist.
+Status: implementation record for `docs/paper-loop/install-update.md`,
+`docs/paper-loop/start-state.md` and `docs/paper-loop/versioning.md` (2027-01-01).
+This document records what was built, where each pinned input came from, and what was
+measured locally. It does not widen the supported matrix or claim code signing that does
+not yet exist.
 
 ## Single-source version and `--version` contract
 
 - Repository-root [`VERSION`](../../VERSION) holds `0.1.0`; the release tag is `v<version>`.
+  `VERSION` is SemVer 2.0.0 in the contract shape `MAJOR.MINOR.PATCH` with optional
+  pre-release `-(alpha|beta|rc).N` (`N >= 1`, no leading zeros); build metadata (`+...`)
+  is never allowed. `cargo xtask version check` enforces that shape (see
+  [Versioning tooling](#versioning-tooling) below).
 - Shipped Rust crates carry a `build.rs` that reads `VERSION` (fallback `0.1.0`) and bakes
   `SCARPA_VERSION` and `SCARPA_TARGET` (`TARGET` from Cargo) into the binary.
 - The Blood core reads `loop/src/build_info.blood`, regenerated from `VERSION` by
@@ -106,11 +111,39 @@ Invoked from the repository root through `.cargo/config.toml`
 
 | Command | What it does |
 | --- | --- |
-| `ci` | Regenerates Blood build info; `blood check --all-errors`; `blood test --engine native --timeout 180`; `cargo test` in each present `loop/<crate>` (`sense`, `eval`, `trace`, `ui`, `relay`, `agent`, `speech`, `bridge`, `update`; `ui` under `xvfb-run -a` on Linux when available); builds the Blood core + all Rust crates into `build/`; runs `build/scarpa-eval` (with `SCARPA_LOOP_EXE`/`SCARPA_SENSE_EXE` pointed at `build/`); checks `--version` of every built shipped binary. |
+| `ci` | Runs `version check` (SemVer + CHANGELOG check described below); regenerates Blood build info; `blood check --all-errors`; `blood test --engine native --timeout 180`; `cargo test` in each present `loop/<crate>` (`sense`, `eval`, `trace`, `ui`, `relay`, `agent`, `speech`, `bridge`, `update`; `ui` under `xvfb-run -a` on Linux when available); builds the Blood core + all Rust crates into `build/`; runs `build/scarpa-eval` (with `SCARPA_LOOP_EXE`/`SCARPA_SENSE_EXE` pointed at `build/`); checks `--version` of every built shipped binary equals `<name> <VERSION> (<target-triple>)`. |
 | `build` | Regenerates `loop/src/build_info.blood`, builds `build/scarpa-loop(.exe)` with Blood, builds each Rust crate with `cargo build --release`, and copies `scarpa-<crate>(.exe)` flat into `build/`. |
 | `package` | Runs `build` (unless `--skip-build`), stages `dist/payload/<target>/` with shipped binaries + the nine flattened examples + a generated normalized `gallery.json`, then invokes the platform script under `packaging/`. |
 | `manifest` | Reads packaged archives from `dist/` (override `--dist`), requires all three target archives, writes `dist/scarpa-update.json` (`scarpa.update/1`, targets `windows-x64`/`macos-arm64`/`linux-x64` with URL, SHA-256, size) and `dist/SHA256SUMS.txt`. Supports `--version`, `--channel`, `--published-at`, `--notes-url`, `--base-url`; `SOURCE_DATE_EPOCH` supplies the timestamp when set. |
-| `sign-manifest` | Reads `SCARPA_UPDATE_SIGNING_KEY` from the environment only (32-byte Ed25519 seed or 64-byte keypair, hex or base64), signs the exact bytes of `dist/scarpa-update.json` with Ed25519 (`ring`), writes lowercase hex (128 chars, no trailing newline) to `dist/scarpa-update.json.sig`, and refreshes `dist/SHA256SUMS.txt`. Fails with a clear error when the env key is missing or malformed. |
+| `sign-manifest` | Reads `SCARPA_UPDATE_SIGNING_KEY` from the environment only (32-byte Ed25519 seed or 64-byte keypair, hex or base64), signs the exact bytes of `dist/scarpa-update.json` with Ed25519 (`ring`), writes lowercase hex (128 chars, no trailing newline) to `dist/scarpa-update.json.sig`, and refreshes `dist/SHA256SUMS.txt`. Fails with a clear error naming `SCARPA_UPDATE_SIGNING_KEY` when the env secret/variable is missing, empty or malformed. |
+| `version` / `version show` | Prints `VERSION` plus the git short commit when available (`0.1.0 (cbcda8d)`), or just the version outside a git checkout. |
+| `version check [--tag TAG]` | Validates `VERSION` against the SemVer contract shape. With `--tag TAG`: asserts `TAG == v<version>` and requires the exact `## [<version>]` heading in `CHANGELOG.md`. Without `--tag` (CI on `main`): accepts the exact `## [<version>]` heading, or `## [Unreleased]` while the release is still being prepared (a tag release still requires the exact section). |
+| `version bump <major\|minor\|patch>` / `version bump pre <alpha\|beta\|rc>` | Rewrites `VERSION` atomically via a same-directory temp file + rename (Windows removes the old target first) and prints `old → new` plus the changelog/tag reminder. Numeric bumps drop any pre-release and increment the chosen component; `pre <channel>` keeps the base version and increments the same channel's number (`-beta.1` → `-beta.2`) or starts `-<channel>.1` from a stable version or another channel (`-beta.2` + `pre rc` → `-rc.1`). |
+| `release-notes [--version VER] [--out FILE]` | Extracts the `CHANGELOG.md` section body for `VER` (default `VERSION`): text after `## [VER]` until the next `## [` heading, trimmed of surrounding blank lines and trailing link-reference definitions. Writes to `FILE` (creating parents) or stdout. Missing heading exits 1 with `CHANGELOG.md has no '## [<ver>]' heading`. |
+
+### Versioning tooling
+
+`tools/xtask/src/main.rs` also carries pure-Rust versioning helpers with unit tests
+(`cargo test --manifest-path tools/xtask/Cargo.toml`):
+
+- `SemVer` parsing implements `MAJOR.MINOR.PATCH(-(alpha|beta|rc).N)?` exactly: numeric
+  core with no leading zeros, pre-release channel one of `alpha`/`beta`/`rc`, pre-release
+  number `>= 1` without leading zeros, no extra dot/hyphen segments, no build metadata
+  (`+...`), no whitespace or `v` prefix. `read_version` validates `VERSION` through the
+  same parser, so `build`/`package`/`manifest`/`ci` refuse a malformed `VERSION` too.
+- `version bump` atomic rewrite writes `VERSION` with a trailing `\n` to
+  `.VERSION.tmp-<pid>` in the repo root, flushes, and renames over `VERSION` (no temp file
+  left on success or failure). The printed reminder names the next steps: move
+  `## [Unreleased]` entries under `## [<new>] - YYYY-MM-DD`, add a fresh
+  `## [Unreleased]`, commit as `Release v<new>`, create annotated tag `v<new>`, push both.
+- `release-notes` is the single source of GitHub Release notes: the section body is read
+  from `CHANGELOG.md`; no second hand-written copy is kept in the workflow.
+- `xtask ci` runs `version check` before Blood/cargo work; the existing `verify_versions`
+  step remains the binary `--version` smoke test against `VERSION`.
+- Unit tests cover accepted/rejected SemVer shapes, numeric and pre-release bumps
+  (including channel switches), atomic `VERSION` read/write with no temp leftovers,
+  tagged vs untagged `version check` rules (tag match, exact changelog heading, Unreleased
+  fallback on main), and `release-notes` section extraction boundaries/footer stripping.
 
 Notes:
 
@@ -195,18 +228,24 @@ not a survey or the architect's drawing).
   runs the composite setup action (pinned Blood archive verified by SHA-256, Rust 1.101.0,
   LLVM/Clang, NSIS on Windows, Linux gpui packages + xvfb), then `cargo xtask ci`, then
   `cargo xtask package --skip-build`, and uploads the packaged artifacts per target.
+- `.github/workflows/ci.yml`: `cargo xtask ci` now runs `version check` first (untagged;
+  current `VERSION` plus `## [Unreleased]` or `## [<version>]` in `CHANGELOG.md`).
 - `.github/workflows/release.yml` on tag `v*`:
-  1. `gate`: checks the tag equals `v<VERSION>`, sets up the pinned toolchain, runs
-     `cargo xtask ci`.
+  1. `gate`: sets up the pinned toolchain, runs
+     `cargo xtask version check --tag "$GITHUB_REF_NAME"` before any build (SemVer shape,
+     tag == `v<VERSION>`, exact `## [<version>]` CHANGELOG heading), then `cargo xtask ci`.
   2. `package` (3-OS matrix): sets up, imports optional macOS certificate secret, runs
      `cargo xtask package` with `SCARPA_REQUIRE_ALL_SHIPPED=1` and
      `SCARPA_REQUIRE_NSIS=1`, with optional signing secrets passed only as environment
      variables, and uploads artifacts.
-  3. `release`: downloads all artifacts into `dist/`, runs `cargo xtask manifest`, runs
-     `cargo xtask sign-manifest` with `SCARPA_UPDATE_SIGNING_KEY` (fails clearly if the
-     secret is absent), verifies `sha256sum -c SHA256SUMS.txt`, and publishes the GitHub
-     Release (`gh release create`) with archives, installers/DMG, manifest, signature and
-     `SHA256SUMS.txt`.
+  3. `release`: downloads all artifacts into `dist/`, runs `cargo xtask manifest`, checks
+     `SCARPA_UPDATE_SIGNING_KEY` explicitly with a `::error::` message naming the secret
+     before signing, runs `cargo xtask sign-manifest` (which also reports the missing
+     secret clearly), verifies `sha256sum -c SHA256SUMS.txt`, runs
+     `cargo xtask release-notes --version "$(cat VERSION)" --out dist/release-notes.md`,
+     and publishes the GitHub Release with `gh release create --notes-file
+     dist/release-notes.md` (no `--generate-notes` copy). Tags whose version has
+     `-alpha.N` / `-beta.N` / `-rc.N` pass `--prerelease`; stable versions do not.
 
 Default manifest URL (`https://github.com/anirudhravipati/scarpa/releases/latest/download/scarpa-update.json`)
 and on-demand update behaviour are specified in `docs/paper-loop/install-update.md`;
@@ -258,6 +297,44 @@ Rust `1.101.0` (`cargo 1.101.0`). Measured on the working tree:
   not be executed on this Windows host; macOS `.app`/DMG/notary and Linux `.deb`/tar/desktop
   outputs are implemented per the contract and left to the macOS 15 / Ubuntu 24.04 CI
   matrix.
+
+### Versioning follow-up (commit `cbcda8d` base, 2027-01-01)
+
+Targeted runs on this Windows host after adding the `version` / `release-notes` tooling
+and workflow wiring:
+
+- `cargo test --manifest-path tools/xtask/Cargo.toml --offline` → **7 passed, 0 failed**
+  (`semver_accepts_contract_shapes`, `semver_rejects_non_contract_shapes`,
+  `numeric_bumps_work_and_drop_prerelease`,
+  `pre_bumps_increment_same_channel_or_start_new_channel`,
+  `version_file_reads_and_rewrites_atomically_without_leftovers`,
+  `version_check_tag_semver_and_changelog_rules`,
+  `changelog_section_extraction_stops_at_next_heading_and_footer`).
+- `cargo xtask version` / `version show` → `0.1.0 (cbcda8d)`.
+- `cargo xtask version check` (repo, untagged) → exit 0:
+  `version check: OK 0.1.0 (unreleased; CHANGELOG.md has '## [Unreleased]'; a release tag requires '## [0.1.0]')`.
+- `cargo xtask version check --tag v0.1.0` (repo) → exit 1:
+  `version check failed: CHANGELOG.md has no '## [0.1.0]' heading (required for release tag v0.1.0)`
+  — the current `CHANGELOG.md` only has `## [Unreleased]`; renaming it is the release step.
+- Temporary-repo CLI exercise (`SCARPA_ROOT` with `VERSION=0.2.0` and a changelog carrying
+  `Unreleased`, `## [0.2.0-beta.1] - 2027-01-02` and `## [0.2.0] - 2027-01-01`):
+  `version check` and `version check --tag v0.2.0` exit 0; `--tag v0.2.0-beta.1` refused
+  (`tag ... does not match VERSION 0.2.0`); `version bump pre beta` → `0.2.0-beta.1`,
+  again → `0.2.0-beta.2`, `bump pre rc` → `0.2.0-rc.1`, `bump minor` → `0.3.0`; each
+  printed the old → new line and changelog/tag reminder and left no temp files.
+  `release-notes --version 0.2.0-beta.1 --out notes.md` wrote exactly the `### Added` /
+  `### Fixed` body (heading, next section and link-reference footer excluded);
+  `release-notes --version 9.9.9` exited 1 with the missing-heading error.
+- `cargo xtask ci --skip-blood --skip-cargo --skip-eval` (version check + version smoke on
+  this host; full crate suite not rerun here because other slices' `loop/ui` work is
+  in-flight and uncommitted) → **exit 0, `xtask ci: OK`** (`build/xtask-version-smoke.log`):
+  `version check: 0.1.0 (unreleased; CHANGELOG.md has '## [Unreleased]'; a release tag
+  requires '## [0.1.0]')`; all seven shipped binaries in `build/` reported
+  `version ok: <name> 0.1.0 (x86_64-pc-windows-msvc)`.
+- `cargo xtask version check --tag` / `release-notes` / workflow steps were exercised
+  locally as above; GitHub-hosted runs of `.github/workflows/release.yml` were not
+  triggered from this host (no tag push), and the signing-secret error path now names
+  `SCARPA_UPDATE_SIGNING_KEY` in both the workflow guard and `sign-manifest`.
 
 Known limits: Windows Authenticode and macOS Developer ID/notarization are hooks only until
 certificates exist; Linux arm64, Windows arm64, macOS x64, musl and 32-bit are not built;

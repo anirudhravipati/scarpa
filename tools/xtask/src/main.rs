@@ -11,8 +11,9 @@
 //! This is repository tooling, not a shipped Scarpa product binary.
 
 use std::env;
+use std::fmt;
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
@@ -162,6 +163,8 @@ fn main() -> ExitCode {
         "package" => cmd_package(rest),
         "manifest" => cmd_manifest(rest),
         "sign-manifest" => cmd_sign_manifest(rest),
+        "version" => cmd_version(rest),
+        "release-notes" => cmd_release_notes(rest),
         other => Err(format!("unknown command '{other}' (run `cargo xtask --help`)")),
     };
     match result {
@@ -185,6 +188,20 @@ USAGE:
   cargo xtask manifest [--dist DIR] [--version VER] [--channel CH]
                        [--published-at RFC3339] [--notes-url URL] [--base-url URL]
   cargo xtask sign-manifest [--manifest FILE] [--out FILE]
+  cargo xtask version [show]
+  cargo xtask version check [--tag TAG]
+  cargo xtask version bump <major|minor|patch>
+  cargo xtask version bump pre <alpha|beta|rc>
+  cargo xtask release-notes [--version VER] [--out FILE]
+
+VERSION: repository-root VERSION is the single product version source, SemVer
+MAJOR.MINOR.PATCH with optional -(alpha|beta|rc).N (N >= 1, no leading zeros; build
+metadata is never used). `version check` validates that shape and the CHANGELOG.md
+section (`## [<version>]` when releasing with --tag; on main an untagged check also
+accepts `## [Unreleased]`). `version bump` rewrites VERSION atomically via a same-dir
+temp file and prints the old → new version plus the changelog and tag reminder.
+`release-notes` extracts the CHANGELOG.md section body for a version for the GitHub
+Release notes file.
 
 Blood {BLOOD_VERSION} archives are pinned by SHA-256 in .github/actions/setup-scarpa and
 in this tool (SUPPORTED_TARGETS). Release signing reads SCARPA_UPDATE_SIGNING_KEY from the
@@ -223,23 +240,461 @@ fn find_root() -> Result<PathBuf, String> {
     Err("cannot locate repository root (run from the Scarpa checkout)".to_string())
 }
 
+// ---------------------------------------------------------------------------
+// Product versioning (VERSION + CHANGELOG.md)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PreChannel {
+    Alpha,
+    Beta,
+    Rc,
+}
+
+impl PreChannel {
+    fn parse(text: &str) -> Option<Self> {
+        match text {
+            "alpha" => Some(PreChannel::Alpha),
+            "beta" => Some(PreChannel::Beta),
+            "rc" => Some(PreChannel::Rc),
+            _ => None,
+        }
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            PreChannel::Alpha => "alpha",
+            PreChannel::Beta => "beta",
+            PreChannel::Rc => "rc",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PreRelease {
+    channel: PreChannel,
+    number: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SemVer {
+    major: u64,
+    minor: u64,
+    patch: u64,
+    pre: Option<PreRelease>,
+}
+
+impl fmt::Display for SemVer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}.{}.{}", self.major, self.minor, self.patch)?;
+        if let Some(pre) = self.pre {
+            write!(f, "-{}.{}", pre.channel.as_str(), pre.number)?;
+        }
+        Ok(())
+    }
+}
+
+fn parse_numeric_id(part: &str, what: &str) -> Result<u64, String> {
+    if part.is_empty() {
+        return Err(format!("{what} is empty"));
+    }
+    if !part.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(format!("{what} '{part}' is not a number"));
+    }
+    if part.len() > 1 && part.starts_with('0') {
+        return Err(format!("{what} '{part}' has a leading zero"));
+    }
+    part.parse::<u64>()
+        .map_err(|_| format!("{what} '{part}' is out of range"))
+}
+
+/// Parse the contract shape `MAJOR.MINOR.PATCH(-(alpha|beta|rc).N)?`:
+/// N >= 1, no leading zeros, no build metadata (`+...`).
+fn parse_semver(text: &str) -> Result<SemVer, String> {
+    if text.is_empty() {
+        return Err("version is empty".to_string());
+    }
+    if text.chars().any(|c| c.is_whitespace()) {
+        return Err(format!("version '{text}' contains whitespace"));
+    }
+    if text.contains('+') {
+        return Err(format!(
+            "version '{text}' uses build metadata (+...), which is never allowed in VERSION or manifests"
+        ));
+    }
+    let (core, pre_text) = match text.split_once('-') {
+        Some((core, pre)) => (core, Some(pre)),
+        None => (text, None),
+    };
+    if pre_text.map(|pre| pre.contains('-')).unwrap_or(false) {
+        return Err(format!(
+            "version '{text}' has an invalid pre-release suffix (expected -(alpha|beta|rc).N)"
+        ));
+    }
+    let core_parts: Vec<&str> = core.split('.').collect();
+    if core_parts.len() != 3 {
+        return Err(format!(
+            "version '{text}' must be SemVer MAJOR.MINOR.PATCH(-(alpha|beta|rc).N)?"
+        ));
+    }
+    let major = parse_numeric_id(core_parts[0], "major version")?;
+    let minor = parse_numeric_id(core_parts[1], "minor version")?;
+    let patch = parse_numeric_id(core_parts[2], "patch version")?;
+    let pre = match pre_text {
+        None => None,
+        Some(pre) => {
+            let pre_parts: Vec<&str> = pre.split('.').collect();
+            if pre_parts.len() != 2 {
+                return Err(format!(
+                    "version '{text}' has an invalid pre-release suffix (expected -(alpha|beta|rc).N)"
+                ));
+            }
+            let channel = PreChannel::parse(pre_parts[0]).ok_or_else(|| {
+                format!(
+                    "version '{text}' has unknown pre-release channel '{}' (expected alpha, beta or rc)",
+                    pre_parts[0]
+                )
+            })?;
+            let number = parse_numeric_id(pre_parts[1], "pre-release number")?;
+            if number < 1 {
+                return Err(format!(
+                    "version '{text}' pre-release number must be at least 1"
+                ));
+            }
+            Some(PreRelease { channel, number })
+        }
+    };
+    Ok(SemVer {
+        major,
+        minor,
+        patch,
+        pre,
+    })
+}
+
+fn bump_major(v: &SemVer) -> Result<SemVer, String> {
+    Ok(SemVer {
+        major: v
+            .major
+            .checked_add(1)
+            .ok_or_else(|| "major version overflow".to_string())?,
+        minor: 0,
+        patch: 0,
+        pre: None,
+    })
+}
+
+fn bump_minor(v: &SemVer) -> Result<SemVer, String> {
+    Ok(SemVer {
+        major: v.major,
+        minor: v
+            .minor
+            .checked_add(1)
+            .ok_or_else(|| "minor version overflow".to_string())?,
+        patch: 0,
+        pre: None,
+    })
+}
+
+fn bump_patch(v: &SemVer) -> Result<SemVer, String> {
+    Ok(SemVer {
+        major: v.major,
+        minor: v.minor,
+        patch: v
+            .patch
+            .checked_add(1)
+            .ok_or_else(|| "patch version overflow".to_string())?,
+        pre: None,
+    })
+}
+
+/// `bump pre <channel>` keeps the base version and either increments the same
+/// channel's numeric suffix (`-beta.2` -> `-beta.3`) or starts `-<channel>.1`
+/// when coming from a stable version or another channel.
+fn bump_pre(v: &SemVer, channel: PreChannel) -> Result<SemVer, String> {
+    let number = match v.pre {
+        Some(pre) if pre.channel == channel => pre
+            .number
+            .checked_add(1)
+            .ok_or_else(|| "pre-release number overflow".to_string())?,
+        _ => 1,
+    };
+    Ok(SemVer {
+        major: v.major,
+        minor: v.minor,
+        patch: v.patch,
+        pre: Some(PreRelease { channel, number }),
+    })
+}
+
 fn read_version(root: &Path) -> Result<String, String> {
     let path = root.join("VERSION");
     let text = fs::read_to_string(&path)
         .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-    let version = text.trim().to_string();
-    if version.is_empty() || version.contains(char::is_whitespace) {
-        return Err(format!("{} must contain one non-empty SemVer token", path.display()));
+    let parsed = parse_semver(text.trim())
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(parsed.to_string())
+}
+
+/// Same-directory temp file + rename (atomic replacement on Unix; on Windows the
+/// destination is removed first because std::fs::rename refuses an existing target).
+fn write_version_atomic(root: &Path, version: &str) -> Result<(), String> {
+    let path = root.join("VERSION");
+    let tmp = root.join(format!(".VERSION.tmp-{}", std::process::id()));
+    let content = format!("{version}\n");
+    let result = (|| -> Result<(), String> {
+        let mut file = fs::File::create(&tmp)
+            .map_err(|e| format!("cannot create {}: {e}", tmp.display()))?;
+        file.write_all(content.as_bytes())
+            .map_err(|e| format!("cannot write {}: {e}", tmp.display()))?;
+        file.sync_all()
+            .map_err(|e| format!("cannot flush {}: {e}", tmp.display()))?;
+        drop(file);
+        #[cfg(windows)]
+        {
+            if path.exists() {
+                fs::remove_file(&path)
+                    .map_err(|e| format!("cannot replace {}: {e}", path.display()))?;
+            }
+        }
+        fs::rename(&tmp, &path)
+            .map_err(|e| format!("cannot replace {}: {e}", path.display()))?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
     }
-    let core = version.split(['-', '+']).next().unwrap_or("");
-    let parts: Vec<&str> = core.split('.').collect();
-    if parts.len() != 3 || parts.iter().any(|p| p.is_empty() || !p.chars().all(|c| c.is_ascii_digit())) {
-        return Err(format!(
-            "{} must be SemVer like 0.1.0, got '{version}'",
-            path.display()
+    result
+}
+
+fn git_short_commit(root: &Path) -> Option<String> {
+    let out = Command::new("git")
+        .args(["rev-parse", "--short", "HEAD"])
+        .current_dir(root)
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if text.is_empty() {
+        None
+    } else {
+        Some(text)
+    }
+}
+
+fn changelog_has_version_heading(text: &str, version: &str) -> bool {
+    let prefix = format!("## [{version}]");
+    text.lines().any(|line| line.trim_start().starts_with(&prefix))
+}
+
+fn changelog_has_unreleased_heading(text: &str) -> bool {
+    text.lines()
+        .any(|line| line.trim_start().starts_with("## [Unreleased]"))
+}
+
+fn is_changelog_link_reference(line: &str) -> bool {
+    let t = line.trim();
+    t.starts_with('[') && t.contains("]:") && !t.starts_with("[ ")
+}
+
+/// Extract the body of the `## [<version>]` section: everything after the heading
+/// until the next `## [` heading, trimmed of surrounding blank lines and trailing
+/// Markdown link reference definitions (`[Unreleased]: https://...`).
+fn extract_changelog_section(text: &str, version: &str) -> Result<String, String> {
+    let lines: Vec<&str> = text.lines().collect();
+    let prefix = format!("## [{version}]");
+    let start = lines
+        .iter()
+        .position(|line| line.trim_start().starts_with(&prefix))
+        .ok_or_else(|| format!("CHANGELOG.md has no '## [{version}]' heading"))?;
+    let mut body: Vec<&str> = Vec::new();
+    for line in &lines[start + 1..] {
+        if line.trim_start().starts_with("## [") {
+            break;
+        }
+        body.push(line);
+    }
+    while body
+        .last()
+        .map(|line| line.trim().is_empty() || is_changelog_link_reference(line))
+        .unwrap_or(false)
+    {
+        body.pop();
+    }
+    while body
+        .first()
+        .map(|line| line.trim().is_empty())
+        .unwrap_or(false)
+    {
+        body.remove(0);
+    }
+    Ok(body.join("\n"))
+}
+
+/// Validate VERSION and the CHANGELOG.md section. With `--tag`, the tag must equal
+/// `v<version>` and the exact `## [<version>]` heading is required. Without a tag
+/// (CI on main), an exact heading is preferred but `## [Unreleased]` is accepted
+/// while the next release is still being prepared.
+fn version_check(root: &Path, tag: Option<&str>) -> Result<String, String> {
+    let version = read_version(root)?;
+    let changelog_path = root.join("CHANGELOG.md");
+    let changelog = fs::read_to_string(&changelog_path)
+        .map_err(|e| format!("cannot read {}: {e}", changelog_path.display()))?;
+    if let Some(tag) = tag {
+        let expected = format!("v{version}");
+        if tag != expected {
+            return Err(format!(
+                "version check failed: tag '{tag}' does not match VERSION {version} (expected {expected})"
+            ));
+        }
+        if !changelog_has_version_heading(&changelog, &version) {
+            return Err(format!(
+                "version check failed: CHANGELOG.md has no '## [{version}]' heading (required for release tag {tag})"
+            ));
+        }
+        return Ok(format!(
+            "{version} (tag {tag}; CHANGELOG.md section present)"
         ));
     }
-    Ok(version)
+    if changelog_has_version_heading(&changelog, &version) {
+        Ok(format!("{version} (CHANGELOG.md section present)"))
+    } else if changelog_has_unreleased_heading(&changelog) {
+        Ok(format!(
+            "{version} (unreleased; CHANGELOG.md has '## [Unreleased]'; a release tag requires '## [{version}]')"
+        ))
+    } else {
+        Err(format!(
+            "version check failed: CHANGELOG.md has no '## [{version}]' heading (and no '## [Unreleased]' section)"
+        ))
+    }
+}
+
+fn show_version(root: &Path) -> Result<(), String> {
+    let version = read_version(root)?;
+    match git_short_commit(root) {
+        Some(commit) => println!("{version} ({commit})"),
+        None => println!("{version}"),
+    }
+    Ok(())
+}
+
+fn cmd_version(args: &[String]) -> Result<(), String> {
+    let root = find_root()?;
+    let Some(sub) = args.first().map(|s| s.as_str()) else {
+        return show_version(&root);
+    };
+    let rest = &args[1..];
+    match sub {
+        "show" => {
+            if !rest.is_empty() {
+                return Err("version show takes no arguments".to_string());
+            }
+            show_version(&root)
+        }
+        "check" => {
+            reject_unknown(rest, &[], &["--tag"])?;
+            let tag = option_value(rest, "--tag")?;
+            let message = version_check(&root, tag.as_deref())?;
+            println!("version check: OK {message}");
+            Ok(())
+        }
+        "bump" => cmd_version_bump(&root, rest),
+        other => Err(format!(
+            "unknown version subcommand '{other}' (expected show, check or bump)"
+        )),
+    }
+}
+
+fn cmd_version_bump(root: &Path, args: &[String]) -> Result<(), String> {
+    let Some(kind) = args.first().map(|s| s.as_str()) else {
+        return Err(
+            "version bump needs major|minor|patch, or pre <alpha|beta|rc>".to_string(),
+        );
+    };
+    let old_text = read_version(root)?;
+    let old = parse_semver(&old_text)?;
+    let new = match kind {
+        "major" | "minor" | "patch" => {
+            if args.len() != 1 {
+                return Err(format!("version bump {kind} takes no extra arguments"));
+            }
+            match kind {
+                "major" => bump_major(&old)?,
+                "minor" => bump_minor(&old)?,
+                _ => bump_patch(&old)?,
+            }
+        }
+        "pre" => {
+            if args.len() != 2 {
+                return Err("version bump pre needs one channel: alpha, beta or rc".to_string());
+            }
+            let channel = PreChannel::parse(&args[1]).ok_or_else(|| {
+                format!(
+                    "unknown pre-release channel '{}' (expected alpha, beta or rc)",
+                    args[1]
+                )
+            })?;
+            bump_pre(&old, channel)?
+        }
+        other => {
+            return Err(format!(
+                "unknown bump '{other}' (expected major, minor, patch or pre <alpha|beta|rc>)"
+            ))
+        }
+    };
+    let new_text = new.to_string();
+    write_version_atomic(root, &new_text)?;
+    println!("{old_text} → {new_text}");
+    println!(
+        "next: update CHANGELOG.md (move '## [Unreleased]' entries under '## [{new_text}] - YYYY-MM-DD' and add a fresh '## [Unreleased]'), commit as 'Release v{new_text}', then create annotated tag v{new_text} and push the commit and tag"
+    );
+    Ok(())
+}
+
+fn cmd_release_notes(args: &[String]) -> Result<(), String> {
+    reject_unknown(args, &[], &["--version", "--out"])?;
+    let root = find_root()?;
+    let version_text = match option_value(args, "--version")? {
+        Some(value) => value,
+        None => read_version(&root)?,
+    };
+    let version = parse_semver(&version_text)
+        .map_err(|e| format!("release-notes --version: {e}"))?
+        .to_string();
+    let changelog_path = root.join("CHANGELOG.md");
+    let changelog = fs::read_to_string(&changelog_path)
+        .map_err(|e| format!("cannot read {}: {e}", changelog_path.display()))?;
+    let notes = extract_changelog_section(&changelog, &version)?;
+    match option_value(args, "--out")? {
+        Some(out) => {
+            let path = abs_path(Path::new(&out))?;
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent)
+                    .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+            }
+            let mut content = notes.clone();
+            if !content.is_empty() {
+                content.push('\n');
+            }
+            fs::write(&path, content.as_bytes())
+                .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+            println!(
+                "wrote release notes for {version} to {} ({} bytes)",
+                path.display(),
+                content.len()
+            );
+        }
+        None => {
+            if notes.is_empty() {
+                println!();
+            } else {
+                println!("{notes}");
+            }
+        }
+    }
+    Ok(())
 }
 
 fn exe_suffix() -> &'static str {
@@ -484,6 +939,8 @@ fn cmd_ci(args: &[String]) -> Result<(), String> {
         &[],
     )?;
     let root = find_root()?;
+    let version_message = version_check(&root, None)?;
+    println!("version check: {version_message}");
     write_blood_build_info(&root)?;
 
     if !has_flag(args, "--skip-blood") {
@@ -1118,14 +1575,19 @@ fn cmd_sign_manifest(args: &[String]) -> Result<(), String> {
     let bytes = fs::read(&manifest_path)
         .map_err(|e| format!("cannot read manifest {}: {e}", manifest_path.display()))?;
     let key_raw = env::var("SCARPA_UPDATE_SIGNING_KEY").map_err(|_| {
-        "SCARPA_UPDATE_SIGNING_KEY is not set: cannot sign scarpa-update.json \
-         (release signing requires the Ed25519 private key in the environment)"
+        "SCARPA_UPDATE_SIGNING_KEY is not set: cannot sign scarpa-update.json. \
+         Configure the SCARPA_UPDATE_SIGNING_KEY repository secret (or environment variable) \
+         with the Ed25519 signing seed (32 bytes, hex or base64); release builds cannot \
+         publish an unsigned manifest"
             .to_string()
     })?;
     let key_text: String = key_raw.chars().filter(|c| !c.is_whitespace()).collect();
     if key_text.is_empty() {
         return Err(
-            "SCARPA_UPDATE_SIGNING_KEY is empty: cannot sign scarpa-update.json".to_string(),
+            "SCARPA_UPDATE_SIGNING_KEY is set but empty: cannot sign scarpa-update.json. \
+             Configure the SCARPA_UPDATE_SIGNING_KEY repository secret (or environment variable) \
+             with the Ed25519 signing seed (32 bytes, hex or base64)"
+                .to_string(),
         );
     }
     let key_bytes = if key_text.len() % 2 == 0 && key_text.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -1205,6 +1667,221 @@ fn rfc3339_utc(secs: u64) -> String {
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let year = if m <= 2 { y + 1 } else { y };
     format!("{year:04}-{m:02}-{d:02}T{hour:02}:{minute:02}:{second:02}Z")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+
+    fn temp_root(label: &str) -> PathBuf {
+        let n = NEXT_TEMP.fetch_add(1, Ordering::SeqCst);
+        let dir = env::temp_dir().join(format!(
+            "scarpa-xtask-{label}-{}-{n}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn write_version_and_changelog(root: &Path, version: &str, changelog: &str) {
+        fs::write(root.join("VERSION"), format!("{version}\n")).unwrap();
+        fs::write(root.join("CHANGELOG.md"), changelog).unwrap();
+    }
+
+    #[test]
+    fn semver_accepts_contract_shapes() {
+        for text in [
+            "0.0.0",
+            "0.1.0",
+            "1.2.3",
+            "10.20.30",
+            "0.2.0-alpha.1",
+            "0.2.0-beta.12",
+            "1.0.0-rc.1",
+        ] {
+            let parsed = parse_semver(text).unwrap_or_else(|e| panic!("{text}: {e}"));
+            assert_eq!(parsed.to_string(), text, "{text}");
+        }
+    }
+
+    #[test]
+    fn semver_rejects_non_contract_shapes() {
+        for text in [
+            "",
+            "0.1",
+            "0.1.0.0",
+            "v0.1.0",
+            "01.2.3",
+            "0.01.3",
+            "0.1.03",
+            "0.1.0+meta",
+            "0.1.0-beta",
+            "0.1.0-beta.0",
+            "0.1.0-beta.01",
+            "0.1.0-beta.1.2",
+            "0.1.0-preview.1",
+            "0.1.0-ALPHA.1",
+            "0.1.0-beta.1-extra",
+            "0.1.0--beta.1",
+            "0.1.0 ",
+            " 0.1.0",
+            "0.1.0-beta.-1",
+        ] {
+            assert!(parse_semver(text).is_err(), "expected rejection: {text:?}");
+        }
+    }
+
+    #[test]
+    fn numeric_bumps_work_and_drop_prerelease() {
+        let stable = parse_semver("0.1.0").unwrap();
+        assert_eq!(bump_major(&stable).unwrap().to_string(), "1.0.0");
+        assert_eq!(bump_minor(&stable).unwrap().to_string(), "0.2.0");
+        assert_eq!(bump_patch(&stable).unwrap().to_string(), "0.1.1");
+
+        let pre = parse_semver("0.2.0-beta.2").unwrap();
+        assert_eq!(bump_major(&pre).unwrap().to_string(), "1.0.0");
+        assert_eq!(bump_minor(&pre).unwrap().to_string(), "0.3.0");
+        assert_eq!(bump_patch(&pre).unwrap().to_string(), "0.2.1");
+    }
+
+    #[test]
+    fn pre_bumps_increment_same_channel_or_start_new_channel() {
+        let stable = parse_semver("0.2.0").unwrap();
+        assert_eq!(
+            bump_pre(&stable, PreChannel::Alpha).unwrap().to_string(),
+            "0.2.0-alpha.1"
+        );
+        assert_eq!(
+            bump_pre(&stable, PreChannel::Beta).unwrap().to_string(),
+            "0.2.0-beta.1"
+        );
+        assert_eq!(
+            bump_pre(&stable, PreChannel::Rc).unwrap().to_string(),
+            "0.2.0-rc.1"
+        );
+
+        let beta = parse_semver("0.2.0-beta.1").unwrap();
+        assert_eq!(
+            bump_pre(&beta, PreChannel::Beta).unwrap().to_string(),
+            "0.2.0-beta.2"
+        );
+        assert_eq!(
+            bump_pre(&beta, PreChannel::Rc).unwrap().to_string(),
+            "0.2.0-rc.1"
+        );
+        assert_eq!(
+            bump_pre(&beta, PreChannel::Alpha).unwrap().to_string(),
+            "0.2.0-alpha.1"
+        );
+    }
+
+    #[test]
+    fn version_file_reads_and_rewrites_atomically_without_leftovers() {
+        let root = temp_root("bump");
+        write_version_and_changelog(&root, "0.1.0", "## [Unreleased]\n");
+        assert_eq!(read_version(&root).unwrap(), "0.1.0");
+        write_version_atomic(&root, "0.2.0-beta.1").unwrap();
+        assert_eq!(read_version(&root).unwrap(), "0.2.0-beta.1");
+        let raw = fs::read_to_string(root.join("VERSION")).unwrap();
+        assert_eq!(raw, "0.2.0-beta.1\n");
+        let leftovers: Vec<String> = fs::read_dir(&root)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .filter(|name| name.starts_with(".VERSION.tmp-"))
+            .collect();
+        assert!(leftovers.is_empty(), "leftover temp files: {leftovers:?}");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn version_check_tag_semver_and_changelog_rules() {
+        let root = temp_root("check");
+        write_version_and_changelog(
+            &root,
+            "0.2.0-beta.1",
+            "# Changelog\n\n## [Unreleased]\n\n- pending\n",
+        );
+        // Untagged main check accepts Unreleased while the release is being prepared.
+        let msg = version_check(&root, None).unwrap();
+        assert!(msg.contains("unreleased"), "{msg}");
+        // A release tag needs the exact version section and the matching tag.
+        assert!(version_check(&root, Some("v0.2.0-beta.1")).is_err());
+        assert!(version_check(&root, Some("v0.2.0")).is_err());
+
+        write_version_and_changelog(
+            &root,
+            "0.2.0-beta.1",
+            "# Changelog\n\n## [Unreleased]\n\n## [0.2.0-beta.1] - 2027-01-02\n\n### Added\n- thing\n",
+        );
+        assert!(version_check(&root, Some("v0.2.0-beta.1")).is_ok());
+        assert!(version_check(&root, Some("0.2.0-beta.1")).is_err());
+        assert!(version_check(&root, Some("v0.2.0-beta.2")).is_err());
+        // Exact base version section does not satisfy a prerelease or vice versa.
+        assert!(changelog_has_version_heading(
+            "## [0.2.0] - 2027-01-02\n",
+            "0.2.0"
+        ));
+        assert!(!changelog_has_version_heading(
+            "## [0.2.0-beta.1] - 2027-01-02\n",
+            "0.2.0"
+        ));
+
+        write_version_and_changelog(&root, "0.1.0", "# Changelog\n\nNo headings here.\n");
+        assert!(version_check(&root, None).is_err());
+        write_version_and_changelog(&root, "0.01.0", "## [Unreleased]\n");
+        assert!(read_version(&root).is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn changelog_section_extraction_stops_at_next_heading_and_footer() {
+        let changelog = "\
+# Changelog
+
+Intro text.
+
+## [Unreleased]
+
+- pending item
+
+## [0.2.0-beta.1] - 2027-01-02
+
+### Added
+
+- feature one
+- feature two
+
+### Fixed
+
+- bug one
+
+## [0.1.0] - 2026-12-31
+
+### Added
+
+- first release
+
+[Unreleased]: https://github.com/anirudhravipati/scarpa/commits/main
+[0.2.0-beta.1]: https://github.com/anirudhravipati/scarpa/releases/tag/v0.2.0-beta.1
+[0.1.0]: https://github.com/anirudhravipati/scarpa/releases/tag/v0.1.0
+";
+        let notes = extract_changelog_section(changelog, "0.2.0-beta.1").unwrap();
+        assert_eq!(
+            notes,
+            "### Added\n\n- feature one\n- feature two\n\n### Fixed\n\n- bug one"
+        );
+        let notes = extract_changelog_section(changelog, "0.1.0").unwrap();
+        assert_eq!(notes, "### Added\n\n- first release");
+        let notes = extract_changelog_section(changelog, "Unreleased").unwrap();
+        assert_eq!(notes, "- pending item");
+        assert!(extract_changelog_section(changelog, "9.9.9").is_err());
+        assert!(!notes.contains("https://github.com"));
+    }
 }
 
 
