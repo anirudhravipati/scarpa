@@ -100,6 +100,25 @@ runs:
           libasound2-dev xvfb xauth
         clang --version
 
+    - name: Free disk space (Linux runners)
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        set -euo pipefail
+        df -h /
+        # The Ubuntu runner image ships multi-GB SDKs this repository never uses.
+        # Reclaiming them keeps the full gate (test profile + release build of the
+        # gpui desktop stack) inside the ~14 GB root filesystem.
+        sudo rm -rf \
+          /usr/local/lib/android \
+          /usr/share/dotnet \
+          /opt/ghc \
+          /usr/local/share/boost \
+          /usr/lib/google-cloud-sdk \
+          /opt/hostedtoolcache/CodeQL
+        sudo apt-get clean
+        df -h /
+
     - name: Install Rust 1.101.0
       uses: dtolnay/rust-toolchain@1.101.0
 
