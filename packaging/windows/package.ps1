@@ -84,6 +84,21 @@ try {
 } finally {
     $zip.Dispose()
 }
+# Verify the portable zip is a flat update payload (binaries + examples/ at root, no bin/ prefix).
+$zipCheck = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
+try {
+    $entryNames = @($zipCheck.Entries | ForEach-Object { $_.FullName })
+    foreach ($required in @('scarpa-ui.exe', 'scarpa-loop.exe', 'examples/gallery.json')) {
+        if ($entryNames -notcontains $required) {
+            throw "zip layout check failed: missing '$required' at the archive root"
+        }
+    }
+    if ($entryNames | Where-Object { $_ -like 'bin/*' -or $_ -like 'bin\*' }) {
+        throw 'zip layout check failed: zip must stay a flat update payload without a bin/ prefix'
+    }
+} finally {
+    $zipCheck.Dispose()
+}
 Write-Host "wrote $zipPath"
 
 # --- NSIS per-user installer (Start Menu shortcut, optional .scarpa association) ---

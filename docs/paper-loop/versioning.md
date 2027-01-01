@@ -70,10 +70,11 @@ path plus a changelog entry; additive fields with tolerant readers do not bump.
 2. `cargo xtask version bump minor|patch|major|pre` (or edit `VERSION`) sets the release
    version; edit `CHANGELOG.md` (move Unreleased → version section with date).
 3. Commit as `Release vX.Y.Z`; create annotated tag `vX.Y.Z`; push commit and tag.
-4. `.github/workflows/release.yml` runs `cargo xtask release-check` (VERSION == tag,
-   changelog section exists, SemVer valid), the full gate, builds and packages all three
-   targets, writes `SHA256SUMS.txt` + signed `scarpa-update.json`, and publishes the
-   GitHub Release (prerelease for `-alpha/-beta/-rc` tags).
+4. `.github/workflows/release.yml` runs `cargo xtask version check --tag "$GITHUB_REF_NAME"`
+   (VERSION == tag, changelog section exists, SemVer valid), the full gate, builds and
+   packages all three targets, writes `SHA256SUMS.txt` + signed `scarpa-update.json`, and
+   publishes the GitHub Release (prerelease for `-alpha/-beta/-rc` tags, with the manifest
+   `channel` set to `beta` for prereleases and `stable` otherwise).
 5. Immediately after a stable release, bump `VERSION` on `main` to the next planned
    `MINOR` (0.x) so builds from `main` do not claim the released number until it is tagged.
    `cargo xtask version bump` prints the reminder; no auto-bump is pushed by CI.

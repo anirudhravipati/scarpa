@@ -62,8 +62,19 @@ fi
 
 TARBALL="$DIST/scarpa-${VERSION}-macos-arm64.tar.gz"
 rm -f "$TARBALL"
-# Archive contains Scarpa.app/ at its root.
+# Archive contains Scarpa.app/ at its root, matching updater Layout::MacApp
+# (install root holds Scarpa.app/ with Contents/MacOS/scarpa-ui).
 tar -C "$STAGE" -czf "$TARBALL" Scarpa.app
+tar_listing="$(tar -tzf "$TARBALL")"
+for required in \
+  "Scarpa.app/Contents/Info.plist" \
+  "Scarpa.app/Contents/MacOS/scarpa-ui" \
+  "Scarpa.app/Contents/Resources/examples/gallery.json"; do
+  if ! grep -qx "$required" <<< "$tar_listing"; then
+    echo "macOS archive layout check failed: missing '$required' at Scarpa.app root" >&2
+    exit 1
+  fi
+done
 echo "wrote $TARBALL"
 
 DMG="$DIST/Scarpa-${VERSION}-macos-arm64.dmg"

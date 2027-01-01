@@ -163,6 +163,7 @@ fn main() -> ExitCode {
         "package" => cmd_package(rest),
         "manifest" => cmd_manifest(rest),
         "sign-manifest" => cmd_sign_manifest(rest),
+        "verify-manifest" => cmd_verify_manifest(rest),
         "version" => cmd_version(rest),
         "release-notes" => cmd_release_notes(rest),
         other => Err(format!("unknown command '{other}' (run `cargo xtask --help`)")),
@@ -188,6 +189,7 @@ USAGE:
   cargo xtask manifest [--dist DIR] [--version VER] [--channel CH]
                        [--published-at RFC3339] [--notes-url URL] [--base-url URL]
   cargo xtask sign-manifest [--manifest FILE] [--out FILE]
+  cargo xtask verify-manifest [--manifest FILE] [--sig FILE] [--pubkey KEY]
   cargo xtask version [show]
   cargo xtask version check [--tag TAG]
   cargo xtask version bump <major|minor|patch>
@@ -203,9 +205,15 @@ temp file and prints the old → new version plus the changelog and tag reminder
 `release-notes` extracts the CHANGELOG.md section body for a version for the GitHub
 Release notes file.
 
+`verify-manifest` verifies dist/scarpa-update.json against its detached signature using
+the committed default update public key parsed from loop/update/build.rs (fixed fallback
+2ce8823d… when the source is unreadable; --pubkey overrides for tests/dev). The release
+workflow runs it after signing so a mismatched SCARPA_UPDATE_SIGNING_KEY fails before
+publishing.
+
 Blood {BLOOD_VERSION} archives are pinned by SHA-256 in .github/actions/setup-scarpa and
 in this tool (SUPPORTED_TARGETS). Release signing reads SCARPA_UPDATE_SIGNING_KEY from the
-environment only; no key is ever read from repository files.
+environment only; no private key is ever read from repository files.
 "
     );
 }
@@ -1238,6 +1246,29 @@ fn cmd_package(args: &[String]) -> Result<(), String> {
         other => return Err(format!("unsupported target id {other}")),
     }
 
+    // Required release artifact for this host target (layout itself is checked by the
+    // platform packaging script before it exits).
+    let required = match target_id {
+        "windows-x64" => vec![format!("scarpa-{version}-windows-x64.zip")],
+        "macos-arm64" => vec![
+            format!("scarpa-{version}-macos-arm64.tar.gz"),
+            format!("Scarpa-{version}-macos-arm64.dmg"),
+        ],
+        "linux-x64" => vec![
+            format!("scarpa-{version}-linux-x64.tar.gz"),
+            format!("scarpa_{version}_amd64.deb"),
+        ],
+        other => return Err(format!("unsupported target id {other}")),
+    };
+    for name in &required {
+        if !dist_dir.join(name).is_file() {
+            return Err(format!(
+                "package {target_id} did not produce required artifact {name} in {}",
+                dist_dir.display()
+            ));
+        }
+    }
+
     println!("package {target_id} artifacts in {}:", dist_dir.display());
     let mut entries: Vec<String> = fs::read_dir(&dist_dir)
         .map_err(|e| format!("cannot list {}: {e}", dist_dir.display()))?
@@ -1648,6 +1679,136 @@ fn decode_base64_key(text: &str) -> Result<Vec<u8>, String> {
     Err("SCARPA_UPDATE_SIGNING_KEY must be hex or base64 Ed25519 key bytes".to_string())
 }
 
+/// Committed default update public key (matches `DEFAULT_PROJECT_PUBKEY` in
+/// `loop/update/build.rs`). Used as the verification fallback when the source file
+/// cannot be read or still carries the old placeholder.
+const COMMITTED_UPDATE_PUBKEY: &str =
+    "2ce8823d9b7788f191c3054ea9d5298befe05ac955ee545ffa7be06b5735fa92";
+
+/// Extract `DEFAULT_PROJECT_PUBKEY` from `loop/update/build.rs` when present, so the
+/// release verification tracks the committed default key without duplicating it by hand.
+fn build_rs_default_pubkey(root: &Path) -> Option<String> {
+    let text = fs::read_to_string(root.join("loop/update/build.rs")).ok()?;
+    let lines: Vec<&str> = text.lines().collect();
+    for (i, line) in lines.iter().enumerate() {
+        if !line.contains("DEFAULT_PROJECT_PUBKEY") {
+            continue;
+        }
+        let mut chunk = String::new();
+        for item in &lines[i..] {
+            chunk.push_str(item);
+            chunk.push('\n');
+            if item.contains(';') {
+                break;
+            }
+        }
+        let start = chunk.find('"')?;
+        let rest = &chunk[start + 1..];
+        let end = rest.find('"')?;
+        let value = rest[..end].trim();
+        if !value.is_empty() {
+            return Some(value.to_string());
+        }
+    }
+    None
+}
+
+fn parse_update_pubkey(text: &str) -> Result<[u8; 32], String> {
+    let trimmed = text.trim();
+    let trimmed = trimmed.strip_prefix("0x").unwrap_or(trimmed);
+    if trimmed.is_empty() {
+        return Err("public key is empty".to_string());
+    }
+    let bytes = if trimmed.len() == 64 && trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
+        parse_hex(trimmed).ok_or_else(|| "public key is not valid hex".to_string())?
+    } else {
+        decode_base64_key(trimmed).map_err(|_| {
+            "public key must be 64-character hex or base64 Ed25519 public key bytes".to_string()
+        })?
+    };
+    if bytes.len() != 32 {
+        return Err(format!(
+            "public key decodes to {} bytes, expected 32",
+            bytes.len()
+        ));
+    }
+    let mut key = [0u8; 32];
+    key.copy_from_slice(&bytes);
+    Ok(key)
+}
+
+fn verify_ed25519_hex(pubkey_text: &str, message: &[u8], sig_text: &str) -> Result<(), String> {
+    let sig_hex = sig_text.trim();
+    let sig_bytes = parse_hex(sig_hex)
+        .ok_or_else(|| "signature is not hexadecimal".to_string())?;
+    if sig_bytes.len() != 64 {
+        return Err(format!(
+            "signature must be 64 bytes (128 hex characters), got {} bytes",
+            sig_bytes.len()
+        ));
+    }
+    let key_bytes = parse_update_pubkey(pubkey_text)?;
+    let key = ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, &key_bytes);
+    key.verify(message, &sig_bytes)
+        .map_err(|_| "Ed25519 verification failed (wrong key or tampered bytes)".to_string())
+}
+
+fn cmd_verify_manifest(args: &[String]) -> Result<(), String> {
+    reject_unknown(args, &[], &["--manifest", "--sig", "--pubkey"])?;
+    let root = find_root()?;
+    let manifest_path = match option_value(args, "--manifest")? {
+        Some(p) => abs_path(Path::new(&p))?,
+        None => root.join("dist/scarpa-update.json"),
+    };
+    let sig_path = match option_value(args, "--sig")? {
+        Some(p) => abs_path(Path::new(&p))?,
+        None => {
+            let mut name = manifest_path
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| "scarpa-update.json".to_string());
+            name.push_str(".sig");
+            manifest_path.with_file_name(name)
+        }
+    };
+    let manifest_bytes = fs::read(&manifest_path)
+        .map_err(|e| format!("cannot read manifest {}: {e}", manifest_path.display()))?;
+    let sig_text = fs::read_to_string(&sig_path)
+        .map_err(|e| format!("cannot read signature {}: {e}", sig_path.display()))?;
+
+    let candidates: Vec<(String, String)> = match option_value(args, "--pubkey")? {
+        Some(key) => vec![("--pubkey".to_string(), key)],
+        None => match build_rs_default_pubkey(&root) {
+            Some(key) => vec![("loop/update/build.rs default".to_string(), key)],
+            None => vec![(
+                "committed default fallback".to_string(),
+                COMMITTED_UPDATE_PUBKEY.to_string(),
+            )],
+        },
+    };
+
+    let mut errors: Vec<String> = Vec::new();
+    for (label, key) in &candidates {
+        match verify_ed25519_hex(key, &manifest_bytes, &sig_text) {
+            Ok(()) => {
+                println!(
+                    "verified manifest signature: {} with {label} ({key})",
+                    manifest_path.display()
+                );
+                return Ok(());
+            }
+            Err(e) => errors.push(format!("{label} {key}: {e}")),
+        }
+    }
+    Err(format!(
+        "manifest signature verification failed for {} with the committed default update public key: {}. \
+         Check that SCARPA_UPDATE_SIGNING_KEY matches the committed default public key in \
+         loop/update/build.rs and that the manifest was not modified",
+        manifest_path.display(),
+        errors.join("; ")
+    ))
+}
+
 /// Convert Unix seconds to `YYYY-MM-DDTHH:MM:SSZ` (proleptic Gregorian UTC).
 fn rfc3339_utc(secs: u64) -> String {
     let days = (secs / 86_400) as i64;
@@ -1881,6 +2042,87 @@ Intro text.
         assert_eq!(notes, "- pending item");
         assert!(extract_changelog_section(changelog, "9.9.9").is_err());
         assert!(!notes.contains("https://github.com"));
+    }
+
+    #[test]
+    fn verify_manifest_signature_accepts_matching_key_and_rejects_tampering() {
+        use ring::signature::KeyPair as _;
+        let seed = [7u8; 32];
+        let keypair = ring::signature::Ed25519KeyPair::from_seed_unchecked(&seed).unwrap();
+        let pubkey_hex = hex_lower(keypair.public_key().as_ref());
+        let pubkey_b64 = base64::engine::general_purpose::STANDARD.encode(keypair.public_key().as_ref());
+        let message = b"{\"schema\":\"scarpa.update/1\",\"version\":\"0.1.0\"}";
+        let sig_hex = hex_lower(keypair.sign(message).as_ref());
+        verify_ed25519_hex(&pubkey_hex, message, &sig_hex).unwrap();
+        verify_ed25519_hex(&pubkey_b64, message, &sig_hex).unwrap();
+        assert!(verify_ed25519_hex(&pubkey_hex, b"tampered", &sig_hex).is_err());
+        assert!(verify_ed25519_hex(COMMITTED_UPDATE_PUBKEY, message, &sig_hex).is_err());
+        assert!(verify_ed25519_hex(&pubkey_hex, message, "zz").is_err());
+    }
+
+    #[test]
+    fn build_rs_default_pubkey_parser_reads_multiline_constant() {
+        let root = temp_root("pubkey");
+        fs::create_dir_all(root.join("loop/update")).unwrap();
+        fs::write(
+            root.join("loop/update/build.rs"),
+            format!(
+                "const DEFAULT_PROJECT_PUBKEY: &str =\n    \"{COMMITTED_UPDATE_PUBKEY}\";\n"
+            ),
+        )
+        .unwrap();
+        assert_eq!(
+            build_rs_default_pubkey(&root).as_deref(),
+            Some(COMMITTED_UPDATE_PUBKEY)
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn packaging_layout_matches_updater_flatbin_and_macapp_contract() {
+        let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(|p| p.parent())
+            .unwrap()
+            .to_path_buf();
+        let nsi = fs::read_to_string(repo.join("packaging/windows/installer.nsi")).unwrap();
+        assert!(nsi.contains("SetOutPath \"$INSTDIR\\bin\""), "{nsi}");
+        assert!(
+            nsi.contains("CreateShortCut \"$SMPROGRAMS\\Scarpa\\Scarpa.lnk\" \"$INSTDIR\\bin\\scarpa-ui.exe\""),
+            "{nsi}"
+        );
+        assert!(
+            nsi.contains("\\DefaultIcon\" \"\" \"$INSTDIR\\bin\\scarpa-ui.exe,0\""),
+            "{nsi}"
+        );
+        assert!(
+            nsi.contains("'\"$INSTDIR\\bin\\scarpa-ui.exe\" \"%1\"'"),
+            "{nsi}"
+        );
+        assert!(
+            !nsi.contains("$INSTDIR\\scarpa-ui.exe"),
+            "installer still references the flat root binary: {nsi}"
+        );
+        // Uninstaller must stay outside bin/ so updater swaps never move it.
+        assert!(nsi.contains("WriteUninstaller \"$INSTDIR\\Uninstall.exe\""));
+        assert!(nsi.contains("UninstallString\" '\"$INSTDIR\\Uninstall.exe\"'"));
+
+        let desktop = fs::read_to_string(repo.join("packaging/linux/scarpa.desktop")).unwrap();
+        assert!(desktop.contains("Exec=/usr/lib/scarpa/bin/scarpa-ui %F\n"), "{desktop}");
+        let linux_pkg = fs::read_to_string(repo.join("packaging/linux/package.sh")).unwrap();
+        assert!(linux_pkg.contains("\"$DEBROOT/usr/lib/scarpa/bin\""), "{linux_pkg}");
+        assert!(linux_pkg.contains("../lib/scarpa/bin/$bin"), "{linux_pkg}");
+        assert!(linux_pkg.contains("Exec=/usr/lib/scarpa/bin/scarpa-ui %F"), "{linux_pkg}");
+
+        let mac_pkg = fs::read_to_string(repo.join("packaging/macos/package.sh")).unwrap();
+        assert!(
+            mac_pkg.contains("tar -C \"$STAGE\" -czf \"$TARBALL\" Scarpa.app"),
+            "{mac_pkg}"
+        );
+        assert!(
+            mac_pkg.contains("Scarpa.app/Contents/MacOS/scarpa-ui"),
+            "{mac_pkg}"
+        );
     }
 }
 

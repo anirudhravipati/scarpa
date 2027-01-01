@@ -1,4 +1,11 @@
 ; Scarpa per-user NSIS installer (no admin rights; unsigned unless an Authenticode hook signs it).
+;
+; Layout: the flat update payload (binaries + examples/) is installed into
+; `$LOCALAPPDATA\Programs\Scarpa\bin` so it matches the updater's Layout::FlatBin
+; (`<install_root>/bin` swapped with `bin.previous`); the portable ZIP stays a flat
+; update payload at its archive root. The uninstaller stays at `$INSTDIR\Uninstall.exe`
+; (outside bin/) so an update swap never moves or removes it.
+;
 ; Compile with:
 ;   makensis /DVERSION=0.1.0 /DPAYLOAD=C:\path\payload /DOUTFILE=C:\path\Scarpa-0.1.0-windows-x64-setup.exe installer.nsi
 Unicode true
@@ -30,7 +37,7 @@ UninstPage instfiles
 
 Section "Scarpa (required)" SecMain
   SectionIn RO
-  SetOutPath "$INSTDIR"
+  SetOutPath "$INSTDIR\bin"
   File /r "${PAYLOAD}\*.*"
 
   WriteRegStr HKCU "Software\Scarpa" "InstallDir" "$INSTDIR"
@@ -43,14 +50,14 @@ Section "Scarpa (required)" SecMain
   WriteUninstaller "$INSTDIR\Uninstall.exe"
 
   CreateDirectory "$SMPROGRAMS\Scarpa"
-  CreateShortCut "$SMPROGRAMS\Scarpa\Scarpa.lnk" "$INSTDIR\scarpa-ui.exe"
+  CreateShortCut "$SMPROGRAMS\Scarpa\Scarpa.lnk" "$INSTDIR\bin\scarpa-ui.exe"
 SectionEnd
 
 Section /o ".scarpa file association" SecAssoc
   WriteRegStr HKCU "Software\Classes\.scarpa" "" "Scarpa.Plan"
   WriteRegStr HKCU "Software\Classes\Scarpa.Plan" "" "Scarpa Plan"
-  WriteRegStr HKCU "Software\Classes\Scarpa.Plan\DefaultIcon" "" "$INSTDIR\scarpa-ui.exe,0"
-  WriteRegStr HKCU "Software\Classes\Scarpa.Plan\shell\open\command" "" '"$INSTDIR\scarpa-ui.exe" "%1"'
+  WriteRegStr HKCU "Software\Classes\Scarpa.Plan\DefaultIcon" "" "$INSTDIR\bin\scarpa-ui.exe,0"
+  WriteRegStr HKCU "Software\Classes\Scarpa.Plan\shell\open\command" "" '"$INSTDIR\bin\scarpa-ui.exe" "%1"'
 SectionEnd
 
 Section "Uninstall"
@@ -63,8 +70,9 @@ Section "Uninstall"
   StrCmp $0 "Scarpa.Plan" 0 +2
     DeleteRegKey HKCU "Software\Classes\.scarpa"
   ReadRegStr $0 HKCU "Software\Classes\Scarpa.Plan\shell\open\command" ""
-  StrCmp $0 '"$INSTDIR\scarpa-ui.exe" "%1"' 0 +2
+  StrCmp $0 '"$INSTDIR\bin\scarpa-ui.exe" "%1"' 0 +2
     DeleteRegKey HKCU "Software\Classes\Scarpa.Plan"
+  ; Remove the bin payload and any updater swap siblings (bin.previous, bin.next, ...).
   ; User plans, settings, models and .scarpa-agent/.scarpa-bridge data live outside $INSTDIR and are never touched.
   RMDir /r "$INSTDIR"
 SectionEnd

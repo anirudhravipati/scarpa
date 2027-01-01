@@ -30,13 +30,13 @@ fi
 STAGE="$DIST/.package-appimage"
 rm -rf "$STAGE"
 APPDIR="$STAGE/Scarpa.AppDir"
-mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib/scarpa" "$APPDIR/usr/share/applications" \
+mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib/scarpa/bin" "$APPDIR/usr/share/applications" \
   "$APPDIR/usr/share/mime/packages" "$APPDIR/usr/share/icons/hicolor/256x256/apps"
-cp -a "$PAYLOAD/." "$APPDIR/usr/lib/scarpa/"
-chmod 755 "$APPDIR/usr/lib/scarpa"/scarpa-* 2>/dev/null || true
+cp -a "$PAYLOAD/." "$APPDIR/usr/lib/scarpa/bin/"
+chmod 755 "$APPDIR/usr/lib/scarpa/bin"/scarpa-* 2>/dev/null || true
 for bin in scarpa-ui scarpa-loop scarpa-speech scarpa-bridge scarpa-relay scarpa-agent scarpa-update; do
-  if [[ -f "$APPDIR/usr/lib/scarpa/$bin" ]]; then
-    ln -sf "../lib/scarpa/$bin" "$APPDIR/usr/bin/$bin"
+  if [[ -f "$APPDIR/usr/lib/scarpa/bin/$bin" ]]; then
+    ln -sf "../lib/scarpa/bin/$bin" "$APPDIR/usr/bin/$bin"
   fi
 done
 install -m 644 "$SCRIPT_DIR/scarpa.desktop" "$APPDIR/usr/share/applications/scarpa.desktop"
@@ -49,7 +49,7 @@ fi
 cat > "$APPDIR/AppRun" <<'EOF'
 #!/bin/sh
 HERE="$(dirname "$(readlink -f "$0")")"
-exec "$HERE/usr/lib/scarpa/scarpa-ui" "$@"
+exec "$HERE/usr/lib/scarpa/bin/scarpa-ui" "$@"
 EOF
 chmod 755 "$APPDIR/AppRun"
 

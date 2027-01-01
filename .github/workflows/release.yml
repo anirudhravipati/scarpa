@@ -128,7 +128,16 @@ jobs:
           merge-multiple: true
 
       - name: Write update manifest + SHA256SUMS
-        run: cargo xtask manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < VERSION)"
+          channel=stable
+          case "$version" in
+            *-alpha.*|*-beta.*|*-rc.*) channel=beta ;;
+          esac
+          echo "update manifest: version $version, channel $channel"
+          cargo xtask manifest --channel "$channel"
 
       - name: Check update signing secret
         shell: bash
@@ -145,6 +154,9 @@ jobs:
         run: cargo xtask sign-manifest
         env:
           SCARPA_UPDATE_SIGNING_KEY: ${{ secrets.SCARPA_UPDATE_SIGNING_KEY }}
+
+      - name: Verify manifest signature with committed default public key
+        run: cargo xtask verify-manifest
 
       - name: Verify SHA256SUMS
         shell: bash

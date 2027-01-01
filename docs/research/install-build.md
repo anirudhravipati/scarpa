@@ -100,7 +100,8 @@ backend renders through wgpu, so the runtime needs:
   names the missing binary).
 
 The `.deb` `Depends` field carries these (with alternatives for Vulkan/OpenGL). The tar.gz
-is a flat binaries directory; users must supply the same runtime packages themselves.
+is the flat update payload (manually extracted into `~/.local/share/scarpa/bin`); users
+must supply the same runtime packages themselves.
 
 ## `tools/xtask` (`cargo xtask ...`)
 
@@ -116,10 +117,30 @@ Invoked from the repository root through `.cargo/config.toml`
 | `package` | Runs `build` (unless `--skip-build`), stages `dist/payload/<target>/` with shipped binaries + the nine flattened examples + a generated normalized `gallery.json`, then invokes the platform script under `packaging/`. |
 | `manifest` | Reads packaged archives from `dist/` (override `--dist`), requires all three target archives, writes `dist/scarpa-update.json` (`scarpa.update/1`, targets `windows-x64`/`macos-arm64`/`linux-x64` with URL, SHA-256, size) and `dist/SHA256SUMS.txt`. Supports `--version`, `--channel`, `--published-at`, `--notes-url`, `--base-url`; `SOURCE_DATE_EPOCH` supplies the timestamp when set. |
 | `sign-manifest` | Reads `SCARPA_UPDATE_SIGNING_KEY` from the environment only (32-byte Ed25519 seed or 64-byte keypair, hex or base64), signs the exact bytes of `dist/scarpa-update.json` with Ed25519 (`ring`), writes lowercase hex (128 chars, no trailing newline) to `dist/scarpa-update.json.sig`, and refreshes `dist/SHA256SUMS.txt`. Fails with a clear error naming `SCARPA_UPDATE_SIGNING_KEY` when the env secret/variable is missing, empty or malformed. |
+| `verify-manifest [--manifest FILE] [--sig FILE] [--pubkey KEY]` | Verifies `dist/scarpa-update.json` (or `--manifest`) against its detached signature (default `<manifest>.sig`) with the committed default update public key: `DEFAULT_PROJECT_PUBKEY` parsed from `loop/update/build.rs` (fixed fallback `2ce8823d9b7788f191c3054ea9d5298befe05ac955ee545ffa7be06b5735fa92` if the source file cannot be read); `--pubkey` overrides for tests/dev. Exits 1 naming the compared key when the signature does not verify (mismatched `SCARPA_UPDATE_SIGNING_KEY` or tampered manifest). |
 | `version` / `version show` | Prints `VERSION` plus the git short commit when available (`0.1.0 (cbcda8d)`), or just the version outside a git checkout. |
 | `version check [--tag TAG]` | Validates `VERSION` against the SemVer contract shape. With `--tag TAG`: asserts `TAG == v<version>` and requires the exact `## [<version>]` heading in `CHANGELOG.md`. Without `--tag` (CI on `main`): accepts the exact `## [<version>]` heading, or `## [Unreleased]` while the release is still being prepared (a tag release still requires the exact section). |
 | `version bump <major\|minor\|patch>` / `version bump pre <alpha\|beta\|rc>` | Rewrites `VERSION` atomically via a same-directory temp file + rename (Windows removes the old target first) and prints `old → new` plus the changelog/tag reminder. Numeric bumps drop any pre-release and increment the chosen component; `pre <channel>` keeps the base version and increments the same channel's number (`-beta.1` → `-beta.2`) or starts `-<channel>.1` from a stable version or another channel (`-beta.2` + `pre rc` → `-rc.1`). |
 | `release-notes [--version VER] [--out FILE]` | Extracts the `CHANGELOG.md` section body for `VER` (default `VERSION`): text after `## [VER]` until the next `## [` heading, trimmed of surrounding blank lines and trailing link-reference definitions. Writes to `FILE` (creating parents) or stdout. Missing heading exits 1 with `CHANGELOG.md has no '## [<ver>]' heading`. |
+
+### Release channel and signature verification
+
+- `cargo xtask manifest --channel CH` writes `channel` into `scarpa-update.json`.
+  `release.yml` derives it from the release version: `beta` for `-alpha.N` / `-beta.N` /
+  `-rc.N` versions (matching the prerelease `--prerelease` flag) and `stable` otherwise, so
+  a prerelease tag never publishes a manifest labelled `stable`.
+- After signing, `release.yml` runs `cargo xtask verify-manifest`, which checks the
+  signature with the committed default update public key `DEFAULT_PROJECT_PUBKEY` parsed
+  from `loop/update/build.rs` (`2ce8823d9b7788f191c3054ea9d5298befe05ac955ee545ffa7be06b5735fa92`;
+  the fixed fallback in xtask is the same value). A
+  `SCARPA_UPDATE_SIGNING_KEY` secret whose key does not match that committed default fails
+  the release job before `SHA256SUMS.txt` verification, release-notes extraction or
+  publishing. The release job also has an explicit guard step with a `::error::` message
+  when the signing secret is empty, and `sign-manifest` itself names
+  `SCARPA_UPDATE_SIGNING_KEY` on a missing/empty/malformed value.
+- The updater's own `scarpa-update check --manifest dist/scarpa-update.json --sig
+  dist/scarpa-update.json.sig` verifies with the same embedded key; `verify-manifest`
+  does the equivalent with `ring` without needing a built updater binary.
 
 ### Versioning tooling
 
@@ -171,15 +192,21 @@ not a survey or the architect's drawing).
 
 ### Windows (`windows-x64`)
 
-- `scarpa-<ver>-windows-x64.zip`: portable archive with binaries at the zip root and
-  `examples/` beside them (entries use forward slashes).
+- `scarpa-<ver>-windows-x64.zip`: portable archive and updater payload with binaries at
+  the zip root and `examples/` beside them (entries use forward slashes; no `bin/` prefix).
+  `package.ps1` opens the finished zip and fails if `scarpa-ui.exe`, `scarpa-loop.exe` or
+  `examples/gallery.json` is missing from the root or a `bin/` prefix appears.
 - `Scarpa-<ver>-windows-x64-setup.exe`: NSIS installer built with `makensis` when present
   (`packaging/windows/installer.nsi`); per-user `RequestExecutionLevel user`, default
-  `%LOCALAPPDATA%\Programs\Scarpa`, Start Menu shortcut, required payload section plus an
-  optional `.scarpa` file-association section (HKCU `Software\Classes`), uninstaller that
-  removes only install files and its own registry keys. `SCARPA_REQUIRE_NSIS=1` turns a
-  missing `makensis` into an error (release workflow sets it; CI installs NSIS via
-  Chocolatey in the setup action).
+  install root `%LOCALAPPDATA%\Programs\Scarpa`. The flat payload is installed into
+  `$INSTDIR\bin` to match updater `Layout::FlatBin` (`<install_root>/bin` swapped with
+  `bin.previous/`); the Start Menu shortcut, `.scarpa` association icon and open command
+  all target `$INSTDIR\bin\scarpa-ui.exe`; the uninstaller stays at
+  `$INSTDIR\Uninstall.exe` (outside `bin/`, so an update swap never moves/removes it) and
+  its uninstall section removes `$INSTDIR` including updater swap siblings but never user
+  plans/settings/models/agent data. Optional `.scarpa` association section (HKCU
+  `Software\Classes`). `SCARPA_REQUIRE_NSIS=1` turns a missing `makensis` into an error
+  (release workflow sets it; CI installs NSIS via Chocolatey in the setup action).
 - Optional Authenticode: `SCARPA_WINDOWS_CERT_PFX_BASE64` + `SCARPA_WINDOWS_CERT_PASSWORD`
   (and optional `SCARPA_WINDOWS_TIMESTAMP_URL`, default DigiCert) drive `signtool.exe` over
   payload binaries and the installer. With no cert env, the script prints that it built an
@@ -194,7 +221,12 @@ not a survey or the architect's drawing).
   `LSMinimumSystemVersion` 15.0, `CFBundleExecutable` `scarpa-ui`, and
   `CFBundleDocumentTypes`/`UTExportedTypeDeclarations` for `.scarpa`
   (`com.scarpa.plan`).
-- `scarpa-<ver>-macos-arm64.tar.gz` contains `Scarpa.app/` at its root.
+- `scarpa-<ver>-macos-arm64.tar.gz` contains `Scarpa.app/` at its root, matching updater
+  `Layout::MacApp` (install root holds `Scarpa.app/`, default `~/Applications/Scarpa.app`;
+  UI binary `Scarpa.app/Contents/MacOS/scarpa-ui`). `package.sh` lists the finished tar
+  and fails unless `Scarpa.app/Contents/Info.plist`,
+  `Scarpa.app/Contents/MacOS/scarpa-ui` and
+  `Scarpa.app/Contents/Resources/examples/gallery.json` are present at that root.
 - `Scarpa-<ver>-macos-arm64.dmg` is built with `hdiutil` (`UDZO`) from a staging folder
   containing `Scarpa.app` and an `/Applications` symlink.
 - Optional signing: `SCARPA_MACOS_SIGN_IDENTITY` runs `codesign --force --deep --options
@@ -207,20 +239,33 @@ not a survey or the architect's drawing).
 
 ### Linux (`linux-x64`)
 
-- `scarpa-<ver>-linux-x64.tar.gz`: flat binaries directory + `examples/` (deterministic
-  GNU tar flags when available).
-- `scarpa_<ver>_amd64.deb`: built by `dpkg-deb --build --root-owner-group`; binaries and
-  examples in `/usr/lib/scarpa/`, symlinks in `/usr/bin/` (`scarpa-ui`, `scarpa-loop`,
-  `scarpa-speech`, `scarpa-bridge`, `scarpa-relay`, `scarpa-agent`, `scarpa-update`),
-  `usr/share/applications/scarpa.desktop` (MIME `application/x-scarpa`,
-  `Exec=/usr/lib/scarpa/scarpa-ui %f`), `usr/share/mime/packages/scarpa.xml`
-  (`*.scarpa`, `SCMB` magic), doc copyright, and mime/desktop database refresh hooks in
-  postinst/postrm. `Depends` lists glibc ≥ 2.34, xkbcommon, Wayland/X11 libs, Vulkan or
-  GL, fontconfig/freetype.
+- `scarpa-<ver>-linux-x64.tar.gz`: flat **update payload** — binaries + `examples/` at
+  the archive root (deterministic GNU tar flags when available). Manual install: extract
+  into `~/.local/share/scarpa/bin` (`mkdir -p ~/.local/share/scarpa/bin && tar -xzf
+  scarpa-<ver>-linux-x64.tar.gz -C ~/.local/share/scarpa/bin`), so `~/.local/share/scarpa`
+  is a valid updater `Layout::FlatBin` root with `bin/scarpa-ui` and `bin/examples/`. Put
+  `~/.local/share/scarpa/bin` on `PATH` (or symlink the binaries) yourself.
+- `scarpa_<ver>_amd64.deb`: built by `dpkg-deb --build --root-owner-group`; payload
+  (binaries + `examples/`) in `/usr/lib/scarpa/bin` so `/usr/lib/scarpa` matches updater
+  `Layout::FlatBin`. Symlinks in `/usr/bin/` (`scarpa-ui`, `scarpa-loop`, `scarpa-speech`,
+  `scarpa-bridge`, `scarpa-relay`, `scarpa-agent`, `scarpa-update`) point to
+  `../lib/scarpa/bin/<name>`; `usr/share/applications/scarpa.desktop` (MIME
+  `application/x-scarpa`, `Exec=/usr/lib/scarpa/bin/scarpa-ui %F`);
+  `usr/share/mime/packages/scarpa.xml` (`*.scarpa`, `SCMB` magic); doc copyright.
+  `package.sh` asserts the deb tree layout (binary path, examples, symlink target,
+  desktop Exec) before building. `postinst` recreates the `/usr/bin` links when the
+  package payload is present and refreshes mime/desktop databases; `postrm` removes
+  `/usr/bin` links that still point into `/usr/lib/scarpa/bin` and refreshes the
+  databases. `Depends` lists glibc ≥ 2.34, xkbcommon, Wayland/X11 libs, Vulkan or GL,
+  fontconfig/freetype.
+  The `.deb` is package-manager-managed: `scarpa-update install --install-dir
+  /usr/lib/scarpa` requires root and swaps `bin/` outside dpkg's tracking (dpkg would no
+  longer own the updated files), so prefer dpkg/apt upgrades for a `.deb` install.
 - Best-effort AppImage recipe: `packaging/linux/appimage.sh` (run separately or with
-  `SCARPA_BUILD_APPIMAGE=1`); it builds an AppDir and invokes `appimagetool` only when it
-  and an icon (`SCARPA_APPIMAGE_ICON`) are provided, otherwise it skips with a message.
-  AppImage self-update semantics remain out of scope.
+  `SCARPA_BUILD_APPIMAGE=1`); it uses the same `/usr/lib/scarpa/bin` payload and `AppRun`
+  path, builds an AppDir, and invokes `appimagetool` only when it and an icon
+  (`SCARPA_APPIMAGE_ICON`) are provided, otherwise it skips with a message. AppImage
+  self-update semantics remain out of scope.
 
 ## CI and release workflows
 
@@ -238,10 +283,13 @@ not a survey or the architect's drawing).
      `cargo xtask package` with `SCARPA_REQUIRE_ALL_SHIPPED=1` and
      `SCARPA_REQUIRE_NSIS=1`, with optional signing secrets passed only as environment
      variables, and uploads artifacts.
-  3. `release`: downloads all artifacts into `dist/`, runs `cargo xtask manifest`, checks
-     `SCARPA_UPDATE_SIGNING_KEY` explicitly with a `::error::` message naming the secret
-     before signing, runs `cargo xtask sign-manifest` (which also reports the missing
-     secret clearly), verifies `sha256sum -c SHA256SUMS.txt`, runs
+  3. `release`: downloads all artifacts into `dist/`, derives the manifest channel
+     (`beta` for `-alpha.N` / `-beta.N` / `-rc.N` versions, `stable` otherwise) and runs
+     `cargo xtask manifest --channel <channel>`, checks `SCARPA_UPDATE_SIGNING_KEY`
+     explicitly with a `::error::` message naming the secret before signing, runs
+     `cargo xtask sign-manifest` (which also reports the missing secret clearly), runs
+     `cargo xtask verify-manifest` to confirm the signature verifies with the committed
+     default update public key, verifies `sha256sum -c SHA256SUMS.txt`, runs
      `cargo xtask release-notes --version "$(cat VERSION)" --out dist/release-notes.md`,
      and publishes the GitHub Release with `gh release create --notes-file
      dist/release-notes.md` (no `--generate-notes` copy). Tags whose version has
@@ -336,7 +384,46 @@ and workflow wiring:
   triggered from this host (no tag push), and the signing-secret error path now names
   `SCARPA_UPDATE_SIGNING_KEY` in both the workflow guard and `sign-manifest`.
 
+### Review 010 follow-up (layout + release channel/signature verification, 2027-01-01)
+
+- `cargo test --manifest-path tools/xtask/Cargo.toml --offline` → **10 passed, 0 failed**
+  (previous 7 plus `verify_manifest_signature_accepts_matching_key_and_rejects_tampering`,
+  `build_rs_default_pubkey_parser_reads_multiline_constant`,
+  `packaging_layout_matches_updater_flatbin_and_macapp_contract`).
+- `bash -n packaging/linux/package.sh`, `bash -n packaging/linux/appimage.sh`,
+  `bash -n packaging/macos/package.sh` → exit 0 each (Git Bash); PowerShell parser check
+  on `packaging/windows/package.ps1` → OK.
+- Windows package smoke (`cargo xtask package --skip-build --dist <temp>`): exit 0;
+  staged 7 binaries + 9 examples; `scarpa-0.1.0-windows-x64.zip` (17,606,207 B) passed the
+  new zip self-check and contains seven `.exe` files at the root plus `examples/` (nine
+  `.scarpa` + `gallery.json`), no `bin/` prefix; `makensis` absent so the NSIS installer
+  was skipped (the installer layout is covered by the static test on `installer.nsi`:
+  `SetOutPath "$INSTDIR\bin"`, shortcut/icon/open command on
+  `$INSTDIR\bin\scarpa-ui.exe`, uninstaller at `$INSTDIR\Uninstall.exe`).
+- Temp-dist manifest/sign/verify smoke with `VERSION 0.2.0-beta.1` and dummy archives:
+  `cargo xtask manifest --dist <temp> --version 0.2.0-beta.1 --channel beta
+  --published-at 2027-01-01T00:00:00Z` → exit 0, manifest written with
+  `"channel": "beta"` and three target rows; `cargo xtask sign-manifest` with a keygen'd
+  test seed → exit 0, 128-char lowercase hex signature; `cargo xtask verify-manifest
+  --pubkey <test pubkey>` → exit 0 (`verified manifest signature ...`); default
+  `cargo xtask verify-manifest` (committed `loop/update/build.rs` default
+  `2ce8823d…`) → exit 1 with `Ed25519 verification failed (wrong key or tampered bytes)`
+  and the compared key named (expected, because the smoke signed with a throwaway key);
+  `build/scarpa-update.exe check --manifest ... --sig ... --current 0.1.0 --channel beta
+  --target linux-x64` with `SCARPA_UPDATE_PUBKEY=<test pubkey>` → exit 0
+  `update available: 0.2.0-beta.1 (current 0.1.0, channel beta, target linux-x64)`;
+  without the env override → exit 1 signature failure. `sign-manifest` with no
+  `SCARPA_UPDATE_SIGNING_KEY` → exit 1 naming the secret and how to configure it.
+- Linux/macOS package scripts were not executed end-to-end on this Windows host
+  (dpkg-deb/hdiutil absent; Git Bash cannot create native symlinks), so their deb/AppDir
+  layout checks and macOS tar listing check are syntax-checked and unit-asserted, with
+  real execution left to the Ubuntu 24.04 / macOS 15 CI matrix. The earlier Linux stub run
+  reached the deb layout check and was blocked only by Git Bash copying instead of
+  symlinking.
+
 Known limits: Windows Authenticode and macOS Developer ID/notarization are hooks only until
 certificates exist; Linux arm64, Windows arm64, macOS x64, musl and 32-bit are not built;
 the AppImage recipe is best effort; NSIS is optional on developer machines without
-`makensis`.
+`makensis`; package-manager `.deb` installs are not a supported target for the in-app
+updater (use dpkg/apt upgrades there; updater installs use `<install_root>/bin` for
+tarball/ZIP installs and `~/Applications/Scarpa.app` on macOS).
