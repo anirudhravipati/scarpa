@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use crate::bridge::{Bridge, BridgeConfig, ProviderChoice};
 use crate::error::{codes, BridgeError, BridgeResult};
 use crate::speech::{SpeechMode, TtsMode};
-use crate::VERSION;
+use crate::{TARGET, VERSION};
 
 pub const HELP: &str = "\
 scarpa-bridge — Scarpa desktop bridge (phone interface <-> relay <-> agent/speech)
@@ -31,10 +31,13 @@ OPTIONS:
   --agents-dir DIR     extra agent spec directory (repeatable)
   --provider mock|openai  override the agent spec provider (default: spec provider)
   --mock-scenario FILE mock provider scenario JSON (requires the mock provider)
-  --speech mock|real   speech mode (default mock; real uses transcribe.cpp + Windows TTS)
+  --speech mock|real   speech mode (default mock; real uses transcribe.cpp + platform TTS)
   --tts on|off|auto    voice output (default auto: settings voice.enabled, or on in mock speech)
-  --models-dir DIR     speech models directory (default: settings models_dir / SCARPA_MODEL_DIR)
-  --settings PATH      settings file (default: SCARPA_SETTINGS_PATH / %APPDATA%\\Scarpa\\settings.json)
+  --models-dir DIR     speech models directory (default: settings models_dir / SCARPA_MODEL_DIR /
+                       platform speech models dir)
+  --settings PATH      settings file (default: SCARPA_SETTINGS_PATH / platform config dir:
+                       Windows %APPDATA%\\Scarpa, macOS ~/Library/Application Support/Scarpa,
+                       Linux $XDG_CONFIG_HOME/scarpa or ~/.config/scarpa)
   --workspace DIR      workspace for .scarpa-agent and .scarpa-bridge (default: plan folder)
   --approver NAME      approver recorded for accepted/rejected proposals (default human:phone)
   --max-intents N      stop cleanly after N relay intents have been processed
@@ -304,7 +307,7 @@ pub fn run_cli(args: &[String]) -> i32 {
             0
         }
         "version" | "--version" | "-V" => {
-            println!("scarpa-bridge {VERSION}");
+            println!("scarpa-bridge {VERSION} ({TARGET})");
             0
         }
         "run" | "once" => {

@@ -10,10 +10,14 @@
 use std::path::Path;
 
 use base64::Engine as _;
+#[cfg(windows)]
+use scarpa_speech::WindowsTts;
+#[cfg(not(windows))]
+use scarpa_speech::SystemTts;
 use scarpa_speech::{
     cleanup, prepare_tts_text, resolve_active_model, resolve_model, synthesize_reply, AsrLanguage,
     AsrProvider, AudioPcm, CancelToken, CleanupOptions, CleanupResult, CleanupStyle, MockAsr,
-    MockTts, SpeechError, Transcript, TranscribeCppAsr, TtsPrepOptions, WindowsTts,
+    MockTts, SpeechError, Transcript, TranscribeCppAsr, TtsPrepOptions, TtsProvider,
     MAX_PTT_SAMPLES, MAX_REPLY_SAMPLES_16K, TARGET_SAMPLE_RATE,
 };
 
@@ -183,12 +187,10 @@ pub fn resolve_real_asr_setup(settings: &Settings, models_dir: &Path) -> BridgeR
         }
         p
     } else {
-        let name = if cfg!(windows) {
-            "transcribe-cli.exe"
-        } else {
-            "transcribe-cli"
-        };
-        let candidate = models_dir.join(name);
+        let candidate = models_dir.join(format!(
+            "transcribe-cli{}",
+            std::env::consts::EXE_SUFFIX
+        ));
         if candidate.is_file() {
             candidate
         } else {
@@ -388,14 +390,9 @@ pub fn prepare_reply_audio(
                 .audio
         }
         SpeechMode::Real => {
-            let voice_id = settings.voice.voice_id.trim();
-            let tts: WindowsTts = if voice_id.is_empty() {
-                WindowsTts::new().map_err(|e| map_tts_error(e))?
-            } else {
-                WindowsTts::with_voice(voice_id).map_err(|e| map_tts_error(e))?
-            };
-            let tts = tts.with_cancel_token(cancel);
-            synthesize_reply(&tts, reply_text, &options)
+            let tts = build_real_tts_provider(settings.voice.voice_id.trim(), cancel)
+                .map_err(|e| map_tts_error(e))?;
+            synthesize_reply(tts.as_ref(), reply_text, &options)
                 .map_err(|e| map_tts_error(e))?
                 .audio
         }
@@ -423,6 +420,34 @@ pub fn prepare_reply_audio(
         sample_rate: audio.sample_rate,
         duration_ms,
     })
+}
+
+/// Platform-native real TTS provider: Windows SAPI/OneCore on Windows, `SystemTts`
+/// (macOS `say`, Linux `espeak-ng`) elsewhere. A missing engine/voice is a typed error.
+#[cfg(windows)]
+fn build_real_tts_provider(
+    voice_id: &str,
+    cancel: CancelToken,
+) -> Result<Box<dyn TtsProvider>, SpeechError> {
+    let tts = if voice_id.is_empty() {
+        WindowsTts::new()?
+    } else {
+        WindowsTts::with_voice(voice_id)?
+    };
+    Ok(Box::new(tts.with_cancel_token(cancel)))
+}
+
+#[cfg(not(windows))]
+fn build_real_tts_provider(
+    voice_id: &str,
+    cancel: CancelToken,
+) -> Result<Box<dyn TtsProvider>, SpeechError> {
+    let tts = if voice_id.is_empty() {
+        SystemTts::new()?
+    } else {
+        SystemTts::with_voice(voice_id)?
+    };
+    Ok(Box::new(tts.with_cancel_token(cancel)))
 }
 
 fn map_tts_error(e: SpeechError) -> BridgeError {

@@ -85,38 +85,107 @@ pub struct SettingsLoad {
     pub path: PathBuf,
 }
 
-fn non_empty_env(name: &str) -> Option<String> {
-    std::env::var(name)
-        .ok()
-        .map(|v| v.trim().to_string())
-        .filter(|v| !v.is_empty())
+/// Supported OS conventions for settings/models paths (see
+/// `docs/paper-loop/install-update.md`). Env overrides stay authoritative.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Platform {
+    Windows,
+    MacOs,
+    Linux,
 }
 
-/// Resolve the settings path: explicit `--settings`, `SCARPA_SETTINGS_PATH`, then
-/// `%APPDATA%\\Scarpa\\settings.json` (falling back to USERPROFILE, then `.scarpa-settings.json`).
-pub fn resolve_settings_path(explicit: Option<&Path>) -> PathBuf {
+pub const CURRENT_PLATFORM: Platform = if cfg!(target_os = "windows") {
+    Platform::Windows
+} else if cfg!(target_os = "macos") {
+    Platform::MacOs
+} else {
+    Platform::Linux
+};
+
+impl Platform {
+    /// Platform settings path, honouring `SCARPA_SETTINGS_PATH` first.
+    /// - Windows: `%APPDATA%\Scarpa\settings.json` (fallback `%USERPROFILE%\AppData\Roaming\Scarpa\settings.json`)
+    /// - macOS: `~/Library/Application Support/Scarpa/settings.json`
+    /// - Linux: `$XDG_CONFIG_HOME/scarpa/settings.json` (fallback `~/.config/scarpa/settings.json`)
+    /// - deterministic fallback `.scarpa-settings.json` when the relevant env vars are missing
+    pub fn settings_path(self, env: impl Fn(&str) -> Option<String>) -> PathBuf {
+        if let Some(p) = env("SCARPA_SETTINGS_PATH").map(|s| s.trim().to_string()) {
+            if !p.is_empty() {
+                return PathBuf::from(p);
+            }
+        }
+        let non_empty = |name: &str| {
+            env(name)
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+        };
+        match self {
+            Platform::Windows => {
+                if let Some(appdata) = non_empty("APPDATA") {
+                    return PathBuf::from(appdata).join("Scarpa").join("settings.json");
+                }
+                if let Some(profile) = non_empty("USERPROFILE") {
+                    return PathBuf::from(profile)
+                        .join("AppData")
+                        .join("Roaming")
+                        .join("Scarpa")
+                        .join("settings.json");
+                }
+            }
+            Platform::MacOs => {
+                if let Some(home) = non_empty("HOME") {
+                    return PathBuf::from(home)
+                        .join("Library")
+                        .join("Application Support")
+                        .join("Scarpa")
+                        .join("settings.json");
+                }
+            }
+            Platform::Linux => {
+                if let Some(xdg) = non_empty("XDG_CONFIG_HOME") {
+                    return PathBuf::from(xdg).join("scarpa").join("settings.json");
+                }
+                if let Some(home) = non_empty("HOME") {
+                    return PathBuf::from(home)
+                        .join(".config")
+                        .join("scarpa")
+                        .join("settings.json");
+                }
+            }
+        }
+        PathBuf::from(".scarpa-settings.json")
+    }
+}
+
+/// Pure settings-path resolution: explicit `--settings` wins, then the platform rules
+/// (`SCARPA_SETTINGS_PATH` first).
+pub fn resolve_settings_path_for(
+    platform: Platform,
+    explicit: Option<&Path>,
+    env: impl Fn(&str) -> Option<String>,
+) -> PathBuf {
     if let Some(p) = explicit {
         return p.to_path_buf();
     }
-    if let Some(p) = non_empty_env("SCARPA_SETTINGS_PATH") {
-        return PathBuf::from(p);
-    }
-    if let Some(appdata) = non_empty_env("APPDATA") {
-        return PathBuf::from(appdata).join("Scarpa").join("settings.json");
-    }
-    if let Some(profile) = non_empty_env("USERPROFILE") {
-        return PathBuf::from(profile)
-            .join("AppData")
-            .join("Roaming")
-            .join("Scarpa")
-            .join("settings.json");
-    }
-    PathBuf::from(".scarpa-settings.json")
+    platform.settings_path(env)
 }
 
-/// Resolve the models directory: explicit `--models-dir`, settings `models_dir`,
-/// `SCARPA_MODEL_DIR`, then the speech crate default (`%LOCALAPPDATA%\\Scarpa\\models`).
-pub fn resolve_models_dir(explicit: Option<&Path>, settings: &Settings) -> PathBuf {
+/// Resolve the settings path: explicit `--settings`, `SCARPA_SETTINGS_PATH`, then the
+/// platform config location (Windows `%APPDATA%`, macOS Application Support, Linux XDG).
+pub fn resolve_settings_path(explicit: Option<&Path>) -> PathBuf {
+    resolve_settings_path_for(CURRENT_PLATFORM, explicit, |k| std::env::var(k).ok())
+}
+
+/// Models directory precedence: explicit `--models-dir`, settings `models_dir`,
+/// `SCARPA_MODEL_DIR`, then the `scarpa-speech` default (Windows `%LOCALAPPDATA%\Scarpa\models`,
+/// macOS `~/Library/Application Support/Scarpa/models`, Linux `$XDG_DATA_HOME/scarpa/models`
+/// or `~/.local/share/scarpa/models`).
+pub fn resolve_models_dir_with(
+    explicit: Option<&Path>,
+    settings: &Settings,
+    env: impl Fn(&str) -> Option<String>,
+    speech_default: impl FnOnce() -> PathBuf,
+) -> PathBuf {
     if let Some(p) = explicit {
         return p.to_path_buf();
     }
@@ -128,10 +197,24 @@ pub fn resolve_models_dir(explicit: Option<&Path>, settings: &Settings) -> PathB
     {
         return PathBuf::from(d);
     }
-    if let Some(d) = non_empty_env("SCARPA_MODEL_DIR") {
+    if let Some(d) = env("SCARPA_MODEL_DIR")
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+    {
         return PathBuf::from(d);
     }
-    scarpa_speech::default_models_dir()
+    speech_default()
+}
+
+/// Resolve the models directory using environment overrides and the speech crate's
+/// cross-platform default.
+pub fn resolve_models_dir(explicit: Option<&Path>, settings: &Settings) -> PathBuf {
+    resolve_models_dir_with(
+        explicit,
+        settings,
+        |k| std::env::var(k).ok(),
+        scarpa_speech::default_models_dir,
+    )
 }
 
 fn capped_string(value: &serde_json::Value, field: &str, max_chars: usize) -> Result<String, String> {
@@ -363,6 +446,109 @@ mod tests {
         .unwrap();
         assert_eq!(alias.speech.vocabulary_note, "girih, archivolt");
         assert_eq!(alias.voice.enabled, false);
+    }
+
+    #[test]
+    fn platform_settings_paths_follow_install_contract_and_env_overrides() {
+        fn env_of(
+            pairs: &'static [(&'static str, &'static str)],
+        ) -> impl Fn(&str) -> Option<String> + Copy {
+            move |k| {
+                pairs
+                    .iter()
+                    .find(|(n, _)| *n == k)
+                    .map(|(_, v)| (*v).to_string())
+            }
+        }
+        // Windows: APPDATA, USERPROFILE fallback, then deterministic fallback.
+        let win = env_of(&[("APPDATA", "C:/Roaming"), ("USERPROFILE", "C:/Users/a")]);
+        assert_eq!(
+            Platform::Windows.settings_path(win),
+            PathBuf::from("C:/Roaming").join("Scarpa").join("settings.json")
+        );
+        let win_profile = env_of(&[("USERPROFILE", "C:/Users/a")]);
+        assert_eq!(
+            Platform::Windows.settings_path(win_profile),
+            PathBuf::from("C:/Users/a")
+                .join("AppData")
+                .join("Roaming")
+                .join("Scarpa")
+                .join("settings.json")
+        );
+        assert_eq!(
+            Platform::Windows.settings_path(env_of(&[])),
+            PathBuf::from(".scarpa-settings.json")
+        );
+        // macOS: ~/Library/Application Support/Scarpa/settings.json (XDG/APPDATA ignored).
+        let mac = env_of(&[("HOME", "/Users/ana"), ("XDG_CONFIG_HOME", "/x"), ("APPDATA", "C:/R")]);
+        assert_eq!(
+            Platform::MacOs.settings_path(mac),
+            PathBuf::from("/Users/ana")
+                .join("Library")
+                .join("Application Support")
+                .join("Scarpa")
+                .join("settings.json")
+        );
+        assert_eq!(
+            Platform::MacOs.settings_path(env_of(&[("XDG_CONFIG_HOME", "/x")])),
+            PathBuf::from(".scarpa-settings.json")
+        );
+        // Linux: XDG_CONFIG_HOME/scarpa/settings.json then ~/.config/scarpa/settings.json.
+        let linux_xdg = env_of(&[("XDG_CONFIG_HOME", "/xdg"), ("HOME", "/home/a")]);
+        assert_eq!(
+            Platform::Linux.settings_path(linux_xdg),
+            PathBuf::from("/xdg").join("scarpa").join("settings.json")
+        );
+        let linux_home = env_of(&[("HOME", "/home/a"), ("APPDATA", "C:/R")]);
+        assert_eq!(
+            Platform::Linux.settings_path(linux_home),
+            PathBuf::from("/home/a")
+                .join(".config")
+                .join("scarpa")
+                .join("settings.json")
+        );
+        assert_eq!(
+            Platform::Linux.settings_path(env_of(&[("XDG_CONFIG_HOME", "  ")])),
+            PathBuf::from(".scarpa-settings.json")
+        );
+        // SCARPA_SETTINGS_PATH is authoritative on every platform; --settings beats all.
+        for platform in [Platform::Windows, Platform::MacOs, Platform::Linux] {
+            let env = env_of(&[("SCARPA_SETTINGS_PATH", " /custom/settings.json ")]);
+            assert_eq!(
+                resolve_settings_path_for(platform, None, env),
+                PathBuf::from("/custom/settings.json")
+            );
+            assert_eq!(
+                resolve_settings_path_for(platform, Some(Path::new("/flag/s.json")), env),
+                PathBuf::from("/flag/s.json")
+            );
+        }
+    }
+
+    #[test]
+    fn models_dir_precedence_is_flag_then_settings_then_env_then_speech_default() {
+        let mut settings = Settings::default();
+        let env = |k: &str| (k == "SCARPA_MODEL_DIR").then(|| " /env-models ".to_string());
+        let default = || PathBuf::from("/speech/default-models");
+        assert_eq!(
+            resolve_models_dir_with(Some(Path::new("/flag-models")), &settings, env, default),
+            PathBuf::from("/flag-models")
+        );
+        settings.models_dir = Some(" /settings-models ".to_string());
+        assert_eq!(
+            resolve_models_dir_with(None, &settings, env, default),
+            PathBuf::from("/settings-models")
+        );
+        settings.models_dir = Some("   ".to_string());
+        assert_eq!(
+            resolve_models_dir_with(None, &settings, env, default),
+            PathBuf::from("/env-models")
+        );
+        let no_env = |_: &str| None;
+        assert_eq!(
+            resolve_models_dir_with(None, &settings, no_env, default),
+            PathBuf::from("/speech/default-models")
+        );
     }
 
     #[test]

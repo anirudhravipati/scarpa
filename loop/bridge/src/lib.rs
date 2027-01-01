@@ -24,4 +24,30 @@ pub use bridge::{Bridge, BridgeConfig, BridgeConfig as Config, ErrorRow, Provide
 pub use error::{codes, BridgeError, BridgeResult};
 pub use speech::{SpeechMode, TtsMode};
 
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Single-source version from the repository-root `VERSION` file (fallback `0.1.0`).
+pub const VERSION: &str = env!("SCARPA_VERSION");
+/// Compile target triple, printed by `--version` as `scarpa-bridge <version> (<target>)`.
+pub const TARGET: &str = env!("SCARPA_TARGET");
+
+#[cfg(test)]
+mod portability_tests {
+    /// HTTP/TLS portability contract: ureq uses rustls + webpki roots, never native-tls /
+    /// OpenSSL (so Linux builds need no OpenSSL).
+    #[test]
+    fn http_client_is_rustls_not_native_tls() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let manifest = std::fs::read_to_string(dir.join("Cargo.toml")).unwrap();
+        let lock = std::fs::read_to_string(dir.join("Cargo.lock")).unwrap();
+        assert!(!manifest.contains("native-tls") && !manifest.contains("native_tls"));
+        assert!(!manifest.contains("openssl"));
+        assert!(manifest.contains("rustls-no-provider"));
+        assert!(manifest.contains("rustls-webpki-roots"));
+        assert!(lock.contains("name = \"rustls\""));
+        assert!(lock.contains("name = \"webpki-roots\""));
+        assert!(!lock.contains("name = \"native-tls\""));
+        assert!(!lock.contains("name = \"openssl\""));
+        assert!(!lock.contains("name = \"openssl-sys\""));
+        assert!(!lock.contains("name = \"schannel\""));
+        assert!(!lock.contains("name = \"security-framework\""));
+    }
+}

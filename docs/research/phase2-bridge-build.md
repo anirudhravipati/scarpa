@@ -16,13 +16,14 @@ an accepted proposal, explicit typed errors + audit rather than silent fallbacks
 
 | File | Contents |
 |---|---|
-| `loop/bridge/Cargo.toml` | `scarpa-bridge` crate; path deps on `scarpa-agent` and `scarpa-speech`; `ureq 3.6.1` + `rustls 0.23.48` (same rustls+ring+webpki stack as agent/speech); dev deps `tokio`, `tokio-tungstenite`, `futures-util` for tests |
+| `loop/bridge/Cargo.toml` | `scarpa-bridge` crate; path deps on `scarpa-agent` and `scarpa-speech`; `ureq 3.6.1` (`rustls-no-provider`, `rustls-webpki-roots`) + `rustls 0.23.48` (ring provider; no `native-tls`/OpenSSL); dev deps `tokio`, `tokio-tungstenite`, `futures-util` for tests |
+| `build.rs` | bakes `SCARPA_VERSION` from repository-root `VERSION` (fallback `0.1.0`) and `SCARPA_TARGET` for `--version` |
 | `src/error.rs` | typed `BridgeError` (`code`, `message`, CLI `subject`) + stable error codes |
 | `src/settings.rs` | `scarpa.settings/1` loader (same path/fields as UI Preferences; BOM/size caps; corrupt/missing → defaults + typed warning; `speech.vocabulary_note` and `speech.vocabulary` alias) |
 | `src/state.rs` | `scarpa.phone/1` state structs mirroring relay validation bounds + local `validate()`, plan snapshot from `scarpa-loop export-json` + `report`, register builder, proposal cards/summaries/register-delta |
 | `src/relay.rs` | blocking relay control-API client (`POST /api/interface/state`, `GET /api/interface/events`, `GET /api/interface/audio`, `POST/DELETE /api/interface/say`, `GET /api/status`, `GET /api/interface/status`), bounded timeouts, no redirects, `X-Scarpa-Token` when `--relay-token` is given, 409 `stale_seq` result type |
 | `src/audit.rs` | append-only bridge JSONL (`scarpa.bridge.audit/1`, `.scarpa-bridge/audit.jsonl` or `--audit`), sequence continues after reopen, transcript text only with `--audit-transcripts` |
-| `src/speech.rs` | PTT base64 decode/caps/resample, mock/real ASR (`MockAsr` / `TranscribeCppAsr` with selected model + language + vocabulary + `SCARPA_TRANSCRIBE_BIN`), deterministic cleanup (`CleanupStyle` from settings), TTS synthesis (`MockTts` / `WindowsTts`) via `prepare_tts_text` + `synthesize_reply` |
+| `src/speech.rs` | PTT base64 decode/caps/resample, mock/real ASR (`MockAsr` / `TranscribeCppAsr` with selected model + language + vocabulary + `SCARPA_TRANSCRIBE_BIN` or `transcribe-cli` in the models dir, platform `EXE_SUFFIX`), deterministic cleanup (`CleanupStyle` from settings), TTS synthesis (`MockTts` / `WindowsTts` on Windows / `SystemTts` on macOS and Linux) via `prepare_tts_text` + `synthesize_reply` |
 | `src/bridge.rs` | the bridge engine: settings/plan/agent setup, state publication with 409 retry and restart detection, intent dispatch, agent turn workers, proposal accept/reject/edit, ASR/TTS workers, audio polling, interrupt/cancel, audit/events |
 | `src/cli.rs`, `src/main.rs` | `run` / `once` / `--help` / `--version`; exit codes 0/1/2; typed stderr |
 | `tests/cli_tests.rs` | CLI usage/exit codes, missing plan/agent, relay-down `once`, `--dry-run`, settings fallback, mock scenario errors |
@@ -42,8 +43,17 @@ scarpa-bridge --help | --version
 ```
 
 - `--plan`, `--agent`, `--relay-url` are required; defaults: `--speech mock`, `--tts auto`,
-  `--approver human:phone`, `--poll-ms 100`, `--workspace` = plan folder, settings from
-  `--settings` / `SCARPA_SETTINGS_PATH` / `%APPDATA%\Scarpa\settings.json`.
+  `--approver human:phone`, `--poll-ms 100`, `--workspace` = plan folder.
+- Settings path precedence: `--settings` → `SCARPA_SETTINGS_PATH` → platform config path
+  (Windows `%APPDATA%\Scarpa\settings.json`, fallback USERPROFILE; macOS
+  `~/Library/Application Support/Scarpa/settings.json`; Linux
+  `$XDG_CONFIG_HOME/scarpa/settings.json`, fallback `~/.config/scarpa/settings.json`;
+  deterministic fallback `.scarpa-settings.json`). Models dir precedence: `--models-dir` →
+  settings `models_dir` → `SCARPA_MODEL_DIR` → `scarpa-speech` platform default (Windows
+  `%LOCALAPPDATA%\Scarpa\models`, macOS `~/Library/Application Support/Scarpa/models`, Linux
+  `$XDG_DATA_HOME/scarpa/models` / `~/.local/share/scarpa/models`).
+- `--version` / `version` prints `scarpa-bridge <version> (<target-triple>)`, reading the
+  repository-root `VERSION` file via `build.rs` (fallback `0.1.0`).
 - Exit 0 clean stop; 1 typed error `scarpa-bridge for <path>: <Code>: <reason>`; 2 usage
   `scarpa-bridge for usage: <reason>`. `--help`/`--version` exit 0.
 - `once`: publishes the initial state, polls events and audio once, processes the batch and
@@ -70,8 +80,10 @@ scarpa-bridge --help | --version
   the bridge error list (state `errors.warn` = 1) + `settings_warning` audit record; the
   bridge keeps running. No secret is read from settings (provider keys are env-only via the
   agent spec's `api_key_env`).
-- `models_dir` precedence: `--models-dir`, settings `models_dir`, `SCARPA_MODEL_DIR`, then
-  `scarpa-speech` default.
+- Cross-platform path resolution is a pure `Platform::{Windows,MacOs,Linux}::settings_path`
+  rule matching `docs/paper-loop/install-update.md` and the UI `platform` module; env
+  overrides (`SCARPA_SETTINGS_PATH`, `SCARPA_MODEL_DIR`) stay authoritative. Unit tests cover
+  every platform branch and the models-dir precedence including the speech default fallback.
 
 ### State (contract item 2/7)
 - `scarpa.phone/1` snapshot schema mirrored field-for-field from the relay contract; every
@@ -189,8 +201,9 @@ scarpa-bridge --help | --version
   `MockTts` without Windows voices).
 - After a successful, non-cancelled turn with reply text and TTS enabled:
   `synthesize_reply(provider, reply, TtsPrepOptions::default())` runs in a TTS worker
-  (`prepare_tts_text`, chunking, 2 MiB cap); `MockTts` in mock mode, `WindowsTts` in real
-  mode (voice id/selector from settings when set, typed error if unavailable). Synthesis
+  (`prepare_tts_text`, chunking, 2 MiB cap); `MockTts` in mock mode, `WindowsTts` on Windows
+  or `SystemTts` (macOS `say`, Linux `espeak-ng`) on other targets in real mode (voice
+  id/selector from settings when set, typed error if unavailable). Synthesis
   failures (e.g. reply becomes empty after markdown stripping, provider error, limit) →
   typed `TtsFailed` error row + `tts_error` audit/event, transcript still shown, no speaking
   state.
@@ -237,15 +250,18 @@ present and is the real Blood authority.
 ```powershell
 cd loop\relay  ; cargo build --offline     # rebuild relay binary for the audio endpoint tests
 cd ..\bridge   ; cargo build --offline     # ok (debug binary scarpa-bridge.exe)
-cargo test --offline                       # 35 tests passed, 0 failed
+cargo test --offline                       # 38 tests passed, 0 failed
+cargo build --release --offline            # ok (release binary scarpa-bridge.exe)
 ```
 
 `cargo test --offline` exact breakdown:
 
-- `src/lib.rs` unit tests: **13 passed, 0 failed** — CLI parsing/usage, settings
-  parse/fallback/corrupt, state bounds/register/report parsing, audit append/reopen,
-  speech vocabulary/cleanup styles/mock ASR/TTS/missing model/empty-after-prep TTS error.
-- `tests/cli_tests.rs`: **5 passed, 0 failed** — help/version/usage exit codes, missing
+- `src/lib.rs` unit tests: **16 passed, 0 failed** — CLI parsing/usage, settings
+  parse/fallback/corrupt, platform settings paths + models-dir precedence, rustls/no-native-tls
+  guard, state bounds/register/report parsing, audit append/reopen, speech
+  vocabulary/cleanup styles/mock ASR/TTS/missing model/empty-after-prep TTS error.
+- `tests/cli_tests.rs`: **5 passed, 0 failed** — help/version/usage exit codes (including
+  exact `scarpa-bridge <version> (<target>)` for `version` and `--version`), missing
   plan/unknown agent typed errors, `once` against down relay (`RelayUnavailable`, exit 1),
   `--dry-run` valid/missing/corrupt settings (no audit file written), mock scenario
   parse/provider conflict.
@@ -295,11 +311,20 @@ Not run / honest deferrals:
 - No real LLM network call (mock provider only in tests; `--provider openai` builds the
   agent's `OpenAiCompatibleProvider` from the spec `base_url`/`api_key_env`, missing key is a
   typed turn error; no live API test).
-- No real ASR model/binary execution and no real Windows TTS audio test in the default
+- No real ASR model/binary execution and no real platform TTS audio test in the default
   suite (mock providers cover the loop; missing model/binary paths are tested with real
-  speech mode). Real Windows TTS / `transcribe.cpp` remain optional environment tests, not
-  run here. `cargo fmt` component is not installed on this toolchain (formatting done by
-  hand; build emitted no warnings).
+  speech mode). Real platform TTS (`WindowsTts` / `SystemTts`) and `transcribe.cpp` remain
+  optional environment tests, not run here. `cargo fmt` component is not installed on this
+  toolchain (formatting done by hand; debug/release builds emitted no warnings).
+- Cross-platform portability follow-up: HTTP uses rustls + webpki roots (no
+  `native-tls`/OpenSSL in `Cargo.lock`, guarded by a unit test); settings paths follow
+  `docs/paper-loop/install-update.md` (Windows APPDATA, macOS Application Support, Linux XDG
+  config, env overrides authoritative) and models dir uses the `scarpa-speech` platform
+  default; `--version` prints `scarpa-bridge <version> (<target>)` from root `VERSION` via
+  `build.rs`; tests use `std::env::consts::EXE_SUFFIX` and search env/beside-exe/bundle/repo
+  build/target dirs instead of hard-coded `.exe` names, with no PowerShell requirement. Tests
+  ran on Windows only in this session; macOS/Linux path branches are covered by pure unit
+  tests and real TTS selects `WindowsTts` on Windows / `SystemTts` elsewhere.
 - Relay integration tests need a built `scarpa-relay` binary (the crate pins rustls
   `=0.23.46` while agent/speech now pin `=0.23.48`, so the test crate intentionally spawns
   the relay process rather than linking its library).
