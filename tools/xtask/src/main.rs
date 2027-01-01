@@ -974,9 +974,13 @@ fn cmd_ci(args: &[String]) -> Result<(), String> {
         blood_check(&root)?;
         blood_test(&root)?;
     }
-    // Build before testing: crate and eval tests spawn the installed-layout binaries in
-    // build/ (scarpa-loop, scarpa-sense, scarpa-relay and the shipped binaries), which a
-    // clean CI checkout does not have yet.
+    // Build the minimal helper binaries crate tests spawn from build/ (scarpa-loop,
+    // scarpa-sense, scarpa-relay) before testing; a clean CI checkout has none of them.
+    // The full release build happens after tests (and reuses these release artifacts).
+    if !has_flag(args, "--skip-cargo") {
+        prebuild_test_dependencies(&root, has_flag(args, "--skip-blood"))?;
+        cargo_tests(&root)?;
+    }
     let mut build_args: Vec<String> = Vec::new();
     if has_flag(args, "--skip-blood") {
         build_args.push("--skip-blood".to_string());
@@ -985,14 +989,48 @@ fn cmd_ci(args: &[String]) -> Result<(), String> {
         build_args.push("--skip-cargo".to_string());
     }
     cmd_build(&build_args)?;
-    if !has_flag(args, "--skip-cargo") {
-        cargo_tests(&root)?;
-    }
     if !has_flag(args, "--skip-eval") {
         run_eval(&root)?;
     }
     verify_versions(&root)?;
     println!("xtask ci: OK");
+    Ok(())
+}
+
+/// Build only the installed-layout helper binaries that Rust crate tests spawn from
+/// `build/` on a clean checkout: the Blood core plus release `scarpa-sense` and
+/// `scarpa-relay`. Full release builds of every crate happen later in `cmd_build`.
+fn prebuild_test_dependencies(root: &Path, skip_blood: bool) -> Result<(), String> {
+    let build_dir = root.join("build");
+    fs::create_dir_all(&build_dir)
+        .map_err(|e| format!("cannot create {}: {e}", build_dir.display()))?;
+    if !skip_blood {
+        let abs_out = abs_path(&build_dir)?.join(bin_name("scarpa-loop"));
+        let mut cmd = blood_command(root);
+        cmd.arg("build").arg("-o").arg(&abs_out);
+        run_checked(cmd, "blood build scarpa-loop")?;
+    }
+    for crate_name in ["sense", "relay"] {
+        let dir = root.join("loop").join(crate_name);
+        if !dir.join("Cargo.toml").is_file() {
+            continue;
+        }
+        let mut cmd = cargo_command();
+        cmd.args(["build", "--release"]).current_dir(&dir);
+        run_checked(
+            cmd,
+            &format!("cargo build --release loop/{crate_name} (test prerequisite)"),
+        )?;
+        let release_dir = crate_release_dir(root, &dir, crate_name);
+        let bin = release_dir.join(bin_name(&format!("scarpa-{crate_name}")));
+        if bin.is_file() {
+            let dest = build_dir.join(bin_name(&format!("scarpa-{crate_name}")));
+            fs::copy(&bin, &dest).map_err(|e| {
+                format!("cannot copy {} to {}: {e}", bin.display(), dest.display())
+            })?;
+            chmod_exec(&dest)?;
+        }
+    }
     Ok(())
 }
 
