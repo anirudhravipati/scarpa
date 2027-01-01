@@ -4,11 +4,11 @@
 
 ## Platform
 
-Windows desktop first (native), cross-platform later (macOS/Linux). Phone relay (camera/mic) over local WiFi later.
+Native desktop on Windows 10/11 x64, macOS 15+ Apple Silicon and Linux x64/arm64 (gpui). The phone is a browser page served by the local relay over WiFi (camera/mic relay + Talk/Review/View interface) — not a native app; the desktop remains the authority.
 
 ## Stack
 
-Blood (document model, exact 2D geometry, command registry/envelope, register, `.scarpa` binary persistence, SVG/PDF/DXF output, tests/eval) + Rust (gpui native application shell, 2D plan viewport and rendering, sensor, relay, eval harness). No web/JS stack; no Python in the new loop.
+Blood (plan model, exact 2D geometry, command registry/envelope, register, `.scarpa` SCMB plan file, SVG/report/render, tests/eval) + Rust (gpui native application shell, 2D plan viewport and rendering, deterministic sensors, curve trace, agent SDK, speech, relay, desktop bridge, signed updater, native self-extracting installer, eval harness, xtask/CI). No web/JS stack beyond the embedded minimal phone page; no Python in the product loop.
 
 ## Users
 
@@ -33,7 +33,7 @@ Desk work on A4–A0 sheets at real building scale in model space, with sheets/l
 - All four drafting aids in the first version: dynamic input, polar tracking, object-snap tracking, selection cycling, plus ortho and running snaps.
 - AutoCAD short command names copied with the same meanings; `PL` = polyline; `P` = pan; plot is `PLOT`/Ctrl+P.
 - DXF is the open exchange format; no paid DWG sidecar now (open-source stance); unsupported file content opens and logs honestly in an Error Inbox.
-- Binary `.scarpa` plan file (SCMB v1 schema 8+, canonical, CRC-checked); JSON is debug export/interchange only.
+- Binary `.scarpa` plan file (SCMB v1, currently schema 10: model space + sheets/viewports; schema 8/9 migrate on open; canonical, CRC-checked); JSON is debug export/interchange only.
 - Open-source product; fonts must be open licence (IBM Plex Sans/Mono, Noto Sans Math/CJK — OFL 1.1); gpui is Apache-2.0.
 
 ## Brand Commitments
@@ -42,10 +42,11 @@ Open-source. Honesty register wording is binding: `FACTS / DERIVED / ESTIMATES /
 
 ## Evidence on Hand
 
-- Working vertical slice `loop/` (Blood exact2d/plan/SCMB/SVG/CLI + Rust sense/eval), 6 E2E eval scenarios green, 34 Blood tests, 64 sensor tests, 50 eval self-tests.
-- Research pod: `docs/research/autocad/00-master-checklist.md` (187-row capability matrix + UI must-copy digest), rendering, exact geometry, literature, testing harness, fonts.
-- `.scarpa` binary plan schema 8; exact2d; Rust DXF/synthetic/raster sensor; render experiments (tiled analytic-coverage CPU rasteriser); AutoCAD Draw-window prototype for reference.
-- No real office pilot yet; no licensed DWG; no saved plan examples from real projects yet.
+- Working paper-loop product `loop/` (v0.1.0): Blood plan authority (schema 10, 109 native tests) + Rust crates for UI, sensors, trace, eval, agent, speech, relay, bridge, update and install; `cargo xtask ci` gate (Blood + Rust suites + 9 eval scenarios/106 steps + version smoke) runs locally and on a four-target GitHub Actions matrix.
+- Native gpui shell with start state + bundled examples gallery, native OS title bar (theme-matched on Windows), drafting tools/aids, Error Inbox, Preferences and speech model catalog/downloads; six architect nominal studies + three UI-0 examples in `examples/`; public-domain HABS corpus under `examples/paper/`.
+- Signed on-demand updater (`scarpa.update/1`, Ed25519) with atomic swap/rollback + boot-ok health check; fast single-file Rust installer/uninstaller (Win32 COM shortcut/registry/`.scarpa` association; Linux desktop/MIME; macOS app copy).
+- Research: AutoCAD capability checklist and research reports under `docs/research/`; contracts and reviews under `docs/paper-loop/`.
+- No real office pilot yet; no real phone-on-WiFi run; no licensed DWG; real LLM/ASR/TTS provider runs are lightly tested (default tests use mocks); macOS/Linux runtime not executed on the Windows dev host.
 
 ## Product Principles
 
