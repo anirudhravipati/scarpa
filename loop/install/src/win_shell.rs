@@ -172,17 +172,34 @@ pub fn windows_shell_plan(root: &Path, version: &str, appdata: &Path) -> Windows
 
 fn normalize_windows_path(text: &str) -> String {
     let replaced = text.replace('/', "\\");
-    let mut trimmed = replaced.as_str();
-    while trimmed.len() > 3 && trimmed.ends_with('\\') {
-        trimmed = &trimmed[..trimmed.len() - 1];
+    // Shell APIs may return extended-length (`\\?\C:\...`) or UNC (`\\?\UNC\server\share`)
+    // paths; compare them as ordinary paths.
+    let mut normalized = if let Some(rest) = replaced.strip_prefix("\\\\?\\UNC\\") {
+        format!("\\\\{rest}")
+    } else if let Some(rest) = replaced.strip_prefix("\\\\?\\") {
+        rest.to_string()
+    } else {
+        replaced
+    };
+    while normalized.len() > 3 && normalized.ends_with('\\') {
+        normalized.pop();
     }
-    trimmed.to_ascii_lowercase()
+    normalized.to_ascii_lowercase()
 }
 
-/// Case-insensitive Windows path comparison tolerant of `/` vs `\` and a
-/// trailing separator.
+/// Case-insensitive Windows path comparison tolerant of `/` vs `\`, extended-length
+/// prefixes, 8.3 short names and directory aliases (canonicalizes when both paths exist).
 pub fn same_windows_path(a: &Path, b: &Path) -> bool {
-    normalize_windows_path(&a.to_string_lossy()) == normalize_windows_path(&b.to_string_lossy())
+    if normalize_windows_path(&a.to_string_lossy()) == normalize_windows_path(&b.to_string_lossy()) {
+        return true;
+    }
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(ca), Ok(cb)) => {
+            normalize_windows_path(&ca.to_string_lossy())
+                == normalize_windows_path(&cb.to_string_lossy())
+        }
+        _ => false,
+    }
 }
 
 /// Extract the executable path from a shell command line (`"C:\path\app.exe" "%1"`
@@ -915,6 +932,22 @@ mod tests {
             Path::new(r"C:\Users\A\Programs\Scarpa"),
             Path::new(r"C:\Users\A\Programs\ScarpaOther")
         ));
+        assert!(same_windows_path(
+            Path::new(r"\\?\C:\Users\A\Programs\Scarpa\bin\scarpa-ui.exe"),
+            Path::new(r"c:\users\a\programs\scarpa\bin\scarpa-ui.exe")
+        ));
+        assert!(same_windows_path(
+            Path::new(r"\\?\UNC\server\share\Scarpa\bin\scarpa-ui.exe"),
+            Path::new(r"\\server\share\scarpa\bin\scarpa-ui.exe")
+        ));
+        // Existing paths with a short/alias spelling canonicalize to the same file.
+        let tmp = tempfile::tempdir().unwrap();
+        let real = tmp.path().join("real-dir");
+        std::fs::create_dir_all(&real).unwrap();
+        let file = real.join("scarpa-ui.exe");
+        std::fs::write(&file, b"ui").unwrap();
+        let canonical = std::fs::canonicalize(&file).unwrap();
+        assert!(same_windows_path(&file, &canonical));
         let root = Path::new(r"C:\Users\A\Programs\Scarpa");
         let cmd = format!("\"{}\" \"%1\"", root.join("bin").join("scarpa-ui.exe").display());
         assert!(assoc_command_matches_root(root, &cmd));
