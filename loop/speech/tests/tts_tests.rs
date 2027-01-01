@@ -528,16 +528,38 @@ mod system_engine_tests {
         assert_eq!(audio.channels, 1);
         assert!(!audio.pcm16.is_empty());
         check_reply_pcm(&audio).expect("valid 16 kHz mono reply PCM");
-        let args = fs::read_to_string(&args_out).unwrap();
+        let raw_args = fs::read_to_string(&args_out).unwrap();
+        let mut args: Vec<String> = Vec::new();
+        for line in raw_args.lines() {
+            if let Some(path) = line.strip_prefix("-o ").or_else(|| line.strip_prefix("-w ")) {
+                args.push(line[..2].to_string());
+                args.push(path.to_string());
+            } else {
+                args.push(line.to_string());
+            }
+        }
         if cfg!(target_os = "macos") {
-            assert!(args.contains("-v Samantha"), "args={args:?}");
-            assert!(args.contains("-o "), "args={args:?}");
-            assert!(args.contains("--data-format=LEI16@16000"), "args={args:?}");
-            assert!(args.contains("Hello system TTS."), "args={args:?}");
+            assert_eq!(args.len(), 6, "args={args:?}");
+            assert_eq!(args[0], "-v");
+            assert_eq!(args[1], "Samantha");
+            assert_eq!(args[2], "-o");
+            assert!(
+                args[3].contains("scarpa-speech-tts-") && args[3].ends_with(".wav"),
+                "args={args:?}"
+            );
+            assert_eq!(args[4], "--data-format=LEI16@16000");
+            assert_eq!(args[5], "Hello system TTS.");
         } else {
-            assert!(args.contains("-w "), "args={args:?}");
-            assert!(args.contains("-v en"), "args={args:?}");
-            assert!(args.contains("-s 165"), "args={args:?}");
+            assert_eq!(args.len(), 6, "args={args:?}");
+            assert_eq!(args[0], "-w");
+            assert!(
+                args[1].contains("scarpa-speech-tts-") && args[1].ends_with(".wav"),
+                "args={args:?}"
+            );
+            assert_eq!(args[2], "-v");
+            assert_eq!(args[3], "en");
+            assert_eq!(args[4], "-s");
+            assert_eq!(args[5], "165");
             assert_eq!(
                 fs::read_to_string(&stdin_out).unwrap(),
                 "Hello system TTS.",
