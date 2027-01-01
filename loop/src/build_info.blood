@@ -5,7 +5,7 @@
 /// still works). The target triple comes from the compile-time target.
 namespace scarpa.loop.build_info
 
-pub const VERSION: str = "0.1.0"
+pub const VERSION: str = "0.2.0"
 
 /// Target triple of the supported release matrix.
 pub fn target_triple() -> str {
