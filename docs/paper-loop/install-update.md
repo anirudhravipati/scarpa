@@ -62,6 +62,8 @@ End users install self-contained binaries (no Blood/LLVM/Rust required).
   generated/baked at build time (`scarpa-loop --version` prints `scarpa-loop <version>`).
 - Every shipped binary accepts `--version` and prints `<bin-name> <version> (<target-triple>)`.
 - Release tag is `v<version>`.
+- SemVer policy, changelog duties, format-version rules and the bump/release flow are
+  specified in `docs/paper-loop/versioning.md`.
 
 ### TTS across platforms
 
