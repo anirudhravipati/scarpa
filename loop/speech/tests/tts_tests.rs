@@ -664,6 +664,9 @@ mod system_engine_tests {
     fn system_tts_real_engine_voices_and_synthesis_when_available() {
         // cfg-gated real engine: on Linux espeak-ng may not be installed, in which case the
         // typed missing-binary error is asserted (never a fake pass); macOS always has say.
+        // Serialize with the fake-engine tests: real synthesis creates a transient private
+        // temp WAV under the shared OS temp dir that those tests snapshot.
+        let _guard = TTS_TEMP_GUARD.lock().unwrap_or_else(|e| e.into_inner());
         match SystemTts::new() {
             Ok(tts) => {
                 let voices = SystemTts::voices().expect("real system voice list");
