@@ -26,8 +26,8 @@ use scarpa_update::apply::{
     InstallOptions, RollbackOptions, StatusOptions,
 };
 use scarpa_update::archive::{
-    copy_payload_tree, extract_archive, extract_archive_with_limits, safe_relative_path,
-    validate_payload_layout, ArchiveKind, ExtractLimits,
+    archive_kind_for_target, copy_payload_tree, extract_archive, extract_archive_with_limits,
+    safe_relative_path, validate_payload_layout, ArchiveKind, ExtractLimits,
 };
 use scarpa_update::error::UpdateError;
 use scarpa_update::manifest::{
@@ -326,11 +326,42 @@ fn make_host_artifact(target: &str) -> Vec<u8> {
 fn target_artifact_bytes(target: &str, files: &[(&str, &[u8])]) -> Vec<u8> {
     match target {
         "windows-x64" => make_zip_files(files),
-        "linux-x64" | "macos-arm64" => {
+        "linux-x64" => {
             let entries: Vec<TarEntry> = files.iter().map(|(n, b)| tar_file(n, b)).collect();
             make_tar_gz_entries(&entries)
         }
+        // macOS artifacts must carry the app bundle root that payload validation requires
+        // (`Scarpa.app/`); wrap flat payload files inside `Scarpa.app/Contents/MacOS/`.
+        "macos-arm64" => {
+            let mut entries = vec![
+                tar_dir("Scarpa.app/"),
+                tar_dir("Scarpa.app/Contents/"),
+                tar_dir("Scarpa.app/Contents/MacOS/"),
+            ];
+            for (name, bytes) in files {
+                entries.push(tar_file(
+                    &format!("Scarpa.app/Contents/MacOS/{name}"),
+                    bytes,
+                ));
+            }
+            make_tar_gz_entries(&entries)
+        }
         other => panic!("unknown target {other}"),
+    }
+}
+
+/// Path of a staged payload file for `target` (flat on Windows/Linux, inside the
+/// `Scarpa.app/Contents/MacOS/` bundle on macOS).
+fn staged_payload_path(staged_dir: &Path, target: &str, file: &str) -> PathBuf {
+    let payload = staged_dir.join("payload");
+    if target == "macos-arm64" {
+        payload
+            .join("Scarpa.app")
+            .join("Contents")
+            .join("MacOS")
+            .join(file)
+    } else {
+        payload.join(file)
     }
 }
 
@@ -1745,16 +1776,7 @@ fn download_stages_valid_artifact_verifies_and_replaces_atomically() {
         format!("{}\n", key.sign(text.as_bytes()))
     );
     assert!(!staged.join("artifact").exists());
-    let layout_entry = if target == "macos-arm64" {
-        staged
-            .join("payload")
-            .join("Scarpa.app")
-            .join("Contents")
-            .join("MacOS")
-            .join("new-marker.txt")
-    } else {
-        staged.join("payload").join("new-marker.txt")
-    };
+    let layout_entry = staged_payload_path(&staged, &target, "new-marker.txt");
     assert_eq!(fs::read(&layout_entry).unwrap(), b"new payload marker");
     let meta: serde_json::Value =
         serde_json::from_slice(&fs::read(staged.join("staged.json")).unwrap()).unwrap();
@@ -1799,11 +1821,10 @@ fn download_stages_valid_artifact_verifies_and_replaces_atomically() {
     opts2.manifest = Some(manifest2.display().to_string());
     let report2 = download_update(&opts2).unwrap();
     assert_eq!(report2.sha256, sha256_hex(&artifact2));
-    assert_eq!(
-        fs::read(staged.join("payload").join("new-marker.txt")).unwrap(),
-        b"replacement marker"
-    );
-    assert!(staged.join("payload").join("second.txt").is_file());
+    let replacement_marker = staged_payload_path(&staged, &target, "new-marker.txt");
+    let replacement_second = staged_payload_path(&staged, &target, "second.txt");
+    assert_eq!(fs::read(&replacement_marker).unwrap(), b"replacement marker");
+    assert!(replacement_second.is_file());
     assert_eq!(
         fs::read(staged.join("manifest.json")).unwrap(),
         text2.as_bytes()
@@ -1827,10 +1848,7 @@ fn download_stages_valid_artifact_verifies_and_replaces_atomically() {
     let err = download_update(&downgrade).unwrap_err();
     assert_eq!(err.kind(), "version", "{err:?}");
     assert!(err.reason().contains("downgrade"), "{}", err.reason());
-    assert_eq!(
-        fs::read(staged.join("payload").join("new-marker.txt")).unwrap(),
-        b"replacement marker"
-    );
+    assert_eq!(fs::read(&replacement_marker).unwrap(), b"replacement marker");
     no_staging_leftovers(&data);
 }
 
@@ -2343,6 +2361,48 @@ fn archive_extraction_refuses_traversal_links_specials_duplicates_and_limits() {
     assert_eq!(rep.dirs, 1);
     assert_eq!(rep.bytes, 12);
     assert_eq!(fs::read(out_tar.join("d").join("a.txt")).unwrap(), b"tar-bytes");
+}
+
+#[test]
+fn target_artifact_builders_match_payload_layout_for_every_target() {
+    // Guards the cross-host artifact builders: Windows zip and Linux tar.gz are flat,
+    // while macOS tar.gz must wrap files in Scarpa.app/Contents/MacOS/.
+    for target in ["windows-x64", "linux-x64", "macos-arm64"] {
+        let bytes = target_artifact_bytes(
+            target,
+            &[
+                ("new-marker.txt", b"new payload marker"),
+                ("second.txt", b"second file"),
+            ],
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join(format!("artifact-{target}"));
+        fs::write(&archive, &bytes).unwrap();
+        let staged = dir.path().join("staged");
+        let payload = staged.join("payload");
+        fs::create_dir_all(&payload).unwrap();
+        let kind = archive_kind_for_target(target).unwrap();
+        extract_archive(kind, &archive, &payload).unwrap();
+        validate_payload_layout(target, &payload).unwrap();
+        let marker = staged_payload_path(&staged, target, "new-marker.txt");
+        assert_eq!(fs::read(&marker).unwrap(), b"new payload marker", "{target}");
+        assert!(
+            staged_payload_path(&staged, target, "second.txt").is_file(),
+            "{target}"
+        );
+        if target == "macos-arm64" {
+            assert_eq!(
+                marker,
+                payload
+                    .join("Scarpa.app")
+                    .join("Contents")
+                    .join("MacOS")
+                    .join("new-marker.txt")
+            );
+        } else {
+            assert_eq!(marker, payload.join("new-marker.txt"));
+        }
+    }
 }
 
 #[test]
