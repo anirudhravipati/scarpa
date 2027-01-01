@@ -79,6 +79,15 @@ fn kill_child(mut child: Child) {
     let _ = child.wait();
 }
 
+/// Marker path inside an installed payload for either layout (FlatBin `<dir>/<name>`,
+/// MacApp `<dir>/Contents/MacOS/<name>`).
+fn marker_in(layout: Layout, dir: &Path, name: &str) -> PathBuf {
+    match layout {
+        Layout::FlatBin => dir.join(name),
+        Layout::MacApp => dir.join("Contents").join("MacOS").join(name),
+    }
+}
+
 fn install_opts(
     data_dir: &Path,
     install_dir: &Path,
@@ -138,7 +147,7 @@ fn install_wait_relaunch_success_swap_status_and_manual_rollback() {
     let layout = layout_for_target(&target).unwrap();
     let current = layout.current_dir(&install);
     let previous = layout.previous_dir(&install);
-    assert!(previous.join("old-marker.txt").exists());
+    assert!(marker_in(layout, &previous, "old-marker.txt").exists());
     match layout {
         Layout::FlatBin => {
             assert_eq!(fs::read(current.join("scarpa-ui.exe")).unwrap(), b"new-ui-binary");
@@ -194,7 +203,7 @@ fn install_wait_relaunch_success_swap_status_and_manual_rollback() {
     assert_eq!(rb.status, "rolled_back");
     assert_eq!(rb.current.as_deref(), Some("0.1.0"));
     assert_eq!(rb.previous.as_deref(), Some("0.2.0"));
-    assert!(current.join("old-marker.txt").exists());
+    assert!(marker_in(layout, &current, "old-marker.txt").exists());
     assert!(previous.exists());
     let state = load_state(&data).unwrap();
     assert!(state.last_rollback.is_some());
@@ -244,7 +253,7 @@ fn health_failure_exit_rolls_back_records_reason_and_relaunches_previous() {
     assert_eq!(rec.from_version, "0.2.0");
     assert_eq!(rec.to_version.as_deref(), Some("0.1.0"));
     let layout = layout_for_target(&target).unwrap();
-    assert!(layout.current_dir(&install).join("old-marker.txt").exists());
+    assert!(marker_in(layout, &layout.current_dir(&install), "old-marker.txt").exists());
     assert!(!layout.previous_dir(&install).exists());
     assert!(!Path::new(&staged).exists());
     assert!(scarpa_update::read_boot_ok(&data).unwrap().is_none());
@@ -275,7 +284,7 @@ fn health_timeout_without_marker_rolls_back() {
     assert_eq!(state.current.as_deref(), Some("0.1.0"));
     assert!(state.rollback_reason.as_deref().unwrap().contains("no boot-ok marker"));
     let layout = layout_for_target(&target).unwrap();
-    assert!(layout.current_dir(&install).join("old-marker.txt").exists());
+    assert!(marker_in(layout, &layout.current_dir(&install), "old-marker.txt").exists());
     assert!(!Path::new(&staged).exists());
 }
 
@@ -369,7 +378,7 @@ fn apply_aborts_untouched_while_ui_running_and_waits_for_exit() {
     assert!(state.last_apply_error.as_deref().unwrap().contains("still running"));
     assert!(state.rollback_reason.is_none());
     let layout = layout_for_target(&target).unwrap();
-    assert!(layout.current_dir(&install).join("old-marker.txt").exists());
+    assert!(marker_in(layout, &layout.current_dir(&install), "old-marker.txt").exists());
     assert!(!Path::new(&staged).exists());
     kill_child(running);
 
@@ -474,19 +483,23 @@ fn install_refuses_target_mismatch_version_mismatch_and_tampered_staging() {
     let err = install_update(&install_opts(&data, &install, &key, false, true, None)).unwrap_err();
     assert!(matches!(err, UpdateError::Staged(_)), "{err:?}");
 
-    // Stage a macOS app bundle even on this host: download succeeds for explicit target.
-    let mac_artifact = make_host_artifact("macos-arm64");
-    fixture.route_bytes("/mac.tar.gz", mac_artifact.clone());
-    let mac_text = manifest_json(
+    // Stage an artifact for a supported target other than the host: download succeeds for
+    // an explicit target, then install refuses the host/target mismatch.
+    let other_target = if host() == "macos-arm64" { "linux-x64" } else { "macos-arm64" };
+    let other_artifact = make_host_artifact(other_target);
+    let other_ext = if other_target == "windows-x64" { "zip" } else { "tar.gz" };
+    let other_path = format!("/other.{other_ext}");
+    fixture.route_bytes(&other_path, other_artifact.clone());
+    let other_text = manifest_json(
         "0.2.0",
         "stable",
-        &[("macos-arm64", &fixture.url("/mac.tar.gz"), &mac_artifact)],
+        &[(other_target, &fixture.url(&other_path), &other_artifact)],
     );
-    let mac_url = publish_manifest(&fixture, "/mac-manifest.json", &mac_text, &key);
-    let mac_opts = DownloadOptions {
-        manifest: Some(mac_url),
+    let other_url = publish_manifest(&fixture, "/other-manifest.json", &other_text, &key);
+    let other_opts = DownloadOptions {
+        manifest: Some(other_url),
         signature: None,
-        target: Some("macos-arm64".to_string()),
+        target: Some(other_target.to_string()),
         channel: "stable".to_string(),
         current: None,
         install_dir: None,
@@ -495,7 +508,7 @@ fn install_refuses_target_mismatch_version_mismatch_and_tampered_staging() {
         network: fast_net(),
         cancel: CancelToken::new(),
     };
-    download_update(&mac_opts).unwrap();
+    download_update(&other_opts).unwrap();
     let err = install_update(&install_opts(&data, &install, &key, false, true, None)).unwrap_err();
     assert!(matches!(err, UpdateError::Unsupported(_)), "{err:?}");
     assert!(load_state(&data).unwrap().pending.is_none());
@@ -577,7 +590,7 @@ fn detached_install_spawns_worker_and_reaches_applied() {
     assert!(state.rollback_reason.is_none());
     assert!(!Path::new(&staged).exists());
     let layout = layout_for_target(&target).unwrap();
-    assert!(layout.previous_dir(&install).join("old-marker.txt").exists());
+    assert!(marker_in(layout, &layout.previous_dir(&install), "old-marker.txt").exists());
 }
 
 #[test]
@@ -668,7 +681,7 @@ fn apply_tampered_staged_clears_pending_and_cleans_staging() {
     assert_eq!(state.current.as_deref(), Some("0.1.0"));
     assert!(!Path::new(&staged).exists());
     let layout = layout_for_target(&target).unwrap();
-    assert!(layout.current_dir(&install).join("old-marker.txt").exists());
+    assert!(marker_in(layout, &layout.current_dir(&install), "old-marker.txt").exists());
 }
 
 #[test]
