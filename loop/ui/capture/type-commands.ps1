@@ -68,7 +68,13 @@ $deadline = (Get-Date).AddSeconds(12)
 $hwnd = [IntPtr]::Zero
 while ((Get-Date) -lt $deadline) {
     $p.Refresh()
-    if ($p.MainWindowHandle -ne [IntPtr]::Zero) { $hwnd = $p.MainWindowHandle; break }
+    if ($p.MainWindowHandle -ne [IntPtr]::Zero) {
+        $cand = $p.MainWindowHandle
+        $probe = New-Object Win32Type+RECT
+        [void][Win32Type]::GetWindowRect($cand, [ref]$probe)
+        # Ignore transient hidden/minimized helper windows (e.g. 199x34 at -32000,-32000).
+        if (($probe.Right - $probe.Left) -ge 400 -and ($probe.Bottom - $probe.Top) -ge 300) { $hwnd = $cand; break }
+    }
     Start-Sleep -Milliseconds 100
 }
 if ($hwnd -eq [IntPtr]::Zero) { Write-Output "NO_WINDOW_HANDLE"; if (-not $p.HasExited) { $p.Kill() }; exit 1 }

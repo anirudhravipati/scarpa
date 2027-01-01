@@ -340,6 +340,10 @@ pub struct ShellOptions {
     pub open_preferences: bool,
     /// Non-interactive smoke/capture mode: the timed auto-close skips the unsaved-changes guard.
     pub smoke: bool,
+    /// Updater data dir for the first-frame `boot-ok.json` marker. The real app resolves
+    /// `SCARPA_UPDATE_DATA_DIR` / platform default once at startup and passes it here; `None`
+    /// (the test default) skips the marker silently and never touches the user's directory.
+    pub update_data_dir: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug)]
@@ -578,6 +582,17 @@ pub fn atomic_write_bytes(dest: &Path, bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+/// Write `<dir>/boot-ok.json` after the app's first frame is up. Creates the data directory
+/// and atomically replaces the marker (temp sibling + replace). Callers treat errors as
+/// non-fatal best-effort; the marker format matches the updater's `BootOk` struct.
+pub fn write_boot_ok_marker(dir: &Path, version: &str, at: &str) -> Result<PathBuf, String> {
+    fs::create_dir_all(dir).map_err(|e| format!("cannot create updates data dir {}: {e}", dir.display()))?;
+    let path = dir.join("boot-ok.json");
+    let json = crate::platform::boot_ok_json(version, at);
+    atomic_write_bytes(&path, json.as_bytes())?;
+    Ok(path)
+}
+
 pub struct Shell {
     theme: Theme,
     core: CoreClient,
@@ -669,6 +684,10 @@ pub struct Shell {
     frames: u64,
     /// Last title pushed to the OS window (`Window::set_window_title`) so we only update on change.
     last_window_title: Option<String>,
+    /// Last native titlebar chrome applied (Windows DWM); applied on first render and theme change.
+    last_native_chrome: Option<crate::window_chrome::NativeChrome>,
+    /// `<data-dir>` for the first-frame `boot-ok.json` marker (`None` = skip silently).
+    update_data_dir: Option<PathBuf>,
     app_start: Instant,
     boot_open_ms: u64,
     first_frame_ms: Option<u64>,
@@ -1126,6 +1145,8 @@ impl Shell {
             shift_held: false,
             frames: 0,
             last_window_title: None,
+            last_native_chrome: None,
+            update_data_dir: opts.update_data_dir.clone(),
             app_start,
             boot_open_ms: 0,
             first_frame_ms: None,
@@ -9831,8 +9852,27 @@ impl Render for Shell {
             let ms = self.app_start.elapsed().as_millis() as u64;
             self.first_frame_ms = Some(ms);
             println!("scarpa-ui: first frame after {} ms (boot+plan load {} ms)", ms, self.boot_open_ms);
+            // First-launch health marker: scheduled once per process to run after this frame
+            // is presented (Window::on_next_frame). Best-effort: IO errors never disrupt launch.
+            if let Some(dir) = self.update_data_dir.clone() {
+                let version = env!("SCARPA_VERSION").to_string();
+                window.on_next_frame(move |_window, _cx| {
+                    let at = crate::platform::now_utc_iso8601();
+                    if let Err(e) = write_boot_ok_marker(&dir, &version, &at) {
+                        eprintln!("scarpa-ui: boot-ok marker not written: {e}");
+                    }
+                });
+            }
         }
         self.frames += 1;
+
+        // Native titlebar follows the app theme on Windows (DWM dark flag + caption/text
+        // colours); applied once the window exists (first render) and on every theme change.
+        let native_chrome = crate::window_chrome::native_chrome(&self.theme);
+        if self.last_native_chrome != Some(native_chrome) {
+            crate::window_chrome::apply_native_chrome(window, native_chrome);
+            self.last_native_chrome = Some(native_chrome);
+        }
 
         // Push the state-derived native window title to the OS (Start → "Scarpa", plan →
         // "Scarpa — <plan name>", dirty → "… *"). Only calls the platform on change.
@@ -10555,6 +10595,33 @@ mod tests {
             atomic_write_bytes(&ro, b"NOW-WRITABLE").unwrap();
             assert_eq!(fs::read(&ro).unwrap(), b"NOW-WRITABLE");
         }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn boot_ok_marker_creates_nested_dir_writes_exact_json_and_reports_io_errors() {
+        let dir = test_tmp("boot-ok");
+        let nested = dir.join("nested").join("updates");
+        let path = write_boot_ok_marker(&nested, "0.1.0", "2027-01-01T12:00:00Z").unwrap();
+        assert_eq!(path, nested.join("boot-ok.json"));
+        let raw = fs::read_to_string(&path).unwrap();
+        assert_eq!(
+            raw,
+            r#"{"schema":"scarpa.update.boot-ok/1","version":"0.1.0","at":"2027-01-01T12:00:00Z"}"#
+        );
+        assert!(lingering_temps(&nested).is_empty(), "atomic marker write leaves no temp sibling");
+        // Replacing an existing marker works (atomic replace over old file).
+        write_boot_ok_marker(&nested, "0.2.0", "2027-01-02T00:00:00Z").unwrap();
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            r#"{"schema":"scarpa.update.boot-ok/1","version":"0.2.0","at":"2027-01-02T00:00:00Z"}"#
+        );
+        // IO failure returns Err (callers ignore it) and leaves no partial marker.
+        let blocker = dir.join("not-a-dir");
+        fs::write(&blocker, b"file").unwrap();
+        let bad_dir = blocker.join("updates");
+        assert!(write_boot_ok_marker(&bad_dir, "0.1.0", "2027-01-01T12:00:00Z").is_err());
+        assert!(!bad_dir.exists());
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -12178,7 +12245,9 @@ mod tests {
         let mut download_marker = None;
         for _ in 0..100 {
             download_marker = fake.marker("download.id");
-            if download_marker.is_some() {
+            // The .cmd script creates the marker empty before `echo %3>` completes; wait
+            // for the content, not merely the file's existence.
+            if download_marker.as_deref() == Some(id) {
                 break;
             }
             std::thread::sleep(Duration::from_millis(10));
@@ -13112,6 +13181,87 @@ mod tests {
         vcx.cx.simulate_window_decorations_change(handle, Decorations::Server);
         redraw_window(&shell, &mut vcx);
         assert!(vcx.debug_bounds("scarpa-csd-titlebar").is_none(), "CSD fallback hidden when Server decorations return");
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    /// First-launch health marker: after the first frame is presented (`on_next_frame` runs on
+    /// the following frame), `<data-dir>/boot-ok.json` contains the exact schema/version/time
+    /// JSON, nested dirs are created atomically, and it is written once per launch. Uses a
+    /// per-test ShellOptions data-dir override, so no global env or real user dir is touched.
+    #[gpui::test]
+    async fn boot_ok_marker_written_once_after_first_frame_with_data_dir_override(cx: &mut TestAppContext) {
+        let tmp = test_tmp("boot-ok-gpui");
+        let settings = test_settings_path(&tmp, "settings.json");
+        let data_dir = tmp.join("updates").join("nested");
+        let marker = data_dir.join("boot-ok.json");
+        let (shell, mut vcx) = open_test_shell_with_options(
+            cx,
+            ShellOptions {
+                settings_path: Some(settings),
+                update_data_dir: Some(data_dir.clone()),
+                app_start: Some(Instant::now()),
+                ..Default::default()
+            },
+        )
+        .await;
+        // First render schedules the marker callback for after the frame; it is not written during render.
+        redraw_window(&shell, &mut vcx);
+        assert!(!marker.exists(), "marker must wait for the first frame to be presented (on_next_frame)");
+        // Simulate delivery of the next frame: the queued callback runs and writes the marker.
+        let ran = vcx.update(|window, cx| window.simulate_next_frame(cx));
+        assert!(ran >= 1, "first frame queued a next-frame callback");
+        let raw = fs::read_to_string(&marker).unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(parsed["schema"], "scarpa.update.boot-ok/1");
+        assert_eq!(parsed["version"], env!("SCARPA_VERSION"));
+        let at = parsed["at"].as_str().expect("at string");
+        assert_eq!(at.len(), 20, "UTC ISO8601 Z timestamp: {at}");
+        assert!(at.ends_with('Z') && at.as_bytes()[4] == b'-' && at.as_bytes()[10] == b'T', "{at}");
+        assert_eq!(
+            raw,
+            format!(
+                "{{\"schema\":\"scarpa.update.boot-ok/1\",\"version\":\"{}\",\"at\":\"{at}\"}}",
+                env!("SCARPA_VERSION")
+            ),
+            "exact compact marker JSON"
+        );
+        assert!(lingering_temps(&data_dir).is_empty(), "no temp sibling left in data dir");
+
+        // Write once per launch: overwrite with a sentinel, render again, deliver next frame —
+        // no new callback runs and the marker is untouched.
+        fs::write(&marker, "SENTINEL").unwrap();
+        redraw_window(&shell, &mut vcx);
+        let ran_again = vcx.update(|window, cx| window.simulate_next_frame(cx));
+        assert_eq!(ran_again, 0, "boot-ok callback scheduled only on the first frame");
+        assert_eq!(fs::read_to_string(&marker).unwrap(), "SENTINEL");
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    /// Native chrome request follows the active theme: applied on first render (dark default),
+    /// recomputed after theme toggle / Preferences theme choice (light and back). The gpui test
+    /// platform has no raw HWND (apply is a safe no-op), but the tracked style change proves the
+    /// render path invokes it on startup and every set_theme.
+    #[gpui::test]
+    async fn native_window_chrome_tracks_theme_changes(cx: &mut TestAppContext) {
+        let tmp = test_tmp("native-chrome");
+        let settings = test_settings_path(&tmp, "settings.json");
+        let (shell, mut vcx) = open_test_shell_with_settings(cx, None, Some(settings)).await;
+        redraw_window(&shell, &mut vcx);
+        let initial = shell.read_with(&vcx, |s, _| s.last_native_chrome);
+        assert_eq!(initial, Some(crate::window_chrome::native_chrome(&Theme::TOKYONIGHT)));
+        assert!(initial.unwrap().dark);
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::ThemeToggle, cx));
+        redraw_window(&shell, &mut vcx);
+        let light = shell.read_with(&vcx, |s, _| s.last_native_chrome);
+        assert_eq!(light, Some(crate::window_chrome::native_chrome(&Theme::CATPPUCCIN)));
+        assert!(!light.unwrap().dark);
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::PrefSetTheme(ThemeMode::Dark), cx));
+        redraw_window(&shell, &mut vcx);
+        assert_eq!(
+            shell.read_with(&vcx, |s, _| s.last_native_chrome),
+            Some(crate::window_chrome::native_chrome(&Theme::TOKYONIGHT)),
+            "Preferences theme choice re-applies native chrome"
+        );
         let _ = fs::remove_dir_all(&tmp);
     }
 

@@ -4,7 +4,8 @@ Date: 2027-01-01 (Review 003 follow-up in commit `4279029`; Review 004 follow-up
 schema-10 model-space/sheets UI-0.1 follow-up; speech Preferences follow-up applied; Review 008b
 UI Preferences follow-up applied; independent relay/prefs contract-pod follow-up applied; Start
 state/examples gallery + installation portability follow-up applied; OS-native titlebar / dynamic
-window title / Linux CSD fallback follow-up applied). Scope: UI-0 in `loop/ui/`
+window title / Linux CSD fallback follow-up applied; first-launch boot-ok marker (Review 010 P1-3)
+and Windows native titlebar DWM theming follow-up applied). Scope: UI-0 in `loop/ui/`
 wired to the Blood core through
 `build/scarpa-loop.exe`, following `docs/paper-loop/ui-plan.md`, `DESIGN.md`, `PRODUCT.md`,
 `docs/research/gpui.md`, `docs/paper-loop/schema10-modelspace-sheets.md`,
@@ -147,7 +148,7 @@ available chips/buttons retain contrast).*
 # dev
 cargo run --offline --manifest-path loop\ui\Cargo.toml -- examples\architects\scarpa-jointed-threshold.scarpa
 
-# release binary (built here: 15,794,176 bytes)
+# release binary (built here: 15,807,488 bytes)
 & "$env:CARGO_TARGET_DIR\release\scarpa-ui.exe" examples\architects\scarpa-jointed-threshold.scarpa
 
 # Start/Home state (no plan; also the no-argument launch default)
@@ -199,9 +200,9 @@ root package added; builds run `--offline`. Capture helpers used for evidence li
 
 | Module | Role |
 | --- | --- |
-| `main.rs` | args (`--home`, `--version`/`-V` via `parse_args_from` pure helper), font registration, key bindings, window (1480×800 logical, min 1080×620; explicit opaque native `TitlebarOptions { appears_transparent: false }` + `window_decorations: Some(WindowDecorations::Server)`), `on_window_should_close` guard, smoke timer, temp cleanup |
+| `main.rs` | args (`--home`, `--version`/`-V` via `parse_args_from` pure helper), font registration, key bindings, window (1480×800 logical, min 1080×620; explicit opaque native `TitlebarOptions { appears_transparent: false }` + `window_decorations: Some(WindowDecorations::Server)`), startup snapshot of the updater data dir (`platform::resolve_update_data_dir`, passed as `ShellOptions.update_data_dir`), `on_window_should_close` guard, smoke timer, temp cleanup |
 | `build.rs` | emits `SCARPA_VERSION` (repo-root `VERSION` when present, else Cargo package version) and `SCARPA_TARGET` (`TARGET` triple) for `--version` |
-| `platform.rs` | cross-platform paths (`Platform::{Windows,MacOs,Linux}` settings/models/updates dirs + env overrides; `CURRENT`), platform exe suffix/file names (no hard-coded `.exe`), binary discovery (env override → beside exe → macOS `../Resources` → repo `build/`/root dev fallback), folder-open programs (`explorer.exe` / `open` / `xdg-open`) with pure tests for all three platforms |
+| `platform.rs` | cross-platform paths (`Platform::{Windows,MacOs,Linux}` settings/models/updates dirs + env overrides; `CURRENT`), `resolve_update_data_dir` (non-empty `SCARPA_UPDATE_DATA_DIR` → Windows `%LOCALAPPDATA%\Scarpa\updates` / `%USERPROFILE%\AppData\Local\Scarpa\updates`, macOS `~/Library/Application Support/Scarpa/updates`, Linux `$XDG_DATA_HOME/scarpa/updates` / `~/.local/share/scarpa/updates`; `None` when indeterminate), `boot_ok_json(version, at)` (`scarpa.update.boot-ok/1` exact compact JSON), `format_utc_iso8601`/`now_utc_iso8601`, platform exe suffix/file names (no hard-coded `.exe`), binary discovery (env override → beside exe → macOS `../Resources` → repo `build/`/root dev fallback), folder-open programs (`explorer.exe` / `open` / `xdg-open`) with pure tests for all three platforms |
 | `gallery.rs` | `scarpa.gallery/1` parse/validate (BOM-tolerant, `file`/`source_path`/`title`/`subtitle`/`description`/`badge`/`honesty`), installed-bundle vs repo-checkout discovery (`<exe>/examples`, macOS `../Resources/examples`, ancestors with `examples/gallery.json`), honest raw `*.scarpa` fallback with typed warning when manifest missing/corrupt, resolved path helper |
 | `path_input.rs` | Start-state Open path text field entity (`EntityInputHandler`, UTF-16/IME ranges, selection, cursor, clipboard, Enter submit/Esc cancel events) |
 | `theme.rs` | Tokyonight dark + Catppuccin light token tables, contrast-corrected text/focus/proposed tokens, fixed `PAPER_INK`, `contrast_ratio` + WCAG tests |
@@ -213,7 +214,8 @@ root package added; builds run `--offline`. Capture helpers used for evidence li
 | `prefs.rs` | `scarpa.settings/1` load/parse/atomic save (theme, speech model/language/cleanup/vocabulary note, voice enabled/engine/voice_id, optional models_dir, optional `recent_plans` max 8/1,024 chars/deduped; no secrets; BOM-tolerant; 64 KiB file/8,192-char note/1,024-char field caps), platform path resolution via `platform`, non-fatal recent warnings, `scarpa-speech` locator (`SCARPA_SPEECH_EXE`, beside platform exe, `CARGO_TARGET_DIR/release`, target/build ancestors with platform suffix), `models list/status --json` parsing (contract labels + real CLI `installed_path`/`attribution`/`licence_url`/top-level active/`disk_used_bytes`, `file_present`, status `active_path`/`active_problem`/`installed[].file_present`/recorded `size_bytes`), `info` text/JSON TTS parsing, JSON-line download progress parser, spawn/cancel/kill download child, active/selected model helpers (usable = installed + file_present; status-snapshot reconciliation; warnings), storage summary/byte formatting |
 | `command_line.rs` | fixed command-line entity: AccessKit TextInput wrapper, `EntityInputHandler` with UTF-16/IME ranges, prompt, suggestions + Tab, history Up/Down, F2, Enter/Space repeat, Esc, custom focus-step events |
 | `viewport.rs` | custom-painted viewport (`canvas` + `paint_path`/`paint_quad` + shaped text): layers, proposed ghosts, text, selection/hover, capped grips, guides, ghosts, marquee, snap markers, crosshair/pickbox, zoom-aware adaptive flattening; schema-10 sheet composition (paper page, each viewport's model entities transformed + culled + clipped with GPUI `ContentMask`, then paper entities on top; no viewport frames) |
-| `shell.rs` | root `Shell`: `active_space` (`Model`/`Sheet(i)`), real `[Model][sheet…][+]` tabs, `SHEET`/`VPORT` command handlers, `sheet_id` injection for sheet-tab drawing, per-space pick/hover/marquee/snap/preview, active-space View scale (1:N viewport / 1:1), command interpreter + tool state machines, atomic file helpers, candidate-validated OPEN, undo/redo snapshots (bytes/model/report/selection/current_layer), clean-bytes dirty baseline, unsaved-changes confirm strip + quit guard, Error Inbox, keyboard focus ring, rendering; Start/Home state (no plan buffer/working file; New plan, Open path field + Open button, recent plans + Clear recent, examples gallery cards; plan controls disabled, plan commands/home shortcuts refused typed, `HOME` command with unsaved-confirm; held example working copy with guarded Save-As); dynamic native window title (`native_window_title`: `Scarpa`, `Scarpa — <plan>`, `… *` dirty) pushed via `window.set_window_title` on change; Linux CSD fallback titlebar rendered only when `window.window_decorations() == Decorations::Client` (drag region + `start_window_move`/`titlebar_double_click`, min/max/close `WindowControlArea` controls); Preferences overlay (status-bar Preferences button / `PREFERENCES`/`PREF` / Ctrl+, / `--preferences`), settings persistence wiring, speech catalog/download/cancel/remove/set-active actions, download job tokens/progress, voice/storage sections |
+| `shell.rs` | root `Shell`: `active_space` (`Model`/`Sheet(i)`), real `[Model][sheet…][+]` tabs, `SHEET`/`VPORT` command handlers, `sheet_id` injection for sheet-tab drawing, per-space pick/hover/marquee/snap/preview, active-space View scale (1:N viewport / 1:1), command interpreter + tool state machines, atomic file helpers, `write_boot_ok_marker` (create dirs + atomic temp-sibling replace), candidate-validated OPEN, undo/redo snapshots (bytes/model/report/selection/current_layer), clean-bytes dirty baseline, unsaved-changes confirm strip + quit guard, Error Inbox, keyboard focus ring, rendering; Start/Home state (no plan buffer/working file; New plan, Open path field + Open button, recent plans + Clear recent, examples gallery cards; plan controls disabled, plan commands/home shortcuts refused typed, `HOME` command with unsaved-confirm; held example working copy with guarded Save-As); first-frame `Window::on_next_frame` scheduling of `<data-dir>/boot-ok.json` once per process (best-effort non-fatal), skipped silently when `ShellOptions.update_data_dir` is `None`; dynamic native window title (`native_window_title`: `Scarpa`, `Scarpa — <plan>`, `… *` dirty) pushed via `window.set_window_title` on change; native titlebar chrome applied on first render and every theme change (`window_chrome::native_chrome`/`apply_native_chrome`); Linux CSD fallback titlebar rendered only when `window.window_decorations() == Decorations::Client` (drag region + `start_window_move`/`titlebar_double_click`, min/max/close `WindowControlArea` controls); Preferences overlay (status-bar Preferences button / `PREFERENCES`/`PREF` / Ctrl+, / `--preferences`), settings persistence wiring, speech catalog/download/cancel/remove/set-active actions, download job tokens/progress, voice/storage sections |
+| `window_chrome.rs` | native titlebar theming: pure `colorref(rgb)` (`0x00BBGGRR`), `NativeChrome { dark, caption, text, border }`, `native_chrome(theme)` mapping theme tokens (dark Tokyonight `chrome`/`ink`/`border`; light Catppuccin `chrome`/`ink`/`border`), `apply_native_chrome(window, chrome)` (`cfg(windows)` inline `dwmapi` `DwmSetWindowAttribute` `DWMWA_USE_IMMERSIVE_DARK_MODE` 20 with 19 fallback + `DWMWA_CAPTION_COLOR` 35 / `DWMWA_TEXT_COLOR` 36 / `DWMWA_BORDER_COLOR` 34 + `SetWindowPos` `SWP_FRAMECHANGED`; no-op on macOS/Linux/best-effort on failure) with pure unit tests |
 
 ## Review 003 fixes
 
@@ -811,7 +813,8 @@ disabled/label reasons; stable contrast tokens; focus rings; no nested cards).
     `$XDG_DATA_HOME/scarpa/models` (fallback `~/.local/share/scarpa/models`), final temp fallback.
   - Updates cache helper: Windows `%LOCALAPPDATA%\Scarpa\updates`, macOS Application Support
     `updates`, Linux `$XDG_DATA_HOME/scarpa/updates`/`~/.local/share/scarpa/updates`
-    (`platform.updates_dir`, reserved for the future Preferences→Updates slice).
+    (`platform.updates_dir` / `resolve_update_data_dir`; the `boot-ok.json` marker now uses the
+    resolver, while the Preferences→Updates UI remains deferred).
   - `prefs::resolve_settings_path` / `resolve_models_dir` delegate to `CURRENT`; existing env
     override behaviour preserved. `Platform` pure tests cover all three OS rules + env overrides.
 - **Binary discovery.** `platform::resolve_binary(env_var, base, platform, env, exists, exe_path,
@@ -884,6 +887,91 @@ disabled/label reasons; stable contrast tokens; focus rings; no nested cards).
   (home-dark/home-light) and `Scarpa — <plan file>` on plan/Preferences captures; native bar
   chrome (caption buttons, border, 38 logical px titlebar) is otherwise unchanged. Capture
   helpers use `PrintWindow` so obscured windows still capture the app frame.
+
+## First-launch boot-ok marker and Windows native titlebar theming (2027-01-01)
+
+- **Updater first-launch health marker (`boot-ok.json`).** After the first frame is rendered
+  (scheduled once via `Window::on_next_frame` inside `Shell::render` when `frames == 0`, so it
+  runs after that frame is presented), the shell calls `write_boot_ok_marker`:
+  - writes `<data-dir>/boot-ok.json` with exactly
+    `{"schema":"scarpa.update.boot-ok/1","version":"<SCARPA_VERSION>","at":"<UTC ISO8601 Z>"}`
+    (compact JSON, no trailing newline; version = `env!("SCARPA_VERSION")`, e.g. `0.1.0`; time
+    = `platform::now_utc_iso8601()` e.g. `2027-01-01T12:00:00Z`);
+  - creates the data directory recursively, writes a temp sibling, fsyncs and atomically
+    replaces (existing `atomic_write_bytes` + Windows `MoveFileExW(REPLACE_EXISTING |
+    WRITE_THROUGH)`), and removes temp files on failure;
+  - once per launch (only the first render schedules a callback; later renders/next-frame
+    deliveries do not rewrite the marker);
+  - best-effort non-fatal: an IO error logs `scarpa-ui: boot-ok marker not written: …` to
+    stderr and never disrupts startup or shows an Error Inbox row.
+- **Data-dir resolution (`platform::resolve_update_data_dir`, pure).** Precedence: non-empty
+  `SCARPA_UPDATE_DATA_DIR` (trimmed; blank ignored) → Windows `%LOCALAPPDATA%\Scarpa\updates`,
+  fallback `%USERPROFILE%\AppData\Local\Scarpa\updates` → macOS
+  `~/Library/Application Support/Scarpa/updates` → Linux `$XDG_DATA_HOME/scarpa/updates`,
+  fallback `~/.local/share/scarpa/updates`. Returns `None` when the platform env is
+  indeterminate, and the shell skips the marker silently (no crash, no fallback file). The
+  real app snapshots this env once at startup in `main.rs` and passes it explicitly via
+  `ShellOptions.update_data_dir`; unit/gpui tests use a per-test temp override or `None`, so
+  they never touch the user's real data dir and mutate no global env.
+- **Runtime evidence (release binary, this host):**
+  - `SCARPA_UPDATE_DATA_DIR=<temp>\updates` + `--smoke 1800 --home` → exit 0, creates
+    `<temp>\updates\boot-ok.json` with
+    `{"schema":"scarpa.update.boot-ok/1","version":"0.1.0","at":"2027-01-01T14:23:11Z"}` and
+    only that file in the directory (no temp sibling);
+  - default-path check with temp `LOCALAPPDATA` env → writes
+    `<LOCALAPPDATA>\Scarpa\updates\boot-ok.json`, same schema/version;
+  - live check with `--smoke 4500 --home`: while the process is still running at 1.6 s the
+    marker already exists (`live_process_running=True marker_exists_while_running=True`);
+  - `--version` = `scarpa-ui 0.1.0 (x86_64-pc-windows-msvc)` matches the marker version.
+  - gpui test `boot_ok_marker_written_once_after_first_frame_with_data_dir_override` uses a
+    nested temp override, asserts the marker is absent immediately after the first render,
+    present after `window.simulate_next_frame(cx)`, parses exact schema/version/UTC format,
+    checks no temp sibling, overwrites with a sentinel and proves a second render + next frame
+    does not rewrite it.
+  - **Cross-crate note/deferral (out of allowed `loop/ui` scope):** `loop/update`'s
+    `spawn_ui` does not currently set `SCARPA_UPDATE_DATA_DIR` when relaunching the new UI.
+    With the default platform data dir both sides resolve the same path (worker default
+    matches the UI resolver), so default `install --relaunch` health checks work; an explicit
+    `scarpa-update install --data-dir <custom> --relaunch` needs the updater to propagate
+    `SCARPA_UPDATE_DATA_DIR=<custom>` to the spawned UI (or the UI writes to the default dir
+    and the worker expects custom) and will otherwise time out/roll back. That file is outside
+    this task's `loop/ui` + docs scope and was not edited.
+- **Windows native titlebar follows the app theme (DWM).** `window_chrome.rs` gets the raw
+  HWND via `raw_window_handle::HasWindowHandle` (dependency `raw-window-handle = "0.6"`,
+  matching gpui 0.6; call trait method explicitly because `Window` has an inherent
+  `window_handle()`) and calls inline FFI `dwmapi!DwmSetWindowAttribute`, ignoring failures
+  and missing handles:
+  - `DWMWA_USE_IMMERSIVE_DARK_MODE` 20 (`BOOL` 1 dark / 0 light), retried with attribute 19
+    if 20 fails (older Windows 10 builds) — runtime `DwmGetWindowAttribute(20)` returns
+    `darkMode=1` for dark and `0` for light;
+  - Windows 11 `DWMWA_CAPTION_COLOR` 35 + `DWMWA_TEXT_COLOR` 36 + optional
+    `DWMWA_BORDER_COLOR` 34 as `COLORREF 0x00BBGGRR` from theme tokens: dark Tokyonight
+    caption `chrome` #1e2030 → `0x0030201E`, text `ink` #c0caf5 → `0x00F5CAC0`, border
+    `border` #3b4261 → `0x0061423B`; light Catppuccin caption `chrome` #e6e9ef → `0x00EFE9E6`,
+    text `ink` #4c4f69 → `0x00694F4C`, border `border` #bcc0cc → `0x00CCC0BC`;
+  - `SetWindowPos(..., SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED)`
+    forces the non-client frame to repaint after live changes.
+  Applied on first render once the window exists (initial dark/light already correct before
+  the first present) and whenever `Shell::render` sees a different `NativeChrome` (starting
+  with startup settings theme and after `set_theme` from `THEME` command, status/title Theme
+  toggle, or Preferences theme buttons). Runtime evidence:
+  - `DwmGetWindowAttribute` attr 20 = `1` for `--theme dark`, `0` for `--theme light`
+    (Start and plan);
+  - live `THEME LIGHT` typed into a running dark instance flips `darkMode` `1 → 0` and
+    persists `"theme": "light"` to settings;
+  - `DwmGetWindowAttribute` for attrs 35/36/34 returns `E_INVALIDARG` on this Windows 11
+    build (Get query unsupported), so caption colour was verified from the PrintWindow
+    captures: titlebar pixel `#1E2030` dark / `#E6E9EF` light, exactly matching the app
+    `chrome` strip;
+  - **Screenshots refreshed** (all 12): `home-dark.png`/`home-light.png` and all plan/sheet/
+    Preferences captures now show a dark native titlebar on dark screenshots (`#1E2030`) and a
+    light native titlebar on the light screenshot (`#E6E9EF`); native caption buttons, border
+    and ~38 logical px titlebar height remain unchanged. Capture helpers now ignore transient
+    hidden/minimized helper windows (saw 199×34 at -32000,-32000) and wait for a real visible
+    window (≥400×300).
+  - **macOS/Linux:** native titlebar follows the system/WM theme (no per-app recolour; deferred,
+    not executed on this Windows host); `apply_native_chrome` is a no-op there and the CSD
+    fallback bar still uses theme tokens when the compositor forces `Decorations::Client`.
 
 ## What works in this slice
 
@@ -1027,17 +1115,19 @@ names, unsaved `UNSAVED` chip + message). No decorative motion.
 
 ## Measured (this machine, same rig as `docs/research/gpui.md`; release
 
-binary in `$env:CARGO_TARGET_DIR\release\scarpa-ui.exe`, 15,794,176 bytes)
+binary in `$env:CARGO_TARGET_DIR\release\scarpa-ui.exe`, 15,807,488 bytes)
 
 | Measure | Result |
 | --- | --- |
-| `cargo test --offline --manifest-path loop\ui\Cargo.toml` | **104 tests, all pass** in ~40 s (74 pure + 30 simulated-window `#[gpui::test]` suites; pure `prefs`/gallery/platform tests exercise real mock CLI scripts, temp dirs and all three OS path rules) |
-| `cargo build --offline --release` | **98.0 s** final native-titlebar/CSD-fallback build (`lto = "thin"`, `codegen-units = 1`, shared target dir); earlier 76.7 s Start-state/portability, 220.1/98.6 s builds under load, 110.1 s Review 009b P2-2, 71.4 s contract-pod `file_present`/status, 89.8 s Review 008b UI, 94.1 s initial 008b UI, 71.1 s speech-Preferences, 57.2 s Review 006 P2, 52.8–64.2 s schema-10, 50.7–55.7 s review-003/004 |
+| `cargo test --offline --manifest-path loop\ui\Cargo.toml` | **111 tests, all pass** in ~38 s (79 pure + 32 simulated-window `#[gpui::test]` suites; pure `prefs`/gallery/platform/window_chrome tests exercise real mock CLI scripts, temp dirs and all three OS path rules) |
+| `cargo build --offline --release` | **109.4 s** final boot-ok + DWM-titlebar build (`lto = "thin"`, `codegen-units = 1`, shared target dir); earlier 98.0 s native-titlebar/CSD-fallback, 76.7 s Start-state/portability, 220.1/98.6 s builds under load, 110.1 s Review 009b P2-2, 71.4 s contract-pod `file_present`/status, 89.8 s Review 008b UI, 94.1 s initial 008b UI, 71.1 s speech-Preferences, 57.2 s Review 006 P2, 52.8–64.2 s schema-10, 50.7–55.7 s review-003/004 |
 | `scarpa-ui --version` | `scarpa-ui 0.1.0 (x86_64-pc-windows-msvc)` |
+| First-launch boot-ok marker runtime check (release, `SCARPA_UPDATE_DATA_DIR=<temp>\updates`, `--smoke 1800 --home`) | exit 0; creates `<temp>\updates\boot-ok.json` only (`{"schema":"scarpa.update.boot-ok/1","version":"0.1.0","at":"2027-01-01T14:23:11Z"}`), no temp sibling; default-path check with temp `LOCALAPPDATA` writes `<LOCALAPPDATA>\Scarpa\updates\boot-ok.json`; live check at 1.6 s of `--smoke 4500 --home`: process running and marker already present; version matches marker `0.1.0` |
+| Windows DWM titlebar theming runtime check (release, `--smoke 3200` / `--smoke 9000`) | `DwmGetWindowAttribute(20)` dark flag = `1` for `--theme dark`, `0` for `--theme light` (Start and plan); live `THEME LIGHT` flips `1 → 0` and persists `"theme":"light"`; titlebar screenshot pixel `#1E2030` dark / `#E6E9EF` light matching app `chrome`; `DwmGetWindowAttribute(35/36/34)` returned `E_INVALIDARG` (Get unsupported) so caption colour verified by pixel |
 | Windows native caption runtime check (release, `--smoke 3500`) | style `0x14CF0000`, `caption=true`, window 1047 / client 1000 → 47 physical px non-client at 125% DPI (~38 logical); titles `Scarpa` (Start) and `Scarpa — ui0-model-sheet.scarpa` (plan) |
-| Release `--smoke 600`, 3 runs, Start state (no plan / `--home`) | boot **43–65 ms**; first frame **297–351 ms** from process start; window-open callback **340–415 ms**; exit 0, no window left, no working file |
-| Release `--smoke 600`, 3 runs, 271-entity example | boot + catalog + validation/open + report **161–186 ms**; **first frame 416–435 ms** from process start; window-open callback **473–502 ms**; exit 0, no window left |
-| Release `--smoke 600`, 3 runs, `ui0-model-sheet.scarpa` (schema 10, 2 sheets) | boot + catalog + validation/open + report **139–161 ms**; **first frame 376–411 ms**; window-open callback **417–452 ms**; exit 0, no window left |
+| Release `--smoke 600`, 3 runs, Start state (no plan / `--home`) | boot **43–47 ms**; first frame **309–361 ms** from process start; window-open callback **349–403 ms**; exit 0, no window left, no working file |
+| Release `--smoke 600`, 3 runs, 271-entity example | boot + catalog + validation/open + report **140–178 ms**; **first frame 382–464 ms** from process start; window-open callback **437–528 ms**; exit 0, no window left |
+| Release `--smoke 600`, 3 runs, `ui0-model-sheet.scarpa` (schema 10, 2 sheets) | boot + catalog + validation/open + report **125–142 ms**; **first frame 363–396 ms**; window-open callback **407–440 ms**; exit 0, no window left |
 | Font registration | `IBM Plex Mono`, `IBM Plex Sans` reported by `all_font_names()` |
 | Curves fixture | 12 entities rendered, 4× zoom-in rendering frame cycle without errors |
 | Schema-10 fixture | 8 model entities + 9 paper entities across 2 sheets; Model tab and Layout1 1:100 sheet tab render/compose without errors; clip/transform unit tests |
@@ -1047,10 +1137,10 @@ run (deferred to UI-3), and no GPU timing hooks are claimed.
 
 ## Tests
 
-`cargo test --offline --manifest-path loop\ui\Cargo.toml` → **104 passed, 0 failed** (latest run
-40.1 s).
+`cargo test --offline --manifest-path loop\ui\Cargo.toml` → **111 passed, 0 failed** (latest run
+38.1 s).
 
-Pure logic (74 tests):
+Pure logic (79 tests):
 
 - `theme` (4): committed tokens + contrast floors (light/dark muted ≥4.5:1, focus ≥3:1 on
   canvas/chrome/panel/raised, model PROPOSED ghost ≥3:1 on canvas/panel/raised, **paper PROPOSED
@@ -1073,10 +1163,18 @@ Pure logic (74 tests):
   cursor pipeline precedence, tracking alignment, dynamic-input point forms, readout/highlight.
 - `core_link` (5): report parse, proposed/empty not-claimed report + full/compact register chips,
   error-prefix stripping + status words (incl. warning), affected-id extraction, core binary lookup.
-- `platform` (2): Windows/macOS/Linux settings/models/updates path rules + `SCARPA_SETTINGS_PATH`/
+- `platform` (4): Windows/macOS/Linux settings/models/updates path rules + `SCARPA_SETTINGS_PATH`/
   `SCARPA_MODEL_DIR` precedence; platform exe suffixes, folder-open program per OS, binary
   discovery order (explicit override → beside exe → macOS Resources → dev `build/` fallback) and
-  macOS/Linux no-`.exe` names.
+  macOS/Linux no-`.exe` names; **boot-ok data-dir resolver** (`SCARPA_UPDATE_DATA_DIR` non-empty
+  override precedence across all OS, per-OS fallback chains Windows `%LOCALAPPDATA%`→
+  `%USERPROFILE%\AppData\Local`, macOS `HOME` Library Application Support, Linux
+  `$XDG_DATA_HOME`→`~/.local/share`, blank override ignored, indeterminate env → `None`);
+  **`boot_ok_json` exact compact schema/version/at string + JSON escaping** and UTC ISO8601
+  formatting (`0` epoch, `2027-01-01T00:00:00Z`, `2023-11-14T22:13:20Z`, live `now` shape).
+- `window_chrome` (2): `colorref` `0xRRGGBB` → `0x00BBGGRR` (black/white/red/green/blue/high-byte
+  zero/Tokyonight `#1e2030`→`0x0030201E`, `#c0caf5`→`0x00F5CAC0`); dark flag + token mapping for
+  Tokyonight dark (`chrome`/`ink`/`border`) and Catppuccin light (`chrome`/`ink`/`border`).
 - `gallery` (3): `scarpa.gallery/1` parse/validation/BOM/defaults; repository `examples/gallery.json`
   lists nine examples (six `Architect study` + three `UI-0 example`) with existing source paths,
   honesty note and dev discovery; installed-bundle vs macOS `Resources/examples` vs repo fallback
@@ -1107,12 +1205,13 @@ Pure logic (74 tests):
   kills a slow mock child after grace, reader thread reports cancelled finish without deadlock).
 - `camera` (6), `commands` (4), `viewport` (2), `command_line` (2), plus shell units
   `atomic_write_replaces_whole_file_and_preserves_destination_on_failure`,
-  `status_space_toggle_accessible_names_are_stable_and_tab_scroll_helpers_clamp`, and
-  `native_window_title_uses_start_plan_and_dirty_marker` (3).
-- Total pure 74 (theme 4 + model 18 + drafting 8 + core_link 5 + camera 6 + commands 4 + viewport 2 +
-  command_line 2 + prefs 15 + gallery 3 + platform 2 + main 2 + shell 3).
+  `status_space_toggle_accessible_names_are_stable_and_tab_scroll_helpers_clamp`,
+  `native_window_title_uses_start_plan_and_dirty_marker`, and
+  `boot_ok_marker_creates_nested_dir_writes_exact_json_and_reports_io_errors` (4).
+- Total pure 79 (theme 4 + model 18 + drafting 8 + core_link 5 + camera 6 + commands 4 + viewport 2 +
+  command_line 2 + prefs 15 + gallery 3 + platform 4 + window_chrome 2 + main 2 + shell 4).
 
-Simulated-window `#[gpui::test]` suites (30 total, all in `shell::tests`, real `TestAppContext` +
+Simulated-window `#[gpui::test]` suites (32 total, all in `shell::tests`, real `TestAppContext` +
 `VisualTestContext`, no desktop window):
 
 1. `typed_commands_edit_through_blood_and_undo` — full typed-command regression (open 271-entity
@@ -1262,6 +1361,18 @@ Simulated-window `#[gpui::test]` suites (30 total, all in `shell::tests`, real `
     `Decorations::Client { tiling }` renders the fallback bar (width > 500, height ≈32) plus
     `scarpa-csd-min`/`-max`/`-close` controls (heights 30–32, widths ≥34); simulating back to
     `Decorations::Server` hides the bar again.
+31. `boot_ok_marker_written_once_after_first_frame_with_data_dir_override` — **boot-ok marker**:
+    per-test nested `ShellOptions.update_data_dir` override (no global env, real user dir
+    untouched); marker absent right after first render, exists after
+    `window.simulate_next_frame(cx)` with exact
+    `{"schema":"scarpa.update.boot-ok/1","version":"<SCARPA_VERSION>","at":"<UTC Z>"}` JSON
+    (UTC length/shape), no temp sibling in data dir; sentinel overwrite + second render/next
+    frame runs zero callbacks and leaves marker untouched (write once per launch).
+32. `native_window_chrome_tracks_theme_changes` — **DWM chrome request path**: first render
+    applies dark Tokyonight `NativeChrome`; `ThemeToggle` applies light Catppuccin;
+    `PrefSetTheme(Dark)` returns to dark (gpui test platform has no raw HWND, so
+    `apply_native_chrome` is a safe no-op and the tracked last-applied style proves render
+    invokes it on startup and theme changes).
 
 Real-message evidence (scripts in `loop/ui/capture/`, plus a temporary quit script): posted
 `WM_CHAR`/`WM_KEYDOWN` sequences created 9 entities through Blood, selected by kind, produced Error
@@ -1286,10 +1397,15 @@ kept the process alive with the `Discard edits & QUIT` strip; confirming with `Y
   `xdg-open` execution, system TTS/transcribe, and non-Windows shell-script speech test mocks
   were not run on this Windows x64 host; cross-platform paths, exe names, folder-open programs
   and binary discovery are pure-tested for all three OS rules. `--version` reads repo-root
-  `VERSION` when the pipeline adds it; this checkout has no root `VERSION`, so it currently
-  reports Cargo package version `0.1.0`. Updates Preferences surface remains deferred to the
-  follow-up slice after `loop/update` lands (no network at launch; `platform.updates_dir` is
-  ready).
+  `VERSION` when present (this checkout has `VERSION` = `0.1.0`, also the Cargo package
+  version). Updates Preferences surface remains deferred to the follow-up slice after
+  `loop/update` lands (no network at launch; `platform.updates_dir` is ready). The first-launch
+  `boot-ok.json` marker is implemented and runtime-verified as described above; the
+  cross-crate `--data-dir` propagation gap in `loop/update`'s `spawn_ui` (it does not set
+  `SCARPA_UPDATE_DATA_DIR` for custom data dirs) is outside this `loop/ui` + docs scope and is
+  recorded above. **Titlebar theming on macOS/Linux is deferred:** the Windows DWM dark flag +
+  caption colours follow the app theme, while macOS/Linux native titlebars follow the
+  system/WM theme (no per-app recolour); neither macOS nor Linux runtime was executed here.
 - **Preferences / speech follow-ups.** Preferences configures models and saves speech/voice
   preferences, but the drafting shell does not yet run ASR/listening or TTS playback: the speaking
   toggle saves `voice.enabled` only and says playback is not wired; there is no Push-to-talk,

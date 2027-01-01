@@ -25,6 +25,7 @@ mod prefs;
 mod shell;
 mod theme;
 mod viewport;
+mod window_chrome;
 
 use std::borrow::Cow;
 use std::path::PathBuf;
@@ -153,6 +154,10 @@ fn main() {
     let open_sheet = args.open_sheet.clone();
     let open_preferences = args.open_preferences;
     let home = args.home;
+    // Snapshot the updater data dir once at startup (`SCARPA_UPDATE_DATA_DIR` > platform
+    // default; None skips the boot-ok marker silently). Passed explicitly so the shell's
+    // unit tests never touch the real user directory or mutate global env.
+    let update_data_dir = crate::platform::resolve_update_data_dir(crate::platform::CURRENT, |k| std::env::var(k).ok());
 
     application().with_quit_mode(QuitMode::LastWindowClosed).run(move |cx: &mut App| {
         match load_fonts(cx) {
@@ -191,6 +196,7 @@ fn main() {
             open_sheet,
             open_preferences,
             smoke: smoke_ms.is_some(),
+            update_data_dir,
             ..Default::default()
         };
         let opening = cx.open_window(options, move |window, cx| {

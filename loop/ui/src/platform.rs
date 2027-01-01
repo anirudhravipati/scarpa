@@ -108,32 +108,12 @@ impl Platform {
         std::env::temp_dir().join("Scarpa").join("models")
     }
 
+    /// Updates data dir (kept for callers that need a path): the platform resolver with a
+    /// temp-dir last resort. The boot-ok marker uses `resolve_update_data_dir` directly and
+    /// skips silently when the platform is indeterminate.
     pub fn updates_dir(self, env: impl Fn(&str) -> Option<String>) -> PathBuf {
-        match self {
-            Platform::Windows => {
-                if let Some(local) = env("LOCALAPPDATA").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
-                    return PathBuf::from(local).join("Scarpa").join("updates");
-                }
-            }
-            Platform::MacOs => {
-                if let Some(home) = env("HOME").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
-                    return PathBuf::from(home)
-                        .join("Library")
-                        .join("Application Support")
-                        .join("Scarpa")
-                        .join("updates");
-                }
-            }
-            Platform::Linux => {
-                if let Some(xdg) = env("XDG_DATA_HOME").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
-                    return PathBuf::from(xdg).join("scarpa").join("updates");
-                }
-                if let Some(home) = env("HOME").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
-                    return PathBuf::from(home).join(".local").join("share").join("scarpa").join("updates");
-                }
-            }
-        }
-        std::env::temp_dir().join("Scarpa").join("updates")
+        resolve_update_data_dir(self, env)
+            .unwrap_or_else(|| std::env::temp_dir().join("Scarpa").join("updates"))
     }
 
     /// Program used to reveal a directory in the system file manager.
@@ -156,6 +136,95 @@ pub fn current_models_dir(settings_dir: Option<&str>, env: impl Fn(&str) -> Opti
 
 pub fn current_exe_file_name(base: &str) -> String {
     CURRENT.exe_file_name(base)
+}
+
+/// Resolve the updater data dir (where `state.json` and the UI's `boot-ok.json` live).
+///
+/// Precedence: non-empty `SCARPA_UPDATE_DATA_DIR`; else the per-platform default
+/// (`%LOCALAPPDATA%\Scarpa\updates` with `%USERPROFILE%\AppData\Local\Scarpa\updates`
+/// fallback, macOS `~/Library/Application Support/Scarpa/updates`, Linux
+/// `$XDG_DATA_HOME/scarpa/updates` with `~/.local/share/scarpa/updates` fallback). Returns
+/// `None` when the platform env is indeterminate so callers skip the marker silently.
+pub fn resolve_update_data_dir(platform: Platform, env: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
+    if let Some(p) = env("SCARPA_UPDATE_DATA_DIR").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
+        return Some(PathBuf::from(p));
+    }
+    let non_empty = |key: &str| env(key).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    match platform {
+        Platform::Windows => {
+            if let Some(local) = non_empty("LOCALAPPDATA") {
+                return Some(PathBuf::from(local).join("Scarpa").join("updates"));
+            }
+            non_empty("USERPROFILE").map(|profile| {
+                PathBuf::from(profile)
+                    .join("AppData")
+                    .join("Local")
+                    .join("Scarpa")
+                    .join("updates")
+            })
+        }
+        Platform::MacOs => non_empty("HOME").map(|home| {
+            PathBuf::from(home)
+                .join("Library")
+                .join("Application Support")
+                .join("Scarpa")
+                .join("updates")
+        }),
+        Platform::Linux => {
+            if let Some(xdg) = non_empty("XDG_DATA_HOME") {
+                return Some(PathBuf::from(xdg).join("scarpa").join("updates"));
+            }
+            non_empty("HOME").map(|home| {
+                PathBuf::from(home)
+                    .join(".local")
+                    .join("share")
+                    .join("scarpa")
+                    .join("updates")
+            })
+        }
+    }
+}
+
+/// Schema of the UI's first-launch health marker (matches `scarpa-update`).
+pub const BOOT_OK_SCHEMA: &str = "scarpa.update.boot-ok/1";
+
+/// Exact compact JSON written to `<data-dir>/boot-ok.json`:
+/// `{"schema":"scarpa.update.boot-ok/1","version":"<version>","at":"<UTC ISO8601 Z>"}`.
+pub fn boot_ok_json(version: &str, at: &str) -> String {
+    let v = serde_json::to_string(version).unwrap_or_else(|_| "\"\"".to_string());
+    let a = serde_json::to_string(at).unwrap_or_else(|_| "\"\"".to_string());
+    format!("{{\"schema\":\"{BOOT_OK_SCHEMA}\",\"version\":{v},\"at\":{a}}}")
+}
+
+/// Format Unix seconds as `YYYY-MM-DDTHH:MM:SSZ` (UTC, civil-from-days arithmetic).
+pub fn format_utc_iso8601(unix_secs: u64) -> String {
+    let days = (unix_secs / 86_400) as i64;
+    let rem = unix_secs % 86_400;
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = y + if m <= 2 { 1 } else { 0 };
+    format!(
+        "{year:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        rem / 3600,
+        (rem % 3600) / 60,
+        rem % 60
+    )
+}
+
+/// Current UTC time as `YYYY-MM-DDTHH:MM:SSZ`.
+pub fn now_utc_iso8601() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    format_utc_iso8601(secs)
 }
 
 /// Candidate paths beside the current executable (plus the macOS bundle Resources directory).
@@ -350,5 +419,89 @@ mod tests {
             &[],
         );
         assert_eq!(found, Some(mac_resources));
+    }
+
+    #[test]
+    fn update_data_dir_resolution_override_platform_fallbacks_and_indeterminate() {
+        // Non-empty SCARPA_UPDATE_DATA_DIR wins on every platform; blank values are ignored.
+        let win_override = env_from(&[
+            ("SCARPA_UPDATE_DATA_DIR", "  E:/updates-state  "),
+            ("LOCALAPPDATA", "C:/Local"),
+        ]);
+        assert_eq!(
+            resolve_update_data_dir(Platform::Windows, win_override),
+            Some(PathBuf::from("E:/updates-state"))
+        );
+        let blank_override = env_from(&[
+            ("SCARPA_UPDATE_DATA_DIR", "   "),
+            ("LOCALAPPDATA", "C:/Local"),
+        ]);
+        assert_eq!(
+            resolve_update_data_dir(Platform::Windows, blank_override),
+            Some(PathBuf::from("C:/Local").join("Scarpa").join("updates"))
+        );
+        // Windows: LOCALAPPDATA, then USERPROFILE\AppData\Local\Scarpa\updates.
+        let win_profile = env_from(&[("USERPROFILE", "C:/Users/ana"), ("LOCALAPPDATA", " ")] );
+        assert_eq!(
+            resolve_update_data_dir(Platform::Windows, win_profile),
+            Some(
+                PathBuf::from("C:/Users/ana")
+                    .join("AppData")
+                    .join("Local")
+                    .join("Scarpa")
+                    .join("updates")
+            )
+        );
+        assert_eq!(resolve_update_data_dir(Platform::Windows, env_from(&[])), None);
+        // macOS: ~/Library/Application Support/Scarpa/updates; indeterminate without HOME.
+        let mac = env_from(&[("HOME", "/Users/ana")]);
+        assert_eq!(
+            resolve_update_data_dir(Platform::MacOs, mac),
+            Some(
+                PathBuf::from("/Users/ana")
+                    .join("Library")
+                    .join("Application Support")
+                    .join("Scarpa")
+                    .join("updates")
+            )
+        );
+        assert_eq!(resolve_update_data_dir(Platform::MacOs, env_from(&[])), None);
+        // Linux: XDG_DATA_HOME, then ~/.local/share/scarpa/updates; indeterminate otherwise.
+        let linux_xdg = env_from(&[("XDG_DATA_HOME", "/home/ana/.xdg-data"), ("HOME", "/home/ana")]);
+        assert_eq!(
+            resolve_update_data_dir(Platform::Linux, linux_xdg),
+            Some(PathBuf::from("/home/ana/.xdg-data").join("scarpa").join("updates"))
+        );
+        let linux_home = env_from(&[("XDG_DATA_HOME", ""), ("HOME", "/home/ana")]);
+        assert_eq!(
+            resolve_update_data_dir(Platform::Linux, linux_home),
+            Some(
+                PathBuf::from("/home/ana")
+                    .join(".local")
+                    .join("share")
+                    .join("scarpa")
+                    .join("updates")
+            )
+        );
+        assert_eq!(resolve_update_data_dir(Platform::Linux, env_from(&[])), None);
+    }
+
+    #[test]
+    fn boot_ok_json_and_utc_timestamp_are_exact() {
+        assert_eq!(
+            boot_ok_json("0.1.0", "2027-01-01T12:00:00Z"),
+            r#"{"schema":"scarpa.update.boot-ok/1","version":"0.1.0","at":"2027-01-01T12:00:00Z"}"#
+        );
+        // Version/at values are JSON-escaped if they ever contain special characters.
+        assert_eq!(
+            boot_ok_json("1.0 \"beta\"", "2027-01-01T12:00:00Z"),
+            r#"{"schema":"scarpa.update.boot-ok/1","version":"1.0 \"beta\"","at":"2027-01-01T12:00:00Z"}"#
+        );
+        assert_eq!(format_utc_iso8601(0), "1970-01-01T00:00:00Z");
+        assert_eq!(format_utc_iso8601(1_798_761_600), "2027-01-01T00:00:00Z");
+        assert_eq!(format_utc_iso8601(1_700_000_000), "2023-11-14T22:13:20Z");
+        let now = now_utc_iso8601();
+        assert_eq!(now.len(), 20, "{now}");
+        assert!(now.ends_with('Z') && now.as_bytes()[10] == b'T', "{now}");
     }
 }
