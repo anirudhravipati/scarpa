@@ -15,6 +15,9 @@ jobs:
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/.cargo-target
       CARGO_INCREMENTAL: "0"
+      # Gate-only binaries are not published; package jobs keep the repo's thin-LTO profile.
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
     steps:
       - uses: actions/checkout@v4
 
@@ -25,11 +28,22 @@ jobs:
           blood_archive: blood-0.0.23-linux-x86_64.tar.gz
           blood_sha256: 22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a
 
+      - name: Cache Cargo registry/git and shared release target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            .cargo-target
+          key: cargo-${{ runner.os }}-linux-x64-rust-1.101.0-${{ hashFiles('loop/*/Cargo.lock', 'tools/xtask/Cargo.lock', '.github/actions/setup-scarpa/action.yml') }}
+          restore-keys: |
+            cargo-${{ runner.os }}-linux-x64-rust-1.101.0-
+
       - name: Version check (tag == vVERSION, SemVer shape, CHANGELOG section)
         run: cargo xtask version check --tag "$GITHUB_REF_NAME"
 
       - name: Gate
-        run: cargo xtask ci
+        run: cargo xtask ci --release-tests
 
   package:
     name: package (${{ matrix.target }})
@@ -67,6 +81,17 @@ jobs:
           target: ${{ matrix.target }}
           blood_archive: ${{ matrix.blood_archive }}
           blood_sha256: ${{ matrix.blood_sha256 }}
+
+      - name: Cache Cargo registry/git and shared release target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            .cargo-target
+          key: cargo-${{ runner.os }}-${{ matrix.target }}-rust-1.101.0-${{ hashFiles('loop/*/Cargo.lock', 'tools/xtask/Cargo.lock', '.github/actions/setup-scarpa/action.yml') }}
+          restore-keys: |
+            cargo-${{ runner.os }}-${{ matrix.target }}-rust-1.101.0-
 
       # Optional macOS Developer ID signing hook: imports a certificate only when its secret exists.
       - name: Optional macOS signing certificate import

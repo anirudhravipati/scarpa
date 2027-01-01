@@ -3,11 +3,21 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '*.md'
   pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - '*.md'
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   ci:
@@ -36,6 +46,11 @@ jobs:
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/.cargo-target
       CARGO_INCREMENTAL: "0"
+      # CI gate artifacts are not shipped (release.yml package jobs keep the repo's thin-LTO
+      # profile); measured local clean release builds: ui 383s/15.8MB -> 234s/17.3MB,
+      # install 37.8s/0.75MB -> 24.6s/1.10MB.
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
     steps:
       - uses: actions/checkout@v4
 
@@ -46,8 +61,19 @@ jobs:
           blood_archive: ${{ matrix.blood_archive }}
           blood_sha256: ${{ matrix.blood_sha256 }}
 
+      - name: Cache Cargo registry/git and shared release target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            .cargo-target
+          key: cargo-${{ runner.os }}-${{ matrix.target }}-rust-1.101.0-${{ hashFiles('loop/*/Cargo.lock', 'tools/xtask/Cargo.lock', '.github/actions/setup-scarpa/action.yml') }}
+          restore-keys: |
+            cargo-${{ runner.os }}-${{ matrix.target }}-rust-1.101.0-
+
       - name: Gate — Blood check/test/build + Rust crate tests + eval harness
-        run: cargo xtask ci
+        run: cargo xtask ci --release-tests
 
       - name: Build packages
         run: cargo xtask package --skip-build
