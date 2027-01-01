@@ -1860,7 +1860,9 @@ fn decode_base64_key(text: &str) -> Result<Vec<u8>, String> {
 /// Accepts the raw seed/keypair as hex or base64, or the full contents of a
 /// `scarpa-update keygen` JSON key file (`scarpa.update.key/1`).
 fn parse_signing_key_secret(raw: &str) -> Result<[u8; 32], String> {
-    let trimmed = raw.trim();
+    // The repository secret may carry a leading UTF-8 BOM (e.g. set from a
+    // Windows editor/PowerShell pipeline); U+FEFF is not Unicode whitespace.
+    let trimmed = raw.trim().trim_start_matches('\u{feff}').trim();
     if trimmed.is_empty() {
         return Err(
             "SCARPA_UPDATE_SIGNING_KEY is set but empty: cannot sign scarpa-update.json. \
@@ -2325,6 +2327,10 @@ Intro text.
         let keypair = ring::signature::Ed25519KeyPair::from_seed_unchecked(&seed).unwrap();
         let pub_hex = hex_lower(keypair.public_key().as_ref());
         assert_eq!(parse_signing_key_secret(&seed_hex).unwrap(), seed);
+        assert_eq!(
+            parse_signing_key_secret(&format!("\u{feff}{seed_hex}\n")).unwrap(),
+            seed
+        );
         let seed_b64 = base64::engine::general_purpose::STANDARD.encode(seed);
         assert_eq!(parse_signing_key_secret(&seed_b64).unwrap(), seed);
         let json = format!(
