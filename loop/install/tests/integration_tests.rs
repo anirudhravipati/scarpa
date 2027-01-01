@@ -714,13 +714,28 @@ fn spawn_fixture_process_in_payload(root: &Path) -> ChildGuard {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
         }
-        let child = Command::new(&fake)
-            .arg("30")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("spawn copied sleep as scarpa-relay");
+        // As in run(), a sibling test thread holding a writable fixture descriptor
+        // across fork can transiently yield ETXTBSY (errno 26) for this exec.
+        let mut busy_retries = 0;
+        let child = loop {
+            match Command::new(&fake)
+                .arg("30")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+            {
+                Ok(child) => break child,
+                Err(e) if cfg!(unix)
+                    && e.raw_os_error() == Some(26)
+                    && busy_retries < 100 =>
+                {
+                    busy_retries += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                Err(e) => panic!("spawn copied sleep as scarpa-relay: {e}"),
+            }
+        };
         ChildGuard(Some(child))
     }
 }
