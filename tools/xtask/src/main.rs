@@ -974,9 +974,9 @@ fn cmd_ci(args: &[String]) -> Result<(), String> {
         blood_check(&root)?;
         blood_test(&root)?;
     }
-    if !has_flag(args, "--skip-cargo") {
-        cargo_tests(&root)?;
-    }
+    // Build before testing: crate and eval tests spawn the installed-layout binaries in
+    // build/ (scarpa-loop, scarpa-sense, scarpa-relay and the shipped binaries), which a
+    // clean CI checkout does not have yet.
     let mut build_args: Vec<String> = Vec::new();
     if has_flag(args, "--skip-blood") {
         build_args.push("--skip-blood".to_string());
@@ -985,6 +985,9 @@ fn cmd_ci(args: &[String]) -> Result<(), String> {
         build_args.push("--skip-cargo".to_string());
     }
     cmd_build(&build_args)?;
+    if !has_flag(args, "--skip-cargo") {
+        cargo_tests(&root)?;
+    }
     if !has_flag(args, "--skip-eval") {
         run_eval(&root)?;
     }
