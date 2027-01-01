@@ -194,10 +194,19 @@ impl RelayClient {
         }
         #[allow(deprecated)]
         let provider = std::sync::Arc::new(rustls::crypto::ring::default_provider());
-        let tls_config = ureq::tls::TlsConfig::builder()
+        let mut tls_builder = ureq::tls::TlsConfig::builder()
             .provider(ureq::tls::TlsProvider::Rustls)
-            .unversioned_rustls_crypto_provider(provider)
-            .build();
+            .unversioned_rustls_crypto_provider(provider);
+        // `scarpa-relay serve` listens with an ephemeral self-signed certificate on its
+        // single port (TLS for phones on the LAN). The bridge's control connection is
+        // loopback-only by contract; the relay already treats loopback peers as trusted
+        // (docs/paper-loop/relay.md), and no network path can intercept loopback, so for
+        // loopback HTTPS URLs we accept the relay's ephemeral certificate. Non-loopback
+        // HTTPS URLs keep normal webpki verification.
+        if is_loopback_https_url(trimmed) {
+            tls_builder = tls_builder.disable_verification(true);
+        }
+        let tls_config = tls_builder.build();
         let agent = ureq::Agent::new_with_config(
             ureq::Agent::config_builder()
                 .tls_config(tls_config)
@@ -522,5 +531,44 @@ pub fn empty_phone_state(seq: u64, agent: &AgentState) -> PhoneState {
         errors: Default::default(),
         camera: CameraState::default(),
         tts: Default::default(),
+    }
+}
+
+/// True when `url` is `https://` to a loopback host literal (`127.0.0.1`, `::1`,
+/// `localhost`), where the bridge may accept the relay's ephemeral self-signed cert.
+fn is_loopback_https_url(url: &str) -> bool {
+    let rest = match url.strip_prefix("https://") {
+        Some(r) => r,
+        None => return false,
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let authority = authority.rsplit_once('@').map(|(_, h)| h).unwrap_or(authority);
+    let host = if let Some(v6) = authority.strip_prefix('[') {
+        v6.split(']').next().unwrap_or("")
+    } else {
+        authority.split(':').next().unwrap_or("")
+    };
+    matches!(host, "127.0.0.1" | "::1" | "localhost")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn loopback_https_detection() {
+        assert!(is_loopback_https_url("https://127.0.0.1:47653"));
+        assert!(is_loopback_https_url("https://localhost:47653/base"));
+        assert!(is_loopback_https_url("https://[::1]:47653"));
+        assert!(!is_loopback_https_url("http://127.0.0.1:47653"));
+        assert!(!is_loopback_https_url("https://192.168.1.15:47653"));
+        assert!(!is_loopback_https_url("https://example.com"));
+    }
+
+    #[test]
+    fn relay_client_builds_for_loopback_https() {
+        assert!(RelayClient::new("https://127.0.0.1:47653", Some("token")).is_ok());
+        assert!(RelayClient::new("https://192.168.1.15:47653", None).is_ok());
+        assert!(RelayClient::new("ftp://127.0.0.1", None).is_err());
     }
 }
