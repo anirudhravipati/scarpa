@@ -13,11 +13,12 @@ exact plan model; and Scarpa prints a drawing the architect can hold, mark up, a
 - **The architect is the controller; the agent is the translator.** The machine proposes, the
   architect confirms. Agent output is `PROPOSED` / `ESTIMATE` until confirmed, and never counts,
   hashes or prints on an issued sheet.
-- **Encompass and bypass AutoCAD — withdraw from Revit/BIM.** Scarpa is an AutoCAD-like 2D plan
-  tool: layers, true-size model space, scaled sheets and viewports, command line, aliases and
-  drafting aids copied closely from the AutoCAD idiom (`PL` = polyline, `P` = pan, `PLOT` = plot).
-  It reads and writes that world (DXF exchange now, DWG deferred) and bypasses the manual
-  transcription and checking loop. It is not a 3D building model and does not chase BIM.
+- **A 2D plan tool, not a 3D building model.** Scarpa works the way architects already draw:
+  layers, true-size model space, scaled sheets and viewports, a command line with familiar
+  drafting aliases (`PL` = polyline, `P` = pan, `PLOT` = plot), and drafting aids — dynamic
+  input, Ortho, Polar, object snap tracking and selection cycling — with familiar muscle memory.
+  It reads and writes DXF (DWG deferred) and bypasses the manual transcription and checking loop.
+  It deliberately stays a 2D plan tool, not a 3D building-model system.
 - **The sensor measures; the kernel computes; the agent names.** Coordinates, lengths, areas,
   intersections, residuals and diffs come from deterministic geometry code — never from an LLM's
   vision and never from an LLM's arithmetic. Measured values carry residuals and calibration
@@ -38,6 +39,47 @@ exact plan model; and Scarpa prints a drawing the architect can hold, mark up, a
   register, plotting, tests). Rust owns the native shell, pixels, deterministic sensors, agent
   runtime, speech, local relay, desktop bridge, updater, installer and eval harness. No Python in
   the product loop; open-source building blocks only.
+
+## Install
+
+Supported targets (pre-1.0; installers are unsigned until code-signing certificates exist):
+
+| Target | Requirements | Release builds |
+|---|---|---|
+| `windows-x64` | Windows 10/11 x64 | `Scarpa-Setup-<ver>-windows-x64.exe`, portable zip |
+| `macos-arm64` | macOS 15+ on Apple Silicon | `Scarpa-<ver>-macos-arm64.dmg` (`Scarpa.app` + setup helper) |
+| `linux-x64` | x86-64, glibc ≥ 2.34 (Ubuntu 24.04+), Vulkan/OpenGL + Wayland/X11 | `Scarpa-Setup-<ver>-linux-x64`, `.deb`, tar.gz, AppImage recipe |
+| `linux-arm64` | aarch64, glibc ≥ 2.34 (Ubuntu 24.04 arm64+), same graphics stack | `Scarpa-Setup-<ver>-linux-arm64`, `.deb`, tar.gz |
+
+Releases are published as GitHub Releases tagged `v<version>` on `anirudhravipati/scarpa` (the
+repository is currently private; until a release tag is published, build from source — see
+[Building and testing](#building-and-testing)).
+
+- **Windows x64** — run `Scarpa-Setup-<ver>-windows-x64.exe`. It is a fast native single-file
+  installer that verifies its embedded payload (SHA-256) before writing, installs per-user into
+  `%LOCALAPPDATA%\Programs\Scarpa\bin` with no admin required, creates the Start Menu shortcut,
+  registers the `.scarpa` association and adds an Apps & Features uninstall entry. The zip is the
+  portable/update payload. Unsigned for now — SmartScreen may warn.
+- **macOS arm64** — open the `.dmg` and drag `Scarpa.app` into Applications, or run the bundled
+  `Scarpa-Setup-<ver>-macos-arm64` helper to install into `~/Applications`. Unsigned and not
+  notarized yet — Gatekeeper may require right-click → Open.
+- **Linux x64 / arm64** — run the self-extracting `Scarpa-Setup-<ver>-linux-<arch>` (installs to
+  `~/.local/share/scarpa/bin`, writes `.desktop`/MIME entries; `--bin-link` optional), or install
+  the `.deb` (`sudo apt install ./scarpa_<ver>_amd64.deb` / `_arm64.deb`), or extract the `.tar.gz`
+  flat payload into `~/.local/share/scarpa/bin`. `.deb` installs are package-manager managed;
+  the self-extracting installer targets the per-user layout used by the updater.
+
+**First run** opens an empty Start state — no file is open. Choose **New plan**, type a path in
+**Open**, pick one of the nine built-in **examples** (six architect studies + three UI-0 fixtures),
+or reopen a recent plan. Speech models are never bundled or fetched silently: download them
+explicitly from **Preferences → Speech**. On-demand updates use Ed25519-signed manifests verified
+by `scarpa-update` with atomic swap/rollback and first-launch health check (no update check runs at
+launch; the Preferences → Updates surface is deferred).
+
+The phone is not installed: it is a browser page served by the local relay (`scarpa-relay`) over
+your WiFi (iOS Safari / Android Chrome).
+
+Windows arm64, macOS x64 and musl builds are not supported.
 
 ## The loop
 
@@ -72,7 +114,8 @@ personality.
   `scarpa-eval` runs the end-to-end scenario harness.
 - **Native drafting shell (`scarpa-ui`, gpui)** — Tokyonight dark and Catppuccin light themes;
   viewport with all curve types and PROPOSED ghosts; model/sheet tabs and viewport composition;
-  command line with AutoCAD aliases; drawing/modify tools; dynamic input, Ortho, Polar, OSNAP,
+  command line with familiar drafting aliases (`PL`, `P`, `PLOT`, …); drawing/modify tools;
+  dynamic input, Ortho, Polar, OSNAP,
   object snap tracking and selection cycling; undo/redo; atomic open/save/plot; Error Inbox;
   Proposals review/accept; Preferences (theme, speech model catalog/download/status with honest
   active-model state, voice, storage, settings); **start state** when no plan is open (New plan,
@@ -115,18 +158,6 @@ personality.
   drawings) plus three UI-0 fixtures, bundled with the installers and listed in the app's start
   state (`examples/gallery.json`).
 
-## Platforms
-
-| Target | OS / runtime | Notes |
-|---|---|---|
-| `windows-x64` | Windows 10/11 x64 | Primary development platform; DirectX 11 gpui; WinRT SAPI/OneCore TTS; `Scarpa-Setup-…-windows-x64.exe` |
-| `macos-arm64` | macOS 15+ Apple Silicon | Metal gpui; SystemTts `say`; DMG with `Scarpa.app` + setup helper (Developer ID/notarization pending certificates) |
-| `linux-x64` | x86-64, glibc ≥ 2.34 (Ubuntu 24.04+) | Vulkan/OpenGL + Wayland/X11; SystemTts `espeak-ng`; tar.gz/flat payload, `.deb`, AppImage recipe, setup binary |
-| `linux-arm64` | aarch64, glibc ≥ 2.34 (Ubuntu 24.04 arm64+) | Same as linux-x64; built/tested on GitHub `ubuntu-24.04-arm` runners |
-
-Windows arm64, macOS x64 and musl builds are not supported. The phone is OS-independent: a browser
-page served by the relay (iOS Safari / Android Chrome), not a native app.
-
 ## Building and testing
 
 Prerequisites (build time only — end users install self-contained binaries):
@@ -164,7 +195,7 @@ the exact commands, per-crate test invocations and release flow.
 | `docs/north-star.md`, `PRODUCT.md`, `DESIGN.md` | direction, product truth, design tokens |
 | `VERSION`, `CHANGELOG.md` | product version source and changelog |
 
-The earlier building-model/BIM core (formerly ArchSim) is archived on branch
+The earlier building-model core (formerly ArchSim) is archived on branch
 `archive/building-model-main`. Its legacy files still present in the tree (`src/`, `viewer/`,
 `tests/`, `package.blood`, old fixtures under `examples/` and old design-eval docs) are **not** part
 of the paper-loop build or claims.
