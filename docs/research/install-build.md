@@ -328,22 +328,35 @@ target `linux-x64`, deb arch `amd64`; `linux-arm64` → target `linux-arm64`, de
 - `.github/workflows/ci.yml`: matrix `windows-latest` / `macos-15` / `ubuntu-24.04` /
   `ubuntu-24.04-arm` (targets `windows-x64`, `macos-arm64`, `linux-x64`, `linux-arm64`),
   each runs the composite setup action (validates target → pinned Blood archive/SHA-256
-  mapping, verifies the archive, Rust 1.101.0, LLVM/Clang, Linux gpui packages + xvfb on
-  x64 and arm64; NSIS is no longer installed), then `cargo xtask ci`, then
-  `cargo xtask package --skip-build`, then
+  mapping, restores/caches the pinned extracted Blood 0.0.23 toolchain keyed by archive
+  SHA-256, Rust 1.101.0, LLVM/Clang, Linux gpui packages + xvfb on x64 and arm64 and
+  reclaims unused preinstalled Linux SDKs; a best-effort Windows step excludes
+  `.cargo-target`/`build`/`dist` from Defender; NSIS is no longer installed), restores the
+  Cargo registry/git + shared `.cargo-target` cache, then runs
+  `cargo xtask ci --release-tests`, then `cargo xtask package --skip-build`, then
   `cargo xtask setup --skip-build --target <target> --dist dist`, and uploads the packaged
-  artifacts plus `Scarpa-Setup-*` per target.
-- `.github/workflows/ci.yml`: `cargo xtask ci` now runs `version check` first (untagged;
-  current `VERSION` plus `## [Unreleased]` or `## [<version>]` in `CHANGELOG.md`).
+  artifacts plus `Scarpa-Setup-*` per target. `concurrency` cancels superseded runs per
+  ref; `paths-ignore` skips docs-only pushes/PRs (`docs/**`, `*.md`) — the release workflow
+  is tag-only and unaffected.
+- `.github/workflows/ci.yml`: `cargo xtask ci` runs `version check` first (untagged;
+  current `VERSION` plus `## [Unreleased]` or `## [<version>]` in `CHANGELOG.md`). With
+  `--release-tests` (or `SCARPA_CI_RELEASE_TESTS=1`) all ten crate test suites run under
+  `cargo test --release`, sharing the release artifacts already needed for eval, version
+  smoke, packaging and setup; CI jobs also use one shared
+  `CARGO_TARGET_DIR=${{ github.workspace }}/.cargo-target`, `CARGO_INCREMENTAL=0`, and the
+  CI gate overrides `CARGO_PROFILE_RELEASE_LTO=off` / `CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16`
+  (release package jobs keep the repository's thin-LTO profile).
 - `.github/workflows/release.yml` on tag `v*`:
-  1. `gate`: sets up the pinned toolchain, runs
+  1. `gate`: sets up the pinned toolchain, restores the Cargo/Blood caches, runs
      `cargo xtask version check --tag "$GITHUB_REF_NAME"` before any build (SemVer shape,
-     tag == `v<VERSION>`, exact `## [<version>]` CHANGELOG heading), then `cargo xtask ci`.
+     tag == `v<VERSION>`, exact `## [<version>]` CHANGELOG heading), then
+     `cargo xtask ci --release-tests` (fast gate profile override, not published).
   2. `package` (four-target matrix: `windows-latest`, `macos-15`, `ubuntu-24.04`,
-     `ubuntu-24.04-arm`): sets up, imports optional macOS certificate secret, runs
-     `cargo xtask package` with `SCARPA_REQUIRE_ALL_SHIPPED=1`, builds the native setup
-     with `cargo xtask setup --skip-build --target <target> --dist dist`, on macOS rebuilds
-     the DMG with the setup helper, with optional signing secrets passed only as
+     `ubuntu-24.04-arm`): sets up, restores the shared Cargo/Blood caches, imports optional
+     macOS certificate secret, runs `cargo xtask package` with
+     `SCARPA_REQUIRE_ALL_SHIPPED=1` (keeping thin-LTO release binaries), builds the native
+     setup with `cargo xtask setup --skip-build --target <target> --dist dist`, on macOS
+     rebuilds the DMG with the setup helper, with optional signing secrets passed only as
      environment variables, and uploads artifacts including `Scarpa-Setup-*` (NSIS is not
      installed or required in CI/release; the zip/tar.gz/deb/DMG outputs are kept).
   3. `release`: downloads all artifacts into `dist/`, derives the manifest channel
@@ -359,6 +372,67 @@ target `linux-x64`, deb arch `amd64`; `linux-arm64` → target `linux-arm64`, de
      and publishes the GitHub Release with `gh release create --notes-file
      dist/release-notes.md` (no `--generate-notes` copy). Tags whose version has
      `-alpha.N` / `-beta.N` / `-rc.N` pass `--prerelease`; stable versions do not.
+
+### CI speedups and measured timings (2027-01-01/02)
+
+Implemented from `docs/research/ci-speed.md` after the v0.1.0 release (public repo,
+standard 4 vCPU/16 GB Linux/Windows runners):
+
+- **Release-profile tests**: `cargo xtask ci --release-tests` / `SCARPA_CI_RELEASE_TESTS=1`
+  runs `cargo test --release` for all ten crates; one release profile is built and reused
+  for eval, version smoke, packaging and setup. Full suite verified locally on Windows:
+  `cargo xtask ci --release-tests` → `xtask ci: OK` (Blood 109/109, all crate tests in
+  release, eval 9/9 scenarios 106 steps, 7 version smoke binaries `0.2.0`). Release-test
+  fixes were test-harness only (no product behavior weakened): UI CSD titlebar test no
+  longer depends on gpui's debug-only `debug_selector` (uses a `cfg(test)`
+  `on_children_prepainted` bounds probe); bridge/relay/speech banners/info expectations
+  derive from the crate `VERSION` instead of hardcoded `0.1.0` or Cargo.toml package
+  version.
+- **Shared target + cache**: one `CARGO_TARGET_DIR=.cargo-target` per job (also used by
+  `crate_release_dir`), `CARGO_INCREMENTAL=0`; `actions/cache@v4` stores
+  `~/.cargo/registry`, `~/.cargo/git` and `.cargo-target` keyed by runner OS/target/
+  `rust-1.101.0`/all `loop/*/Cargo.lock` + `tools/xtask/Cargo.lock` + setup action hash.
+  Pinned Blood 0.0.23 extracted toolchain cached keyed by archive SHA-256. Observed cache
+  sizes: Cargo 1.09 GiB (Windows), 0.87 GiB (macOS), 0.87 GiB (linux-x64), 0.85 GiB
+  (linux-arm64); Blood ~0.11 GiB × 4 → ~4.1 GiB total, under the 10 GiB repo limit.
+- **Concurrency/docs filters**: `ci.yml` cancels superseded runs per ref and ignores
+  docs-only pushes/PRs (`docs/**`, `*.md`); confirmed owner docs commit `175db1f` created
+  no CI push run while manual dispatch still runs full matrix. Release workflow stays
+  tag-only, least-privilege (`contents: read`, release job `contents: write`), no secrets
+  in `ci.yml`; fork PRs receive no secrets.
+- **Gate profile override**: CI gate (`ci.yml` job env, `release.yml` gate only) sets
+  `CARGO_PROFILE_RELEASE_LTO=off` and `CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16`; release
+  package jobs keep the repo's `lto="thin"`, `codegen-units=1` so published binaries are
+  unchanged. Local clean release-build measurements (Windows, empty target dir):
+  `ui` 383.1 s / 15,807,488 B → 234.5 s / 17,311,744 B (**-38.8%** build time, +9.5% size);
+  `install` 37.8 s / 754,176 B → 24.6 s / 1,100,800 B (**-34.9%** time, +346 KB).
+- **Windows Defender**: best-effort `Add-MpPreference -ExclusionPath` for
+  `.cargo-target`/`build`/`dist` in setup action (`continue-on-error` + try/catch no-op
+  fallback).
+
+GitHub Actions job timings (public 4 vCPU/16 GB runners; baseline run `53186907380` on
+`72019ee` old flow no cache/debug tests; cold-cache new flow `53213142103` on `4479d14`;
+warm-cache new flow `53215675177` manual dispatch on `175db1f`):
+
+| Job | Baseline wall (gate step) | Cold cache wall (gate) | Warm cache wall (gate) | Warm vs baseline |
+|---|---:|---:|---:|---:|
+| windows-x64 | 18m33s (1064 s) | 20m07s (1124 s) | 5m42s (256 s) | **-69% wall / -76% gate** |
+| macos-arm64 | 13m37s (774 s) | 16m59s (914 s) | 6m41s (335 s)* | **-51% wall / -57% gate** |
+| linux-x64 | 14m22s (619 s) | 13m52s (642 s) | 6m08s (185 s) | **-57% wall / -70% gate** |
+| linux-arm64 | 12m37s (661 s) | 10m18s (499 s) | 5m44s (214 s) | **-55% wall / -68% gate** |
+
+\* macOS-arm64 warm job waited ~4m07s in the runner queue before starting (run dispatch
+23:22:28 → runner start 23:32:32 → completion 23:39:13, 16m45s elapsed including queue).
+
+Cold-cache runs pay the one-time cache save (8-40 s); warm runs restore Cargo cache in
+12-41 s and `--release-tests` + shared target + fast gate profile cut gate steps from
+~10-18 min to 3-6 min. Setup times vary with runner apt/network (Linux x64 139-215 s,
+Linux arm64 63-71 s, macOS ~11-16 s, Windows ~23 s). Residual limits: macOS-arm64 hosted
+runner capacity is sometimes constrained (release v0.1.0 required spaced `--failed`
+reruns, and the warm run queued ~4 min); cache invalidation on lockfile changes pays a
+cold rebuild; cold macOS was slower than baseline in the single sample (release test
+setup dev-deps optimized) while warm macOS won; workspace consolidation (single
+lockfile) remains Phase 2.
 
 Default manifest URL (`https://github.com/anirudhravipati/scarpa/releases/latest/download/scarpa-update.json`)
 and on-demand update behaviour are specified in `docs/paper-loop/install-update.md`;
