@@ -2,17 +2,22 @@
 
 Date: 2027-01-01 (Review 003 follow-up in commit `4279029`; Review 004 follow-up in `d8c0935`;
 schema-10 model-space/sheets UI-0.1 follow-up; speech Preferences follow-up applied; Review 008b
-UI Preferences follow-up applied; independent relay/prefs contract-pod follow-up applied). Scope:
-UI-0 in `loop/ui/` wired to the Blood core through
+UI Preferences follow-up applied; independent relay/prefs contract-pod follow-up applied; Start
+state/examples gallery + installation portability follow-up applied; OS-native titlebar / dynamic
+window title / Linux CSD fallback follow-up applied). Scope: UI-0 in `loop/ui/`
+wired to the Blood core through
 `build/scarpa-loop.exe`, following `docs/paper-loop/ui-plan.md`, `DESIGN.md`, `PRODUCT.md`,
 `docs/research/gpui.md`, `docs/paper-loop/schema10-modelspace-sheets.md`,
-`docs/paper-loop/speech.md` ("Model choice + download from Preferences") and the findings in
-`docs/paper-loop/reviews/review-003-ui0-and-flatten.md`,
+`docs/paper-loop/speech.md` ("Model choice + download from Preferences"),
+`docs/paper-loop/start-state.md`, `docs/paper-loop/install-update.md` (UI portability sections) and
+the findings in `docs/paper-loop/reviews/review-003-ui0-and-flatten.md`,
 `docs/paper-loop/reviews/review-004-ui0-fixes.md` and the UI-side Preferences items of
 `docs/paper-loop/reviews/review-008b-relay-phone-ui-prefs.md`. `DESIGN.md` was updated with the
-contrast-corrected tokens in commit `4279029`; the Review 004, schema-10, speech Preferences and
-Review 008b UI follow-ups changed only `loop/ui/` and this report. No oracle or product-code check
-was touched; `loop/relay` and the other crates were left to their own owners.
+contrast-corrected tokens in commit `4279029`; the Review 004, schema-10, speech Preferences,
+Review 008b UI and Start-state/portability follow-ups changed only `loop/ui/`,
+`examples/gallery.json` (new source-of-truth gallery manifest), `loop/ui/screenshots/` and this
+report. No oracle or product-code check was touched; `loop/relay`, `loop/speech`, `loop/agent`,
+`loop/bridge` and the other crates were left to their own owners.
 
 **Skills:** `impeccable` and `emil-design-eng` were loaded and followed for this work.
 `impeccable context` was run at the start of UI-0 and `reference/craft-floor.md` and
@@ -120,6 +125,20 @@ green ACTIVE), and Download stays available. The live 10-model catalog renders w
 (Windows SAPI/OneCore voice list parsed). Models were not downloaded in this capture (catalog
 rows show raw licence/attribution/source text wrapped/clipped inside the panel).*
 
+![Start state — dark](../../loop/ui/screenshots/home-dark.png)
+
+*Start/Home state (no-arg launch or `--home`) in Tokyonight dark: no plan open, no plan
+buffer/working temp file, no title entity counts; QAT Save/Plot/Undo/Redo, ribbon tools, view
+tabs and status plan toggles are disabled with honest “unavailable” labels; New plan + Open path
+field + Recent plans + the nine-card Examples gallery (six architect studies with the honesty
+note, three UI-0 examples) are shown; Error Inbox docked right; command line prompt “Start ▸ NEW,
+OPEN <path>, or pick an example”. All nine cards and the honesty note fit the default window.*
+
+![Start state — light](../../loop/ui/screenshots/home-light.png)
+
+*Same Start state in Catppuccin light (contrast tokens unchanged; disabled controls muted,
+available chips/buttons retain contrast).*
+
 ## Run
 
 ```powershell
@@ -128,8 +147,14 @@ rows show raw licence/attribution/source text wrapped/clipped inside the panel).
 # dev
 cargo run --offline --manifest-path loop\ui\Cargo.toml -- examples\architects\scarpa-jointed-threshold.scarpa
 
-# release binary (built here: 15,167,488 bytes)
+# release binary (built here: 15,794,176 bytes)
 & "$env:CARGO_TARGET_DIR\release\scarpa-ui.exe" examples\architects\scarpa-jointed-threshold.scarpa
+
+# Start/Home state (no plan; also the no-argument launch default)
+& "$env:CARGO_TARGET_DIR\release\scarpa-ui.exe" --home
+
+# version
+& "$env:CARGO_TARGET_DIR\release\scarpa-ui.exe" --version
 
 # Preferences (settings / speech models / voice / storage)
 & "$env:CARGO_TARGET_DIR\release\scarpa-ui.exe" --preferences
@@ -142,22 +167,29 @@ cargo run --offline --manifest-path loop\ui\Cargo.toml -- examples\architects\sc
 & "$env:CARGO_TARGET_DIR\release\scarpa-ui.exe" loop\ui\examples\ui0-model-sheet.scarpa --sheet layout1
 ```
 
-Flags: `[path.scarpa]` (otherwise a blank A3 plan is created via `import-sensed`), `--theme dark|light`
-(overrides the saved theme for this launch without rewriting it), `--tab home|insert|annotate|view|output`,
-`--sheet <id|name>` (open on a sheet/layout tab instead of Model; capture helper), `--preferences`
+Flags: `[path.scarpa]` (a path opens that plan directly; **no path launches the Start/Home state**
+with no plan buffer or working-copy temp file), `--home` (force Start/Home even when a path is
+given; capture/smoke helper), `--theme dark|light` (overrides the saved theme for this launch
+without rewriting it), `--tab home|insert|annotate|view|output`, `--sheet <id|name>` (open on a
+sheet/layout tab instead of Model; capture helper; refused in Start), `--preferences`
 (`--prefs`: open Preferences at startup; capture helper), `--demo`,
-`--demo-tool LINE|PLINE|ARC|CIRCLE|ELLIPSE|SPLINE|RECTANG`, `--smoke <ms>` (open, wait, close, exit 0
-— used for captures; smoke mode is non-interactive and its timed close skips the unsaved-changes
-guard). Environment: `SCARPA_LOOP_EXE` (core binary), `SCARPA_SETTINGS_PATH` (override settings
-file), `SCARPA_SPEECH_EXE` (override `scarpa-speech`; used by tests and the mock capture CLI),
-`SCARPA_MODEL_DIR` (models folder when settings `models_dir` is unset). Capture-only mock speech
-assets live in `loop/ui/capture/mock-speech/` (`scarpa-speech.cmd`, catalog/status/info/progress
-JSON); `SCARPA_MOCK_STATE` points its marker/flag files at a temp folder.
-`capture/type-commands.ps1` also accepts `<WHEELUP>` / `<WHEELDOWN>` (wheel over the right-hand
-panel) so the scrolled Preferences progress capture is reproducible: `PREFERENCES`, six `<TAB>`s,
-`<ENTER>`, `<WHEELDOWN>`, `<WHEELDOWN>` with `slow.flag` set in `SCARPA_MOCK_STATE`. `SCARPA_LOOP_EXE` overrides the core binary; otherwise
-`build/scarpa-loop.exe` is found in the repo/worktree ancestors. Fonts are the six unmodified IBM
-Plex Sans/Mono OFL TTFs + licence copied from `loop/experiments/gpui-spike/assets/fonts/`.
+`--demo-tool LINE|PLINE|ARC|CIRCLE|ELLIPSE|SPLINE|RECTANG`, `--smoke <ms>` (open, wait, close,
+exit 0 — works from Start with no plan; smoke mode is non-interactive and its timed close skips
+the unsaved-changes guard), `--version`/`-V` (prints `scarpa-ui <version> (<target-triple>)`; build
+script reads repo-root `VERSION` when present, else Cargo package version; currently
+`scarpa-ui 0.1.0 (x86_64-pc-windows-msvc)`), `--help`. Environment: `SCARPA_LOOP_EXE` (core
+binary), `SCARPA_SETTINGS_PATH` (override settings file), `SCARPA_SPEECH_EXE` (override
+`scarpa-speech`; used by tests and the mock capture CLI), `SCARPA_MODEL_DIR` (models folder when
+settings `models_dir` is unset), `SCARPA_EXAMPLES_DIR` (test/capture override for an installed
+examples directory). Capture-only mock speech assets live in `loop/ui/capture/mock-speech/`
+(`scarpa-speech.cmd`, catalog/status/info/progress JSON); `SCARPA_MOCK_STATE` points its
+marker/flag files at a temp folder. `capture/type-commands.ps1` also accepts `<WHEELUP>` /
+`<WHEELDOWN>` (wheel over the right-hand panel) so the scrolled Preferences progress capture is
+reproducible: `PREFERENCES`, six `<TAB>`s, `<ENTER>`, `<WHEELDOWN>`, `<WHEELDOWN>` with `slow.flag`
+set in `SCARPA_MOCK_STATE`. `SCARPA_LOOP_EXE` overrides the core binary; otherwise the platform exe
+name (`scarpa-loop` + platform suffix) is resolved beside `scarpa-ui`, macOS `Resources`, then
+repo `build/`/root ancestors. Fonts are the six unmodified IBM Plex Sans/Mono OFL TTFs + licence
+copied from `loop/experiments/gpui-spike/assets/fonts/`.
 `Cargo.lock` is the spike's lockfile (gpui `=0.3.0`, gpui_platform `=0.3.0`) with the `scarpa-ui`
 root package added; builds run `--offline`. Capture helpers used for evidence live in
 `loop/ui/capture/` (`screenshot.ps1`, `type-commands.ps1` posting real `WM_CHAR`/`WM_KEYDOWN`,
@@ -167,17 +199,21 @@ root package added; builds run `--offline`. Capture helpers used for evidence li
 
 | Module | Role |
 | --- | --- |
-| `main.rs` | args, font registration, key bindings, window (1480×800 logical, min 1080×620), `on_window_should_close` guard, smoke timer, temp cleanup |
+| `main.rs` | args (`--home`, `--version`/`-V` via `parse_args_from` pure helper), font registration, key bindings, window (1480×800 logical, min 1080×620; explicit opaque native `TitlebarOptions { appears_transparent: false }` + `window_decorations: Some(WindowDecorations::Server)`), `on_window_should_close` guard, smoke timer, temp cleanup |
+| `build.rs` | emits `SCARPA_VERSION` (repo-root `VERSION` when present, else Cargo package version) and `SCARPA_TARGET` (`TARGET` triple) for `--version` |
+| `platform.rs` | cross-platform paths (`Platform::{Windows,MacOs,Linux}` settings/models/updates dirs + env overrides; `CURRENT`), platform exe suffix/file names (no hard-coded `.exe`), binary discovery (env override → beside exe → macOS `../Resources` → repo `build/`/root dev fallback), folder-open programs (`explorer.exe` / `open` / `xdg-open`) with pure tests for all three platforms |
+| `gallery.rs` | `scarpa.gallery/1` parse/validate (BOM-tolerant, `file`/`source_path`/`title`/`subtitle`/`description`/`badge`/`honesty`), installed-bundle vs repo-checkout discovery (`<exe>/examples`, macOS `../Resources/examples`, ancestors with `examples/gallery.json`), honest raw `*.scarpa` fallback with typed warning when manifest missing/corrupt, resolved path helper |
+| `path_input.rs` | Start-state Open path text field entity (`EntityInputHandler`, UTF-16/IME ranges, selection, cursor, clipboard, Enter submit/Esc cancel events) |
 | `theme.rs` | Tokyonight dark + Catppuccin light token tables, contrast-corrected text/focus/proposed tokens, fixed `PAPER_INK`, `contrast_ratio` + WCAG tests |
 | `model.rs` | `scarpa.plan/1` export parsing (µm → mm) including schema-10 `sheets`/`viewports`/paper entities (schema-9 export without `sheets` synthesises `layout1`/`vp1` full-page 1:1), model + paper entity spaces, `Viewport::model_to_paper`/`paper_to_model`/`transform_entity`/`paper_rect`, `clip_segment_to_rect`/`clip_polyline_to_rect`, AABB/bounds, space-aware hit/marquee, closest point, raw + capped display grips, bulge/arc sampling, adaptive ellipse/spline flattening, pairwise intersections, 3-point arc |
 | `camera.rs` | f64 world-mm ↔ screen-px camera, cursor-anchored zoom, pan, fit, adaptive grid step |
 | `drafting.rs` | space-aware running object snaps (endpoint, midpoint, centre, intersection, perpendicular, nearest) on the active space's entities, Ortho, Polar presets, grid snap, simplified O-snap tracking, dynamic-input point parser/readout |
-| `commands.rs` | command table, AutoCAD aliases, autocomplete ranking, help text (SPLINE/TEXT wording corrected); `SHEET/SH` and `VPORT/VP` |
-| `core_link.rs` | process-per-action Blood transport: catalog, staged atomic `scarpa.command/1` exec chain, export-json, report parser (tolerates schema-10 `sheets`/`sheet` report lines; aggregate counts stay report-sourced), blank import, plain error/status/affected-id parsing, full register chip wording |
-| `prefs.rs` | `scarpa.settings/1` load/parse/atomic save (theme, speech model/language/cleanup/vocabulary note, voice enabled/engine/voice_id, optional models_dir; no secrets; BOM-tolerant; 64 KiB file/8,192-char note/1,024-char field caps), `SCARPA_SETTINGS_PATH`/`%APPDATA%` resolution, `scarpa-speech` locator (`SCARPA_SPEECH_EXE`, `CARGO_TARGET_DIR/release`, target/build ancestors), `models list/status --json` parsing (contract labels + real CLI `installed_path`/`attribution`/`licence_url`/top-level active/`disk_used_bytes`, `file_present`, status `active_path`/`active_problem`/`installed[].file_present`/recorded `size_bytes`), `info` text/JSON TTS parsing, JSON-line download progress parser, spawn/cancel/kill download child, active/selected model helpers (usable = installed + file_present; status-snapshot reconciliation; warnings), storage summary/byte formatting |
+| `commands.rs` | command table, AutoCAD aliases, autocomplete ranking, help text (SPLINE/TEXT wording corrected); `SHEET/SH` and `VPORT/VP`; `HOME` command |
+| `core_link.rs` | process-per-action Blood transport: catalog, staged atomic `scarpa.command/1` exec chain, export-json, report parser (tolerates schema-10 `sheets`/`sheet` report lines; aggregate counts stay report-sourced), blank import, plain error/status/affected-id parsing, full register chip wording; platform-aware `locate_core` via `platform::resolve_binary` |
+| `prefs.rs` | `scarpa.settings/1` load/parse/atomic save (theme, speech model/language/cleanup/vocabulary note, voice enabled/engine/voice_id, optional models_dir, optional `recent_plans` max 8/1,024 chars/deduped; no secrets; BOM-tolerant; 64 KiB file/8,192-char note/1,024-char field caps), platform path resolution via `platform`, non-fatal recent warnings, `scarpa-speech` locator (`SCARPA_SPEECH_EXE`, beside platform exe, `CARGO_TARGET_DIR/release`, target/build ancestors with platform suffix), `models list/status --json` parsing (contract labels + real CLI `installed_path`/`attribution`/`licence_url`/top-level active/`disk_used_bytes`, `file_present`, status `active_path`/`active_problem`/`installed[].file_present`/recorded `size_bytes`), `info` text/JSON TTS parsing, JSON-line download progress parser, spawn/cancel/kill download child, active/selected model helpers (usable = installed + file_present; status-snapshot reconciliation; warnings), storage summary/byte formatting |
 | `command_line.rs` | fixed command-line entity: AccessKit TextInput wrapper, `EntityInputHandler` with UTF-16/IME ranges, prompt, suggestions + Tab, history Up/Down, F2, Enter/Space repeat, Esc, custom focus-step events |
 | `viewport.rs` | custom-painted viewport (`canvas` + `paint_path`/`paint_quad` + shaped text): layers, proposed ghosts, text, selection/hover, capped grips, guides, ghosts, marquee, snap markers, crosshair/pickbox, zoom-aware adaptive flattening; schema-10 sheet composition (paper page, each viewport's model entities transformed + culled + clipped with GPUI `ContentMask`, then paper entities on top; no viewport frames) |
-| `shell.rs` | root `Shell`: `active_space` (`Model`/`Sheet(i)`), real `[Model][sheet…][+]` tabs, `SHEET`/`VPORT` command handlers, `sheet_id` injection for sheet-tab drawing, per-space pick/hover/marquee/snap/preview, active-space View scale (1:N viewport / 1:1), command interpreter + tool state machines, atomic file helpers, candidate-validated OPEN, undo/redo snapshots (bytes/model/report/selection/current_layer), clean-bytes dirty baseline, unsaved-changes confirm strip + quit guard, Error Inbox, keyboard focus ring, rendering; Preferences overlay (status-bar Preferences button / `PREFERENCES`/`PREF` / Ctrl+, / `--preferences`), settings persistence wiring, speech catalog/download/cancel/remove/set-active actions, download job tokens/progress, voice/storage sections |
+| `shell.rs` | root `Shell`: `active_space` (`Model`/`Sheet(i)`), real `[Model][sheet…][+]` tabs, `SHEET`/`VPORT` command handlers, `sheet_id` injection for sheet-tab drawing, per-space pick/hover/marquee/snap/preview, active-space View scale (1:N viewport / 1:1), command interpreter + tool state machines, atomic file helpers, candidate-validated OPEN, undo/redo snapshots (bytes/model/report/selection/current_layer), clean-bytes dirty baseline, unsaved-changes confirm strip + quit guard, Error Inbox, keyboard focus ring, rendering; Start/Home state (no plan buffer/working file; New plan, Open path field + Open button, recent plans + Clear recent, examples gallery cards; plan controls disabled, plan commands/home shortcuts refused typed, `HOME` command with unsaved-confirm; held example working copy with guarded Save-As); dynamic native window title (`native_window_title`: `Scarpa`, `Scarpa — <plan>`, `… *` dirty) pushed via `window.set_window_title` on change; Linux CSD fallback titlebar rendered only when `window.window_decorations() == Decorations::Client` (drag region + `start_window_move`/`titlebar_double_click`, min/max/close `WindowControlArea` controls); Preferences overlay (status-bar Preferences button / `PREFERENCES`/`PREF` / Ctrl+, / `--preferences`), settings persistence wiring, speech catalog/download/cancel/remove/set-active actions, download job tokens/progress, voice/storage sections |
 
 ## Review 003 fixes
 
@@ -676,6 +712,179 @@ disabled/label reasons; stable contrast tokens; focus rings; no nested cards).
   installed/active + downloading states for deterministic readme screenshots
   (`ui0-preferences-speech.png`, `ui0-preferences-progress.png`) and tests.
 
+## Start state, examples gallery and recent plans (2027-01-01, `docs/paper-loop/start-state.md`)
+
+- **No-arg launch is Start/Home.** `scarpa-ui` with no path (or with `--home`, even if a path was
+  supplied) enters Start: no plan buffer bytes, no working-copy temp file (`work_plan.exists()` is
+  false), no viewport canvas/model, no doc path, clean/not-dirty. The shell keeps the title/QAT
+  strip, ribbon tabs, command dock, status row and Error Inbox. Plan-dependent controls are
+  disabled with honest accessible “unavailable” labels: QAT Open/Save/Plot/Undo/Redo, all ribbon
+  tool buttons (a disabled Line/Rectangle/Move/Layers sample + note), status Model/Paper and all
+  drafting/register toggles; title shows “No plan open — Start” and Inbox counts instead of plan
+  name/entity counts; status shows coordinates `—, — mm`, “Start — no plan open”, active Theme,
+  Preferences and Clean Screen. Theme/Preferences/Help/Clean Screen remain usable.
+- **Command line in Start.** Accepts `NEW` (old blank A3 model + Layout1 starter), `OPEN <path>`,
+  `HOME` (no-op message), `THEME`, `PREFERENCES`, `HELP`, `CLEAN`. Every other resolved plan
+  command is refused typed in the Error Inbox with `"<NAME>: no plan open — run NEW, OPEN <path>,
+  or pick an example."` (no state/working-file change). Keyboard shortcuts for plan actions
+  (Ctrl+S/P/Z/Y/E, F3–F12 toggles, HOME/UNDO/REDO/PLOT/ZOOM) refuse the same way; Ctrl+O in Start
+  points the user to the Open path field. `HOME` while a plan is open goes through the existing
+  unsaved-changes confirm strip (`PendingAction::Home`; Y discards, N/Esc keeps, SAVE first works);
+  confirmed HOME removes the working-copy temp file and resets plan state, preserving Inbox rows.
+- **Start content.** Title “Scarpa” + “No plan open — start a new plan, open a plan, or pick an
+  example.”; primary actions card with `New plan` (UiAction::New → blank A3 starter) and an
+  `Open a plan by path` real text field (`path_input.rs`, `EntityInputHandler`/IME/selection,
+  placeholder `path to .scarpa plan`) + `Open` button (Enter in the field also submits). Missing/
+  empty/invalid path reports a typed `OPEN` Error row and stays in Start. Below: Recent plans
+  (up to 5 shown from up to 8 stored; most recent first; available/unavailable chip) with
+  `Clear recent`, and the Examples gallery cards (title, subtitle, badge chip, 2-line description,
+  file name, missing-file chip when absent) with the manifest honesty note above the cards. Layout
+  is compact so all nine cards + honesty note fit the default window; the body scrolls when
+  shorter. Open path text field is embedded in the Start view; OS native open dialog remains
+  deferred (QAT Open is disabled in Start; Ctrl+O explains the field).
+- **Built-in gallery manifest.** New repo-root `examples/gallery.json` (`scarpa.gallery/1`) lists
+  all nine shipped plans: six `examples/architects/*.scarpa` studies (titles/subtitles/short
+  descriptions derived from `examples/architects/README.md`, badge `Architect study`) and three
+  `loop/ui/examples/*.scarpa` plans (`ui0-curves`, `ui0-model-sheet`, `ui0-tabs-overflow`, badge
+  `UI-0 example`). Top-level `honesty` preserves the README honesty note (original authored
+  geometry, not copies/traces/scans/surveys or architects' drawings; UI-0 examples synthetic).
+  `gallery.rs` parses/validates it (BOM-tolerant; entry requires nonempty `file`; title falls back
+  to file stem; optional `source_path`, subtitle/description/badge/honesty defaults).
+- **Discovery order.** (1) Installed bundle: `<exe dir>/examples` when it actually contains
+  `gallery.json` or raw `*.scarpa` (an empty Cargo `target/<profile>/examples` directory is
+  ignored), or macOS `Contents/Resources/examples` (`../Resources/examples` from `Contents/MacOS`);
+  (2) dev checkout: ancestor roots (cwd / exe / `CARGO_MANIFEST_DIR`) with `examples/gallery.json`
+  (falls back to an ancestor whose examples tree really contains `.scarpa` files, skipping the
+  generator's `loop/examples/architects` source dir); entries resolve `source_path` relative to
+  repo root; (3) missing/corrupt `gallery.json`: never crash or hide raw examples — lists raw
+  `*.scarpa` (bundle `examples/*.scarpa`; dev `examples/`, `examples/architects/`,
+  `loop/ui/examples/`) with title = file stem and adds a deduplicated `GALLERY` **Warning** Inbox
+  row (`examples gallery warning: manifest unavailable … — listed raw .scarpa examples instead`,
+  status `warning`); if no examples directory exists at all, Start shows an honest empty-gallery
+  note + `GALLERY` warning. `SCARPA_EXAMPLES_DIR` overrides an installed dir for tests/captures.
+- **Opening examples is non-destructive.** Clicking a card calls the validated OPEN flow but drops
+  `doc_path` (`doc_title` = manifest title, `example_source` = source path, dirty=false/unsaved
+  label, working copy bytes swapped into UI temp only, not recorded in recent plans). Title names
+  the example; `SAVE` without a path invokes Save-As; explicit `SAVE` to a user path writes and
+  adopts that path (clears example source/title, records recent); explicit `SAVE` to the example
+  source path is refused typed (`refusing to overwrite the shipped example …`), source bytes stay
+  identical. Missing/corrupt example file on click reports a typed `OPEN` Error Inbox row and
+  stays in Start (no working bytes/temp file). History echo marks the held copy as unsaved and
+  states the source is never overwritten.
+- **Recent plans in `scarpa.settings/1`.** Optional `recent_plans: [string]` (default `[]`, no
+  schema bump, omitted when empty). Bounded: max 8 stored, each path ≤1,024 characters, exact-
+  string deduped, newest first. Recorded on successful open and save (not example working copies
+  until saved); `record_recent_plan` moves an existing path to the front. Invalid entries (non-
+  string, empty, overlong, control characters) and excess entries are ignored on load with
+  non-fatal `SETTINGS` Warning Inbox rows (never a crash/whole-file rejection); non-array field
+  ignored with warning; missing field is fine. Recent item click opens through `OPEN`; missing
+  recent file shows `unavailable` chip and clicking reports a typed `OPEN` Error row while staying
+  in Start (never crashes); `Clear recent` empties and persists atomically (tested across reopen).
+- **Deliberate existing-test updates (Oracle-change: Start state replaces the implicit blank A3
+  plan with no-plan Start; tests that needed a blank plan now call NEW explicitly; startup OPEN
+  failure stays Start instead of falling back to a blank plan).** Updated:
+  `open_test_shell_with_settings` refactored to use `open_test_shell_with_options`; added
+  `open_test_shell_blank` (launch Start then explicit `NEW`) used by
+  `pointer_drawing_snaps_polar_and_marquee`,
+  `save_failure_leaves_old_file_intact_and_reports_typed_error`,
+  `focus_order_reaches_palettes_inbox_rows_and_command_line`,
+  `view_tab_strip_scrolls_many_sheet_tabs_so_active_and_plus_stay_reachable`,
+  `save_to_refuses_empty_or_invalid_working_plan_and_preserves_destination`,
+  `pending_confirm_blocks_ui_actions_shortcuts_and_stray_commands`,
+  `save_then_continue_without_doc_path_uses_save_as_and_continues`;
+  `startup_open_failure_falls_back_to_valid_blank_and_save_is_safe` rewritten to assert Start
+  state + typed OPEN Error + no working file + refused SAVE in Start, then explicit `NEW` + safe
+  SAVE over junk. `preferences_open_close...` and the other Preferences tests now run against Start
+  (no blank plan needed); speech-exe resolution test uses platform-aware exe names. No assertion
+  was loosened; added assertions cover the new contract.
+
+## Portability (UI projection of `docs/paper-loop/install-update.md`)
+
+- **Platform paths (`platform.rs`).** Pure `Platform::{Windows,MacOs,Linux}` + `CURRENT`:
+  - Settings: `SCARPA_SETTINGS_PATH` override first; Windows `%APPDATA%\Scarpa\settings.json`
+    (then `%USERPROFILE%\AppData\Roaming\Scarpa\settings.json`); macOS
+    `~/Library/Application Support/Scarpa/settings.json`; Linux
+    `$XDG_CONFIG_HOME/scarpa/settings.json` (fallback `~/.config/scarpa/settings.json`); final
+    `.scarpa-settings.json`.
+  - Models: settings `models_dir`, then `SCARPA_MODEL_DIR`, then Windows
+    `%LOCALAPPDATA%\Scarpa\models`, macOS `~/Library/Application Support/Scarpa/models`, Linux
+    `$XDG_DATA_HOME/scarpa/models` (fallback `~/.local/share/scarpa/models`), final temp fallback.
+  - Updates cache helper: Windows `%LOCALAPPDATA%\Scarpa\updates`, macOS Application Support
+    `updates`, Linux `$XDG_DATA_HOME/scarpa/updates`/`~/.local/share/scarpa/updates`
+    (`platform.updates_dir`, reserved for the future Preferences→Updates slice).
+  - `prefs::resolve_settings_path` / `resolve_models_dir` delegate to `CURRENT`; existing env
+    override behaviour preserved. `Platform` pure tests cover all three OS rules + env overrides.
+- **Binary discovery.** `platform::resolve_binary(env_var, base, platform, env, exists, exe_path,
+  roots)` order: explicit env override → beside current executable (platform suffix; plus macOS
+  `Contents/Resources/<name>`) → repo `build/` / repo-root ancestors dev fallback. `core_link::
+  locate_core` uses it (`scarpa-loop` + platform suffix; error names the platform exe, no
+  hard-coded `.exe`); `prefs::resolve_speech_exe_with_exe` checks `SCARPA_SPEECH_EXE` (missing
+  explicit path reported honestly), beside-exe/macOS Resources, then `CARGO_TARGET_DIR/release`,
+  `target/release`, `build/` dev fallbacks using the platform exe file name. Shell's missing-core
+  placeholder and CoreClient help wording use the platform name. Pure tests cover explicit
+  override, beside-exe wins over repo build, dev `build/` fallback, macOS Resources, and
+  no-`.exe` suffixes on macOS/Linux.
+- **Open folder.** Preferences Storage `Open folder` spawns
+  `Platform::CURRENT.folder_open_program()` (`explorer.exe` on Windows, `open` on macOS,
+  `xdg-open` on Linux) with the models dir; pure `folder_open_program` assertions for all three.
+- **Version.** `build.rs` reads repo-root `VERSION` when present (currently absent in this
+  checkout, so Cargo package version `0.1.0`) and emits `SCARPA_VERSION` + `SCARPA_TARGET`;
+  `--version`/`-V` prints `scarpa-ui 0.1.0 (x86_64-pc-windows-msvc)` (verified against the release
+  binary); `version_line()` + `--home` arg parsing unit-tested in `main.rs`.
+- **Not run here:** macOS 15+/Linux x64 gpui builds/windows and system TTS/transcribe paths were
+  not built or executed on this Windows x64 host (only pure platform logic is tested across all
+  three OS rules); UI mock speech fixtures remain Windows `.cmd` scripts, so non-Windows test
+  scripts/shell-script mocks are still a follow-up. `tools/xtask` packaging copies
+  `examples/gallery.json` + flattened `.scarpa` files into `<install>/examples/` (or macOS
+  `Contents/Resources/examples/`); that packaging code lives outside `loop/ui` and was not edited
+  here.
+
+## Native window bar, dynamic title and Linux CSD fallback (2027-01-01)
+
+- **Native titlebar on every platform.** `main.rs` passes
+  `titlebar: Some(TitlebarOptions { title: Some("Scarpa"), appears_transparent: false,
+  traffic_light_position: None })` and `window_decorations: Some(WindowDecorations::Server)`.
+  No app-drawn titlebar is rendered on Windows or macOS (the existing top strip is the in-app
+  QAT/document strip, not OS chrome).
+
+| OS | GPUI request / native result | Verified here |
+| --- | --- | --- |
+| Windows | `appears_transparent: false` → gpui keeps a normal opaque caption (`WS_CAPTION`), native min/max/close buttons | **Yes (runtime release binary):** `GetWindowLongPtrW(GWL_STYLE)` = `0x14CF0000` (`WS_CAPTION` bits `0x00C00000` present, `caption=true`); window height 1047 vs client 1000 → 47 physical px non-client at 125% DPI (~38 logical title bar); `GetWindowText` reads `Scarpa` in Start and `Scarpa — ui0-model-sheet.scarpa` with a plan. No CSD fallback bar in screenshots. |
+| macOS | `appears_transparent: false` → AppKit `NSWindow` with `Titled` style and opaque native titlebar, no `FullSizeContentView`; native traffic lights | **Not executed here** (Windows x64 host); gpui request is the documented opaque path. |
+| Linux X11 / Wayland (server-side) | explicit `window_decorations: Some(WindowDecorations::Server)` → gpui requests server-side decorations via xdg-decoration / X11 `_MOTIF_WM_HINTS`; WM draws the native titlebar | **Not executed here**; CSD fallback stays hidden because `window.window_decorations()` returns `Decorations::Server`. |
+| Linux Wayland/X11 where compositor refuses SSD (e.g. GNOME Wayland) | gpui falls back to `Decorations::Client`; the shell renders a minimal fallback titlebar at the very top | Covered by gpui test with simulated `Decorations::Client` / `Server`; real Linux/compositor not run here. |
+
+- **Linux CSD fallback bar (`render_csd_titlebar`).** Rendered only when
+  `matches!(window.window_decorations(), Decorations::Client { .. })`; absent on `Server`.
+  Minimal restrained 32 px bar (theme `chrome`/`border` tokens, above the QAT strip):
+  - drag region: `window_control_area(WindowControlArea::Drag)`, left mouse down calls
+    `window.start_window_move()`, double click (`click_count >= 2`) calls
+    `window.titlebar_double_click()`;
+  - `SCARPA` mark + current dynamic window title (truncating);
+  - `Min` (`–`), `Max` (`□`), `Close` (`×`) controls with `window_control_area(WindowControlArea::{Min,Max,Close})`,
+    Button role + aria labels + tab stops, click handlers calling
+    `window.minimize_window()`, `window.zoom_window()`, `window.remove_window()` respectively;
+  - debug selectors `scarpa-csd-titlebar`, `scarpa-csd-min`, `scarpa-csd-max`, `scarpa-csd-close`
+    for gpui tests. GPUI test-platform `minimize`/`zoom` are unimplemented upstream, so tests
+    assert the bar/control bounds and visibility toggle but do not click min/max; close handler
+    is wired directly to `remove_window()`.
+  - Honest scope: native OS titlebar wherever the OS/WM provides it; CSD fallback only where
+    the compositor forces client-side decorations. Linux runtime was not executed on this host.
+- **Dynamic native window title.** Pure `native_window_title(home, doc_name, plan_name, dirty)`:
+  - Start/Home (no plan): `Scarpa`;
+  - plan open: `Scarpa — <plan name>` (opened file name, saved-as destination name, held example
+    title, or blank-plan name);
+  - dirty working copy: `Scarpa — <plan name> *`;
+  - `Shell::render` computes `native_title()` each frame, compares `last_window_title`, and calls
+    `window.set_window_title(&title)` only on change; initial `WindowOptions` title is
+    `Scarpa` (replaces the old static `Scarpa — paper-loop drafting shell`). Updates on
+    NEW/OPEN/SAVE/save-as/HOME/example-open/dirty edits; tested via gpui `window_title()` helper
+    through Start → NEW → dirty edit → SAVE-as → OPEN → dirty → save-as → HOME → example open.
+- **Screenshots refreshed** with the new release: Windows native caption now shows `Scarpa`
+  (home-dark/home-light) and `Scarpa — <plan file>` on plan/Preferences captures; native bar
+  chrome (caption buttons, border, 38 logical px titlebar) is otherwise unchanged. Capture
+  helpers use `PrintWindow` so obscured windows still capture the app frame.
+
 ## What works in this slice
 
 **Shell.** Tokyonight dark default; Catppuccin light via the title/status Theme control or `THEME`.
@@ -818,14 +1027,17 @@ names, unsaved `UNSAVED` chip + message). No decorative motion.
 
 ## Measured (this machine, same rig as `docs/research/gpui.md`; release
 
-binary in `$env:CARGO_TARGET_DIR\release\scarpa-ui.exe`, 15,167,488 bytes)
+binary in `$env:CARGO_TARGET_DIR\release\scarpa-ui.exe`, 15,794,176 bytes)
 
 | Measure | Result |
 | --- | --- |
-| `cargo test --offline --manifest-path loop\ui\Cargo.toml` | **90 tests, all pass** in ~48 s on a loaded machine (65 pure + 25 simulated-window `#[gpui::test]` suites; pure `prefs` tests exercise real mock CLI scripts) |
-| `cargo build --offline --release` | **110.1 s** final Review 009b P2-2 follow-up build on a loaded machine (`lto = "thin"`, `codegen-units = 1`, shared target dir); earlier 71.4 s contract-pod `file_present`/status build, 89.8 s Review 008b UI, 94.1 s initial 008b UI, 71.1 s speech-Preferences, 57.2 s Review 006 P2, 52.8–64.2 s schema-10, 50.7–55.7 s review-003/004 |
-| Release `--smoke 600`, 3 runs, 271-entity example | boot + catalog + validation/open + report **165–203 ms**; **first frame 418–526 ms** from process start; window-open callback **487–633 ms**; exit 0, no window left |
-| Release `--smoke 600`, 3 runs, `ui0-model-sheet.scarpa` (schema 10, 2 sheets) | boot + catalog + validation/open + report **168–207 ms**; **first frame 468–643 ms**; window-open callback **516–704 ms**; exit 0, no window left |
+| `cargo test --offline --manifest-path loop\ui\Cargo.toml` | **104 tests, all pass** in ~40 s (74 pure + 30 simulated-window `#[gpui::test]` suites; pure `prefs`/gallery/platform tests exercise real mock CLI scripts, temp dirs and all three OS path rules) |
+| `cargo build --offline --release` | **98.0 s** final native-titlebar/CSD-fallback build (`lto = "thin"`, `codegen-units = 1`, shared target dir); earlier 76.7 s Start-state/portability, 220.1/98.6 s builds under load, 110.1 s Review 009b P2-2, 71.4 s contract-pod `file_present`/status, 89.8 s Review 008b UI, 94.1 s initial 008b UI, 71.1 s speech-Preferences, 57.2 s Review 006 P2, 52.8–64.2 s schema-10, 50.7–55.7 s review-003/004 |
+| `scarpa-ui --version` | `scarpa-ui 0.1.0 (x86_64-pc-windows-msvc)` |
+| Windows native caption runtime check (release, `--smoke 3500`) | style `0x14CF0000`, `caption=true`, window 1047 / client 1000 → 47 physical px non-client at 125% DPI (~38 logical); titles `Scarpa` (Start) and `Scarpa — ui0-model-sheet.scarpa` (plan) |
+| Release `--smoke 600`, 3 runs, Start state (no plan / `--home`) | boot **43–65 ms**; first frame **297–351 ms** from process start; window-open callback **340–415 ms**; exit 0, no window left, no working file |
+| Release `--smoke 600`, 3 runs, 271-entity example | boot + catalog + validation/open + report **161–186 ms**; **first frame 416–435 ms** from process start; window-open callback **473–502 ms**; exit 0, no window left |
+| Release `--smoke 600`, 3 runs, `ui0-model-sheet.scarpa` (schema 10, 2 sheets) | boot + catalog + validation/open + report **139–161 ms**; **first frame 376–411 ms**; window-open callback **417–452 ms**; exit 0, no window left |
 | Font registration | `IBM Plex Mono`, `IBM Plex Sans` reported by `all_font_names()` |
 | Curves fixture | 12 entities rendered, 4× zoom-in rendering frame cycle without errors |
 | Schema-10 fixture | 8 model entities + 9 paper entities across 2 sheets; Model tab and Layout1 1:100 sheet tab render/compose without errors; clip/transform unit tests |
@@ -835,10 +1047,10 @@ run (deferred to UI-3), and no GPU timing hooks are claimed.
 
 ## Tests
 
-`cargo test --offline --manifest-path loop\ui\Cargo.toml` → **90 passed, 0 failed** (latest run
-47.5 s).
+`cargo test --offline --manifest-path loop\ui\Cargo.toml` → **104 passed, 0 failed** (latest run
+40.1 s).
 
-Pure logic (65 tests):
+Pure logic (74 tests):
 
 - `theme` (4): committed tokens + contrast floors (light/dark muted ≥4.5:1, focus ≥3:1 on
   canvas/chrome/panel/raised, model PROPOSED ghost ≥3:1 on canvas/panel/raised, **paper PROPOSED
@@ -861,7 +1073,17 @@ Pure logic (65 tests):
   cursor pipeline precedence, tracking alignment, dynamic-input point forms, readout/highlight.
 - `core_link` (5): report parse, proposed/empty not-claimed report + full/compact register chips,
   error-prefix stripping + status words (incl. warning), affected-id extraction, core binary lookup.
-- `prefs` (14): `scarpa.settings/1` round-trip fields/schema/no-key guard (+ UTF-8 BOM tolerance),
+- `platform` (2): Windows/macOS/Linux settings/models/updates path rules + `SCARPA_SETTINGS_PATH`/
+  `SCARPA_MODEL_DIR` precedence; platform exe suffixes, folder-open program per OS, binary
+  discovery order (explicit override → beside exe → macOS Resources → dev `build/` fallback) and
+  macOS/Linux no-`.exe` names.
+- `gallery` (3): `scarpa.gallery/1` parse/validation/BOM/defaults; repository `examples/gallery.json`
+  lists nine examples (six `Architect study` + three `UI-0 example`) with existing source paths,
+  honesty note and dev discovery; installed-bundle vs macOS `Resources/examples` vs repo fallback
+  resolution + missing/corrupt-manifest honest raw `*.scarpa` fallback warnings.
+- `main` (2): `version_line()` includes version + target triple; `parse_args_from` parses `--home`
+  + path + theme and rejects unknown flags.
+- `prefs` (15): `scarpa.settings/1` round-trip fields/schema/no-key guard (+ UTF-8 BOM tolerance),
   missing/corrupt/wrong-schema/invalid-field fallback + partial defaults, nested-dir atomic
   save/replace-corrupt/no temp siblings/typed error, `SCARPA_SETTINGS_PATH`/`APPDATA` +
   models-dir precedence, `SCARPA_SPEECH_EXE` / `CARGO_TARGET_DIR/release` resolution + honest
@@ -879,15 +1101,18 @@ Pure logic (65 tests):
   `installed[].file_present`/recorded `size_bytes` parsing, `apply_status_snapshot` overriding
   stale list flags/removing absent entries/clearing explicit active null, usable-only storage
   count), **settings caps** (64 KiB file, 8,192-char note, 1,024-char field; parse/load/save
-  refusal), and **background `cancel_download_blocking`** (writes the CLI marker, kills a slow
-  mock child after grace, reader thread reports cancelled finish without deadlock).
+  refusal), **recent plans** (record/dedupe/move-to-front/max 8/invalid refusal/truncation/
+  atomic persistence/clear/legacy missing field/parse warnings for non-string-empty-overlong-
+  duplicate-excess entries), and **background `cancel_download_blocking`** (writes the CLI marker,
+  kills a slow mock child after grace, reader thread reports cancelled finish without deadlock).
 - `camera` (6), `commands` (4), `viewport` (2), `command_line` (2), plus shell units
-  `atomic_write_replaces_whole_file_and_preserves_destination_on_failure` and
-  `status_space_toggle_accessible_names_are_stable_and_tab_scroll_helpers_clamp` (2).
-- Total pure 65 (theme 4 + model 18 + drafting 8 + core_link 5 + camera 6 + commands 4 + viewport 2 +
-  command_line 2 + prefs 14 + shell 2).
+  `atomic_write_replaces_whole_file_and_preserves_destination_on_failure`,
+  `status_space_toggle_accessible_names_are_stable_and_tab_scroll_helpers_clamp`, and
+  `native_window_title_uses_start_plan_and_dirty_marker` (3).
+- Total pure 74 (theme 4 + model 18 + drafting 8 + core_link 5 + camera 6 + commands 4 + viewport 2 +
+  command_line 2 + prefs 15 + gallery 3 + platform 2 + main 2 + shell 3).
 
-Simulated-window `#[gpui::test]` suites (25 total, all in `shell::tests`, real `TestAppContext` +
+Simulated-window `#[gpui::test]` suites (30 total, all in `shell::tests`, real `TestAppContext` +
 `VisualTestContext`, no desktop window):
 
 1. `typed_commands_edit_through_blood_and_undo` — full typed-command regression (open 271-entity
@@ -1008,6 +1233,35 @@ Simulated-window `#[gpui::test]` suites (25 total, all in `shell::tests`, real `
     SelectedUnavailable, blocks Set active and offers Repair even while status fails; status
     recovery clears `status_error`, applies `disk_used_bytes` (456) and `active_problem`, keeps
     the historical Error row once and preserves `file_present:false` from status/list.
+26. `start_state_home_no_plan_examples_new_open_recent_clear_and_home_command` — **Start state**:
+    no-arg launch = Start (no working bytes/file, no viewport, no doc path, 9 gallery entries,
+    clean Inbox, Start focus order); `CIRCLE`/`SAVE`/`PLOT`/`LAYER` refused typed with “no plan
+    open — run NEW, OPEN <path>, or pick an example”; NEW creates blank A3 (layer 0 + Layout1,
+    working temp file) and dirty HOME confirms (N keeps plan, Y returns to Start and removes
+    working temp file); missing recent click reports typed OPEN error and stays Start; Open path
+    field + Open action opens 271-entity plan and persists recent front (exact dedupe); Clear
+    recent empties + persists.
+27. `start_state_example_open_save_as_guard_and_corrupt_missing_examples` — **examples**: opening
+    `ui0-model-sheet` holds unsaved copy (`doc_path` None, title = manifest title, 8 entities,
+    2 sheets) with source bytes unchanged and not recorded recent; explicit SAVE to source refused
+    typed and source byte-identical; SAVE to user path adopts it + records recent; explicit
+    corrupt/missing example bundle yields typed OPEN Error rows and stays Start with no working
+    bytes/file.
+28. `start_state_manifest_fallback_home_flag_and_invalid_recent_warnings` — **fallback/capture
+    flag/settings**: missing gallery manifest lists raw `raw-study.scarpa` with typed `GALLERY`
+    Warning row; `--home` forces Start even with a valid plan path (no working file), empty Open
+    path reports typed error, then Open path works; invalid `recent_plans` entries load valid
+    entries only with `SETTINGS` Warning rows.
+29. `window_title_tracks_start_new_open_save_dirty_and_home` — **dynamic native title**: gpui
+    `window_title()` helper tracks Start `Scarpa` → NEW `Scarpa — <blank>.scarpa` → edit adds
+    ` *` → SAVE-as clears marker and names destination → OPEN `Scarpa — current.scarpa` → dirty
+    ` *` → Save-As `Scarpa — renamed.scarpa` → HOME `Scarpa` → example open
+    `Scarpa — <example title>`.
+30. `csd_fallback_titlebar_only_when_client_decorations` — **Linux CSD fallback**: with default
+    `Decorations::Server` `scarpa-csd-titlebar` debug bounds are absent; simulating
+    `Decorations::Client { tiling }` renders the fallback bar (width > 500, height ≈32) plus
+    `scarpa-csd-min`/`-max`/`-close` controls (heights 30–32, widths ≥34); simulating back to
+    `Decorations::Server` hides the bar again.
 
 Real-message evidence (scripts in `loop/ui/capture/`, plus a temporary quit script): posted
 `WM_CHAR`/`WM_KEYDOWN` sequences created 9 entities through Blood, selected by kind, produced Error
@@ -1019,6 +1273,23 @@ kept the process alive with the `Discard edits & QUIT` strip; confirming with `Y
 
 ## Honest gaps / deferred to the follow-up slice
 
+- **Start state / gallery / portability follow-ups.** OS native file dialogs stay deferred (Start
+  uses the in-app path field + Open button; QAT Open is disabled in Start and Ctrl+O explains the
+  field). Drag-and-drop open and double-click `.scarpa` association beyond the installer hook are
+  deferred. Gallery cards are text/meta only — no rendered SVG thumbnails/preview. Recent paths
+  are exact strings (no canonicalisation; symlinks/case aliases can appear separately); only the
+  newest 5 are shown (8 stored). `HOME` is implemented as an explicit command/confirm flow; there
+  is no dedicated QAT Home button (New/Open/theme/status/Preferences stay active in Start).
+  Packaging (`tools/xtask`) generation of the installed flattened `gallery.json` is outside
+  `loop/ui` and was not edited here (the UI consumes either repo `source_path` entries or
+  installed `file` basenames). macOS 15+/Linux x64 gpui builds/runtime, macOS `open`/Linux
+  `xdg-open` execution, system TTS/transcribe, and non-Windows shell-script speech test mocks
+  were not run on this Windows x64 host; cross-platform paths, exe names, folder-open programs
+  and binary discovery are pure-tested for all three OS rules. `--version` reads repo-root
+  `VERSION` when the pipeline adds it; this checkout has no root `VERSION`, so it currently
+  reports Cargo package version `0.1.0`. Updates Preferences surface remains deferred to the
+  follow-up slice after `loop/update` lands (no network at launch; `platform.updates_dir` is
+  ready).
 - **Preferences / speech follow-ups.** Preferences configures models and saves speech/voice
   preferences, but the drafting shell does not yet run ASR/listening or TTS playback: the speaking
   toggle saves `voice.enabled` only and says playback is not wired; there is no Push-to-talk,
@@ -1184,8 +1455,11 @@ kept the process alive with the `Discard edits & QUIT` strip; confirming with `Y
   `prompt_for_new_path`; Save As continuation is tested with gpui's simulated path prompt, but the
   real Windows file dialogs and Open-dialog selection were not exercised on the desktop. Copy
   register line uses gpui clipboard but was not verified against an external reader. Native OS
-  title bar retained (no custom chrome/drag region, no app icon). No Windows toast/taskbar
-  integration.
+  titlebar is retained on Windows/macOS and where Linux server-side decorations are provided;
+  the only app-drawn chrome is the 32 px Linux CSD fallback bar shown exclusively when
+  `window.window_decorations()` is `Decorations::Client` (e.g. GNOME Wayland refusing SSD) —
+  native Windows/macOS have no custom titlebar/drag region. No macOS/Linux window or app icon
+  integration was executed on this Windows host; no Windows toast/taskbar integration.
 - **Test-gate binary dependency.** `locate_core` requires `build/scarpa-loop.exe` (or
   `SCARPA_LOOP_EXE`); `scripts/loop-test.ps1` is outside this change's allowed files, so the UI
   tests still need the Blood binary built first (clear error message if missing). No skip was added

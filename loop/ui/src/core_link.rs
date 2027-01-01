@@ -100,36 +100,33 @@ fn no_window(cmd: &mut Command) {
     let _ = cmd;
 }
 
-/// Locate `scarpa-loop.exe`: `SCARPA_LOOP_EXE`, then `build/` beside the working
-/// directory / executable, then the repository path at compile time.
+/// Locate `scarpa-loop` (platform exe suffix): `SCARPA_LOOP_EXE`, beside the current executable
+/// (plus macOS Resources), then repo `build/` / repo-root dev fallbacks.
 pub fn locate_core() -> Result<PathBuf, String> {
-    if let Ok(p) = std::env::var("SCARPA_LOOP_EXE") {
-        let pb = PathBuf::from(&p);
-        if pb.is_file() {
-            return Ok(pb);
-        }
-    }
+    let exe_path = std::env::current_exe().ok();
     let mut roots: Vec<PathBuf> = Vec::new();
     if let Ok(cwd) = std::env::current_dir() {
         roots.push(cwd);
     }
-    if let Ok(exe) = std::env::current_exe() {
-        roots.push(exe);
+    if let Some(exe) = &exe_path {
+        roots.push(exe.clone());
     }
     roots.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")));
-    for root in roots {
-        for anc in root.ancestors() {
-            let cand = anc.join("build").join("scarpa-loop.exe");
-            if cand.is_file() {
-                return cand.canonicalize().or(Ok(cand));
-            }
-            let cand2 = anc.join("scarpa-loop.exe");
-            if cand2.is_file() {
-                return Ok(cand2);
-            }
-        }
+    if let Some(found) = crate::platform::resolve_binary(
+        "SCARPA_LOOP_EXE",
+        "scarpa-loop",
+        crate::platform::CURRENT,
+        |k| std::env::var(k).ok(),
+        |p| p.is_file(),
+        exe_path.as_deref(),
+        &roots,
+    ) {
+        return Ok(found.canonicalize().unwrap_or(found));
     }
-    Err("scarpa-loop.exe not found — build the Blood core or set SCARPA_LOOP_EXE".into())
+    Err(format!(
+        "{} not found — build the Blood core or set SCARPA_LOOP_EXE",
+        crate::platform::current_exe_file_name("scarpa-loop")
+    ))
 }
 
 fn write_text(path: &Path, text: &str) -> Result<(), String> {
@@ -336,8 +333,9 @@ impl CoreClient {
 
     pub fn missing_message(&self, name: &str) -> String {
         format!(
-            "{name} is not available in this scarpa-loop build (command catalog has {} entries). Nothing was changed — rebuild build/scarpa-loop.exe from loop/src.",
-            self.catalog.len()
+            "{name} is not available in this scarpa-loop build (command catalog has {} entries). Nothing was changed — rebuild {} from loop/src.",
+            self.catalog.len(),
+            crate::platform::current_exe_file_name("scarpa-loop")
         )
     }
 

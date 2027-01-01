@@ -1,0 +1,78 @@
+{
+    "schema":  "scarpa.gallery/1",
+    "honesty":  "Architect studies are original authored geometry — not copies, surveys or architects\u0027 drawings; names indicate nominal manner. UI-0 examples are synthetic test plans.",
+    "examples":  [
+                     {
+                         "file":  "scarpa-jointed-threshold.scarpa",
+                         "source_path":  "examples/architects/scarpa-jointed-threshold.scarpa",
+                         "title":  "Scarpa — Jointed Threshold",
+                         "subtitle":  "Carlo Scarpa study",
+                         "description":  "Jointed thresholds: reflecting channel, stepping-stone entry, layered pavilion edges and apse.",
+                         "badge":  "Architect study"
+                     },
+                     {
+                         "file":  "wright-hearth-court.scarpa",
+                         "source_path":  "examples/architects/wright-hearth-court.scarpa",
+                         "title":  "Wright — Hearth Court",
+                         "subtitle":  "Frank Lloyd Wright study",
+                         "description":  "Cruciform prairie plan around a masonry hearth core, walled entry court and terrace.",
+                         "badge":  "Architect study"
+                     },
+                     {
+                         "file":  "kahn-served-servant-square.scarpa",
+                         "source_path":  "examples/architects/kahn-served-servant-square.scarpa",
+                         "title":  "Kahn — Served / Servant Square",
+                         "subtitle":  "Louis Kahn study",
+                         "description":  "Thick-wall square with four corner servant towers, deep circular openings and pool.",
+                         "badge":  "Architect study"
+                     },
+                     {
+                         "file":  "lecorbusier-free-plan-ramp.scarpa",
+                         "source_path":  "examples/architects/lecorbusier-free-plan-ramp.scarpa",
+                         "title":  "Le Corbusier — Free Plan \u0026 Ramp",
+                         "subtitle":  "Le Corbusier study",
+                         "description":  "Free plan on a pilotis grid: service pod, curved screen wall, ribbon openings, ramp and pool.",
+                         "badge":  "Architect study"
+                     },
+                     {
+                         "file":  "aalto-fan-courtyard.scarpa",
+                         "source_path":  "examples/architects/aalto-fan-courtyard.scarpa",
+                         "title":  "Aalto — Fan Courtyard",
+                         "subtitle":  "Alvar Aalto study",
+                         "description":  "Fan hall and wedge courtyard radiating from a circular hub, with a curved reading wing.",
+                         "badge":  "Architect study"
+                     },
+                     {
+                         "file":  "utzon-additive-courtyard.scarpa",
+                         "source_path":  "examples/architects/utzon-additive-courtyard.scarpa",
+                         "title":  "Utzon — Additive Courtyard",
+                         "subtitle":  "Jørn Utzon study",
+                         "description":  "Additive courtyard house: spine of rooms and courts, walled courts, add-ons and grid ticks.",
+                         "badge":  "Architect study"
+                     },
+                     {
+                         "file":  "ui0-curves.scarpa",
+                         "source_path":  "loop/ui/examples/ui0-curves.scarpa",
+                         "title":  "UI-0 — Curves",
+                         "subtitle":  "Ellipse, spline and bulge fixture",
+                         "description":  "Small fixture with arcs, circles, ellipses, bulged polylines and splines.",
+                         "badge":  "UI-0 example"
+                     },
+                     {
+                         "file":  "ui0-model-sheet.scarpa",
+                         "source_path":  "loop/ui/examples/ui0-model-sheet.scarpa",
+                         "title":  "UI-0 — Model \u0026 Sheet",
+                         "subtitle":  "Model space + Layout1 1:100 sheet",
+                         "description":  "Eight model entities plus a Layout1 1:100 sheet with titleblock, notes and A102.",
+                         "badge":  "UI-0 example"
+                     },
+                     {
+                         "file":  "ui0-tabs-overflow.scarpa",
+                         "source_path":  "loop/ui/examples/ui0-tabs-overflow.scarpa",
+                         "title":  "UI-0 — Tab Strip Overflow",
+                         "subtitle":  "Many-sheet navigation fixture",
+                         "description":  "Many-sheet navigation fixture for tab-strip scrolling, overflow arrows and active reveal.",
+                         "badge":  "UI-0 example"
+                     }
+                 ]
+}

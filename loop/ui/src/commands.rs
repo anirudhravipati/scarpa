@@ -33,6 +33,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec { name: "SAVE", aliases: &[], group: "File", syntax: "SAVE [path.scarpa]", summary: "Save the working plan (asks for a path on first save)" },
     CommandSpec { name: "OPEN", aliases: &[], group: "File", syntax: "OPEN path.scarpa", summary: "Open a binary .scarpa plan" },
     CommandSpec { name: "NEW", aliases: &[], group: "File", syntax: "NEW", summary: "Start a blank A3 plan" },
+    CommandSpec { name: "HOME", aliases: &[], group: "File", syntax: "HOME", summary: "Return to the Start state (no plan open; asks before discarding unsaved edits)" },
     CommandSpec { name: "PLOT", aliases: &[], group: "File", syntax: "PLOT [out.svg] [--paper WxH]", summary: "Plot the plan to SVG through scarpa-loop render" },
     CommandSpec { name: "ZOOM", aliases: &["Z"], group: "View", syntax: "ZOOM [E|IN|OUT|factor]", summary: "Zoom extents, in, out or by a factor" },
     CommandSpec { name: "PAN", aliases: &["P"], group: "View", syntax: "PAN", summary: "Drag to pan; Esc exits. Wheel zooms at the cursor" },

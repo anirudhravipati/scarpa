@@ -1,13 +1,15 @@
 //! Scarpa UI-0 — native gpui drafting shell (Windows first) for the paper loop.
 //!
 //! Flags:
-//!   [path.scarpa]        open a plan at startup (else a blank A3 plan is created)
+//!   [path.scarpa]        open a plan at startup (with no path, opens the Start/Home state)
+//!   --home               force the Start/Home state even if a path is given (capture/smoke)
 //!   --theme dark|light   Tokyonight dark (default) or Catppuccin light
 //!   --demo               park selection + pointer for a screenshot
 //!   --demo-tool <TOOL>   start a draw tool with a first point (ghost + dynamic input + snaps)
 //!   --sheet <id|name>    open on a sheet/layout tab instead of the Model tab
 //!   --preferences        open the Preferences panel at startup
 //!   --smoke <ms>         open, wait <ms>, close and exit 0 (no window left behind)
+//!   --version            print `scarpa-ui <version> (<target-triple>)`
 //!   --help
 
 mod camera;
@@ -15,7 +17,10 @@ mod command_line;
 mod commands;
 mod core_link;
 mod drafting;
+mod gallery;
 mod model;
+mod path_input;
+mod platform;
 mod prefs;
 mod shell;
 mod theme;
@@ -27,7 +32,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     App, AppContext as _, Bounds, QuitMode, TaskExt as _, TitlebarOptions, WindowBounds,
-    WindowOptions, px, size,
+    WindowDecorations, WindowOptions, px, size,
 };
 use gpui_platform::application;
 
@@ -43,12 +48,21 @@ struct Args {
     tab: Option<String>,
     open_sheet: Option<String>,
     open_preferences: bool,
+    home: bool,
     open_path: Option<PathBuf>,
 }
 
-fn parse_args() -> Result<Args, String> {
+pub(crate) fn version_line() -> String {
+    format!(
+        "scarpa-ui {} ({})",
+        env!("SCARPA_VERSION"),
+        env!("SCARPA_TARGET")
+    )
+}
+
+fn parse_args_from<I: IntoIterator<Item = String>>(iter: I) -> Result<Args, String> {
     let mut args = Args::default();
-    let mut it = std::env::args().skip(1);
+    let mut it = iter.into_iter();
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "--smoke" => {
@@ -69,14 +83,19 @@ fn parse_args() -> Result<Args, String> {
                 args.open_sheet = Some(v);
             }
             "--preferences" | "--prefs" => args.open_preferences = true,
+            "--home" => args.home = true,
             "--demo" => args.demo = true,
             "--demo-tool" => {
                 let v = it.next().ok_or("--demo-tool needs a tool name")?;
                 args.demo = true;
                 args.demo_tool = Some(v);
             }
+            "-V" | "--version" => {
+                println!("{}", version_line());
+                std::process::exit(0);
+            }
             "-h" | "--help" => {
-                println!("usage: scarpa-ui [path.scarpa] [--theme dark|light] [--tab home|insert|annotate|view|output] [--sheet <id|name>] [--preferences] [--demo] [--demo-tool <LINE|PLINE|ARC|CIRCLE|ELLIPSE|SPLINE|RECTANG>] [--smoke <ms>]");
+                println!("usage: scarpa-ui [path.scarpa] [--home] [--theme dark|light] [--tab home|insert|annotate|view|output] [--sheet <id|name>] [--preferences] [--demo] [--demo-tool <LINE|PLINE|ARC|CIRCLE|ELLIPSE|SPLINE|RECTANG>] [--smoke <ms>] [--version]");
                 std::process::exit(0);
             }
             other if other.starts_with("--") => return Err(format!("unknown argument '{other}'")),
@@ -89,6 +108,10 @@ fn parse_args() -> Result<Args, String> {
         }
     }
     Ok(args)
+}
+
+fn parse_args() -> Result<Args, String> {
+    parse_args_from(std::env::args().skip(1))
 }
 
 /// Register the bundled IBM Plex TTFs (OFL 1.1, unmodified upstream files; licence beside
@@ -129,6 +152,7 @@ fn main() {
     let tab = args.tab.clone();
     let open_sheet = args.open_sheet.clone();
     let open_preferences = args.open_preferences;
+    let home = args.home;
 
     application().with_quit_mode(QuitMode::LastWindowClosed).run(move |cx: &mut App| {
         match load_fonts(cx) {
@@ -141,10 +165,16 @@ fn main() {
         let bounds = Bounds::centered(None, size(px(1480.0), px(800.0)), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
+            // Native OS titlebar on every platform: opaque server-side decorations
+            // (Windows WS_CAPTION, macOS Titled without FullSizeContentView) and an explicit
+            // Server request on Linux (xdg-decoration / X11 _MOTIF_WM_HINTS). The Linux CSD
+            // fallback bar is rendered by the shell only if the compositor forces Client.
             titlebar: Some(TitlebarOptions {
-                title: Some("Scarpa — paper-loop drafting shell".into()),
-                ..Default::default()
+                title: Some("Scarpa".into()),
+                appears_transparent: false,
+                traffic_light_position: None,
             }),
+            window_decorations: Some(WindowDecorations::Server),
             focus: true,
             app_id: Some("scarpa-ui".into()),
             window_min_size: Some(size(px(1080.0), px(620.0))),
@@ -152,6 +182,7 @@ fn main() {
         };
         let shell_opts = ShellOptions {
             open_path,
+            home,
             theme_mode,
             demo,
             demo_tool,
@@ -205,5 +236,30 @@ fn main() {
                 let _ = std::fs::remove_dir_all(entry.path());
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn version_line_uses_build_version_and_target() {
+        let line = version_line();
+        assert!(line.starts_with("scarpa-ui "), "{line}");
+        assert!(line.contains('(') && line.ends_with(')'), "{line}");
+        assert!(!env!("SCARPA_VERSION").is_empty());
+        assert!(!env!("SCARPA_TARGET").is_empty());
+    }
+
+    #[test]
+    fn args_parse_home_path_and_portable_flags() {
+        let a = parse_args_from(vec!["--home".into(), "plan.scarpa".into(), "--theme".into(), "light".into()]).unwrap();
+        assert!(a.home);
+        assert_eq!(a.open_path, Some(PathBuf::from("plan.scarpa")));
+        assert_eq!(a.theme_mode, Some(ThemeMode::Light));
+        let b = parse_args_from(Vec::<String>::new()).unwrap();
+        assert!(!b.home && b.open_path.is_none());
+        assert!(parse_args_from(vec!["--unknown".into()]).is_err());
     }
 }

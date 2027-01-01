@@ -23,6 +23,35 @@ pub const SETTINGS_SCHEMA: &str = "scarpa.settings/1";
 pub const MAX_SETTINGS_FILE_BYTES: usize = 64 * 1024;
 pub const MAX_VOCABULARY_NOTE_CHARS: usize = 8_192;
 pub const MAX_SETTING_FIELD_CHARS: usize = 1_024;
+pub const MAX_RECENT_PLANS: usize = 8;
+pub const MAX_RECENT_PATH_CHARS: usize = 1_024;
+
+fn recent_path_problem(s: &str) -> Option<String> {
+    if s.trim().is_empty() {
+        return Some("empty path".to_string());
+    }
+    let n = s.chars().count();
+    if n > MAX_RECENT_PATH_CHARS {
+        return Some(format!("path is too long ({n} characters; limit {MAX_RECENT_PATH_CHARS})"));
+    }
+    if s.chars().any(|c| c == '\0' || c.is_control()) {
+        return Some("path contains control characters".to_string());
+    }
+    None
+}
+
+/// Add/move `path` to the front of the recent list (exact-string dedupe, max 8). Returns true
+/// when the list changed so the caller can persist atomically.
+pub fn record_recent_plan(settings: &mut Settings, path: &str) -> bool {
+    if recent_path_problem(path).is_some() {
+        return false;
+    }
+    let before = settings.recent_plans.clone();
+    settings.recent_plans.retain(|p| p != path);
+    settings.recent_plans.insert(0, path.to_string());
+    settings.recent_plans.truncate(MAX_RECENT_PLANS);
+    settings.recent_plans != before
+}
 
 /// Why a vocabulary note cannot be saved/loaded (too long), or `None` when acceptable.
 pub fn vocabulary_note_problem(note: &str) -> Option<String> {
@@ -176,6 +205,8 @@ pub struct Settings {
     pub speech: SpeechSettings,
     pub voice: VoiceSettings,
     pub models_dir: Option<String>,
+    /// Most-recently opened/saved plan paths, newest first (max 8; exact-string dedupe).
+    pub recent_plans: Vec<String>,
 }
 
 impl Default for Settings {
@@ -185,6 +216,7 @@ impl Default for Settings {
             speech: SpeechSettings::default(),
             voice: VoiceSettings::default(),
             models_dir: None,
+            recent_plans: Vec::new(),
         }
     }
 }
@@ -200,48 +232,23 @@ pub enum SettingsLoadStatus {
 pub struct SettingsLoad {
     pub settings: Settings,
     pub status: SettingsLoadStatus,
+    /// Non-fatal settings issues (e.g. ignored invalid recent_plans entries) for typed Inbox rows.
+    pub warnings: Vec<String>,
 }
 
-/// Pure settings-path resolution (`SCARPA_SETTINGS_PATH`, then `%APPDATA%\Scarpa\settings.json`).
+/// Pure settings-path resolution (platform-specific; env overrides stay authoritative).
 pub fn resolve_settings_path(env: impl Fn(&str) -> Option<String>) -> PathBuf {
-    if let Some(p) = env("SCARPA_SETTINGS_PATH") {
-        let t = p.trim();
-        if !t.is_empty() {
-            return PathBuf::from(t);
-        }
-    }
-    if let Some(appdata) = env("APPDATA") {
-        let t = appdata.trim();
-        if !t.is_empty() {
-            return PathBuf::from(t).join("Scarpa").join("settings.json");
-        }
-    }
-    if let Some(profile) = env("USERPROFILE") {
-        let t = profile.trim();
-        if !t.is_empty() {
-            return PathBuf::from(t).join("AppData").join("Roaming").join("Scarpa").join("settings.json");
-        }
-    }
-    PathBuf::from(".scarpa-settings.json")
+    crate::platform::current_settings_path(env)
 }
 
 pub fn default_settings_path() -> PathBuf {
     resolve_settings_path(|k| std::env::var(k).ok())
 }
 
-/// Models directory: explicit settings `models_dir`, then `SCARPA_MODEL_DIR`, then
-/// `%LOCALAPPDATA%\Scarpa\models`.
+/// Models directory: explicit settings `models_dir`, then `SCARPA_MODEL_DIR`, then platform
+/// default (Windows `%LOCALAPPDATA%\Scarpa\models`, macOS Application Support, Linux XDG data).
 pub fn resolve_models_dir(settings_dir: Option<&str>, env: impl Fn(&str) -> Option<String>) -> PathBuf {
-    if let Some(d) = settings_dir.map(str::trim).filter(|s| !s.is_empty()) {
-        return PathBuf::from(d);
-    }
-    if let Some(d) = env("SCARPA_MODEL_DIR").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
-        return PathBuf::from(d);
-    }
-    if let Some(local) = env("LOCALAPPDATA").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
-        return PathBuf::from(local).join("Scarpa").join("models");
-    }
-    std::env::temp_dir().join("Scarpa").join("models")
+    crate::platform::current_models_dir(settings_dir, env)
 }
 
 pub fn effective_models_dir(settings_dir: Option<&str>) -> PathBuf {
@@ -254,33 +261,41 @@ pub fn load_settings(path: &Path) -> SettingsLoad {
             return SettingsLoad {
                 settings: Settings::default(),
                 status: SettingsLoadStatus::Corrupt(settings_too_large(meta.len() as usize)),
+                warnings: Vec::new(),
             };
         }
     }
     match std::fs::read_to_string(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            SettingsLoad { settings: Settings::default(), status: SettingsLoadStatus::Missing }
+            SettingsLoad { settings: Settings::default(), status: SettingsLoadStatus::Missing, warnings: Vec::new() }
         }
         Err(e) => SettingsLoad {
             settings: Settings::default(),
             status: SettingsLoadStatus::Corrupt(format!("cannot read settings file: {e}")),
+            warnings: Vec::new(),
         },
         Ok(text) => {
             if text.len() > MAX_SETTINGS_FILE_BYTES {
                 return SettingsLoad {
                     settings: Settings::default(),
                     status: SettingsLoadStatus::Corrupt(settings_too_large(text.len())),
+                    warnings: Vec::new(),
                 };
             }
-            match parse_settings(&text) {
-                Ok(settings) => SettingsLoad { settings, status: SettingsLoadStatus::Loaded },
-                Err(e) => SettingsLoad { settings: Settings::default(), status: SettingsLoadStatus::Corrupt(e) },
+            match parse_settings_with_warnings(&text) {
+                Ok((settings, warnings)) => SettingsLoad { settings, status: SettingsLoadStatus::Loaded, warnings },
+                Err(e) => SettingsLoad { settings: Settings::default(), status: SettingsLoadStatus::Corrupt(e), warnings: Vec::new() },
             }
         }
     }
 }
 
 pub fn parse_settings(text: &str) -> Result<Settings, String> {
+    parse_settings_with_warnings(text).map(|(s, _)| s)
+}
+
+pub fn parse_settings_with_warnings(text: &str) -> Result<(Settings, Vec<String>), String> {
+    let mut warnings: Vec<String> = Vec::new();
     // Tolerate a UTF-8 BOM written by Windows editors/PowerShell; schema/fields still validate.
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     if text.len() > MAX_SETTINGS_FILE_BYTES {
@@ -351,7 +366,43 @@ pub fn parse_settings(text: &str) -> Result<Settings, String> {
             _ => return Err("settings field 'models_dir' must be a string or null".to_string()),
         }
     }
-    Ok(settings)
+    if let Some(v) = obj.get("recent_plans") {
+        match v {
+            Value::Array(arr) => {
+                let mut recent: Vec<String> = Vec::new();
+                for (i, item) in arr.iter().enumerate() {
+                    let Some(s) = item.as_str() else {
+                        warnings.push(format!(
+                            "recent_plans entry #{} is not a string — ignored",
+                            i + 1
+                        ));
+                        continue;
+                    };
+                    if let Some(problem) = recent_path_problem(s) {
+                        warnings.push(format!(
+                            "recent_plans entry #{} ignored ({problem})",
+                            i + 1
+                        ));
+                        continue;
+                    }
+                    if recent.iter().any(|p| p == s) {
+                        continue;
+                    }
+                    if recent.len() >= MAX_RECENT_PLANS {
+                        warnings.push(format!(
+                            "recent_plans entry #{} ignored (stored limit is {MAX_RECENT_PLANS} entries)",
+                            i + 1
+                        ));
+                        continue;
+                    }
+                    recent.push(s.to_string());
+                }
+                settings.recent_plans = recent;
+            }
+            _ => warnings.push("settings field 'recent_plans' is not an array — ignored".to_string()),
+        }
+    }
+    Ok((settings, warnings))
 }
 
 pub fn settings_to_json(settings: &Settings) -> String {
@@ -378,6 +429,9 @@ pub fn settings_to_json(settings: &Settings) -> String {
     if let Some(dir) = settings.models_dir.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         root.insert("models_dir".into(), json!(dir));
     }
+    if !settings.recent_plans.is_empty() {
+        root.insert("recent_plans".into(), json!(settings.recent_plans));
+    }
     let mut text = serde_json::to_string_pretty(&Value::Object(root)).unwrap_or_else(|_| "{}".to_string());
     text.push('\n');
     text
@@ -391,6 +445,14 @@ pub fn save_settings(path: &Path, settings: &Settings) -> Result<(), String> {
     }
     if let Some(problem) = vocabulary_note_problem(&settings.speech.vocabulary_note) {
         return Err(format!("cannot save settings: {problem}"));
+    }
+    for p in &settings.recent_plans {
+        if let Some(problem) = recent_path_problem(p) {
+            return Err(format!("cannot save settings: invalid recent_plans entry ({problem})"));
+        }
+    }
+    if settings.recent_plans.len() > MAX_RECENT_PLANS {
+        return Err(format!("cannot save settings: recent_plans exceeds {MAX_RECENT_PLANS} entries"));
     }
     let text = settings_to_json(settings);
     if text.len() > MAX_SETTINGS_FILE_BYTES {
@@ -583,6 +645,17 @@ pub fn resolve_speech_exe(
     exists: impl Fn(&Path) -> bool,
     roots: &[PathBuf],
 ) -> SpeechExeStatus {
+    resolve_speech_exe_with_exe(env, exists, roots, None)
+}
+
+pub fn resolve_speech_exe_with_exe(
+    env: impl Fn(&str) -> Option<String>,
+    exists: impl Fn(&Path) -> bool,
+    roots: &[PathBuf],
+    exe_path: Option<&Path>,
+) -> SpeechExeStatus {
+    let platform = crate::platform::CURRENT;
+    let exe_name = platform.exe_file_name("scarpa-speech");
     if let Some(explicit) = env("SCARPA_SPEECH_EXE") {
         let t = explicit.trim();
         if !t.is_empty() {
@@ -595,16 +668,22 @@ pub fn resolve_speech_exe(
             ));
         }
     }
+    // Beside the executable (same directory; also macOS Contents/Resources) first.
+    for cand in crate::platform::beside_exe_candidates(platform, "scarpa-speech", exe_path) {
+        if exists(&cand) {
+            return SpeechExeStatus::Found(cand);
+        }
+    }
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Some(target) = env("CARGO_TARGET_DIR").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
         let base = PathBuf::from(&target);
-        candidates.push(base.join("release").join("scarpa-speech.exe"));
-        candidates.push(base.join("scarpa-speech.exe"));
+        candidates.push(base.join("release").join(&exe_name));
+        candidates.push(base.join(&exe_name));
     }
     for root in roots {
         for anc in root.ancestors() {
-            candidates.push(anc.join("target").join("release").join("scarpa-speech.exe"));
-            candidates.push(anc.join("build").join("scarpa-speech.exe"));
+            candidates.push(anc.join("target").join("release").join(&exe_name));
+            candidates.push(anc.join("build").join(&exe_name));
         }
     }
     for cand in &candidates {
@@ -615,9 +694,9 @@ pub fn resolve_speech_exe(
     let expected = candidates
         .first()
         .cloned()
-        .unwrap_or_else(|| PathBuf::from("target/release/scarpa-speech.exe"));
+        .unwrap_or_else(|| PathBuf::from("target/release").join(&exe_name));
     SpeechExeStatus::Missing(format!(
-        "scarpa-speech not built/found — expected {} (build loop/speech with: cargo build --release --manifest-path loop\\speech\\Cargo.toml, or set SCARPA_SPEECH_EXE)",
+        "scarpa-speech not built/found — expected {} (build loop/speech with: cargo build --release --manifest-path loop/speech/Cargo.toml, or set SCARPA_SPEECH_EXE)",
         expected.display()
     ))
 }
@@ -627,11 +706,12 @@ pub fn locate_speech_exe() -> SpeechExeStatus {
     if let Ok(cwd) = std::env::current_dir() {
         roots.push(cwd);
     }
-    if let Ok(exe) = std::env::current_exe() {
-        roots.push(exe);
+    let exe_path = std::env::current_exe().ok();
+    if let Some(exe) = &exe_path {
+        roots.push(exe.clone());
     }
     roots.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")));
-    resolve_speech_exe(|k| std::env::var(k).ok(), |p| p.is_file(), &roots)
+    resolve_speech_exe_with_exe(|k| std::env::var(k).ok(), |p| p.is_file(), &roots, exe_path.as_deref())
 }
 
 pub fn run_speech_command(exe: &Path, models_dir: &Path, args: &[&str]) -> Result<String, String> {
@@ -1454,6 +1534,81 @@ mod tests {
     }
 
     #[test]
+    fn settings_recent_plans_record_dedupe_order_cap_truncation_and_persistence() {
+        let mut s = Settings::default();
+        for i in 0..10 {
+            assert!(record_recent_plan(&mut s, &format!("C:/plans/p{i}.scarpa")));
+        }
+        assert_eq!(s.recent_plans.len(), MAX_RECENT_PLANS, "capped at 8 stored");
+        assert_eq!(s.recent_plans[0], "C:/plans/p9.scarpa", "newest first");
+        assert_eq!(s.recent_plans[7], "C:/plans/p2.scarpa", "oldest kept after cap");
+        // Exact-string dedupe moves the existing path to the front without duplicating.
+        assert!(record_recent_plan(&mut s, "C:/plans/p5.scarpa"));
+        assert_eq!(s.recent_plans[0], "C:/plans/p5.scarpa");
+        assert_eq!(s.recent_plans.iter().filter(|p| p.as_str() == "C:/plans/p5.scarpa").count(), 1);
+        assert!(record_recent_plan(&mut s, "C:/plans/p3.scarpa"));
+        assert_eq!(s.recent_plans.len(), MAX_RECENT_PLANS);
+        // Invalid entries are ignored (no change).
+        let before = s.recent_plans.clone();
+        assert!(!record_recent_plan(&mut s, ""));
+        assert!(!record_recent_plan(&mut s, "   "));
+        assert!(!record_recent_plan(&mut s, &"x".repeat(MAX_RECENT_PATH_CHARS + 1)));
+        assert!(!record_recent_plan(&mut s, "C:/bad\npath.scarpa"));
+        assert_eq!(s.recent_plans, before);
+
+        // Persists atomically and loads back (missing field in existing settings defaults to []).
+        let dir = temp_dir("recent-save");
+        let path = dir.join("Scarpa").join("settings.json");
+        save_settings(&path, &s).unwrap();
+        let loaded = load_settings(&path);
+        assert_eq!(loaded.status, SettingsLoadStatus::Loaded);
+        assert_eq!(loaded.settings.recent_plans, s.recent_plans);
+        assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+        let raw = std::fs::read_to_string(&path).unwrap();
+        let v: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(v["recent_plans"].as_array().unwrap().len(), MAX_RECENT_PLANS);
+
+        // Clear persists empty, and the field is omitted again when empty.
+        s.recent_plans.clear();
+        save_settings(&path, &s).unwrap();
+        assert!(load_settings(&path).settings.recent_plans.is_empty());
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(v.get("recent_plans").is_none());
+
+        // Missing recent_plans in an existing file is fine (no warning, empty default).
+        std::fs::write(&path, r#"{"schema":"scarpa.settings/1","theme":"dark"}"#).unwrap();
+        let legacy = load_settings(&path);
+        assert_eq!(legacy.status, SettingsLoadStatus::Loaded);
+        assert!(legacy.settings.recent_plans.is_empty());
+        assert!(legacy.warnings.is_empty());
+
+        // Invalid/overlong/non-string/excess entries are ignored honestly with warnings, no crash.
+        let long = "L".repeat(MAX_RECENT_PATH_CHARS + 1);
+        let text = format!(
+            r#"{{"schema":"scarpa.settings/1","recent_plans":["a.scarpa", 7, "", "{long}", "a.scarpa", "b.scarpa", "c.scarpa", "d.scarpa", "e.scarpa", "f.scarpa", "g.scarpa", "h.scarpa", "i.scarpa"]}}"#
+        );
+        let (parsed, warnings) = parse_settings_with_warnings(&text).unwrap();
+        assert_eq!(parsed.recent_plans, vec!["a.scarpa", "b.scarpa", "c.scarpa", "d.scarpa", "e.scarpa", "f.scarpa", "g.scarpa", "h.scarpa"]);
+        assert!(warnings.iter().any(|w| w.contains("entry #2") && w.contains("not a string")), "{warnings:?}");
+        assert!(warnings.iter().any(|w| w.contains("empty path")), "{warnings:?}");
+        assert!(warnings.iter().any(|w| w.contains("too long")), "{warnings:?}");
+        assert!(warnings.iter().any(|w| w.contains("stored limit is 8")), "{warnings:?}");
+        let dir2 = temp_dir("recent-warn");
+        let p2 = dir2.join("settings.json");
+        std::fs::write(&p2, &text).unwrap();
+        let loaded = load_settings(&p2);
+        assert_eq!(loaded.status, SettingsLoadStatus::Loaded);
+        assert_eq!(loaded.settings.recent_plans.len(), 8);
+        assert!(!loaded.warnings.is_empty());
+        // Non-array recent_plans is ignored with a warning rather than rejecting all settings.
+        let (parsed, warnings) = parse_settings_with_warnings(r#"{"schema":"scarpa.settings/1","recent_plans":"nope"}"#).unwrap();
+        assert!(parsed.recent_plans.is_empty());
+        assert!(warnings.iter().any(|w| w.contains("not an array")), "{warnings:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&dir2);
+    }
+
+    #[test]
     fn settings_missing_corrupt_and_partial_fallback() {
         let dir = temp_dir("settings-load");
         let missing = dir.join("nope").join("settings.json");
@@ -1557,14 +1712,18 @@ mod tests {
     #[test]
     fn speech_exe_resolution_prefers_env_and_reports_missing_honestly() {
         let roots = vec![PathBuf::from("C:/work/repo")];
+        let fake_suffix = crate::platform::current_exe_file_name("speech");
+        let fake_path = PathBuf::from("C:/fake").join(&fake_suffix);
+        let fake_text = fake_path.to_string_lossy().to_string();
         let found = resolve_speech_exe(
-            |k| (k == "SCARPA_SPEECH_EXE").then(|| "C:/fake/speech.exe".to_string()),
-            |p| p == Path::new("C:/fake/speech.exe"),
+            |k| (k == "SCARPA_SPEECH_EXE").then(|| fake_text.clone()),
+            |p| p == fake_path,
             &roots,
         );
-        assert_eq!(found, SpeechExeStatus::Found(PathBuf::from("C:/fake/speech.exe")));
+        assert_eq!(found, SpeechExeStatus::Found(fake_path));
+        let missing_text = PathBuf::from("C:/fake").join(crate::platform::current_exe_file_name("missing")).to_string_lossy().to_string();
         let bad = resolve_speech_exe(
-            |k| (k == "SCARPA_SPEECH_EXE").then(|| "C:/fake/missing.exe".to_string()),
+            |k| (k == "SCARPA_SPEECH_EXE").then(|| missing_text.clone()),
             |_| false,
             &roots,
         );
@@ -1572,12 +1731,25 @@ mod tests {
             SpeechExeStatus::Missing(m) => assert!(m.contains("SCARPA_SPEECH_EXE") && m.contains("not found"), "{m}"),
             other => panic!("expected missing, got {other:?}"),
         }
+        let exe_name = crate::platform::current_exe_file_name("scarpa-speech");
+        let release_path = PathBuf::from("T:/shared").join("release").join(&exe_name);
         let from_target = resolve_speech_exe(
             |k| (k == "CARGO_TARGET_DIR").then(|| "T:/shared".to_string()),
-            |p| p == Path::new("T:/shared").join("release").join("scarpa-speech.exe"),
+            |p| p == release_path,
             &roots,
         );
-        assert_eq!(from_target, SpeechExeStatus::Found(PathBuf::from("T:/shared").join("release").join("scarpa-speech.exe")));
+        assert_eq!(from_target, SpeechExeStatus::Found(release_path.clone()));
+        // Beside the current executable wins over the repo dev fallback (platform exe suffix).
+        let exe_dir = PathBuf::from("P:/Apps/Scarpa");
+        let ui_exe = exe_dir.join(crate::platform::current_exe_file_name("scarpa-ui"));
+        let beside = exe_dir.join(&exe_name);
+        let found = resolve_speech_exe_with_exe(
+            |_| None,
+            |p| p == beside || p == release_path,
+            &roots,
+            Some(&ui_exe),
+        );
+        assert_eq!(found, SpeechExeStatus::Found(beside));
         let none = resolve_speech_exe(|_| None, |_| false, &roots);
         match none {
             SpeechExeStatus::Missing(m) => assert!(m.contains("not built/found") && m.contains("scarpa-speech"), "{m}"),

@@ -16,10 +16,11 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use gpui::{
-    AnyElement, App, AsyncApp, BoxShadow, ClickEvent, ClipboardItem, Context, CursorStyle, Entity,
-    FontWeight, Hsla, KeyBinding, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent,
-    MouseUpEvent, PathPromptOptions, Pixels, Point, Render, ScrollDelta, ScrollEvent, ScrollHandle,
-    SharedString, Subscription, Window, actions, canvas, div, point, prelude::*, px, relative,
+    AnyElement, App, AsyncApp, BoxShadow, ClickEvent, ClipboardItem, Context, CursorStyle,
+    Decorations, Entity, FontWeight, Hsla, KeyBinding, MouseButton, MouseDownEvent, MouseExitEvent,
+    MouseMoveEvent, MouseUpEvent, PathPromptOptions, Pixels, Point, Render, ScrollDelta,
+    ScrollEvent, ScrollHandle, SharedString, Subscription, Window, WindowControlArea, actions,
+    canvas, div, point, prelude::*, px, relative,
 };
 use serde_json::{Value, json};
 
@@ -32,6 +33,8 @@ use crate::core_link::{
 use crate::drafting::{
     self, CursorOpts, CursorState, Guide, PolarGuide, SnapResult, parse_point_input,
 };
+use crate::gallery::GalleryDiscovery;
+use crate::path_input::{PathInput, PathInputEvent};
 use crate::model::{
     EntitySpace, Layer, PlanModel, Pt, Shape, Sheet, ViewMode, arc_from_three_points,
     flatten_ellipse_tol, flatten_entity, flatten_spline_tol, fmt_mm, mm_to_um, norm_deg, sample_arc,
@@ -168,6 +171,7 @@ struct Snapshot {
 pub enum PendingAction {
     New,
     Open(PathBuf),
+    Home,
     Quit,
 }
 
@@ -176,6 +180,7 @@ impl PendingAction {
         match self {
             PendingAction::New => "NEW",
             PendingAction::Open(_) => "OPEN",
+            PendingAction::Home => "HOME",
             PendingAction::Quit => "QUIT",
         }
     }
@@ -184,6 +189,7 @@ impl PendingAction {
         match self {
             PendingAction::New => "create a new blank plan".into(),
             PendingAction::Open(p) => format!("open {}", p.display()),
+            PendingAction::Home => "return to the Start state".into(),
             PendingAction::Quit => "close Scarpa".into(),
         }
     }
@@ -289,6 +295,11 @@ pub enum UiAction {
     ConfirmDiscard,
     CancelPending,
     SaveThenPending,
+    // Start/Home state actions.
+    HomeOpenSubmit,
+    HomeOpenExample(usize),
+    HomeOpenRecent(String),
+    HomeClearRecent,
     // Preferences surface (non-modal overlay).
     TogglePreferences,
     ClosePreferences,
@@ -310,6 +321,10 @@ pub enum UiAction {
 #[derive(Default)]
 pub struct ShellOptions {
     pub open_path: Option<PathBuf>,
+    /// Force the Start/Home state even when `open_path` is given (`--home`).
+    pub home: bool,
+    /// Test/capture override: explicit installed examples directory.
+    pub examples_dir: Option<PathBuf>,
     pub theme_mode: Option<ThemeMode>,
     pub demo: bool,
     pub demo_tool: Option<String>,
@@ -426,6 +441,27 @@ fn sheet_scale_label(sheet: &Sheet) -> String {
 fn utc_clock() -> String {
     let secs = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
     format!("{:02}:{:02}:{:02}Z", (secs / 3600) % 24, (secs / 60) % 60, secs % 60)
+}
+
+/// Native OS window title: `Scarpa` in Start/Home, `Scarpa — <plan name>` with a plan open,
+/// plus a ` *` dirty marker while the working copy differs from the saved baseline.
+pub(crate) fn native_window_title(home: bool, doc_name: Option<&str>, plan_name: &str, dirty: bool) -> String {
+    if home {
+        return "Scarpa".to_string();
+    }
+    let name = doc_name
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            let p = plan_name.trim();
+            (!p.is_empty()).then_some(p)
+        })
+        .unwrap_or("untitled");
+    if dirty {
+        format!("Scarpa — {name} *")
+    } else {
+        format!("Scarpa — {name}")
+    }
 }
 
 fn parse_bool_arg(rest: &str, current: bool) -> Result<bool, String> {
@@ -546,6 +582,16 @@ pub struct Shell {
     theme: Theme,
     core: CoreClient,
     work_plan: PathBuf,
+    /// Start/Home state: no plan buffer, no working-copy file; plan controls are disabled.
+    home: bool,
+    /// Display name held for an opened example working copy (no doc_path; SAVE asks for a path).
+    doc_title: Option<String>,
+    /// Source path of a held example, guarded against accidental overwrite by SAVE.
+    example_source: Option<PathBuf>,
+    /// Discovered built-in example gallery (installed bundle, repo fallback or honest empty).
+    gallery: GalleryDiscovery,
+    examples_dir_override: Option<PathBuf>,
+    pub path_input: Entity<PathInput>,
     /// Exact bytes of the working `.scarpa` copy; never re-read with a lossy fallback.
     working_bytes: Vec<u8>,
     /// Bytes of the last opened/new/saved state; `dirty = working_bytes != clean_bytes`.
@@ -621,6 +667,8 @@ pub struct Shell {
     pan_drag: Option<Point<Pixels>>,
     shift_held: bool,
     frames: u64,
+    /// Last title pushed to the OS window (`Window::set_window_title`) so we only update on change.
+    last_window_title: Option<String>,
     app_start: Instant,
     boot_open_ms: u64,
     first_frame_ms: Option<u64>,
@@ -633,6 +681,7 @@ pub struct Shell {
     kb_focus: Option<usize>,
     pub command: Entity<CommandLine>,
     _sub: Subscription,
+    _path_sub: Subscription,
 }
 
 thread_local! {
@@ -669,6 +718,11 @@ enum FocusKey {
     ConfirmDiscard,
     CancelPending,
     SaveThenPending,
+    HomeNew,
+    HomeOpenSubmit,
+    HomeExample(usize),
+    HomeRecent(String),
+    HomeClearRecent,
     PrefsToggle,
     PrefsClose,
     PrefsTheme(ThemeMode),
@@ -710,6 +764,9 @@ fn focus_items(shell: &Shell) -> Vec<FocusItem> {
         let mut pv = prefs_focus_items(shell);
         pv.push(fitem("command-line", "Command line", FocusKey::CommandLine));
         return pv;
+    }
+    if shell.home {
+        return home_focus_items(shell);
     }
     if let Some(p) = &shell.cycle_picker {
         for (i, id) in p.ids.iter().take(10).enumerate() {
@@ -780,6 +837,70 @@ fn focus_items(shell: &Shell) -> Vec<FocusItem> {
     v
 }
 
+/// Keyboard focus ring for the Start/Home state: only Start actions plus app-level chrome.
+fn home_focus_items(shell: &Shell) -> Vec<FocusItem> {
+    let mut v = vec![
+        fitem("home-new", "New plan", FocusKey::HomeNew),
+        fitem("home-open-submit", "Open path", FocusKey::HomeOpenSubmit),
+    ];
+    for (i, e) in shell.gallery.entries.iter().enumerate() {
+        let missing = if shell.gallery.resolved_path(e).is_file() { "" } else { " (unavailable)" };
+        v.push(fitem(format!("home-example-{i}"), format!("Open example {}{missing}", e.title), FocusKey::HomeExample(i)));
+    }
+    for (i, p) in shell.settings.recent_plans.iter().take(5).enumerate() {
+        v.push(fitem(format!("home-recent-{i}"), format!("Open recent plan {p}"), FocusKey::HomeRecent(p.clone())));
+    }
+    if !shell.settings.recent_plans.is_empty() {
+        v.push(fitem("home-clear-recent", "Clear recent plans", FocusKey::HomeClearRecent));
+    }
+    v.push(fitem("title-theme", "Theme switch", FocusKey::Theme));
+    v.push(fitem("st-prefs", "Preferences panel", FocusKey::PrefsToggle));
+    v.push(fitem("st-clean", "Clean Screen toggle", FocusKey::Clean));
+    if !shell.clean_screen {
+        for e in &shell.inbox {
+            v.push(fitem(format!("inbox-ack-{}", e.seq), format!("Acknowledge Error Inbox item #{}", e.seq), FocusKey::InboxAck(e.seq)));
+        }
+    }
+    v.push(fitem("command-line", "Command line", FocusKey::CommandLine));
+    v
+}
+
+/// UI actions that remain valid in the Start/Home state (app chrome + Start card actions).
+fn home_action_allowed(action: &UiAction) -> bool {
+    matches!(
+        action,
+        UiAction::New
+            | UiAction::HomeOpenSubmit
+            | UiAction::HomeOpenExample(_)
+            | UiAction::HomeOpenRecent(_)
+            | UiAction::HomeClearRecent
+            | UiAction::ThemeToggle
+            | UiAction::SetTab(_)
+            | UiAction::CleanToggle
+            | UiAction::HistoryToggle
+            | UiAction::Palette(_)
+            | UiAction::InboxFilter(_)
+            | UiAction::InboxAck(_)
+            | UiAction::InboxClear
+            | UiAction::InboxRow(_)
+            | UiAction::TogglePreferences
+            | UiAction::ClosePreferences
+            | UiAction::PrefRefreshSpeech
+            | UiAction::PrefSetTheme(_)
+            | UiAction::PrefSetLanguage(_)
+            | UiAction::PrefSetCleanup(_)
+            | UiAction::PrefEditVocabulary
+            | UiAction::PrefClearVocabulary
+            | UiAction::PrefToggleSpeaking
+            | UiAction::PrefDownload(_)
+            | UiAction::PrefCancel(_)
+            | UiAction::PrefRemove(_)
+            | UiAction::PrefSetActive(_)
+            | UiAction::PrefOpenFolder
+            | UiAction::PrefCopyPath
+    )
+}
+
 fn focus_action(key: &FocusKey) -> UiAction {
     match key {
         FocusKey::New => UiAction::New,
@@ -817,6 +938,11 @@ fn focus_action(key: &FocusKey) -> UiAction {
         FocusKey::PrefsSpeaking => UiAction::PrefToggleSpeaking,
         FocusKey::PrefsOpenFolder => UiAction::PrefOpenFolder,
         FocusKey::PrefsCopyPath => UiAction::PrefCopyPath,
+        FocusKey::HomeNew => UiAction::New,
+        FocusKey::HomeOpenSubmit => UiAction::HomeOpenSubmit,
+        FocusKey::HomeExample(i) => UiAction::HomeOpenExample(*i),
+        FocusKey::HomeRecent(p) => UiAction::HomeOpenRecent(p.clone()),
+        FocusKey::HomeClearRecent => UiAction::HomeClearRecent,
         FocusKey::CommandLine => UiAction::CleanToggle, // handled before dispatch in kb_focus_activate
     }
 }
@@ -892,7 +1018,7 @@ impl Shell {
 
     pub fn new(cx: &mut Context<Self>, opts: ShellOptions) -> Self {
         let settings_path = opts.settings_path.clone().unwrap_or_else(prefs::default_settings_path);
-        let prefs::SettingsLoad { settings, status: settings_status } = prefs::load_settings(&settings_path);
+        let prefs::SettingsLoad { settings, status: settings_status, warnings: settings_warnings } = prefs::load_settings(&settings_path);
         let theme = Theme::for_mode(opts.theme_mode.unwrap_or(settings.theme));
         let command = cx.new(|cx| CommandLine::new(theme, cx));
         let sub = cx.subscribe(&command, |shell, _emitter, event: &CommandEvent, cx| match event {
@@ -907,10 +1033,18 @@ impl Shell {
             }
             CommandEvent::FocusStep(back) => shell.kb_focus_step(*back, cx),
         });
+        let path_input = cx.new(|cx| PathInput::new(theme, cx));
+        let path_sub = cx.subscribe(&path_input, |shell, _emitter, event: &PathInputEvent, cx| match event {
+            PathInputEvent::Submit(path) => shell.home_submit_open(path.clone(), cx),
+            PathInputEvent::Cancelled => {
+                shell.echo("OPEN: path entry cancelled — type a .scarpa path or pick an example.", Tone::Normal);
+                shell.refresh(cx);
+            }
+        });
         let app_start = opts.app_start.unwrap_or_else(Instant::now);
         let (exe, core_err) = match locate_core() {
             Ok(p) => (p, None),
-            Err(e) => (PathBuf::from("scarpa-loop.exe"), Some(e)),
+            Err(e) => (PathBuf::from(crate::platform::current_exe_file_name("scarpa-loop")), Some(e)),
         };
         let core = CoreClient::new(exe);
         let work_plan = core.work_plan();
@@ -919,6 +1053,12 @@ impl Shell {
             theme,
             core,
             work_plan,
+            home: true,
+            doc_title: None,
+            example_source: None,
+            gallery: GalleryDiscovery::default(),
+            examples_dir_override: opts.examples_dir.clone(),
+            path_input,
             working_bytes: Vec::new(),
             clean_bytes: Vec::new(),
             doc_path: None,
@@ -985,6 +1125,7 @@ impl Shell {
             pan_drag: None,
             shift_held: false,
             frames: 0,
+            last_window_title: None,
             app_start,
             boot_open_ms: 0,
             first_frame_ms: None,
@@ -995,6 +1136,7 @@ impl Shell {
             kb_focus: None,
             command,
             _sub: sub,
+            _path_sub: path_sub,
         };
         if let Some(e) = core_err {
             shell.report_error("core", e, vec![]);
@@ -1037,8 +1179,18 @@ impl Shell {
                 shell.refresh(cx);
             }
         }
+        let had_setting_warnings = !settings_warnings.is_empty();
+        for w in settings_warnings {
+            shell.push_inbox_once(Severity::Warning, "SETTINGS", format!("settings: {w}"));
+        }
+        if had_setting_warnings {
+            shell.refresh(cx);
+        }
         if let Some(want) = open_sheet {
-            if let Some(idx) = shell.find_sheet(&want) {
+            if shell.home {
+                shell.report_error("SHEET", format!("--sheet '{want}': no plan open — run NEW, OPEN <path>, or pick an example"), vec![]);
+                shell.refresh(cx);
+            } else if let Some(idx) = shell.find_sheet(&want) {
                 shell.switch_space(EntitySpace::Sheet(idx), cx);
             } else {
                 shell.report_error("SHEET", format!("--sheet '{want}': no such sheet id or name — showing Model space"), vec![]);
@@ -1063,29 +1215,22 @@ impl Shell {
                 self.report_error("core catalog", e, vec![]);
             }
         }
-        if let Some(path) = opts.open_path {
+        if opts.home {
+            // --home forces Start even when a path was supplied.
+            self.reset_to_home(false, cx);
+        } else if let Some(path) = opts.open_path {
             self.open_plan_path(&path, cx);
-            if !self.has_valid_working() {
-                // Startup OPEN failed: never leave an unbacked "clean" document. Preserve the
-                // OPEN error row and fall back to a validated blank plan.
-                let startup_errors = std::mem::take(&mut self.inbox);
-                self.echo("OPEN failed at startup — creating a safe blank A3 plan fallback.", Tone::Error);
-                self.new_blank(cx);
-                if self.has_valid_working() {
-                    let mut combined = startup_errors;
-                    combined.append(&mut self.inbox);
-                    self.inbox = combined;
-                    self.echo("Fallback blank plan is ready and backed by a valid working copy.", Tone::Info);
-                } else {
-                    self.inbox = startup_errors;
-                }
+            if self.home {
+                // Startup OPEN failed: stay in Start state (preserve the typed OPEN error row),
+                // never create a silent blank plan fallback.
+                self.reset_to_home(false, cx);
             }
         } else {
-            self.new_blank(cx);
+            // No plan path: proper Start/Home state with no plan buffer or working temp file.
+            self.reset_to_home(false, cx);
         }
-        if !self.has_valid_working() {
-            // The core could not create a blank fallback either. Never claim this is clean;
-            // SAVE is guarded and refuses to touch any destination until a valid plan exists.
+        if !self.home && !self.has_valid_working() {
+            // Never claim an unbacked document is clean; SAVE stays guarded.
             self.dirty = true;
             self.report_error(
                 "startup",
@@ -1096,6 +1241,91 @@ impl Shell {
         self.boot_open_ms = t0.elapsed().as_millis() as u64;
         println!("scarpa-ui: boot + plan load {} ms (catalog {} entries, core {})", self.boot_open_ms, self.catalog_entries, self.core.exe.display());
         self.refresh(cx);
+    }
+
+    fn load_gallery(&mut self) {
+        self.gallery = if let Some(dir) = &self.examples_dir_override {
+            crate::gallery::discover_examples_in(dir)
+        } else {
+            let exe_path = std::env::current_exe().ok();
+            let mut roots: Vec<PathBuf> = Vec::new();
+            if let Ok(cwd) = std::env::current_dir() {
+                roots.push(cwd);
+            }
+            if let Some(exe) = &exe_path {
+                roots.push(exe.clone());
+            }
+            roots.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")));
+            crate::gallery::discover_examples(
+                crate::platform::CURRENT,
+                |k| std::env::var(k).ok(),
+                exe_path.as_deref(),
+                &roots,
+            )
+        };
+    }
+
+    fn push_gallery_warnings(&mut self) {
+        let warnings = self.gallery.warnings.clone();
+        for w in warnings {
+            self.push_inbox_once(Severity::Warning, "GALLERY", w);
+        }
+    }
+
+    /// Enter the Start state: no plan buffer, no working copy/temp plan, plan controls disabled.
+    fn reset_to_home(&mut self, announce: bool, cx: &mut Context<Self>) {
+        let _ = fs::remove_file(&self.work_plan);
+        self.home = true;
+        self.doc_title = None;
+        self.example_source = None;
+        self.doc_path = None;
+        self.working_bytes.clear();
+        self.clean_bytes.clear();
+        self.dirty = false;
+        self.plan = Arc::new(fallback_plan());
+        self.report = Report::default();
+        self.selection.clear();
+        self.hover = None;
+        self.undo_stack.clear();
+        self.redo_stack.clear();
+        self.active_tool = None;
+        self.marquee = None;
+        self.cycle_picker = None;
+        self.pan_drag = None;
+        self.pending_confirm = None;
+        self.kb_focus = None;
+        self.register_popup = false;
+        self.history_open = false;
+        self.active_space = EntitySpace::Model;
+        self.last_sheet = 0;
+        self.tab_scroll.scroll_to_item(0);
+        self.current_layer = "0".into();
+        self.camera_fitted = false;
+        self.pointer_world = None;
+        self.snapped = None;
+        self.tracking_points.clear();
+        self.tracking_guides.clear();
+        self.polar_guide = None;
+        self.load_gallery();
+        self.push_gallery_warnings();
+        self.path_input.update(cx, |p, cx| p.set_value("", None, cx));
+        if announce {
+            self.echo("HOME: Start state — no plan open. Run NEW, OPEN <path>, or pick an example.", Tone::Info);
+        }
+        self.refresh(cx);
+    }
+
+    fn record_recent_path(&mut self, path: &Path) {
+        let s = path.to_string_lossy().to_string();
+        if prefs::record_recent_plan(&mut self.settings, &s) {
+            match prefs::save_settings(&self.settings_path, &self.settings) {
+                Ok(()) => self.settings_error = None,
+                Err(e) => {
+                    self.settings_error = Some(e.clone());
+                    self.report_error("SETTINGS", e, vec![]);
+                }
+            }
+        }
     }
 
     fn load_working(&mut self) -> Result<(PlanModel, Report), String> {
@@ -1112,12 +1342,32 @@ impl Shell {
         Ok((model, report))
     }
 
+    /// Document name shown in the title bar (None in Start state; example title for held copies).
+    fn doc_display_name(&self) -> Option<String> {
+        if self.home {
+            return None;
+        }
+        if let Some(p) = &self.doc_path {
+            return Some(
+                p.file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_else(|| p.display().to_string()),
+            );
+        }
+        if let Some(t) = &self.doc_title {
+            return Some(t.clone());
+        }
+        Some(format!("{}.scarpa", self.plan.name))
+    }
+
     /// The user-facing document name for prompts/echo.
     fn doc_label(&self) -> String {
-        self.doc_path
-            .as_ref()
-            .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
-            .unwrap_or_else(|| format!("{}.scarpa", self.plan.name))
+        self.doc_display_name().unwrap_or_else(|| "no plan open".to_string())
+    }
+
+    fn native_title(&self) -> String {
+        let doc = self.doc_display_name();
+        native_window_title(self.home, doc.as_deref(), &self.plan.name, self.dirty)
     }
 
     /// True when the shell is backed by a non-empty SCMB working copy that matches the
@@ -1169,6 +1419,9 @@ impl Shell {
         self.cycle_picker = None;
         self.pending_confirm = None;
         self.force_close = false;
+        self.home = false;
+        self.doc_title = None;
+        self.example_source = None;
         self.clean_bytes = bytes;
         self.dirty = false;
         self.plan = Arc::new(plan);
@@ -1191,22 +1444,42 @@ impl Shell {
 
     /// Immediate OPEN (no unsaved-changes check). Fully validates a candidate copy
     /// (`export-json` → JSON parse → `report`) BEFORE touching the working copy or any
-    /// state; on failure the current plan, undo/redo, path, dirty flag and selection
-    /// remain exactly as they were and the candidate is deleted.
+    /// state; on failure the current state remains and the candidate is deleted.
     pub fn open_plan_path(&mut self, path: &Path, cx: &mut Context<Self>) {
+        self.open_plan_file(path, None, cx);
+    }
+
+    /// Open an example as a held, unsaved working copy: no doc_path, never recorded as recent,
+    /// and SAVE requires Save-As (with the source example path guarded against overwrite).
+    pub fn open_example_path(&mut self, path: &Path, title: &str, cx: &mut Context<Self>) {
+        self.open_plan_file(path, Some(title), cx);
+    }
+
+    fn open_plan_file(&mut self, path: &Path, example_title: Option<&str>, cx: &mut Context<Self>) {
         if let Err(e) = self.core.ensure_work_dir() {
             self.report_error("OPEN", e, vec![]);
             self.refresh(cx);
             return;
         }
         if !path.is_file() {
-            self.report_error("OPEN", format!("cannot read {}: file not found or not a file", path.display()), vec![]);
+            let msg = if example_title.is_some() {
+                format!("example {} cannot be read: file not found or not a file — pick another example or OPEN <path>", path.display())
+            } else {
+                format!("cannot read {}: file not found or not a file", path.display())
+            };
+            self.report_error("OPEN", msg, vec![]);
             self.refresh(cx);
             return;
         }
         let candidate = self.core.work_dir.join(format!("open-candidate-{}.scarpa", temp_counter()));
         let staged: Result<(Vec<u8>, PlanModel, Report), String> = (|| {
-            let bytes = fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+            let bytes = fs::read(path).map_err(|e| {
+                if example_title.is_some() {
+                    format!("example {} cannot be read: {e}", path.display())
+                } else {
+                    format!("cannot read {}: {e}", path.display())
+                }
+            })?;
             fs::write(&candidate, &bytes).map_err(|e| format!("cannot stage open candidate: {e}"))?;
             let (plan, report) = self.validate_plan_at(&candidate).map_err(|e| format!("{}: {e}", path.display()))?;
             Ok((bytes, plan, report))
@@ -1232,11 +1505,15 @@ impl Shell {
         self.cycle_picker = None;
         self.pending_confirm = None;
         self.force_close = false;
+        self.home = false;
         self.clean_bytes = bytes;
         self.dirty = false;
         self.plan = Arc::new(plan);
         self.report = report;
-        self.doc_path = Some(path.to_path_buf());
+        let is_example = example_title.is_some();
+        self.doc_title = example_title.map(str::to_string);
+        self.example_source = if is_example { Some(path.to_path_buf()) } else { None };
+        self.doc_path = if is_example { None } else { Some(path.to_path_buf()) };
         self.selection.clear();
         self.hover = None;
         self.undo_stack.clear();
@@ -1252,15 +1529,40 @@ impl Shell {
         self.tab_scroll.scroll_to_item(0);
         self.camera_fitted = false;
         self.fit_camera();
-        let summary = format!(
-            "OPEN: {} — {} confirmed, {} proposed · register {}",
-            path.display(),
-            self.report.confirmed,
-            self.report.proposed,
-            self.report.register.chip_full()
-        );
-        self.echo(summary, Tone::Success);
+        if is_example {
+            let title = self.doc_title.clone().unwrap_or_else(|| path.display().to_string());
+            let summary = format!(
+                "OPEN: example '{title}' — {} confirmed, {} proposed · register {} · held as an unsaved working copy (SAVE asks for a new path; the example file is never overwritten)",
+                self.report.confirmed,
+                self.report.proposed,
+                self.report.register.chip_full()
+            );
+            self.echo(summary, Tone::Success);
+        } else {
+            self.record_recent_path(path);
+            let summary = format!(
+                "OPEN: {} — {} confirmed, {} proposed · register {}",
+                path.display(),
+                self.report.confirmed,
+                self.report.proposed,
+                self.report.register.chip_full()
+            );
+            self.echo(summary, Tone::Success);
+        }
         self.refresh(cx);
+    }
+
+    fn home_submit_open(&mut self, path: String, cx: &mut Context<Self>) {
+        let trimmed = path.trim();
+        if trimmed.is_empty() {
+            self.report_error("OPEN", "OPEN needs a path — type a .scarpa path in the Open path field or pick an example", vec![]);
+            self.refresh(cx);
+            return;
+        }
+        self.request_open(Path::new(trimmed), cx);
+        if !self.home {
+            self.path_input.update(cx, |p, cx| p.set_value("", None, cx));
+        }
     }
 
     // ---------------------------------------------- unsaved-changes confirmation ----
@@ -1300,6 +1602,27 @@ impl Shell {
         }
     }
 
+    /// Gate for HOME: returning to Start state never silently discards unsaved edits.
+    fn request_home(&mut self, cx: &mut Context<Self>) {
+        if self.home {
+            self.echo("HOME: already in Start state — no plan open.", Tone::Normal);
+            self.refresh(cx);
+        } else if self.dirty {
+            self.request_pending(PendingAction::Home, cx);
+        } else {
+            self.reset_to_home(true, cx);
+        }
+    }
+
+    fn home_refuse_plan(&mut self, what: &str, cx: &mut Context<Self>) {
+        self.report_error(
+            "command line",
+            format!("{what}: no plan open — run NEW, OPEN <path>, or pick an example."),
+            vec![],
+        );
+        self.refresh(cx);
+    }
+
     fn cancel_pending(&mut self, cx: &mut Context<Self>) {
         self.kb_focus = None;
         if let Some(p) = self.pending_confirm.take() {
@@ -1317,6 +1640,7 @@ impl Shell {
         match p.action {
             PendingAction::New => self.new_blank(cx),
             PendingAction::Open(path) => self.open_plan_path(&path, cx),
+            PendingAction::Home => self.reset_to_home(true, cx),
             PendingAction::Quit => {
                 self.dirty = false;
                 self.force_close = true;
@@ -1687,6 +2011,8 @@ impl Shell {
                 .unwrap_or_else(|| self.tool_prompt())
         } else if self.preferences_open {
             "Preferences open ▸ Tab focuses controls · Esc closes · Command:".into()
+        } else if self.home {
+            "Start ▸ NEW, OPEN <path>, or pick an example · Command:".into()
         } else {
             self.tool_prompt()
         };
@@ -1694,7 +2020,8 @@ impl Shell {
             || self.active_tool.is_some()
             || self.kb_focus.is_some()
             || self.prefs_vocab_edit
-            || self.preferences_open;
+            || self.preferences_open
+            || self.home;
         let theme = self.theme;
         self.command.update(cx, |c, cx| {
             if c.prompt != prompt || c.active_prompt != active || c.theme != theme {
@@ -1973,6 +2300,10 @@ impl Shell {
     }
 
     fn do_undo(&mut self, cx: &mut Context<Self>) {
+        if self.home {
+            self.home_refuse_plan("UNDO", cx);
+            return;
+        }
         if self.pending_blocks("undoing", cx) {
             return;
         }
@@ -2012,6 +2343,10 @@ impl Shell {
     }
 
     fn do_redo(&mut self, cx: &mut Context<Self>) {
+        if self.home {
+            self.home_refuse_plan("REDO", cx);
+            return;
+        }
         if self.pending_blocks("redoing", cx) {
             return;
         }
@@ -2051,6 +2386,29 @@ impl Shell {
     }
 
     fn save_to(&mut self, path: &Path, cx: &mut Context<Self>) {
+        if self.home {
+            self.home_refuse_plan("SAVE", cx);
+            return;
+        }
+        if let Some(src) = &self.example_source {
+            let same = src == path
+                || match (fs::canonicalize(src), fs::canonicalize(path)) {
+                    (Ok(a), Ok(b)) => a == b,
+                    _ => false,
+                };
+            if same {
+                self.report_error(
+                    "SAVE",
+                    format!(
+                        "refusing to overwrite the shipped example {} — save the working copy to a different path (Save As)",
+                        src.display()
+                    ),
+                    vec![],
+                );
+                self.refresh(cx);
+                return;
+            }
+        }
         let bytes = self.working_bytes.clone();
         // Guard: never write 0 bytes or unvalidated bytes over an existing destination.
         if bytes.len() < 4 || &bytes[..4] != b"SCMB" {
@@ -2086,8 +2444,11 @@ impl Shell {
         match atomic_write_bytes(path, &bytes) {
             Ok(()) => {
                 self.doc_path = Some(path.to_path_buf());
+                self.doc_title = None;
+                self.example_source = None;
                 self.clean_bytes = bytes;
                 self.dirty = false;
+                self.record_recent_path(path);
                 self.echo(format!("SAVE: {} ({} bytes, validated + atomic replace)", path.display(), self.clean_bytes.len()), Tone::Success);
             }
             Err(e) => {
@@ -2099,6 +2460,10 @@ impl Shell {
     }
 
     fn plot_to_svg(&mut self, out_arg: Option<&str>, paper: Option<&str>, cx: &mut Context<Self>) {
+        if self.home {
+            self.home_refuse_plan("PLOT", cx);
+            return;
+        }
         let out: PathBuf = if let Some(p) = out_arg {
             PathBuf::from(p.trim().trim_matches('"'))
         } else if let Some(doc) = &self.doc_path {
@@ -2253,6 +2618,9 @@ impl Shell {
     }
 
     fn tool_prompt(&self) -> String {
+        if self.home {
+            return "Start ▸ NEW, OPEN <path>, or pick an example · Command:".into();
+        }
         match &self.active_tool {
             None => "Command:".into(),
             Some(ActiveTool::Line { base: None }) => "LINE ▸ First point [0.000,0.000]:".into(),
@@ -3081,6 +3449,15 @@ impl Shell {
             return;
         };
         let name = spec.name;
+        if self.home && !matches!(name, "NEW" | "OPEN" | "HOME" | "THEME" | "PREFERENCES" | "HELP" | "CLEAN") {
+            self.report_error(
+                "command line",
+                format!("{name}: no plan open — run NEW, OPEN <path>, or pick an example."),
+                vec![],
+            );
+            self.refresh(cx);
+            return;
+        }
         match name {
             "LINE" => self.cmd_line(rest),
             "PLINE" => self.cmd_pline(rest),
@@ -3136,6 +3513,7 @@ impl Shell {
                 }
             }
             "NEW" => self.request_new(cx),
+            "HOME" => self.request_home(cx),
             "PLOT" => self.cmd_plot(rest, cx),
             "HELP" => self.cmd_help(rest),
             "GRID" => self.cmd_toggle(rest, ToggleKind::Grid, cx),
@@ -4128,6 +4506,10 @@ impl Shell {
     }
 
     fn ui_toggle(&mut self, kind: ToggleKind, cx: &mut Context<Self>) {
+        if self.home {
+            self.home_refuse_plan(toggle_name(kind), cx);
+            return;
+        }
         if self.pending_blocks("changing drafting toggles", cx) {
             return;
         }
@@ -4143,6 +4525,10 @@ impl Shell {
 
     fn set_theme(&mut self, mode: ThemeMode, cx: &mut Context<Self>) {
         self.theme = Theme::for_mode(mode);
+        self.path_input.update(cx, |p, cx| {
+            p.set_theme(self.theme);
+            cx.notify();
+        });
         self.settings.theme = mode;
         self.echo(format!("THEME: {} {} — tokens from DESIGN.md", mode.label(), match mode { ThemeMode::Dark => "dark", ThemeMode::Light => "light" }), Tone::Info);
         self.persist_settings(cx);
@@ -4726,10 +5112,9 @@ impl Shell {
             self.refresh(cx);
             return;
         }
-        #[cfg(windows)]
-        let spawned = std::process::Command::new("explorer.exe").arg(&dir).spawn();
-        #[cfg(not(windows))]
-        let spawned = std::process::Command::new("xdg-open").arg(&dir).spawn();
+        let spawned = std::process::Command::new(crate::platform::CURRENT.folder_open_program())
+            .arg(&dir)
+            .spawn();
         match spawned {
             Ok(_) => self.echo(format!("STORAGE: opened models folder {}", dir.display()), Tone::Success),
             Err(e) => self.report_error("STORAGE", format!("cannot open models folder {}: {e}", dir.display()), vec![]),
@@ -4795,6 +5180,10 @@ impl Shell {
     }
 
     fn ui_save(&mut self, cx: &mut Context<Self>) {
+        if self.home {
+            self.home_refuse_plan("SAVE", cx);
+            return;
+        }
         if let Some(p) = self.doc_path.clone() {
             self.save_to(&p, cx);
         } else {
@@ -4924,9 +5313,46 @@ impl Shell {
             self.pending_blocks("using other controls", cx);
             return;
         }
+        if self.home && !home_action_allowed(&action) {
+            self.home_refuse_plan("plan action", cx);
+            return;
+        }
         match action {
             UiAction::New => self.request_new(cx),
             UiAction::OpenDialog => self.ui_open_dialog(cx),
+            UiAction::HomeOpenSubmit => {
+                let path = self.path_input.read(cx).value();
+                self.home_submit_open(path, cx);
+            }
+            UiAction::HomeOpenExample(i) => {
+                if let Some((entry, path)) = self.gallery.resolve_index(i).map(|(e, p)| (e.clone(), p)) {
+                    self.open_example_path(&path, &entry.title, cx);
+                } else {
+                    self.report_error("OPEN", format!("example #{i} is not in the current gallery — press HOME to refresh examples"), vec![]);
+                    self.refresh(cx);
+                }
+            }
+            UiAction::HomeOpenRecent(path) => {
+                self.path_input.update(cx, |p, cx| p.set_value(path.clone(), None, cx));
+                self.home_submit_open(path, cx);
+            }
+            UiAction::HomeClearRecent => {
+                if self.settings.recent_plans.is_empty() {
+                    self.echo("HOME: recent plans is already empty.", Tone::Normal);
+                    self.refresh(cx);
+                } else {
+                    self.settings.recent_plans.clear();
+                    match prefs::save_settings(&self.settings_path, &self.settings) {
+                        Ok(()) => self.settings_error = None,
+                        Err(e) => {
+                            self.settings_error = Some(e.clone());
+                            self.report_error("SETTINGS", e, vec![]);
+                        }
+                    }
+                    self.echo("HOME: recent plans cleared.", Tone::Info);
+                    self.refresh(cx);
+                }
+            }
             UiAction::ConfirmDiscard => self.confirm_pending(cx),
             UiAction::CancelPending => self.cancel_pending(cx),
             UiAction::SaveThenPending => self.save_then_pending(cx),
@@ -5652,6 +6078,7 @@ actions!(
 /// surface for the shell). F-keys match AutoCAD: F3 OSNAP, F7 Grid, F8 Ortho, F9 Snap,
 /// F10 Polar, F11 OTracking, F12 Dynamic Input; Ctrl+0 Clean Screen.
 pub fn bind_shortcuts(cx: &mut App) {
+    crate::path_input::bind_keys(cx);
     let ctx = Some(crate::command_line::KEY_CONTEXT);
     cx.bind_keys([
         KeyBinding::new("f3", KeyOsnap, ctx),
@@ -5704,6 +6131,10 @@ impl Shell {
         self.do_redo(cx);
     }
     fn act_save(&mut self, _: &KeySave, _w: &mut Window, cx: &mut Context<Self>) {
+        if self.home {
+            self.home_refuse_plan("SAVE", cx);
+            return;
+        }
         if self.pending_confirm.is_some() {
             // Ctrl+S on the unsaved-changes strip = "Save, then continue".
             self.save_then_pending(cx);
@@ -5713,6 +6144,11 @@ impl Shell {
     }
     fn act_open(&mut self, _: &KeyOpen, _w: &mut Window, cx: &mut Context<Self>) {
         if self.pending_blocks("opening a file", cx) {
+            return;
+        }
+        if self.home {
+            self.echo("OPEN: type a path in the Open path field on Start, or pick an example. OS native open dialogs are deferred.", Tone::Normal);
+            self.refresh(cx);
             return;
         }
         self.ui_open_dialog(cx);
@@ -5727,6 +6163,10 @@ impl Shell {
         if self.pending_blocks("plotting", cx) {
             return;
         }
+        if self.home {
+            self.home_refuse_plan("PLOT", cx);
+            return;
+        }
         self.plot_to_svg(None, None, cx);
     }
     fn act_clean(&mut self, _: &KeyClean, _w: &mut Window, cx: &mut Context<Self>) {
@@ -5738,6 +6178,10 @@ impl Shell {
         self.refresh(cx);
     }
     fn act_zoom_extents(&mut self, _: &KeyZoomExtents, _w: &mut Window, cx: &mut Context<Self>) {
+        if self.home {
+            self.home_refuse_plan("ZOOM", cx);
+            return;
+        }
         if self.pending_blocks("zooming", cx) {
             return;
         }
@@ -5996,16 +6440,176 @@ fn small_note(theme: Theme, text: impl Into<SharedString>) -> AnyElement {
 
 // ------------------------------------------------------------- title + QAT ----
 
+/// Minimal client-side titlebar used ONLY when the Linux compositor forces client-side
+/// decorations (`Decorations::Client`, e.g. GNOME Wayland refusing xdg-decoration). Native
+/// server-side titlebars on Windows/macOS/cooperating Linux WMs render this bar never.
+fn render_csd_titlebar(t: Theme, title: &str) -> AnyElement {
+    let title_text = title.to_string();
+    div()
+        .id("scarpa-csd-titlebar")
+        .debug_selector(|| "scarpa-csd-titlebar".to_string())
+        .role(gpui::accesskit::Role::Group)
+        .aria_label(format!("Window title bar — {title_text}"))
+        .flex()
+        .flex_row()
+        .items_center()
+        .w_full()
+        .h(px(32.0))
+        .flex_none()
+        .bg(hex(t.chrome))
+        .border_b_1()
+        .border_color(hex(t.border))
+        .text_color(hex(t.ink))
+        .child(
+            div()
+                .id("scarpa-csd-drag")
+                .window_control_area(WindowControlArea::Drag)
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(8.0))
+                .flex_1()
+                .min_w(px(0.0))
+                .h_full()
+                .px(px(10.0))
+                .cursor(CursorStyle::PointingHand)
+                .on_mouse_down(MouseButton::Left, |ev: &MouseDownEvent, window: &mut Window, _cx: &mut App| {
+                    if ev.click_count >= 2 {
+                        window.titlebar_double_click();
+                    } else {
+                        window.start_window_move();
+                    }
+                })
+                .child(div().flex_none().text_size(px(10.5)).font_weight(FontWeight::BOLD).text_color(hex(t.ink_muted)).child("SCARPA"))
+                .child(div().flex_1().min_w(px(0.0)).truncate().text_size(px(12.0)).font_weight(FontWeight::MEDIUM).text_color(hex(t.ink)).child(title_text)),
+        )
+        .child(
+            div()
+                .id("scarpa-csd-min")
+                .debug_selector(|| "scarpa-csd-min".to_string())
+                .role(gpui::accesskit::Role::Button)
+                .aria_label("Minimize window")
+                .tab_stop(true)
+                .window_control_area(WindowControlArea::Min)
+                .flex()
+                .items_center()
+                .justify_center()
+                .w(px(38.0))
+                .h_full()
+                .cursor(CursorStyle::PointingHand)
+                .hover(|s| s.bg(hex(t.panel_raised)))
+                .active(|s| s.bg(hex(t.border)))
+                .on_click(|_ev: &ClickEvent, window: &mut Window, _cx: &mut App| window.minimize_window())
+                .child(div().text_size(px(13.0)).text_color(hex(t.ink)).child("–")),
+        )
+        .child(
+            div()
+                .id("scarpa-csd-max")
+                .debug_selector(|| "scarpa-csd-max".to_string())
+                .role(gpui::accesskit::Role::Button)
+                .aria_label("Maximize or restore window")
+                .tab_stop(true)
+                .window_control_area(WindowControlArea::Max)
+                .flex()
+                .items_center()
+                .justify_center()
+                .w(px(38.0))
+                .h_full()
+                .cursor(CursorStyle::PointingHand)
+                .hover(|s| s.bg(hex(t.panel_raised)))
+                .active(|s| s.bg(hex(t.border)))
+                .on_click(|_ev: &ClickEvent, window: &mut Window, _cx: &mut App| window.zoom_window())
+                .child(div().text_size(px(12.0)).text_color(hex(t.ink)).child("□")),
+        )
+        .child(
+            div()
+                .id("scarpa-csd-close")
+                .debug_selector(|| "scarpa-csd-close".to_string())
+                .role(gpui::accesskit::Role::Button)
+                .aria_label("Close window")
+                .tab_stop(true)
+                .window_control_area(WindowControlArea::Close)
+                .flex()
+                .items_center()
+                .justify_center()
+                .w(px(40.0))
+                .h_full()
+                .cursor(CursorStyle::PointingHand)
+                .hover(|s| s.bg(hex_a(t.error, 0.25)))
+                .active(|s| s.bg(hex_a(t.error, 0.35)))
+                .on_click(|_ev: &ClickEvent, window: &mut Window, _cx: &mut App| window.remove_window())
+                .child(div().text_size(px(14.0)).text_color(hex(t.ink)).child("×")),
+        )
+        .into_any_element()
+}
+
 fn render_title(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
     let t = shell.theme;
     let mode = t.mode;
+    if shell.home {
+        let errors = shell.inbox.iter().filter(|e| e.severity == Severity::Error).count();
+        let warnings = shell.inbox.len() - errors;
+        return div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .w_full()
+            .h(px(30.0))
+            .px(px(6.0))
+            .gap(px(2.0))
+            .bg(hex(t.chrome))
+            .border_b_1()
+            .border_color(hex(t.border))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(6.0))
+                    .mr(px(6.0))
+                    .flex_none()
+                    .child(div().text_size(px(12.5)).font_weight(FontWeight::BOLD).text_color(hex(t.ink)).child("SCARPA"))
+                    .child(div().text_size(px(10.5)).text_color(hex(t.ink_muted)).child("paper loop")),
+            )
+            .child(ui_btn(entity, t, "qat-new", "New", UiAction::New, BtnKind::Qat, true, Some("New blank A3 plan (Ctrl+N)".into())))
+            .child(ui_btn(entity, t, "qat-open", "Open", UiAction::OpenDialog, BtnKind::Qat, false, Some("Open a .scarpa plan — use the Open path entry on Start (OS native dialogs are deferred)".into())))
+            .child(ui_btn(entity, t, "qat-save", "Save", UiAction::Save, BtnKind::Qat, false, Some("Save the plan — unavailable: no plan open; run NEW, OPEN <path>, or pick an example".into())))
+            .child(ui_btn(entity, t, "qat-plot", "Plot", UiAction::Plot, BtnKind::QatPrimary, false, Some("Plot to SVG — unavailable: no plan open; run NEW, OPEN <path>, or pick an example".into())))
+            .child(vsep(t))
+            .child(ui_btn(entity, t, "qat-undo", "Undo", UiAction::Undo, BtnKind::Qat, false, Some("Undo — unavailable: no plan open".into())))
+            .child(ui_btn(entity, t, "qat-redo", "Redo", UiAction::Redo, BtnKind::Qat, false, Some("Redo — unavailable: no plan open".into())))
+            .child(vsep(t))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(6.0))
+                    .min_w(px(0.0))
+                    .child(div().text_size(px(12.0)).font_weight(FontWeight::MEDIUM).text_color(hex(t.ink_muted)).child("No plan open — Start"))
+                    .child(
+                        div()
+                            .flex_none()
+                            .px(px(5.0))
+                            .py(px(1.0))
+                            .rounded(px(2.0))
+                            .bg(hex(t.panel_raised))
+                            .text_size(px(10.0))
+                            .text_color(hex(t.ink_muted))
+                            .child("start state"),
+                    ),
+            )
+            .child(div().flex_1())
+            .child(div().text_size(px(10.5)).text_color(hex(t.ink_muted)).mr(px(4.0)).child(format!("No plan open · Inbox {errors} error · {warnings} warning")))
+            .child(ui_btn(entity, t, "title-theme", format!("Theme: {}", mode.label()), UiAction::ThemeToggle, BtnKind::Small, true, Some(format!("Colour theme: {} {}. Switch theme.", mode.label(), if t.is_dark() { "dark" } else { "light" }))))
+            .child(ui_btn(entity, t, "title-register", "REG  —", UiAction::RegisterToggle, BtnKind::Small, false, Some("Register counts — unavailable: no plan open".into())))
+            .into_any_element();
+    }
     let dirty_label = if shell.dirty { "modified" } else if shell.doc_path.is_some() { "saved" } else { "unsaved" };
     let dirty_color = if shell.dirty { hex(t.warning) } else if shell.doc_path.is_some() { hex(t.success) } else { hex(t.ink_muted) };
     let doc_name = shell
-        .doc_path
-        .as_ref()
-        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
-        .unwrap_or_else(|| format!("{}.scarpa", shell.plan.name));
+        .doc_display_name()
+        .unwrap_or_else(|| "No plan open".to_string());
     let reg = shell.report.register.chip_full();
 
     div()
@@ -6151,6 +6755,46 @@ fn render_ribbon(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
                 .text_color(hex(t.ink_muted))
                 .child("only wired buttons are shown · commands match the registry"),
         );
+
+    if shell.home {
+        let panel = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(10.0))
+            .h_full()
+            .px(px(14.0))
+            .child(panel_title(t, "HOME · START STATE"))
+            .child(ui_btn(entity, t, "rb-home-line", "Line", UiAction::RunCmd("LINE"), BtnKind::Ribbon, false, Some("Draw line segments — unavailable: no plan open; run NEW, OPEN <path>, or pick an example".into())))
+            .child(ui_btn(entity, t, "rb-home-rect", "Rectangle", UiAction::RunCmd("RECTANG"), BtnKind::Ribbon, false, Some("Draw a rectangle — unavailable: no plan open".into())))
+            .child(ui_btn(entity, t, "rb-home-move", "Move", UiAction::RunCmd("MOVE"), BtnKind::Ribbon, false, Some("Move the selection — unavailable: no plan open".into())))
+            .child(ui_btn(entity, t, "rb-home-layers", "Layers", UiAction::RunCmd("LAYER"), BtnKind::Ribbon, false, Some("Layers — unavailable: no plan open".into())))
+            .child(div().flex_1().min_w(px(0.0)).child(small_note(
+                t,
+                "No plan open — plan, draw, modify, view and sheet tools are disabled. Start a New plan, type an Open path, or pick an example below; each ribbon tab stays visible but inert until a plan is loaded.",
+            )))
+            .into_any_element();
+        return div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .flex_none()
+            .child(tab_row)
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_stretch()
+                    .w_full()
+                    .h(px(70.0))
+                    .bg(hex(t.panel))
+                    .border_b_1()
+                    .border_color(hex(t.border))
+                    .overflow_hidden()
+                    .child(panel),
+            )
+            .into_any_element();
+    }
 
     let panel_body: AnyElement = match tab {
         RibbonTab::Home => {
@@ -6492,6 +7136,368 @@ fn dyn_field(t: Theme, prefix: &'static str, value: String, highlight: bool) -> 
         .text_color(hex(t.ink))
         .child(div().text_size(px(10.0)).text_color(hex(t.ink_muted)).child(prefix))
         .child(value)
+        .into_any_element()
+}
+
+/// Start/Home view: no plan buffer; New plan, Open path entry, Recent plans and Examples gallery.
+fn render_home(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
+    let t = shell.theme;
+    let mut sections: Vec<AnyElement> = Vec::new();
+
+    // Title + honest one-line state.
+    sections.push(
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
+            .w_full()
+            .child(div().text_size(px(24.0)).font_weight(FontWeight::BOLD).text_color(hex(t.ink)).child("Scarpa"))
+            .child(
+                div()
+                    .text_size(px(12.5))
+                    .line_height(px(18.0))
+                    .text_color(hex(t.ink_muted))
+                    .child("No plan open — start a new plan, open a plan, or pick an example."),
+            )
+            .into_any_element(),
+    );
+
+    // Primary actions: New plan + Open path entry.
+    let path_focused = KB_FOCUS_ID.with(|f| f.borrow().as_deref() == Some("home-open-path-input"));
+    sections.push(
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .w_full()
+            .max_w(px(760.0))
+            .px(px(12.0))
+            .py(px(9.0))
+            .rounded(px(4.0))
+            .bg(hex(t.panel))
+            .border_1()
+            .border_color(if path_focused { hex(t.focus) } else { hex(t.border) })
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(10.0))
+                    .w_full()
+                    .child(ui_btn(
+                        entity,
+                        t,
+                        "home-new",
+                        "New plan",
+                        UiAction::New,
+                        BtnKind::QatPrimary,
+                        true,
+                        Some("Start a blank A3 model + sheet plan (NEW)".into()),
+                    ))
+                    .child(small_note(t, "Blank A3 plan with Model space and Layout1 — SAVE chooses where to keep it.")),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.0))
+                    .w_full()
+                    .child(div().text_size(px(10.0)).text_color(hex(t.ink_muted)).child("Open a plan by path (OS native dialog is deferred — type a .scarpa path)"))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(8.0))
+                            .w_full()
+                            .child(shell.path_input.clone())
+                            .child(ui_btn(
+                                entity,
+                                t,
+                                "home-open-submit",
+                                "Open",
+                                UiAction::HomeOpenSubmit,
+                                BtnKind::SmallPrimary,
+                                true,
+                                Some("Open the .scarpa path typed in the field (Enter in the field also opens)".into()),
+                            )),
+                    ),
+            )
+            .into_any_element(),
+    );
+
+    // Recent plans.
+    let recent_rows: Vec<AnyElement> = shell
+        .settings
+        .recent_plans
+        .iter()
+        .take(5)
+        .enumerate()
+        .map(|(i, p)| {
+            let path = Path::new(p);
+            let available = path.is_file();
+            let focused = KB_FOCUS_ID.with(|f| f.borrow().as_deref() == Some(format!("home-recent-{i}").as_str()));
+            let bg = if focused {
+                hex_a(t.focus, 0.12)
+            } else if available {
+                hex(t.panel)
+            } else {
+                hex_a(t.warning, 0.10)
+            };
+            let border = if focused {
+                hex(t.focus)
+            } else if available {
+                hex(t.border)
+            } else {
+                hex_a(t.warning, 0.65)
+            };
+            let fg = if available || !t.is_dark() { hex(t.ink) } else { hex(t.warning) };
+            div()
+                .id(format!("home-recent-{i}"))
+                .role(gpui::accesskit::Role::Button)
+                .aria_label(format!(
+                    "Open recent plan {p} ({})",
+                    if available { "available" } else { "unavailable — file not found; activating reports a typed error" }
+                ))
+                .tab_stop(true)
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(8.0))
+                .w_full()
+                .min_w(px(0.0))
+                .px(px(8.0))
+                .py(px(5.0))
+                .rounded(px(3.0))
+                .bg(bg)
+                .border_1()
+                .border_color(border)
+                .when(focused, |d| d.shadow(focus_ring(t, t.panel)))
+                .cursor(CursorStyle::PointingHand)
+                .hover(|s| s.bg(hex(t.panel_raised)))
+                .on_click(make_click(entity, UiAction::HomeOpenRecent(p.clone())))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .truncate()
+                        .font_family("IBM Plex Mono")
+                        .text_size(px(10.5))
+                        .text_color(fg)
+                        .child(p.clone()),
+                )
+                .child(pref_chip(
+                    t,
+                    if available { "available" } else { "unavailable" },
+                    if available { t.ink_muted } else { t.warning },
+                    !available,
+                ))
+                .into_any_element()
+        })
+        .collect();
+    let mut recent_children: Vec<AnyElement> = vec![div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(8.0))
+        .w_full()
+        .child(div().text_size(px(12.0)).font_weight(FontWeight::BOLD).text_color(hex(t.ink)).child("Recent plans"))
+        .child(small_note(t, "Most recent first · up to 5 shown (8 stored) · created on open/save"))
+        .into_any_element()];
+    if !shell.settings.recent_plans.is_empty() {
+        recent_children.push(
+            div()
+                .flex()
+                .flex_row()
+                .justify_end()
+                .w_full()
+                .child(ui_btn(
+                    entity,
+                    t,
+                    "home-clear-recent",
+                    "Clear recent",
+                    UiAction::HomeClearRecent,
+                    BtnKind::SmallDanger,
+                    true,
+                    Some("Clear saved recent plans (persists atomically)".into()),
+                ))
+                .into_any_element(),
+        );
+        recent_children.extend(recent_rows);
+    } else {
+        recent_children.push(small_note(t, "No recent plans yet — plans you open or save appear here."));
+    }
+    sections.push(
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(3.0))
+            .w_full()
+            .max_w(px(760.0))
+            .px(px(12.0))
+            .py(px(7.0))
+            .rounded(px(4.0))
+            .bg(hex(t.panel))
+            .border_1()
+            .border_color(hex(t.border))
+            .children(recent_children)
+            .into_any_element(),
+    );
+
+    // Examples gallery cards.
+    let mut example_cards: Vec<AnyElement> = Vec::new();
+    for (i, e) in shell.gallery.entries.iter().enumerate() {
+        let resolved = shell.gallery.resolved_path(e);
+        let available = resolved.is_file();
+        let focused = KB_FOCUS_ID.with(|f| f.borrow().as_deref() == Some(format!("home-example-{i}").as_str()));
+        let mut card = div()
+            .id(format!("home-example-{i}"))
+            .role(gpui::accesskit::Role::Button)
+            .aria_label(format!(
+                "Open example {} — {}. {} {}{}",
+                e.title,
+                e.subtitle,
+                e.description,
+                if available { "" } else { "File missing or unreadable; activating reports a typed Error Inbox row. " },
+                if focused { "Focused." } else { "" }
+            ))
+            .tab_stop(true)
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .w(px(350.0))
+            .min_h(px(82.0))
+            .px(px(10.0))
+            .py(px(5.0))
+            .rounded(px(4.0))
+            .bg(if focused { hex_a(t.focus, 0.10) } else { hex(t.panel) })
+            .border_1()
+            .border_color(if focused { hex(t.focus) } else if available { hex(t.border) } else { hex_a(t.warning, 0.7) })
+            .when(focused, |d| d.shadow(focus_ring(t, t.panel)))
+            .cursor(CursorStyle::PointingHand)
+            .hover(|s| s.bg(hex(t.panel_raised)))
+            .on_click(make_click(entity, UiAction::HomeOpenExample(i)))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(6.0))
+                    .w_full()
+                    .child(div().flex_1().min_w(px(0.0)).overflow_hidden().text_size(px(12.5)).font_weight(FontWeight::SEMIBOLD).text_color(hex(t.ink)).child(e.title.clone()))
+                    .child(pref_chip(t, e.badge.clone(), t.info, true)),
+            );
+        if !e.subtitle.is_empty() {
+            card = card.child(div().w_full().overflow_hidden().text_size(px(10.5)).text_color(hex(t.primary)).child(e.subtitle.clone()));
+        }
+        if !e.description.is_empty() {
+            card = card.child(
+                div()
+                    .w_full()
+                    .line_clamp(2)
+                    .text_size(px(10.0))
+                    .line_height(px(13.5))
+                    .text_color(hex(t.ink))
+                    .child(e.description.clone()),
+            );
+        }
+        card = card.child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(6.0))
+                .w_full()
+                .mt(px(2.0))
+                .child(div().flex_1().min_w(px(0.0)).truncate().font_family("IBM Plex Mono").text_size(px(9.5)).text_color(hex(t.ink_muted)).child(e.file.clone()))
+                .when(!available, |d| d.child(pref_chip(t, "file missing", t.warning, true))),
+        );
+        example_cards.push(card.into_any_element());
+    }
+    let examples_body = if example_cards.is_empty() {
+        adjustable_note(t, "No examples are available — see the Error Inbox for the gallery discovery warning, or use New plan / Open path.")
+    } else {
+        div().flex().flex_row().flex_wrap().gap(px(10.0)).w_full().children(example_cards).into_any_element()
+    };
+    sections.push(
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .w_full()
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(8.0))
+                    .w_full()
+                    .child(div().text_size(px(12.0)).font_weight(FontWeight::BOLD).text_color(hex(t.ink)).child("Examples"))
+                    .child(small_note(t, "Opening an example loads an unsaved working copy — the shipped example file is never modified; SAVE asks for a new path.")),
+            )
+            .child(small_note(t, &shell.gallery.honesty))
+            .child(examples_body)
+            .into_any_element(),
+    );
+
+    div()
+        .id("home-start")
+        .role(gpui::accesskit::Role::Group)
+        .aria_label("Start — no plan open. Start a new plan, open a plan by path, pick a recent plan, or open an example.")
+        .flex()
+        .flex_col()
+        .gap(px(6.0))
+        .w_full()
+        .flex_1()
+        .min_h(px(0.0))
+        .overflow_y_scroll()
+        .bg(hex(t.canvas))
+        .px(px(22.0))
+        .py(px(8.0))
+        .children(sections)
+        .into_any_element()
+}
+
+fn adjustable_note(t: Theme, text: &str) -> AnyElement {
+    div()
+        .w_full()
+        .px(px(10.0))
+        .py(px(8.0))
+        .rounded(px(3.0))
+        .bg(hex(t.panel))
+        .border_1()
+        .border_color(hex(t.border))
+        .child(small_note(t, text))
+        .into_any_element()
+}
+
+fn render_home_palettes(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
+    let t = shell.theme;
+    let errors = shell.inbox.iter().filter(|e| e.severity == Severity::Error).count();
+    let warnings = shell.inbox.len() - errors;
+    let inbox_meta = format!("{errors} err · {warnings} warn");
+    let inbox_cap = if shell.inbox.is_empty() { 180.0 } else { 360.0 };
+    div()
+        .id("palettes-scroll")
+        .flex()
+        .flex_col()
+        .w(px(288.0))
+        .flex_none()
+        .h_full()
+        .bg(hex(t.panel))
+        .border_l_1()
+        .border_color(hex(t.border))
+        .overflow_y_scroll()
+        .child(palette_section(
+            entity,
+            t,
+            PaletteKind::Inbox,
+            "ERROR INBOX",
+            inbox_meta,
+            shell.open_inbox,
+            inbox_cap,
+            inbox_content(shell, entity, t),
+        ))
         .into_any_element()
 }
 
@@ -7350,7 +8356,11 @@ fn inbox_content(shell: &Shell, entity: &Entity<Shell>, t: Theme) -> AnyElement 
         .collect();
     if entries.is_empty() {
         let (title, hint) = if total == 0 {
-            ("No errors or skipped items in this plan", "Failed commands, CLI errors and skipped imports land here as rows — never a toast.")
+            if shell.home {
+                ("No errors or skipped items", "Failed commands, CLI errors, gallery/settings warnings and skipped imports land here as rows — never a toast.")
+            } else {
+                ("No errors or skipped items in this plan", "Failed commands, CLI errors and skipped imports land here as rows — never a toast.")
+            }
         } else {
             ("No items match this filter", "Switch the filter to All to see the remaining inbox items.")
         };
@@ -8711,6 +9721,49 @@ fn render_preferences(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
 
 fn render_status(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
     let t = shell.theme;
+    if shell.home {
+        let mode = t.mode;
+        let disabled = |id: &'static str, label: &'static str| {
+            ui_btn(entity, t, id, label, UiAction::Toggle(ToggleKind::Grid), BtnKind::StatusToggle(false), false, Some(format!("{label} — unavailable: no plan open")))
+        };
+        return div()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .w_full()
+            .min_h(px(25.0))
+            .px(px(3.0))
+            .py(px(1.0))
+            .gap(px(0.0))
+            .flex_none()
+            .bg(hex(t.chrome))
+            .border_t_1()
+            .border_color(hex(t.border))
+            .child(div().flex_none().px(px(4.0)).font_family("IBM Plex Mono").text_size(px(10.0)).text_color(hex(t.ink_muted)).child("—, — mm"))
+            .child(vsep(t))
+            .child(ui_btn(entity, t, "st-model", "Model", UiAction::SetViewMode(ViewMode::Model), BtnKind::Segment(false), false, Some("Model tab toggle — unavailable: no plan open".into())))
+            .child(ui_btn(entity, t, "st-paper", "Paper", UiAction::SetViewMode(ViewMode::Paper), BtnKind::Segment(false), false, Some("Paper tab toggle — unavailable: no plan open".into())))
+            .child(vsep(t))
+            .child(disabled("st-grid", "Grid off"))
+            .child(disabled("st-snap", "Snap off"))
+            .child(disabled("st-ortho", "Ortho off"))
+            .child(disabled("st-polar", "Polar off"))
+            .child(disabled("st-osnap", "OSNAP off"))
+            .child(disabled("st-otrack", "OTracking off"))
+            .child(disabled("st-dyn", "Dynamic Input off"))
+            .child(disabled("st-lwt", "Lineweight off"))
+            .child(disabled("st-cycle", "Selection Cycling off"))
+            .child(vsep(t))
+            .child(div().flex_none().px(px(4.0)).font_family("IBM Plex Mono").text_size(px(9.5)).text_color(hex(t.ink_muted)).child("Start — no plan open"))
+            .child(vsep(t))
+            .child(disabled("st-isolate", "Isolate off"))
+            .child(ui_btn(entity, t, "st-register", "REG  —", UiAction::RegisterToggle, BtnKind::StatusToggle(false), false, Some("Register chip — unavailable: no plan open".into())))
+            .child(ui_btn(entity, t, "st-theme", format!("Theme: {}", mode.label()), UiAction::ThemeToggle, BtnKind::StatusToggle(false), true, Some(format!("Workspace theme: {} {}. Click to switch to {} {}.", mode.label(), if t.is_dark() { "dark" } else { "light" }, mode.toggle().label(), if t.is_dark() { "light" } else { "dark" }))))
+            .child(ui_btn(entity, t, "st-prefs", "Preferences", UiAction::TogglePreferences, BtnKind::StatusToggle(shell.preferences_open), true, Some(format!("Preferences (status-bar gear): {}. Open settings — theme, speech models, voice, storage (Ctrl+,).", if shell.preferences_open { "open" } else { "closed" }))))
+            .child(ui_btn(entity, t, "st-clean", format!("Clean Screen {}", on_word(shell.clean_screen)), UiAction::CleanToggle, BtnKind::StatusToggle(shell.clean_screen), true, Some(format!("Clean Screen: hide ribbon and palettes (Ctrl+0). {}", on_word(shell.clean_screen)))))
+            .into_any_element();
+    }
     let coord = match shell.pointer_world {
         Some(w) => format!("{}, {} mm", fmt_mm(w.x), fmt_mm(w.y)),
         None => "—, — mm".to_string(),
@@ -8773,13 +9826,26 @@ fn render_status(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
 }
 
 impl Render for Shell {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.frames == 0 {
             let ms = self.app_start.elapsed().as_millis() as u64;
             self.first_frame_ms = Some(ms);
             println!("scarpa-ui: first frame after {} ms (boot+plan load {} ms)", ms, self.boot_open_ms);
         }
         self.frames += 1;
+
+        // Push the state-derived native window title to the OS (Start → "Scarpa", plan →
+        // "Scarpa — <plan name>", dirty → "… *"). Only calls the platform on change.
+        let app_title = self.native_title();
+        if self.last_window_title.as_deref() != Some(app_title.as_str()) {
+            window.set_window_title(&app_title);
+            self.last_window_title = Some(app_title.clone());
+        }
+        // Linux CSD fallback: only when the compositor refuses server-side decorations.
+        let csd_bar = match window.window_decorations() {
+            Decorations::Client { .. } => Some(render_csd_titlebar(self.theme, &app_title)),
+            Decorations::Server => None,
+        };
 
         // Publish the current keyboard-focus target for `ui_btn`'s 2 px focus ring.
         let focus_id = self.kb_focus.and_then(|i| focus_items(self).get(i).map(|it| it.id.clone()));
@@ -8790,22 +9856,38 @@ impl Render for Shell {
         let title = render_title(self, &entity);
         let ribbon = if self.clean_screen { None } else { Some(render_ribbon(self, &entity)) };
         let confirm = render_confirm_strip(self, &entity);
-        let viewport = render_viewport(self, &entity, cx);
-        let view_tabs = render_view_tabs(self, &entity);
         let dock = render_command_dock(self, &entity);
-        let picker = render_cycle_picker(self, &entity);
-        let left = div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_w(px(0.0))
-            .h_full()
-            .relative()
-            .child(viewport)
-            .child(view_tabs)
-            .child(dock)
-            .when_some(picker, |d, p| d.child(p));
-        let palettes = if self.clean_screen { None } else { Some(render_palettes(self, &entity)) };
+        let (left, palettes) = if self.home {
+            let home_view = render_home(self, &entity);
+            let left = div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w(px(0.0))
+                .h_full()
+                .relative()
+                .child(home_view)
+                .child(dock);
+            let palettes = if self.clean_screen { None } else { Some(render_home_palettes(self, &entity)) };
+            (left, palettes)
+        } else {
+            let viewport = render_viewport(self, &entity, cx);
+            let view_tabs = render_view_tabs(self, &entity);
+            let picker = render_cycle_picker(self, &entity);
+            let left = div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w(px(0.0))
+                .h_full()
+                .relative()
+                .child(viewport)
+                .child(view_tabs)
+                .child(dock)
+                .when_some(picker, |d, p| d.child(p));
+            let palettes = if self.clean_screen { None } else { Some(render_palettes(self, &entity)) };
+            (left, palettes)
+        };
         let prefs_panel = if self.preferences_open { Some(render_preferences(self, &entity)) } else { None };
         let main = div()
             .relative()
@@ -8847,6 +9929,7 @@ impl Render for Shell {
             .on_action(cx.listener(Self::act_zoom_extents))
             .on_action(cx.listener(Self::act_help))
             .on_action(cx.listener(Self::act_preferences))
+            .when_some(csd_bar, |d, bar| d.child(bar))
             .child(title)
             .when_some(ribbon, |d, r| d.child(r))
             .when_some(confirm, |d, c| d.child(c))
@@ -8887,6 +9970,12 @@ mod tests {
         path
     }
 
+    fn test_settings_path(dir: &Path, name: &str) -> PathBuf {
+        let path = dir.join(name);
+        prefs::save_settings(&path, &prefs::Settings::default()).unwrap();
+        path
+    }
+
     fn test_settings_with(tag: &str, edit: impl FnOnce(&mut prefs::Settings)) -> PathBuf {
         let dir = test_tmp(tag);
         let path = dir.join("settings.json");
@@ -8901,28 +9990,44 @@ mod tests {
         open_test_shell_with_settings(cx, plan, Some(settings)).await
     }
 
+    /// Legacy blank-plan helper: launches in Start state, then explicitly runs NEW (used by
+    /// tests that formerly relied on the implicit blank plan).
+    async fn open_test_shell_blank(cx: &mut TestAppContext) -> (Entity<Shell>, VisualTestContext) {
+        let (shell, mut vcx) = open_test_shell(cx, None).await;
+        shell.update(&mut vcx, |s, cx| {
+            if s.home {
+                s.new_blank(cx);
+            }
+        });
+        vcx.run_until_parked();
+        (shell, vcx)
+    }
+
     async fn open_test_shell_with_settings(
         cx: &mut TestAppContext,
         plan: Option<PathBuf>,
         settings_path: Option<PathBuf>,
     ) -> (Entity<Shell>, VisualTestContext) {
+        open_test_shell_with_options(
+            cx,
+            ShellOptions {
+                open_path: plan,
+                settings_path,
+                app_start: Some(Instant::now()),
+                ..Default::default()
+            },
+        )
+        .await
+    }
+
+    async fn open_test_shell_with_options(cx: &mut TestAppContext, options: ShellOptions) -> (Entity<Shell>, VisualTestContext) {
         let window = cx
             .update(|cx| {
                 let _ = crate::load_fonts(cx);
                 crate::command_line::bind_keys(cx);
                 crate::shell::bind_shortcuts(cx);
                 cx.open_window(Default::default(), move |window, cx| {
-                    let shell = cx.new(|cx| {
-                        Shell::new(
-                            cx,
-                            ShellOptions {
-                                open_path: plan.clone(),
-                                settings_path,
-                                app_start: Some(Instant::now()),
-                                ..Default::default()
-                            },
-                        )
-                    });
+                    let shell = cx.new(|cx| Shell::new(cx, options));
                     let focus = shell.read(cx).command.read(cx).focus_handle().clone();
                     window.focus(&focus, cx);
                     shell
@@ -9210,7 +10315,7 @@ mod tests {
     /// polar tracking, selection cycling and window/crossing marquee selection.
     #[gpui::test]
     async fn pointer_drawing_snaps_polar_and_marquee(cx: &mut TestAppContext) {
-        let (shell, mut vcx) = open_test_shell(cx, None).await;
+        let (shell, mut vcx) = open_test_shell_blank(cx).await;
         let (n0, vp) = shell.read_with(&vcx, |s, _| (s.plan.entities.len(), s.viewport));
         assert_eq!(n0, 0, "blank startup plan");
         assert!(vp.is_some(), "viewport bounds are measured during prepaint");
@@ -9555,7 +10660,7 @@ mod tests {
 
     #[gpui::test]
     async fn save_failure_leaves_old_file_intact_and_reports_typed_error(cx: &mut TestAppContext) {
-        let (shell, mut vcx) = open_test_shell(cx, None).await;
+        let (shell, mut vcx) = open_test_shell_blank(cx).await;
         let tmp = test_tmp("save-failure");
         type_line(&mut vcx, "CIRCLE 100,100 20");
         assert_eq!(count(&shell, &vcx), 1);
@@ -9767,7 +10872,7 @@ mod tests {
 
     #[gpui::test]
     async fn focus_order_reaches_palettes_inbox_rows_and_command_line(cx: &mut TestAppContext) {
-        let (shell, mut vcx) = open_test_shell(cx, None).await;
+        let (shell, mut vcx) = open_test_shell_blank(cx).await;
         type_line(&mut vcx, "CIRCLE 100,100 10"); // e1
         shell.update(&mut vcx, |s, cx| {
             s.report_error("test", "simulated failure on e1", vec![]);
@@ -10182,7 +11287,7 @@ mod tests {
             r##"{{"schema":"scarpa.plan/1","name":"many","paper":{{"width_um":420000,"height_um":297000}},"layers":[{{"name":"0","color":"#1B222A","lineweight_mm":0.25,"linetype":"continuous","visible":true,"locked":false}}],"entities":[],"sheets":[{sheets_json}],"next_id":1}}"##
         );
         let model = PlanModel::from_json(&json).unwrap();
-        let (shell, mut vcx) = open_test_shell(cx, None).await;
+        let (shell, mut vcx) = open_test_shell_blank(cx).await;
         shell.update(&mut vcx, |s, cx| {
             s.plan = Arc::new(model);
             s.active_space = EntitySpace::Model;
@@ -10340,8 +11445,9 @@ mod tests {
 
     // --------------------------------------- review-004 regression tests ----
 
-    /// P1-4: a failed startup OPEN must fall back to a real validated blank plan, never an
-    /// unbacked "clean" shell whose SAVE writes 0 bytes over an existing file.
+    /// Start-state contract (updated from the old implicit-blank fallback): a failed startup
+    /// OPEN stays in Start with a typed OPEN Error row and no working copy/file. An explicit
+    /// NEW then creates the blank A3 starter and SAVE safely replaces an existing destination.
     #[gpui::test]
     async fn startup_open_failure_falls_back_to_valid_blank_and_save_is_safe(cx: &mut TestAppContext) {
         let tmp = test_tmp("startup-fallback");
@@ -10352,42 +11458,48 @@ mod tests {
             let (shell, mut vcx) = open_test_shell(cx, Some(bad.clone())).await;
             let state = shell.read_with(&vcx, |s, _| {
                 (
-                    s.plan.name.clone(),
+                    s.home,
                     s.plan.entities.len(),
-                    s.plan.layers.len(),
-                    s.current_layer.clone(),
                     s.doc_path.clone(),
                     s.dirty,
                     s.working_bytes.clone(),
                     s.clean_bytes.clone(),
                     s.work_plan.clone(),
-                    s.inbox.iter().map(|e| (e.source.clone(), e.status.clone())).collect::<Vec<_>>(),
-                    s.undo_stack.len(),
-                    s.redo_stack.len(),
+                    s.inbox.iter().map(|e| (e.source.clone(), e.severity, e.status.clone(), e.message.clone())).collect::<Vec<_>>(),
                 )
             });
-            assert!(state.0.contains("blank"), "fallback plan should be the blank plan, got {}", state.0);
-            assert_eq!(state.1, 0, "fallback blank has no entities");
-            assert_eq!(state.2, 1, "fallback blank has layer 0");
-            assert_eq!(state.3, "0");
-            assert_eq!(state.4, None, "fallback blank has no doc_path");
-            assert!(!state.5, "fallback blank is clean because it is backed by valid bytes");
-            assert!(state.6.len() > 4 && &state.6[..4] == b"SCMB", "working_bytes must be valid non-empty SCMB");
-            assert_eq!(state.6, state.7, "clean baseline equals working bytes");
-            assert_eq!(fs::read(&state.8).unwrap(), state.6, "working file exists with the same bytes");
-            assert!(state.9.iter().any(|(src, _)| src == "OPEN"), "{tag}: startup OPEN error must stay in Inbox: {:?}", state.9);
-            assert_eq!((state.10, state.11), (0, 0), "undo/redo empty on fresh fallback");
+            assert!(state.0, "{tag}: failed startup OPEN stays in Start/Home state");
+            assert_eq!(state.1, 0, "{tag}: no plan entities loaded");
+            assert_eq!(state.2, None, "{tag}: no doc_path");
+            assert!(!state.3, "{tag}: Start state is not dirty");
+            assert!(state.4.is_empty() && state.5.is_empty(), "{tag}: no plan buffer bytes in Start");
+            assert!(!state.6.exists(), "{tag}: no working-copy temp file created in Start");
+            let open_rows: Vec<_> = state.7.iter().filter(|(src, ..)| src == "OPEN").collect();
+            assert!(!open_rows.is_empty(), "{tag}: startup OPEN error stays in Inbox: {:?}", state.7);
+            assert_eq!(open_rows[0].1, Severity::Error);
+            assert!(open_rows[0].3.contains(bad.file_name().unwrap().to_str().unwrap()) || open_rows[0].3.contains("file not found") || open_rows[0].3.contains("export") || open_rows[0].3.contains("parse") || open_rows[0].3.contains("invalid"), "{tag}: {:?}", open_rows[0]);
 
-            // SAVE over an existing file must replace junk with a valid non-empty .scarpa.
+            // Plan/Save commands are refused typed in Start; destination stays untouched.
             let dest = tmp.join(format!("dest-{tag}.scarpa"));
             fs::write(&dest, b"EXISTING-NON-SCARPA-JUNK").unwrap();
             type_line(&mut vcx, &format!("SAVE {}", dest.display()));
+            assert_eq!(fs::read(&dest).unwrap(), b"EXISTING-NON-SCARPA-JUNK", "{tag}: refused SAVE in Start writes nothing");
+            let last = shell.read_with(&vcx, |s, _| s.inbox.last().map(|e| (e.source.clone(), e.message.clone())).unwrap_or_default());
+            assert!(last.1.contains("no plan open") && last.1.contains("NEW") && last.1.contains("OPEN") && last.1.contains("example"), "{last:?}");
+            assert!(shell.read_with(&vcx, |s, _| s.home), "{tag}: remains in Start");
+
+            // Explicit NEW creates the blank A3 starter; SAVE replaces junk with valid SCMB bytes.
+            type_line(&mut vcx, "NEW");
+            let blank_bytes = shell.read_with(&vcx, |s, _| (s.home, s.working_bytes.clone(), s.plan.entities.len(), s.plan.layers.len()));
+            assert!(!blank_bytes.0, "NEW leaves Start state");
+            assert_eq!((blank_bytes.2, blank_bytes.3), (0, 1), "NEW creates blank plan with layer 0");
+            assert!(blank_bytes.1.len() > 4 && &blank_bytes.1[..4] == b"SCMB");
+            type_line(&mut vcx, &format!("SAVE {}", dest.display()));
             let saved = fs::read(&dest).unwrap();
-            assert!(saved.len() > 4 && &saved[..4] == b"SCMB", "{tag}: SAVE must write a valid non-empty SCMB file");
-            assert_eq!(saved, state.6, "{tag}: saved bytes are the fallback working bytes");
+            assert_eq!(saved, blank_bytes.1, "{tag}: SAVE writes the validated blank plan");
             let mut core = CoreClient::new(locate_core().unwrap());
             core.load_catalog().unwrap();
-            let exported = core.export_plan_text(&dest).expect("saved fallback plan validates via export-json");
+            let exported = core.export_plan_text(&dest).expect("saved blank plan validates via export-json");
             let model = PlanModel::from_json(&exported).unwrap();
             assert_eq!(model.entities.len(), 0);
             assert!(!shell.read_with(&vcx, |s, _| s.dirty), "{tag}: SAVE clears dirty");
@@ -10400,7 +11512,7 @@ mod tests {
     /// existing destination; a valid retry still succeeds.
     #[gpui::test]
     async fn save_to_refuses_empty_or_invalid_working_plan_and_preserves_destination(cx: &mut TestAppContext) {
-        let (shell, mut vcx) = open_test_shell(cx, None).await;
+        let (shell, mut vcx) = open_test_shell_blank(cx).await;
         let tmp = test_tmp("save-guard");
         let dest = tmp.join("existing.scarpa");
         fs::write(&dest, b"KEEP-THIS-DESTINATION-INTACT").unwrap();
@@ -10461,7 +11573,7 @@ mod tests {
     /// shortcut is blocked; only Cancel/Discard/Save-then-continue/Y/N/Esc work.
     #[gpui::test]
     async fn pending_confirm_blocks_ui_actions_shortcuts_and_stray_commands(cx: &mut TestAppContext) {
-        let (shell, mut vcx) = open_test_shell(cx, None).await;
+        let (shell, mut vcx) = open_test_shell_blank(cx).await;
         let tmp = test_tmp("pending-block");
         let mine = tmp.join("mine.scarpa");
         type_line(&mut vcx, "CIRCLE 100,100 20"); // e1
@@ -10591,7 +11703,7 @@ mod tests {
     /// and immediately continues the pending action; cancelling Save As keeps the strip.
     #[gpui::test]
     async fn save_then_continue_without_doc_path_uses_save_as_and_continues(cx: &mut TestAppContext) {
-        let (shell, mut vcx) = open_test_shell(cx, None).await;
+        let (shell, mut vcx) = open_test_shell_blank(cx).await;
         let tmp = test_tmp("save-as-continue");
         type_line(&mut vcx, "CIRCLE 100,100 20"); // dirty, doc_path None, 1 entity
         assert_eq!(count(&shell, &vcx), 1);
@@ -10820,7 +11932,7 @@ mod tests {
     async fn preferences_open_close_focus_esc_theme_persists_and_missing_speech_is_honest(cx: &mut TestAppContext) {
         let _lock = SPEECH_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let tmp = test_tmp("prefs-missing");
-        let missing_exe = tmp.join("not-built").join("scarpa-speech.exe");
+        let missing_exe = tmp.join("not-built").join(crate::platform::current_exe_file_name("scarpa-speech"));
         let _env = EnvGuard::set("SCARPA_SPEECH_EXE", &missing_exe.to_string_lossy());
         let settings_path = tmp.join("settings.json");
         let (shell, mut vcx) = open_test_shell_with_settings(cx, None, Some(settings_path.clone())).await;
@@ -11609,6 +12721,398 @@ mod tests {
         assert_eq!(error_count, 2, "historical status Error row stays once, plus the refused Set-active Error row");
         let _ = fs::remove_dir_all(&fake.dir);
         let _ = fs::remove_dir_all(settings_path.parent().unwrap());
+    }
+
+    /// Start-state contract: no-arg launch has no plan buffer/temp working file, examples are
+    /// listed, plan commands are refused typed, NEW creates the old blank A3 starter, HOME
+    /// returns to Start, Open path entry opens + records recent, missing recent is honest, and
+    /// Clear recent persists atomically.
+    #[gpui::test]
+    async fn start_state_home_no_plan_examples_new_open_recent_clear_and_home_command(cx: &mut TestAppContext) {
+        let tmp = test_tmp("start-home");
+        let open_src = tmp.join("opened-plan.scarpa");
+        fs::copy(example_plan(), &open_src).unwrap();
+        let missing = tmp.join("missing-recent.scarpa");
+        let settings_path = tmp.join("settings.json");
+        let mut s = prefs::Settings::default();
+        s.recent_plans = vec![missing.to_string_lossy().to_string(), open_src.to_string_lossy().to_string()];
+        prefs::save_settings(&settings_path, &s).unwrap();
+        let (shell, mut vcx) = open_test_shell_with_settings(cx, None, Some(settings_path.clone())).await;
+
+        let home_state = shell.read_with(&vcx, |s, _| {
+            (
+                s.home,
+                s.working_bytes.len(),
+                s.clean_bytes.len(),
+                s.doc_path.clone(),
+                s.dirty,
+                s.work_plan.exists(),
+                s.viewport,
+                s.gallery.entries.len(),
+                s.gallery.entries.iter().map(|e| e.title.clone()).collect::<Vec<_>>(),
+                s.inbox.clone(),
+            )
+        });
+        assert!(home_state.0, "no-arg launch opens Start state");
+        assert_eq!((home_state.1, home_state.2), (0, 0), "no plan buffer bytes in Start");
+        assert_eq!(home_state.3, None);
+        assert!(!home_state.4);
+        assert!(!home_state.5, "no working-copy temp plan file in Start");
+        assert!(home_state.6.is_none(), "no viewport model in Start");
+        assert_eq!(home_state.7, 9, "repo gallery lists all six architect studies + three UI-0 examples");
+        assert!(home_state.8.iter().any(|t| t == "Kahn — Served / Servant Square"), "{:?}", home_state.8);
+        assert!(home_state.8.iter().any(|t| t == "UI-0 — Model & Sheet"), "{:?}", home_state.8);
+        assert!(home_state.9.is_empty(), "valid settings + valid gallery add no Inbox row: {:?}", home_state.9.iter().map(|e| (&e.source, &e.message)).collect::<Vec<_>>());
+
+        let focus_ids = shell.read_with(&vcx, |s, _| focus_items(s).iter().map(|it| it.id.clone()).collect::<Vec<_>>());
+        for want in ["home-new", "home-open-submit", "home-example-0", "home-recent-0", "home-clear-recent", "title-theme", "st-prefs", "command-line"] {
+            assert!(focus_ids.iter().any(|id| id == want), "Start focus order missing {want}: {focus_ids:?}");
+        }
+
+        // Plan commands are refused typed in Start and create no working file/state.
+        for cmd in ["CIRCLE 0,0 5", "SAVE nowhere.scarpa", "PLOT out.svg", "LAYER LIST"] {
+            type_line(&mut vcx, cmd);
+            let last = shell.read_with(&vcx, |s, _| s.inbox.last().map(|e| (e.source.clone(), e.severity, e.message.clone()))).expect("refusal row");
+            assert_eq!(last.0, "command line");
+            assert_eq!(last.1, Severity::Error);
+            assert!(last.2.contains("no plan open") && last.2.contains("NEW") && last.2.contains("OPEN") && last.2.contains("example"), "{cmd}: {last:?}");
+        }
+        assert!(shell.read_with(&vcx, |s, _| s.home && !s.work_plan.exists() && s.working_bytes.is_empty()));
+        let refused_save = tmp.join("nowhere.scarpa");
+        assert!(!refused_save.exists(), "refused SAVE in Start writes nothing");
+
+        // NEW creates the blank A3 starter (old default) and HOME returns to Start deleting the temp copy.
+        type_line(&mut vcx, "NEW");
+        let blank = shell.read_with(&vcx, |s, _| (s.home, s.plan.entities.len(), s.plan.layers.len(), s.plan.sheets.len(), s.doc_path.clone(), s.dirty, s.working_bytes.clone(), s.work_plan.exists()));
+        assert!(!blank.0, "NEW leaves Start");
+        assert_eq!((blank.1, blank.2), (0, 1), "blank starter has no entities and layer 0");
+        assert!(blank.3 >= 1, "blank starter has Layout1 sheet");
+        assert_eq!(blank.4, None);
+        assert!(!blank.5);
+        assert!(blank.6.len() > 4 && &blank.6[..4] == b"SCMB");
+        assert!(blank.7, "NEW creates a working copy temp file");
+        // HOME from a dirty plan must not discard unsaved edits: confirm strip appears; N keeps.
+        type_line(&mut vcx, "CIRCLE 100,100 20");
+        assert!(shell.read_with(&vcx, |s, _| s.dirty && s.plan.entities.len() == 1));
+        type_line(&mut vcx, "HOME");
+        assert!(shell.read_with(&vcx, |s, _| matches!(s.pending_confirm.as_ref().map(|p| &p.action), Some(PendingAction::Home))));
+        type_line(&mut vcx, "N");
+        let kept = shell.read_with(&vcx, |s, _| (s.home, s.pending_confirm.is_some(), s.plan.entities.len(), s.dirty));
+        assert_eq!(kept, (false, false, 1, true), "N cancels HOME and keeps the edited plan");
+        type_line(&mut vcx, "HOME");
+        type_line(&mut vcx, "Y");
+        let back = shell.read_with(&vcx, |s, _| (s.home, s.working_bytes.len(), s.work_plan.exists(), s.doc_path.clone()));
+        assert_eq!(back, (true, 0, false, None), "confirmed HOME returns to Start and removes the working temp file");
+
+        // Missing recent plan: marked unavailable in UI, clicking reports typed error and stays Start.
+        assert!(!missing.exists());
+        let recent_focus = shell.read_with(&vcx, |s, _| focus_items(s).iter().map(|it| it.id.clone()).collect::<Vec<_>>());
+        assert!(recent_focus.iter().any(|id| id == "home-recent-0") && recent_focus.iter().any(|id| id == "home-recent-1"), "{recent_focus:?}");
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::HomeOpenRecent(missing.to_string_lossy().to_string()), cx));
+        let err = shell.read_with(&vcx, |s, _| (s.home, s.inbox.last().map(|e| (e.source.clone(), e.severity, e.message.clone()))));
+        let err = (err.0, err.1.expect("missing recent error row"));
+        assert!(err.0, "missing recent stays in Start");
+        assert_eq!(err.1 .0, "OPEN");
+        assert_eq!(err.1 .1, Severity::Error);
+        assert!(err.1 .2.contains("missing-recent.scarpa"), "{:?}", err.1);
+
+        // Open path entry (field + Open action) opens the plan and records recent atomically.
+        shell.update(&mut vcx, |s, cx| {
+            s.path_input.update(cx, |p, cx| p.set_value(open_src.to_string_lossy().to_string(), None, cx));
+        });
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::HomeOpenSubmit, cx));
+        let opened = shell.read_with(&vcx, |s, _| (s.home, s.doc_path.clone(), s.plan.entities.len(), s.settings.recent_plans.clone()));
+        assert!(!opened.0, "Open path entry leaves Start");
+        assert_eq!(opened.1.as_deref(), Some(open_src.as_path()));
+        assert_eq!(opened.2, 271, "opened plan loaded through the core");
+        let open_str = open_src.to_string_lossy().to_string();
+        assert_eq!(opened.3, vec![open_str.clone(), missing.to_string_lossy().to_string()], "open path moved to front of recent (exact dedupe)");
+        let disk = prefs::load_settings(&settings_path).settings.recent_plans;
+        assert_eq!(disk, opened.3, "recent plans persisted atomically on open");
+
+        // HOME returns to Start; Clear recent clears + persists.
+        type_line(&mut vcx, "HOME");
+        assert!(shell.read_with(&vcx, |s, _| s.home));
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::HomeClearRecent, cx));
+        assert!(shell.read_with(&vcx, |s, _| s.settings.recent_plans.is_empty()));
+        assert!(prefs::load_settings(&settings_path).settings.recent_plans.is_empty(), "clear recent persisted");
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    /// Opening an example loads a held unsaved working copy (no doc_path), names the title,
+    /// never modifies the shipped source, SAVE takes a new path, and overwriting the source is
+    /// refused typed. Corrupt/missing examples stay on Start with typed Error Inbox rows.
+    #[gpui::test]
+    async fn start_state_example_open_save_as_guard_and_corrupt_missing_examples(cx: &mut TestAppContext) {
+        let tmp = test_tmp("start-example");
+        let settings_path = test_settings_path(&tmp, "settings.json");
+        let (shell, mut vcx) = open_test_shell_with_settings(cx, None, Some(settings_path.clone())).await;
+        let (idx, title, source, src_bytes) = shell.read_with(&vcx, |s, _| {
+            let i = s.gallery.entries.iter().position(|e| e.file == "ui0-model-sheet.scarpa").expect("ui0-model-sheet in gallery");
+            let e = s.gallery.entries[i].clone();
+            let p = s.gallery.resolved_path(&e);
+            let bytes = fs::read(&p).unwrap();
+            (i, e.title, p, bytes)
+        });
+        assert_eq!(title, "UI-0 — Model & Sheet");
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::HomeOpenExample(idx), cx));
+        let held = shell.read_with(&vcx, |s, _| (s.home, s.doc_path.clone(), s.doc_title.clone(), s.dirty, s.doc_display_name(), s.plan.entities.len(), s.plan.sheets.len(), s.working_bytes.len() > 4));
+        assert!(!held.0, "example opens into a plan working state");
+        assert_eq!(held.1, None, "example working copy has no doc_path so SAVE requires Save-As");
+        assert_eq!(held.2.as_deref(), Some(title.as_str()));
+        assert!(!held.3, "fresh example copy is clean but unsaved");
+        assert_eq!(held.4.as_deref(), Some(title.as_str()), "title names the example");
+        assert_eq!(held.5, 8, "ui0-model-sheet model entities loaded");
+        assert_eq!(held.6, 2, "ui0-model-sheet sheets loaded");
+        assert!(held.7);
+        assert_eq!(fs::read(&source).unwrap(), src_bytes, "opening the example never edits its source file");
+        assert!(shell.read_with(&vcx, |s, _| s.settings.recent_plans.is_empty()), "held example is not recorded as recent until saved");
+
+        // Explicit SAVE to the example source is refused typed and leaves the source untouched.
+        type_line(&mut vcx, &format!("SAVE {}", source.display()));
+        let refused = shell.read_with(&vcx, |s, _| (s.doc_path.clone(), s.inbox.last().map(|e| (e.source.clone(), e.severity, e.message.clone()))));
+        let refused = (refused.0, refused.1.expect("refused SAVE row"));
+        assert_eq!(refused.0, None, "source overwrite refused; still no doc_path");
+        assert_eq!(refused.1 .0, "SAVE");
+        assert_eq!(refused.1 .1, Severity::Error);
+        assert!(refused.1 .2.contains("refusing to overwrite the shipped example"), "{:?}", refused.1);
+        assert_eq!(fs::read(&source).unwrap(), src_bytes, "refused SAVE left source byte-identical");
+
+        // SAVE to a user path works (Save-As), adopts doc_path and records recent.
+        let dest = tmp.join("saved-example.scarpa");
+        type_line(&mut vcx, &format!("SAVE {}", dest.display()));
+        let saved = shell.read_with(&vcx, |s, _| (s.doc_path.clone(), s.dirty, s.settings.recent_plans.clone()));
+        assert_eq!(saved.0.as_deref(), Some(dest.as_path()));
+        assert!(!saved.1);
+        assert_eq!(saved.2.first().map(String::as_str), Some(dest.to_string_lossy().as_ref()));
+        assert!(fs::read(&dest).unwrap().len() > 4);
+        assert_eq!(fs::read(&source).unwrap(), src_bytes, "source still unchanged after Save-As");
+
+        // Corrupt/missing example in an explicit gallery dir: typed Error row + stays on Start.
+        let examples = tmp.join("examples-bundle");
+        fs::create_dir_all(&examples).unwrap();
+        fs::write(examples.join("corrupt.scarpa"), b"this is not a scarpa plan").unwrap();
+        let missing = examples.join("missing.scarpa");
+        fs::write(
+            examples.join("gallery.json"),
+            r#"{"schema":"scarpa.gallery/1","examples":[
+              {"file":"missing.scarpa","title":"Missing Example","subtitle":"gone","description":"not on disk","badge":"Test"},
+              {"file":"corrupt.scarpa","title":"Corrupt Example","subtitle":"bad bytes","description":"invalid plan","badge":"Test"}
+            ]}"#,
+        )
+        .unwrap();
+        let settings2 = test_settings_path(&tmp, "settings2.json");
+        let (shell2, mut vcx2) = open_test_shell_with_options(
+            cx,
+            ShellOptions {
+                settings_path: Some(settings2),
+                examples_dir: Some(examples.clone()),
+                app_start: Some(Instant::now()),
+                ..Default::default()
+            },
+        )
+        .await;
+        assert!(shell2.read_with(&vcx2, |s, _| s.home && s.gallery.entries.len() == 2));
+        for (i, name) in [(0usize, "Missing Example"), (1, "Corrupt Example")] {
+            shell2.update(&mut vcx2, |s, cx| s.on_ui(UiAction::HomeOpenExample(i), cx));
+            let state = shell2.read_with(&vcx2, |s, _| (s.home, s.working_bytes.is_empty(), s.doc_path.clone(), s.inbox.last().map(|e| (e.source.clone(), e.severity, e.message.clone()))));
+            let state = (state.0, state.1, state.2, state.3.expect("example error row"));
+            assert!(state.0, "{name}: stays in Start/Home state on failure");
+            assert!(state.1, "{name}: no working copy bytes created");
+            assert_eq!(state.2, None);
+            assert_eq!(state.3 .0, "OPEN");
+            assert_eq!(state.3 .1, Severity::Error);
+            assert!(state.3 .2.contains("example") && (state.3 .2.contains("missing.scarpa") || state.3 .2.contains("corrupt.scarpa")), "{name}: {:?}", state.3);
+        }
+        assert!(!missing.exists());
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    /// Missing gallery manifest falls back to raw .scarpa listing with a typed GALLERY warning;
+    /// `--home` forces Start even when a valid plan path was supplied; invalid recent settings
+    /// entries are ignored with a SETTINGS warning row.
+    #[gpui::test]
+    async fn start_state_manifest_fallback_home_flag_and_invalid_recent_warnings(cx: &mut TestAppContext) {
+        let tmp = test_tmp("start-fallback");
+        let raw_dir = tmp.join("raw-examples");
+        fs::create_dir_all(&raw_dir).unwrap();
+        fs::copy(example_plan(), raw_dir.join("raw-study.scarpa")).unwrap();
+        let settings_path = test_settings_path(&tmp, "settings.json");
+        let (shell, vcx) = open_test_shell_with_options(
+            cx,
+            ShellOptions {
+                settings_path: Some(settings_path),
+                examples_dir: Some(raw_dir),
+                app_start: Some(Instant::now()),
+                ..Default::default()
+            },
+        )
+        .await;
+        let state = shell.read_with(&vcx, |s, _| {
+            (
+                s.home,
+                s.gallery.entries.iter().map(|e| e.title.clone()).collect::<Vec<_>>(),
+                s.inbox.iter().map(|e| (e.source.clone(), e.severity, e.message.clone())).collect::<Vec<_>>(),
+            )
+        });
+        assert!(state.0);
+        assert_eq!(state.1, vec!["raw-study"], "missing manifest falls back to listing raw *.scarpa");
+        assert!(state.2.iter().any(|(src, sev, msg)| src == "GALLERY" && *sev == Severity::Warning && msg.contains("manifest unavailable") && msg.contains("raw .scarpa")), "{:?}", state.2);
+
+        // --home forces Start even with a valid plan path; OPEN still works afterwards.
+        let settings2 = test_settings_path(&tmp, "settings2.json");
+        let (shell2, mut vcx2) = open_test_shell_with_options(
+            cx,
+            ShellOptions {
+                open_path: Some(example_plan()),
+                home: true,
+                settings_path: Some(settings2),
+                app_start: Some(Instant::now()),
+                ..Default::default()
+            },
+        )
+        .await;
+        let forced = shell2.read_with(&vcx2, |s, _| (s.home, s.working_bytes.is_empty(), s.work_plan.exists(), s.plan.entities.len()));
+        assert!(forced.0 && forced.1 && !forced.2, "--home forces Start without loading the supplied path: {forced:?}");
+        shell2.update(&mut vcx2, |s, cx| s.on_ui(UiAction::HomeOpenSubmit, cx)); // empty field -> typed error, stays Start
+        let empty_err = shell2.read_with(&vcx2, |s, _| (s.home, s.inbox.last().map(|e| (e.source.clone(), e.message.clone())).unwrap_or_default()));
+        assert!(empty_err.0 && empty_err.1 .0 == "OPEN" && empty_err.1 .1.contains("OPEN needs a path"), "{empty_err:?}");
+        shell2.update(&mut vcx2, |s, cx| {
+            s.path_input.update(cx, |p, cx| p.set_value(example_plan().to_string_lossy().to_string(), None, cx));
+        });
+        shell2.update(&mut vcx2, |s, cx| s.on_ui(UiAction::HomeOpenSubmit, cx));
+        assert!(!shell2.read_with(&vcx2, |s, _| s.home), "OPEN path works from a --home launch");
+
+        // Invalid recent_plans entries load honestly: ignored + SETTINGS Warning row.
+        let settings3 = tmp.join("settings3.json");
+        let long = "p".repeat(prefs::MAX_RECENT_PATH_CHARS + 1);
+        fs::write(
+            &settings3,
+            format!(r#"{{"schema":"scarpa.settings/1","recent_plans":["valid.scarpa", 12, "{long}"]}}"#),
+        )
+        .unwrap();
+        let (shell3, vcx3) = open_test_shell_with_settings(cx, None, Some(settings3)).await;
+        let recent_state = shell3.read_with(&vcx3, |s, _| {
+            (
+                s.settings.recent_plans.clone(),
+                s.inbox.iter().filter(|e| e.source == "SETTINGS" && e.severity == Severity::Warning).map(|e| e.message.clone()).collect::<Vec<_>>(),
+            )
+        });
+        assert_eq!(recent_state.0, vec!["valid.scarpa"]);
+        assert!(recent_state.1.iter().any(|m| m.contains("not a string")), "{:?}", recent_state.1);
+        assert!(recent_state.1.iter().any(|m| m.contains("too long")), "{:?}", recent_state.1);
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn native_window_title_uses_start_plan_and_dirty_marker() {
+        assert_eq!(native_window_title(true, Some("ignored.scarpa"), "ignored", true), "Scarpa");
+        assert_eq!(native_window_title(false, Some("plan.scarpa"), "ignored", false), "Scarpa — plan.scarpa");
+        assert_eq!(native_window_title(false, Some("plan.scarpa"), "ignored", true), "Scarpa — plan.scarpa *");
+        assert_eq!(native_window_title(false, None, "untitled", false), "Scarpa — untitled");
+        assert_eq!(native_window_title(false, Some("  "), "example", true), "Scarpa — example *");
+        assert_eq!(native_window_title(false, Some(""), "", false), "Scarpa — untitled");
+    }
+
+    fn redraw_window(shell: &Entity<Shell>, vcx: &mut VisualTestContext) {
+        shell.update(vcx, |_, cx| cx.notify());
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            window.refresh();
+            let clear = window.draw(cx);
+            clear.clear(cx);
+        });
+        vcx.run_until_parked();
+    }
+
+    /// Native OS window title follows state: Start "Scarpa", plan "Scarpa — <name>", dirty " *",
+    /// and updates on NEW/OPEN/SAVE/save-as/Home/example open.
+    #[gpui::test]
+    async fn window_title_tracks_start_new_open_save_dirty_and_home(cx: &mut TestAppContext) {
+        let tmp = test_tmp("window-title");
+        let settings = test_settings_path(&tmp, "settings.json");
+        let source = tmp.join("current.scarpa");
+        fs::copy(example_plan(), &source).unwrap();
+        let (shell, mut vcx) = open_test_shell_with_settings(cx, None, Some(settings)).await;
+        redraw_window(&shell, &mut vcx);
+        assert_eq!(vcx.window_title().as_deref(), Some("Scarpa"), "Start/Home native title");
+
+        type_line(&mut vcx, "NEW");
+        redraw_window(&shell, &mut vcx);
+        let new_name = shell.read_with(&vcx, |s, _| format!("{}.scarpa", s.plan.name));
+        assert_eq!(vcx.window_title(), Some(format!("Scarpa — {new_name}")), "NEW title names the blank plan");
+        assert!(!vcx.window_title().unwrap().contains('*'));
+
+        type_line(&mut vcx, "CIRCLE 100,100 20");
+        redraw_window(&shell, &mut vcx);
+        assert_eq!(vcx.window_title(), Some(format!("Scarpa — {new_name} *")), "dirty edit adds dirty marker");
+
+        let saved = tmp.join("saved.scarpa");
+        type_line(&mut vcx, &format!("SAVE {}", saved.display()));
+        redraw_window(&shell, &mut vcx);
+        assert_eq!(vcx.window_title().as_deref(), Some("Scarpa — saved.scarpa"), "SAVE-as clears dirty marker and names destination");
+
+        type_line(&mut vcx, "CIRCLE 120,100 20");
+        redraw_window(&shell, &mut vcx);
+        assert_eq!(vcx.window_title().as_deref(), Some("Scarpa — saved.scarpa *"));
+        // Clean again, then OPEN another plan (clean OPEN is immediate).
+        type_line(&mut vcx, "U");
+        redraw_window(&shell, &mut vcx);
+        assert_eq!(vcx.window_title().as_deref(), Some("Scarpa — saved.scarpa"));
+        type_line(&mut vcx, &format!("OPEN {}", source.display()));
+        redraw_window(&shell, &mut vcx);
+        assert_eq!(vcx.window_title().as_deref(), Some("Scarpa — current.scarpa"), "OPEN names the opened file");
+        type_line(&mut vcx, "CIRCLE 50,50 5");
+        redraw_window(&shell, &mut vcx);
+        assert_eq!(vcx.window_title().as_deref(), Some("Scarpa — current.scarpa *"));
+
+        // Save As to a new path (typed SAVE path) updates the title and clears dirty.
+        let renamed = tmp.join("renamed.scarpa");
+        type_line(&mut vcx, &format!("SAVE {}", renamed.display()));
+        redraw_window(&shell, &mut vcx);
+        assert_eq!(vcx.window_title().as_deref(), Some("Scarpa — renamed.scarpa"));
+
+        // HOME (clean) returns to Start title.
+        type_line(&mut vcx, "HOME");
+        redraw_window(&shell, &mut vcx);
+        assert_eq!(vcx.window_title().as_deref(), Some("Scarpa"));
+
+        // Opening an example names the held example in the native title.
+        let idx = shell.read_with(&vcx, |s, _| s.gallery.entries.iter().position(|e| e.file == "ui0-model-sheet.scarpa").unwrap());
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::HomeOpenExample(idx), cx));
+        redraw_window(&shell, &mut vcx);
+        let example_title = shell.read_with(&vcx, |s, _| s.doc_title.clone().unwrap());
+        assert_eq!(vcx.window_title(), Some(format!("Scarpa — {example_title}")), "example title names the example");
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    /// CSD fallback titlebar is rendered only when `window_decorations()` is Client; hidden on
+    /// Server (native Windows/macOS/cooperating Linux WMs). Controls carry window-control areas
+    /// and debug bounds.
+    #[gpui::test]
+    async fn csd_fallback_titlebar_only_when_client_decorations(cx: &mut TestAppContext) {
+        let tmp = test_tmp("csd-fallback");
+        let settings = test_settings_path(&tmp, "settings.json");
+        let (shell, mut vcx) = open_test_shell_with_settings(cx, None, Some(settings)).await;
+        redraw_window(&shell, &mut vcx);
+        assert!(vcx.debug_bounds("scarpa-csd-titlebar").is_none(), "no app-drawn titlebar when native Server decorations are active");
+
+        let handle = vcx.cx.windows().into_iter().next().expect("window handle");
+        vcx.cx.simulate_window_decorations_change(handle, Decorations::Client { tiling: gpui::Tiling::default() });
+        redraw_window(&shell, &mut vcx);
+        let bar = vcx.debug_bounds("scarpa-csd-titlebar").expect("CSD fallback bar renders under Client decorations");
+        assert!((bar.size.height.as_f32() - 32.0).abs() < 1.0, "fallback bar height: {:?}", bar);
+        assert!(bar.size.width.as_f32() > 500.0, "fallback bar spans window width: {:?}", bar);
+        for sel in ["scarpa-csd-min", "scarpa-csd-max", "scarpa-csd-close"] {
+            let b = vcx.debug_bounds(sel).unwrap_or_else(|| panic!("missing CSD control bounds {sel}"));
+            assert!(b.size.height.as_f32() >= 30.0 && b.size.height.as_f32() <= 32.0, "{sel} height: {:?}", b);
+            assert!(b.size.width.as_f32() >= 34.0, "{sel} width: {:?}", b);
+        }
+        // Back to Server decorations: fallback disappears and the native bar is the only bar.
+        vcx.cx.simulate_window_decorations_change(handle, Decorations::Server);
+        redraw_window(&shell, &mut vcx);
+        assert!(vcx.debug_bounds("scarpa-csd-titlebar").is_none(), "CSD fallback hidden when Server decorations return");
+        let _ = fs::remove_dir_all(&tmp);
     }
 
     fn snapshot_pending_state(shell: &Entity<Shell>, vcx: &VisualTestContext) -> (usize, bool, Option<PathBuf>, bool, Option<PendingAction>, usize) {
