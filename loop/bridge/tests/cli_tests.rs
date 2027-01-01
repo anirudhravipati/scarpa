@@ -38,6 +38,12 @@ fn exe() -> &'static str {
     env!("CARGO_BIN_EXE_scarpa-bridge")
 }
 
+fn exe_name(base: &str) -> String {
+    format!("{base}{}", std::env::consts::EXE_SUFFIX)
+}
+
+/// Locate `scarpa-loop` using the installed-layout order (env override, beside the current
+/// executable, repo `build/`, then cargo target dirs) with platform-aware names.
 fn loop_exe() -> PathBuf {
     if let Ok(p) = std::env::var("SCARPA_LOOP_EXE") {
         let p = PathBuf::from(p);
@@ -45,14 +51,33 @@ fn loop_exe() -> PathBuf {
             return p;
         }
     }
+    let name = exe_name("scarpa-loop");
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join(&name));
+            if let Some(contents) = dir.parent() {
+                candidates.push(contents.join("Resources").join(&name));
+            }
+        }
+    }
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
-    let cand = repo.join("build").join(if cfg!(windows) {
-        "scarpa-loop.exe"
-    } else {
-        "scarpa-loop"
-    });
-    assert!(cand.is_file(), "scarpa-loop missing at {}", cand.display());
-    cand
+    candidates.push(repo.join("build").join(&name));
+    if let Ok(td) = std::env::var("CARGO_TARGET_DIR") {
+        candidates.push(PathBuf::from(&td).join("debug").join(&name));
+        candidates.push(PathBuf::from(&td).join("release").join(&name));
+    }
+    candidates.push(repo.join("target").join("debug").join(&name));
+    candidates.push(repo.join("target").join("release").join(&name));
+    for cand in &candidates {
+        if cand.is_file() {
+            return cand.clone();
+        }
+    }
+    panic!(
+        "scarpa-loop authority missing (looked in {:?}); build it (Windows: scripts\\loop-build.ps1, or cargo xtask build)",
+        candidates
+    );
 }
 
 fn run(args: &[&str]) -> std::process::Output {
@@ -103,9 +128,30 @@ fn help_version_and_usage_exit_codes() {
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&out.stderr).contains("unknown command 'bogus'"));
 
+    let expected_version = format!(
+        "scarpa-bridge {} ({})",
+        scarpa_bridge::VERSION,
+        scarpa_bridge::TARGET
+    );
     let out = run(&["version"]);
     assert_eq!(out.status.code(), Some(0));
     assert!(String::from_utf8_lossy(&out.stdout).contains("scarpa-bridge 0.1.0"));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        expected_version.as_str()
+    );
+    let out = run(&["--version"]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        expected_version.as_str()
+    );
+    assert!(scarpa_bridge::VERSION
+        .chars()
+        .next()
+        .map(|c| c.is_ascii_digit())
+        .unwrap_or(false));
+    assert!(!scarpa_bridge::TARGET.is_empty());
 
     let out = run(&["once", "--plan", "p.scarpa", "--agent", "drafter"]);
     assert_eq!(out.status.code(), Some(2));

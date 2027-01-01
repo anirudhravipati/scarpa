@@ -47,11 +47,7 @@ impl Drop for TestDir {
 }
 
 fn exe_name(base: &str) -> String {
-    if cfg!(windows) {
-        format!("{base}.exe")
-    } else {
-        base.to_string()
-    }
+    format!("{base}{}", std::env::consts::EXE_SUFFIX)
 }
 
 fn loop_exe() -> PathBuf {
@@ -61,14 +57,33 @@ fn loop_exe() -> PathBuf {
             return p;
         }
     }
+    let name = exe_name("scarpa-loop");
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join(&name));
+            if let Some(contents) = dir.parent() {
+                candidates.push(contents.join("Resources").join(&name));
+            }
+        }
+    }
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
-    let cand = repo.join("build").join(exe_name("scarpa-loop"));
-    assert!(
-        cand.is_file(),
-        "scarpa-loop authority missing at {} (build it with scripts/loop-build.ps1)",
-        cand.display()
+    candidates.push(repo.join("build").join(&name));
+    if let Ok(td) = std::env::var("CARGO_TARGET_DIR") {
+        candidates.push(PathBuf::from(&td).join("debug").join(&name));
+        candidates.push(PathBuf::from(&td).join("release").join(&name));
+    }
+    candidates.push(repo.join("target").join("debug").join(&name));
+    candidates.push(repo.join("target").join("release").join(&name));
+    for cand in &candidates {
+        if cand.is_file() {
+            return cand.clone();
+        }
+    }
+    panic!(
+        "scarpa-loop authority missing (looked in {:?}); build it (Windows: scripts\\loop-build.ps1, or cargo xtask build)",
+        candidates
     );
-    cand
 }
 
 fn relay_exe() -> PathBuf {
@@ -84,10 +99,20 @@ fn relay_exe() -> PathBuf {
         candidates.push(PathBuf::from(&td).join("debug").join(&name));
         candidates.push(PathBuf::from(&td).join("release").join(&name));
     }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join(&name));
+            if let Some(contents) = dir.parent() {
+                candidates.push(contents.join("Resources").join(&name));
+            }
+        }
+    }
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
     candidates.push(repo.join("build").join(&name));
     candidates.push(repo.join("loop").join("relay").join("target").join("debug").join(&name));
-    candidates.push(PathBuf::from("target").join("debug").join(&name));
+    candidates.push(repo.join("loop").join("relay").join("target").join("release").join(&name));
+    candidates.push(repo.join("target").join("debug").join(&name));
+    candidates.push(repo.join("target").join("release").join(&name));
     for c in &candidates {
         if c.is_file() {
             return c.clone();
