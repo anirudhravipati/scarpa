@@ -348,12 +348,20 @@ enum VoiceState {
 
 struct DownloadJob {
     token: u64,
+    model_name: String,
+    /// Resolved CLI/models folder at spawn time, so cancel still works if a catalog refresh
+    /// later fails and `SpeechState` becomes `Error`/`Missing`.
+    exe: PathBuf,
+    models_dir: PathBuf,
     child: Arc<Mutex<Option<std::process::Child>>>,
     cancel: Arc<AtomicBool>,
     downloaded: u64,
     total: u64,
     status: String,
     error: Option<String>,
+    /// Cancel was requested; the job stays visible (controls disabled, one-at-a-time guard
+    /// active) until the background cancel worker reports cleanup/kill outcome.
+    cancelling: bool,
 }
 
 /// Fallback plan if the core cannot be reached at startup; replaced immediately on boot.
@@ -818,18 +826,41 @@ fn prefs_focus_items(shell: &Shell) -> Vec<FocusItem> {
     v.push(fitem("pref-theme-dark", "Theme: Tokyonight dark", FocusKey::PrefsTheme(ThemeMode::Dark)));
     v.push(fitem("pref-theme-light", "Theme: Catppuccin light", FocusKey::PrefsTheme(ThemeMode::Light)));
     v.push(fitem("pref-refresh", "Refresh speech service status", FocusKey::PrefsRefresh));
-    if let SpeechState::Ready { models, .. } = &shell.speech {
-        let any_download = !shell.downloads.is_empty();
+    let any_download = !shell.downloads.is_empty();
+    let mut rendered_jobs: Vec<String> = Vec::new();
+    if let SpeechState::Ready { models, status, .. } = &shell.speech {
+        let cli_active = prefs::cli_active_id(models, status);
         for m in models {
-            if shell.downloads.contains_key(&m.id) {
-                v.push(fitem(format!("pref-model-cancel-{}", m.id), format!("Cancel download of {}", m.name), FocusKey::PrefsCancel(m.id.clone())));
-            } else if m.installed {
-                if !m.active {
-                    v.push(fitem(format!("pref-model-active-{}", m.id), format!("Set active speech model {}", m.name), FocusKey::PrefsSetActive(m.id.clone())));
+            if let Some(job) = shell.downloads.get(&m.id) {
+                rendered_jobs.push(m.id.clone());
+                if !job.cancelling {
+                    v.push(fitem(format!("pref-model-cancel-{}", m.id), format!("Cancel download of {}", m.name), FocusKey::PrefsCancel(m.id.clone())));
                 }
-                v.push(fitem(format!("pref-model-remove-{}", m.id), format!("Remove speech model {}", m.name), FocusKey::PrefsRemove(m.id.clone())));
             } else if !any_download {
-                v.push(fitem(format!("pref-model-download-{}", m.id), format!("Download speech model {}", m.name), FocusKey::PrefsDownload(m.id.clone())));
+                if m.installed {
+                    if !prefs::row_is_active(m, &shell.settings.speech.model_id, cli_active.as_deref()) {
+                        v.push(fitem(format!("pref-model-active-{}", m.id), format!("Set active speech model {}", m.name), FocusKey::PrefsSetActive(m.id.clone())));
+                    }
+                    v.push(fitem(format!("pref-model-remove-{}", m.id), format!("Remove speech model {}", m.name), FocusKey::PrefsRemove(m.id.clone())));
+                } else {
+                    v.push(fitem(format!("pref-model-download-{}", m.id), format!("Download speech model {}", m.name), FocusKey::PrefsDownload(m.id.clone())));
+                }
+            }
+        }
+    }
+    // Active downloads stay actionable even when the catalog is missing, errored or refreshing:
+    // their Cancel control is rendered and focusable outside the model list.
+    let mut orphan_jobs: Vec<String> = shell
+        .downloads
+        .keys()
+        .filter(|id| !rendered_jobs.iter().any(|r| r == *id))
+        .cloned()
+        .collect();
+    orphan_jobs.sort();
+    for id in orphan_jobs {
+        if let Some(job) = shell.downloads.get(&id) {
+            if !job.cancelling {
+                v.push(fitem(format!("pref-model-cancel-{id}"), format!("Cancel download of {}", job.model_name), FocusKey::PrefsCancel(id)));
             }
         }
     }
@@ -1760,7 +1791,12 @@ impl Shell {
                 self.refresh(cx);
                 return;
             }
-            self.settings.speech.vocabulary_note = trimmed;
+            if let Some(problem) = prefs::vocabulary_note_problem(&trimmed) {
+                self.report_error("SETTINGS", format!("vocabulary note not saved — {problem}"), vec![]);
+                self.refresh(cx);
+                return;
+            }
+            self.settings.speech.vocabulary_note = trimmed.to_string();
             self.prefs_vocab_edit = false;
             self.echo(format!("PREFERENCES: vocabulary note saved ({} characters).", self.settings.speech.vocabulary_note.chars().count()), Tone::Success);
             self.persist_settings(cx);
@@ -4184,13 +4220,9 @@ impl Shell {
                 match prefs::list_models(&exe, &models_dir) {
                     Ok(mut models) => {
                         let status = prefs::models_status(&exe, &models_dir).unwrap_or_default();
-                        if !models.iter().any(|m| m.active) {
-                            if let Some(active_id) = status.active_model.as_deref() {
-                                if let Some(m) = models.iter_mut().find(|m| m.id == active_id) {
-                                    m.active = true;
-                                }
-                            }
-                        }
+                        // `models status --json` is authoritative for the CLI active marker;
+                        // stale list flags never produce a false ACTIVE state.
+                        prefs::apply_status_active(&mut models, &status);
                         if let Some(problem) = prefs::selected_model_problem(&models, &self.settings.speech.model_id) {
                             self.push_inbox_once(Severity::Warning, "SPEECH", problem);
                         }
@@ -4246,12 +4278,16 @@ impl Shell {
                     id.clone(),
                     DownloadJob {
                         token,
+                        model_name: model.name.clone(),
+                        exe: exe.clone(),
+                        models_dir: models_dir.clone(),
                         child: handle.child,
                         cancel: handle.cancel,
                         downloaded: 0,
                         total,
                         status: "starting".into(),
                         error: None,
+                        cancelling: false,
                     },
                 );
                 self.last_download_error = None;
@@ -4306,6 +4342,9 @@ impl Shell {
 
     fn on_download_progress(&mut self, id: &str, token: u64, p: prefs::DownloadProgress, cx: &mut Context<Self>) {
         let Some(job) = self.downloads.get_mut(id).filter(|j| j.token == token) else { return };
+        if job.cancelling {
+            return;
+        }
         if p.total > 0 {
             job.total = p.total;
         }
@@ -4340,6 +4379,12 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         if !matches!(self.downloads.get(id), Some(j) if j.token == token) {
+            return;
+        }
+        // When cancellation is in flight, the background cancel worker reports the cleanup/kill
+        // outcome and removes the job; the reader's cancelled finish must not remove it early
+        // (one-at-a-time guard and the disabled Cancelling… control stay in place until then).
+        if matches!(self.downloads.get(id), Some(j) if j.cancelling) {
             return;
         }
         let Some(job) = self.downloads.remove(id) else { return };
@@ -4379,45 +4424,114 @@ impl Shell {
     }
 
     fn pref_cancel(&mut self, id: String, cx: &mut Context<Self>) {
-        let Some(job) = self.downloads.remove(&id) else {
+        let Some(job) = self.downloads.get_mut(&id) else {
             self.echo(format!("SPEECH: no active download for '{id}'."), Tone::Normal);
             self.refresh(cx);
             return;
         };
+        if job.cancelling {
+            self.echo(format!("SPEECH: cancellation of '{id}' is already in progress — waiting for scarpa-speech."), Tone::Normal);
+            self.refresh(cx);
+            return;
+        }
         job.cancel.store(true, Ordering::Relaxed);
-        let exe = match &self.speech {
-            SpeechState::Ready { exe, .. } => Some(exe.clone()),
-            _ => None,
-        };
-        let models_dir = prefs::effective_models_dir(self.settings.models_dir.as_deref());
-        // Ask scarpa-speech to cancel first (writes its cancel marker) so a cooperative child
-        // cleans its `.part` file and marker before exiting; kill it after a short grace period.
-        let cleanup: Result<(), String> = match exe {
-            Some(exe) => prefs::cancel_model(&exe, &models_dir, &id),
-            None => Err(self.speech_unavailable_message()),
-        };
-        let exited_on_own = prefs::wait_or_kill_download_child(&job.child, Duration::from_millis(600));
-        match cleanup {
+        job.cancelling = true;
+        job.status = "cancelling…".into();
+        let token = job.token;
+        let model_name = job.model_name.clone();
+        let exe = job.exe.clone();
+        let models_dir = job.models_dir.clone();
+        let child = job.child.clone();
+        let task_id = id.clone();
+        self.echo(
+            format!("SPEECH: cancelling download of '{model_name}' ({id}) — requesting scarpa-speech models cancel; waiting up to 600 ms for a clean exit before killing the child."),
+            Tone::Normal,
+        );
+        // Never block the UI thread on the subprocess, the child mutex, or the grace period:
+        // the cooperative cancel + grace wait + fallback kill run on a worker thread and report
+        // back through a channel drained by the foreground timer below.
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let outcome = prefs::cancel_download_blocking(&exe, &models_dir, &id, &child, Duration::from_millis(600));
+            let _ = tx.send(outcome);
+        });
+        cx.spawn(async move |this: gpui::WeakEntity<Shell>, cx: &mut AsyncApp| {
+            loop {
+                match rx.try_recv() {
+                    Ok(outcome) => {
+                        let _ = this.update(cx, |s, cx| s.on_cancel_finished(&task_id, token, outcome, cx));
+                        break;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => {
+                        cx.background_executor().timer(Duration::from_millis(60)).await;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        let _ = this.update(cx, |s, cx| s.on_cancel_worker_lost(&task_id, token, cx));
+                        break;
+                    }
+                }
+            }
+        })
+        .detach();
+        self.refresh(cx);
+    }
+
+    fn on_cancel_finished(&mut self, id: &str, token: u64, outcome: prefs::CancelOutcome, cx: &mut Context<Self>) {
+        if !matches!(self.downloads.get(id), Some(j) if j.token == token) {
+            return;
+        }
+        let Some(job) = self.downloads.remove(id) else { return };
+        match outcome.cleanup {
             Ok(()) => {
-                if exited_on_own {
-                    self.echo(format!("SPEECH: download of '{id}' cancelled — models cancel requested; child exited and scarpa-speech cleaned the partial file."), Tone::Normal)
+                if outcome.exited_on_own {
+                    self.echo(
+                        format!("SPEECH: download of '{}' cancelled — models cancel requested; child exited and scarpa-speech cleaned the partial file.", job.model_name),
+                        Tone::Normal,
+                    )
                 } else {
-                    self.echo(format!("SPEECH: download of '{id}' cancelled — models cancel requested; child killed after grace period (check models status if a .part file remains)."), Tone::Normal)
+                    self.echo(
+                        format!("SPEECH: download of '{}' cancelled — models cancel requested; child killed after grace period (check models status if a .part file remains).", job.model_name),
+                        Tone::Normal,
+                    )
                 }
             }
             Err(e) => self.report_error(
                 "SPEECH",
                 format!(
-                    "download of '{id}' stopped (child {}), but cleaning the partial file via 'scarpa-speech models cancel {id}' failed: {e}",
-                    if exited_on_own { "exited" } else { "killed" }
+                    "download of '{}' stopped (child {}), but cleaning the partial file via 'scarpa-speech models cancel {id}' failed: {e}",
+                    job.model_name,
+                    if outcome.exited_on_own { "exited" } else { "killed" }
                 ),
                 vec![],
             ),
         }
         self.refresh_speech(cx);
+        self.refresh(cx);
+    }
+
+    fn on_cancel_worker_lost(&mut self, id: &str, token: u64, cx: &mut Context<Self>) {
+        if !matches!(self.downloads.get(id), Some(j) if j.token == token) {
+            return;
+        }
+        self.downloads.remove(id);
+        self.report_error(
+            "SPEECH",
+            format!("cancel worker for '{id}' ended unexpectedly — the child may still be running; press Refresh status and check scarpa-speech models status."),
+            vec![],
+        );
+        self.refresh(cx);
     }
 
     fn pref_set_active(&mut self, id: String, cx: &mut Context<Self>) {
+        if !self.downloads.is_empty() {
+            self.report_error(
+                "SPEECH",
+                format!("cannot change the active model to '{id}' while a download is in progress — wait for it to finish or cancel it first"),
+                vec![],
+            );
+            self.refresh(cx);
+            return;
+        }
         let (exe, model) = match &self.speech {
             SpeechState::Ready { exe, models, .. } => (exe.clone(), models.iter().find(|m| m.id == id).cloned()),
             _ => {
@@ -4453,8 +4567,19 @@ impl Shell {
     }
 
     fn pref_remove(&mut self, id: String, cx: &mut Context<Self>) {
-        let (exe, old_models) = match &self.speech {
-            SpeechState::Ready { exe, models, .. } => (exe.clone(), models.clone()),
+        if !self.downloads.is_empty() {
+            let same = self.downloads.contains_key(&id);
+            let msg = if same {
+                format!("cancel the active download of '{id}' before removing it")
+            } else {
+                format!("cannot remove model '{id}' while a download is in progress — wait for it to finish or cancel it first")
+            };
+            self.report_error("SPEECH", msg, vec![]);
+            self.refresh(cx);
+            return;
+        }
+        let (exe, old_models, old_status) = match &self.speech {
+            SpeechState::Ready { exe, models, status } => (exe.clone(), models.clone(), status.clone()),
             _ => {
                 let msg = self.speech_unavailable_message();
                 self.report_error("SPEECH", format!("cannot remove model '{id}': {msg}"), vec![]);
@@ -4462,33 +4587,21 @@ impl Shell {
                 return;
             }
         };
-        if self.downloads.contains_key(&id) {
-            self.report_error("SPEECH", format!("cancel the active download of '{id}' before removing it"), vec![]);
-            self.refresh(cx);
-            return;
-        }
-        let removed_was_active = old_models.iter().any(|m| m.id == id && m.active);
+        let removed_was_active = prefs::cli_active_id(&old_models, &old_status).as_deref() == Some(id.as_str());
         let models_dir = prefs::effective_models_dir(self.settings.models_dir.as_deref());
         match prefs::remove_model(&exe, &models_dir, &id) {
             Ok(()) => {
                 self.refresh_speech(cx);
                 let mut active_note = String::new();
                 let mut changed = false;
-                if self.settings.speech.model_id == id || removed_was_active {
-                    let (next_active, none) = match &self.speech {
-                        SpeechState::Ready { models, .. } => {
-                            let a = prefs::active_model(models).filter(|m| m.id != id && m.installed).map(|m| (m.id.clone(), m.name.clone()));
-                            if let Some((aid, aname)) = &a {
-                                (Some(aid.clone()), format!(" — active model now '{aname}' ({aid})"))
-                            } else {
-                                (None, " — no active model selected".to_string())
-                            }
-                        }
-                        _ => (None, " — no active model selected".to_string()),
-                    };
-                    self.settings.speech.model_id = next_active.unwrap_or_default();
-                    active_note = none;
+                if self.settings.speech.model_id == id {
+                    // Never silently fall back to another model the user did not pick: clear the
+                    // selection and let the user choose explicitly via Set active.
+                    self.settings.speech.model_id.clear();
+                    active_note = " — selected model cleared, no active model selected; choose Set active on another installed model if you want one".to_string();
                     changed = true;
+                } else if removed_was_active {
+                    active_note = " — the removed model was active; your selected model is unchanged (check the selected model state)".to_string();
                 }
                 self.echo(format!("SPEECH: removed model '{id}'{active_note}."), Tone::Success);
                 if changed {
@@ -5607,6 +5720,8 @@ enum BtnKind {
     Small,
     SmallPrimary,
     SmallDanger,
+    /// 44 px-high destructive action used by Preferences' Cancel download (touch-sized target).
+    DangerLarge,
     SmallToggle(bool),
     LayerName(bool),
     LayerToggle(bool),
@@ -5696,6 +5811,7 @@ fn ui_btn(
         BtnKind::Small => (20.0, 5.0, 10.0, false, FontWeight::MEDIUM, hex(theme.panel_raised), hex(theme.ink), hex(theme.border), 2.0),
         BtnKind::SmallPrimary => (20.0, 6.0, 10.0, false, FontWeight::SEMIBOLD, hex_a(theme.focus, 0.14), selected_fg(theme), hex(theme.focus), 2.0),
         BtnKind::SmallDanger => (20.0, 5.0, 10.0, false, FontWeight::MEDIUM, hex_a(theme.error, 0.10), if theme.is_dark() { hex(theme.error) } else { hex(theme.ink) }, hex_a(theme.error, 0.75), 2.0),
+        BtnKind::DangerLarge => (44.0, 14.0, 12.5, false, FontWeight::SEMIBOLD, hex_a(theme.error, 0.12), if theme.is_dark() { hex(theme.error) } else { hex(theme.ink) }, hex_a(theme.error, 0.8), 3.0),
         BtnKind::SmallToggle(on) => {
             if on {
                 (20.0, 5.0, 10.0, false, FontWeight::SEMIBOLD, hex_a(theme.focus, 0.14), selected_fg(theme), hex(theme.focus), 2.0)
@@ -5727,9 +5843,10 @@ fn ui_btn(
         BtnKind::RibbonToggle(on) | BtnKind::StatusToggle(on) | BtnKind::SmallToggle(on) | BtnKind::LayerToggle(on) => Some(on),
         _ => None,
     };
-    let hover_bg = if is_selected { hex_a(theme.focus, 0.22) } else { hex(theme.panel_raised) };
-    let hover_border = if is_selected { hex(theme.focus) } else { hex(theme.border) };
-    let press_bg = if is_selected { hex_a(theme.focus, 0.30) } else { hex(theme.border) };
+    let is_danger = matches!(kind, BtnKind::SmallDanger | BtnKind::DangerLarge);
+    let hover_bg = if is_danger { hex_a(theme.error, 0.20) } else if is_selected { hex_a(theme.focus, 0.22) } else { hex(theme.panel_raised) };
+    let hover_border = if is_danger { hex(theme.error) } else if is_selected { hex(theme.focus) } else { hex(theme.border) };
+    let press_bg = if is_danger { hex_a(theme.error, 0.28) } else if is_selected { hex_a(theme.focus, 0.30) } else { hex(theme.border) };
     let gap_color = match kind {
         BtnKind::Qat | BtnKind::Tab(_) | BtnKind::StatusToggle(_) | BtnKind::Segment(_) => theme.chrome,
         _ => theme.panel,
@@ -5758,6 +5875,8 @@ fn ui_btn(
     }
     if is_tab {
         d = d.border_b(px(2.0)).border_color(if is_selected || focused { hex(theme.focus) } else { border });
+    } else if is_danger {
+        d = d.min_w(px(176.0)).border_1().border_color(if focused { hex(theme.focus) } else { border });
     } else {
         d = d.border_1().border_color(if is_selected { hex(theme.focus) } else { border });
     }
@@ -7502,20 +7621,156 @@ fn prefs_section(t: Theme, title: &'static str, children: Vec<AnyElement>) -> An
         .into_any_element()
 }
 
+fn prefs_job_progress(t: Theme, job: &DownloadJob) -> AnyElement {
+    let frac = if job.total > 0 { ((job.downloaded as f64 / job.total as f64).clamp(0.0, 1.0)) as f32 } else { 0.0 };
+    let bar = div()
+        .w_full()
+        .h(px(6.0))
+        .rounded(px(2.0))
+        .bg(hex(t.border))
+        .overflow_hidden()
+        .child(div().h_full().w(relative(frac)).bg(hex(t.focus)));
+    let downloaded = prefs::fmt_bytes(job.downloaded);
+    let total = if job.total > 0 { prefs::fmt_bytes(job.total) } else { "total unknown".into() };
+    let pct = if job.total > 0 { format!(" · {:.0}%", frac * 100.0) } else { String::new() };
+    let status = if job.cancelling {
+        "cancelling…".to_string()
+    } else if job.status.is_empty() {
+        "downloading".to_string()
+    } else {
+        job.status.clone()
+    };
+    let mut col = div()
+        .flex()
+        .flex_col()
+        .gap(px(4.0))
+        .w_full()
+        .min_w(px(0.0))
+        .child(bar)
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .justify_between()
+                .gap(px(6.0))
+                .w_full()
+                .min_w(px(0.0))
+                .font_family("IBM Plex Mono")
+                .text_size(px(9.5))
+                .text_color(hex(t.ink))
+                .child(div().min_w(px(0.0)).truncate().child(format!("{downloaded} / {total}{pct}")))
+                .child(div().flex_none().child(status)),
+        )
+        .child(small_note(
+            t,
+            if job.cancelling {
+                "Cancel requested — waiting for scarpa-speech to clean the partial file; the child is killed after a short grace period if it does not exit. Other model actions stay locked until this finishes."
+            } else {
+                "One-time download into the models folder; checksum-verified before install."
+            },
+        ));
+    if let Some(err) = &job.error {
+        col = col.child(div().w_full().min_w(px(0.0)).overflow_hidden().text_size(px(10.0)).line_height(px(14.0)).text_color(hex(t.error)).child(format!("Download error: {err}")));
+    }
+    col.into_any_element()
+}
+
+/// 44 px-high Cancel/Cancelling control shared by the inline model row and the catalog-independent
+/// active-download block. While cancellation is in flight it renders disabled with an accessible
+/// "unavailable" state instead of vanishing.
+fn prefs_cancel_button(entity: &Entity<Shell>, t: Theme, id: &str, job: &DownloadJob) -> AnyElement {
+    if job.cancelling {
+        ui_btn(
+            entity,
+            t,
+            format!("pref-model-cancel-{id}"),
+            "Cancelling…",
+            UiAction::PrefCancel(id.to_string()),
+            BtnKind::DangerLarge,
+            false,
+            Some(format!(
+                "Cancelling download of {} — waiting for scarpa-speech models cancel and child exit",
+                job.model_name
+            )),
+        )
+        .into_any_element()
+    } else {
+        ui_btn(
+            entity,
+            t,
+            format!("pref-model-cancel-{id}"),
+            "Cancel download",
+            UiAction::PrefCancel(id.to_string()),
+            BtnKind::DangerLarge,
+            true,
+            Some(format!(
+                "Cancel download of {} — asks scarpa-speech models cancel to clean the partial file, waits up to 600 ms for the child to exit, then kills it if needed",
+                job.model_name
+            )),
+        )
+        .into_any_element()
+    }
+}
+
+/// Active job block rendered outside the catalog list when the catalog is missing/errored/unloaded
+/// or the downloading model is absent from the current list: the job and its Cancel control never
+/// disappear just because a Refresh failed.
+fn prefs_active_download_block(entity: &Entity<Shell>, t: Theme, id: &str, job: &DownloadJob) -> AnyElement {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(5.0))
+        .w_full()
+        .min_w(px(0.0))
+        .px(px(8.0))
+        .py(px(6.0))
+        .rounded(px(2.0))
+        .bg(hex_a(t.info, 0.08))
+        .border_1()
+        .border_color(hex_a(t.info, 0.6))
+        .child(
+            div()
+                .w_full()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .text_size(px(11.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(hex(t.ink))
+                .child(format!("Active download — {} ({id})", job.model_name)),
+        )
+        .child(small_note(
+            t,
+            "The catalog status is unavailable or does not list this model, but the download job is still tracked and cancellable here.",
+        ))
+        .child(prefs_job_progress(t, job))
+        .child(row(vec![prefs_cancel_button(entity, t, id, job)]))
+        .into_any_element()
+}
+
 fn prefs_model_row(
     shell: &Shell,
     entity: &Entity<Shell>,
     t: Theme,
     m: &prefs::SpeechModel,
     models_dir: &Path,
+    cli_active: Option<&str>,
 ) -> AnyElement {
     let job = shell.downloads.get(&m.id);
     let downloading = job.is_some();
-    let active = m.active && m.installed;
-    let (status_label, status_color, filled) = if downloading {
-        ("DOWNLOADING", t.info, true)
-    } else if active {
+    let any_download = !shell.downloads.is_empty();
+    let row_active = prefs::row_is_active(m, &shell.settings.speech.model_id, cli_active);
+    let (status_label, status_color, filled) = if let Some(job) = job {
+        if job.cancelling {
+            ("CANCELLING", t.warning, true)
+        } else {
+            ("DOWNLOADING", t.info, true)
+        }
+    } else if row_active {
         ("ACTIVE", t.success, true)
+    } else if m.active && m.installed {
+        // Truthful CLI state when the user's selection is different or empty: never a green
+        // ACTIVE chip for a model that is not installed+selected.
+        ("CLI ACTIVE", t.info, true)
     } else if m.installed {
         ("INSTALLED", t.primary, true)
     } else {
@@ -7526,9 +7781,10 @@ fn prefs_model_row(
         .flex_col()
         .gap(px(3.0))
         .w_full()
+        .min_w(px(0.0))
         .px(px(8.0))
         .py(px(5.0))
-        .bg(if active || downloading { hex_a(t.focus, 0.08) } else { hex(t.panel) })
+        .bg(if row_active || downloading { hex_a(t.focus, 0.08) } else { hex(t.panel) })
         .border_b_1()
         .border_color(hex(t.border));
     let mut title = div()
@@ -7537,7 +7793,17 @@ fn prefs_model_row(
         .items_center()
         .gap(px(6.0))
         .w_full()
-        .child(div().flex_1().min_w(px(0.0)).text_size(px(12.0)).font_weight(FontWeight::SEMIBOLD).text_color(hex(t.ink)).child(m.name.clone()));
+        .min_w(px(0.0))
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .text_size(px(12.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(hex(t.ink))
+                .child(m.name.clone()),
+        );
     if m.recommended {
         title = title.child(pref_chip(t, "RECOMMENDED", t.info, true));
     }
@@ -7547,13 +7813,25 @@ fn prefs_model_row(
     d = d.child(
         div()
             .w_full()
+            .min_w(px(0.0))
+            .overflow_hidden()
             .font_family("IBM Plex Mono")
             .text_size(px(10.0))
+            .line_height(px(14.0))
             .text_color(hex(t.ink_muted))
             .child(format!("{} · {} · {}", m.id, engine, prefs::fmt_bytes(m.size_bytes))),
     );
     let langs = if m.languages.is_empty() { "languages not reported".to_string() } else { m.languages.join(", ") };
-    d = d.child(div().w_full().text_size(px(10.5)).line_height(px(14.0)).text_color(hex(t.ink)).child(format!("Languages: {langs}")));
+    d = d.child(
+        div()
+            .w_full()
+            .min_w(px(0.0))
+            .overflow_hidden()
+            .text_size(px(10.5))
+            .line_height(px(14.0))
+            .text_color(hex(t.ink))
+            .child(format!("Languages: {langs}")),
+    );
     let mut chip_row: Vec<AnyElement> = vec![
         pref_chip(t, if m.streaming { "STREAMING" } else { "BATCH" }, t.info, m.streaming),
         pref_chip(t, if m.punctuation { "PUNCTUATION" } else { "NO PUNCTUATION" }, t.info, m.punctuation),
@@ -7566,79 +7844,71 @@ fn prefs_model_row(
     if let Some(a) = &m.attribution {
         provenance.push_str(&format!(" · {a}"));
     }
+    d = d.child(
+        div()
+            .w_full()
+            .min_w(px(0.0))
+            .overflow_hidden()
+            .text_size(px(9.5))
+            .line_height(px(13.0))
+            .text_color(hex(t.ink_muted))
+            .child(provenance),
+    );
+    let mut links: Vec<String> = Vec::new();
     if let Some(lu) = &m.licence_url {
-        provenance.push_str(&format!(" · licence: {lu}"));
+        links.push(format!("Licence URL: {lu}"));
     }
     if let Some(u) = &m.url {
-        provenance.push_str(&format!(" · source: {u}"));
+        links.push(format!("Source: {u}"));
     }
-    d = d.child(div().w_full().text_size(px(9.5)).line_height(px(13.0)).text_color(hex(t.ink_muted)).child(provenance));
+    if !links.is_empty() {
+        d = d.child(
+            div()
+                .w_full()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .text_size(px(9.5))
+                .line_height(px(13.0))
+                .text_color(hex(t.ink_muted))
+                .child(links.join(" · ")),
+        );
+    }
     if m.installed {
         if let Some(path) = &m.path {
-            d = d.child(div().w_full().font_family("IBM Plex Mono").text_size(px(9.5)).text_color(hex(t.ink_muted)).truncate().child(format!("Installed at {path}")));
+            d = d.child(
+                div()
+                    .w_full()
+                    .min_w(px(0.0))
+                    .font_family("IBM Plex Mono")
+                    .text_size(px(9.5))
+                    .text_color(hex(t.ink_muted))
+                    .truncate()
+                    .child(format!("Installed at {path}")),
+            );
         }
     }
     if let Some(job) = job {
-        let frac = if job.total > 0 { ((job.downloaded as f64 / job.total as f64).clamp(0.0, 1.0)) as f32 } else { 0.0 };
-        let bar = div()
-            .w_full()
-            .h(px(6.0))
-            .rounded(px(2.0))
-            .bg(hex(t.border))
-            .overflow_hidden()
-            .child(div().h_full().w(relative(frac)).bg(hex(t.focus)));
-        let downloaded = prefs::fmt_bytes(job.downloaded);
-        let total = if job.total > 0 { prefs::fmt_bytes(job.total) } else { "total unknown".into() };
-        let pct = if job.total > 0 { format!(" · {:.0}%", frac * 100.0) } else { String::new() };
-        let status = if job.status.is_empty() { "downloading".to_string() } else { job.status.clone() };
-        d = d.child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(3.0))
-                .w_full()
-                .child(bar)
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .justify_between()
-                        .w_full()
-                        .font_family("IBM Plex Mono")
-                        .text_size(px(9.5))
-                        .text_color(hex(t.ink))
-                        .child(format!("{downloaded} / {total}{pct}"))
-                        .child(status),
-                )
-                .child(small_note(t, "One-time download into the models folder; checksum-verified before install.")),
-        );
-        if let Some(err) = &job.error {
-            d = d.child(div().w_full().text_size(px(10.0)).text_color(hex(t.error)).child(format!("Download error: {err}")));
-        }
+        d = d.child(prefs_job_progress(t, job));
     }
     if let Some((eid, msg)) = &shell.last_download_error {
         if eid == &m.id {
-            d = d.child(div().w_full().text_size(px(10.0)).line_height(px(14.0)).text_color(hex(t.error)).child(msg.clone()));
+            d = d.child(
+                div()
+                    .w_full()
+                    .min_w(px(0.0))
+                    .overflow_hidden()
+                    .text_size(px(10.0))
+                    .line_height(px(14.0))
+                    .text_color(hex(t.error))
+                    .child(msg.clone()),
+            );
         }
     }
-    let any_download = !shell.downloads.is_empty();
     let mut actions: Vec<AnyElement> = Vec::new();
-    if downloading {
-        actions.push(
-            ui_btn(
-                entity,
-                t,
-                format!("pref-model-cancel-{}", m.id),
-                "Cancel download",
-                UiAction::PrefCancel(m.id.clone()),
-                BtnKind::SmallDanger,
-                true,
-                Some(format!("Cancel download of {} — kills the child process and cleans the partial file via scarpa-speech models cancel", m.name)),
-            )
-            .into_any_element(),
-        );
+    if let Some(job) = job {
+        actions.push(prefs_cancel_button(entity, t, &m.id, job));
     } else if m.installed {
-        if !active {
+        if !row_active {
             actions.push(
                 ui_btn(
                     entity,
@@ -7647,8 +7917,12 @@ fn prefs_model_row(
                     "Set active",
                     UiAction::PrefSetActive(m.id.clone()),
                     BtnKind::SmallPrimary,
-                    true,
-                    Some(format!("Set {} as the active speech recognition model (installed + selected); saves speech.model_id", m.name)),
+                    !any_download,
+                    Some(format!(
+                        "Set {} as the active speech recognition model (installed + selected); saves speech.model_id{}",
+                        m.name,
+                        if any_download { " — blocked while a model download is in progress; wait or cancel it first" } else { "" }
+                    )),
                 )
                 .into_any_element(),
             );
@@ -7661,8 +7935,12 @@ fn prefs_model_row(
                 "Remove",
                 UiAction::PrefRemove(m.id.clone()),
                 BtnKind::SmallDanger,
-                true,
-                Some(format!("Remove installed model {} from disk via scarpa-speech models remove; if active, clears or reverts the active model honestly", m.name)),
+                !any_download,
+                Some(format!(
+                    "Remove installed model {} from disk via scarpa-speech models remove; if selected it clears the selection honestly (no automatic fallback){}",
+                    m.name,
+                    if any_download { " — blocked while a model download is in progress; wait or cancel it first" } else { "" }
+                )),
             )
             .into_any_element(),
         );
@@ -7695,7 +7973,10 @@ fn prefs_model_row(
                 UiAction::PrefDownload(m.id.clone()),
                 BtnKind::SmallPrimary,
                 false,
-                Some(format!("Download {} — unavailable: another model is downloading; cancel it before starting another", m.name)),
+                Some(format!(
+                    "Download {} — blocked while another model is downloading; cancel it before starting another",
+                    m.name
+                )),
             )
             .into_any_element(),
         );
@@ -7802,6 +8083,66 @@ fn render_preferences(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
         .into_any_element(),
         div().flex_1().min_w(px(0.0)).truncate().text_size(px(10.0)).text_color(hex(status_color)).child(status_line).into_any_element(),
     ]));
+    // Active / selected model status sits above the catalog: green only when installed +
+    // selected + CLI agrees; missing selections and CLI mismatches are warnings.
+    let (active_text, active_color) = match &shell.speech {
+        SpeechState::Ready { models, status, .. } => {
+            let summary = prefs::active_model_summary(models, &shell.settings.speech.model_id, status);
+            (
+                summary.text,
+                if summary.ok {
+                    t.success
+                } else if summary.warning {
+                    t.warning
+                } else {
+                    t.ink
+                },
+            )
+        }
+        SpeechState::Missing { .. } => (
+            "Selected model unavailable: speech service not built/found (scarpa-speech) — speech recognition is unavailable.".to_string(),
+            t.warning,
+        ),
+        SpeechState::Error { .. } => (
+            "Selected model unavailable: speech service catalog error — speech recognition is unavailable until Refresh status succeeds.".to_string(),
+            t.warning,
+        ),
+        SpeechState::Unloaded => ("Selected model: not loaded yet — press Refresh status.".to_string(), t.ink_muted),
+    };
+    speech_children.push(
+        div()
+            .w_full()
+            .min_w(px(0.0))
+            .overflow_hidden()
+            .text_size(px(11.0))
+            .line_height(px(15.0))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(hex(active_color))
+            .child(active_text)
+            .into_any_element(),
+    );
+    if let SpeechState::Ready { models, .. } = &shell.speech {
+        if let Some(problem) = prefs::selected_model_problem(models, &shell.settings.speech.model_id) {
+            speech_children.push(
+                div()
+                    .w_full()
+                    .min_w(px(0.0))
+                    .overflow_hidden()
+                    .px(px(8.0))
+                    .py(px(5.0))
+                    .rounded(px(2.0))
+                    .bg(hex_a(t.warning, 0.12))
+                    .border_1()
+                    .border_color(hex_a(t.warning, 0.65))
+                    .text_size(px(10.0))
+                    .line_height(px(14.0))
+                    .text_color(hex(t.ink))
+                    .child(problem)
+                    .into_any_element(),
+            );
+        }
+    }
+    let mut rendered_models: Vec<String> = Vec::new();
     match &shell.speech {
         SpeechState::Unloaded => {
             speech_children.push(small_note(t, "Speech model catalog has not been loaded. Press Refresh status."));
@@ -7817,6 +8158,7 @@ fn render_preferences(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
                     .flex_col()
                     .gap(px(3.0))
                     .w_full()
+                    .min_w(px(0.0))
                     .px(px(8.0))
                     .py(px(6.0))
                     .rounded(px(3.0))
@@ -7824,61 +8166,56 @@ fn render_preferences(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
                     .border_1()
                     .border_color(border)
                     .child(div().text_size(px(10.5)).font_weight(FontWeight::SEMIBOLD).text_color(fg).child(title))
-                    .child(div().w_full().font_family("IBM Plex Mono").text_size(px(10.0)).line_height(px(14.0)).text_color(hex(t.ink)).child(message.clone()))
-                    .child(small_note(t, "No model list, download, remove or active controls are shown until scarpa-speech is available — no fake download is offered. Theme, speech defaults and storage path below still work and save."))
+                    .child(
+                        div()
+                            .w_full()
+                            .min_w(px(0.0))
+                            .overflow_hidden()
+                            .font_family("IBM Plex Mono")
+                            .text_size(px(10.0))
+                            .line_height(px(14.0))
+                            .text_color(hex(t.ink))
+                            .child(message.clone()),
+                    )
+                    .child(small_note(t, "No model catalog, new download, remove or active controls are shown until scarpa-speech is available — no fake download is offered. Any already-running download stays tracked with its Cancel control; Theme, speech defaults and storage path below still work and save."))
                     .into_any_element(),
             );
         }
-        SpeechState::Ready { models, .. } => {
+        SpeechState::Ready { models, status, .. } => {
             if models.is_empty() {
                 speech_children.push(small_note(t, "scarpa-speech is available but its catalog returned no models. Press Refresh status or check the scarpa-speech build."));
             }
+            let cli_active = prefs::cli_active_id(models, status);
             for m in models {
-                speech_children.push(prefs_model_row(shell, entity, t, m, &models_dir));
-            }
-            if !shell.downloads.is_empty() {
-                speech_children.push(small_note(t, "One download at a time — use Cancel download to kill the child and clean its partial file before starting another."));
+                rendered_models.push(m.id.clone());
+                speech_children.push(prefs_model_row(shell, entity, t, m, &models_dir, cli_active.as_deref()));
             }
         }
     }
-    // Active / selected model status
-    let active_text = match &shell.speech {
-        SpeechState::Ready { models, .. } => match prefs::active_model(models) {
-            Some(m) => format!("Active model: {} ({})", m.name, m.id),
-            None => "Active model: none — speech recognition is unavailable until a model is installed and set active.".to_string(),
-        },
-        SpeechState::Missing { .. } => "Active model: unavailable (scarpa-speech not built/found)".to_string(),
-        SpeechState::Error { .. } => "Active model: unavailable (scarpa-speech catalog error)".to_string(),
-        SpeechState::Unloaded => "Active model: not loaded".to_string(),
-    };
-    let has_active = matches!(&shell.speech, SpeechState::Ready { models, .. } if prefs::active_model(models).is_some());
-    speech_children.push(
-        div()
-            .w_full()
-            .text_size(px(11.0))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(hex(if has_active { t.success } else { t.ink }))
-            .child(active_text)
-            .into_any_element(),
-    );
-    if let SpeechState::Ready { models, .. } = &shell.speech {
-        if let Some(problem) = prefs::selected_model_problem(models, &shell.settings.speech.model_id) {
-            speech_children.push(
-                div()
-                    .w_full()
-                    .px(px(8.0))
-                    .py(px(5.0))
-                    .rounded(px(2.0))
-                    .bg(hex_a(t.warning, 0.12))
-                    .border_1()
-                    .border_color(hex_a(t.warning, 0.65))
-                    .text_size(px(10.0))
-                    .line_height(px(14.0))
-                    .text_color(hex(t.ink))
-                    .child(problem)
-                    .into_any_element(),
-            );
+    // Render active download jobs independent of catalog state: a failed Refresh (SpeechState::Error
+    // / Missing / empty catalog) must never hide the only Cancel control for a live download.
+    let mut orphan_jobs: Vec<String> = shell
+        .downloads
+        .keys()
+        .filter(|id| !rendered_models.iter().any(|r| r == *id))
+        .cloned()
+        .collect();
+    orphan_jobs.sort();
+    for id in orphan_jobs {
+        if let Some(job) = shell.downloads.get(&id) {
+            speech_children.push(prefs_active_download_block(entity, t, &id, job));
         }
+    }
+    if !shell.downloads.is_empty() {
+        let cancelling = shell.downloads.values().any(|j| j.cancelling);
+        speech_children.push(small_note(
+            t,
+            if cancelling {
+                "Cancellation in progress — other model actions are locked until the background cancel worker finishes and reports whether the child exited or was killed."
+            } else {
+                "One download at a time — other model actions (Download, Set active, Remove) are disabled while it runs. Cancel download asks scarpa-speech models cancel, waits briefly for a clean exit, then kills the child if needed; the active job stays cancellable even if a catalog refresh fails."
+            },
+        ));
     }
     speech_children.push(div().text_size(px(10.5)).text_color(hex(t.ink_muted)).child("Recognition language").into_any_element());
     speech_children.push(row(
@@ -7926,6 +8263,8 @@ fn render_preferences(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
     } else {
         div()
             .w_full()
+            .min_w(px(0.0))
+            .overflow_hidden()
             .px(px(8.0))
             .py(px(5.0))
             .rounded(px(2.0))
@@ -7982,6 +8321,8 @@ fn render_preferences(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
     voice_children.push(
         div()
             .w_full()
+            .min_w(px(0.0))
+            .overflow_hidden()
             .text_size(px(10.0))
             .line_height(px(14.0))
             .text_color(hex(if voice_ok { t.ink } else { t.warning }))
@@ -8319,6 +8660,15 @@ mod tests {
         let dir = test_tmp(tag);
         let path = dir.join("settings.json");
         prefs::save_settings(&path, &prefs::Settings::default()).unwrap();
+        path
+    }
+
+    fn test_settings_with(tag: &str, edit: impl FnOnce(&mut prefs::Settings)) -> PathBuf {
+        let dir = test_tmp(tag);
+        let path = dir.join("settings.json");
+        let mut settings = prefs::Settings::default();
+        edit(&mut settings);
+        prefs::save_settings(&path, &settings).unwrap();
         path
     }
 
@@ -10227,13 +10577,15 @@ mod tests {
     }
 
     fn wait_for_download<F: Fn(&Shell) -> bool>(shell: &Entity<Shell>, vcx: &mut VisualTestContext, want: F) -> bool {
-        for _ in 0..160 {
+        // Foreground jobs poll every 60 ms on the simulated clock; cancel workers also include a
+        // real 600 ms grace period before the fallback kill, so allow ~5 s of wall time.
+        for _ in 0..500 {
             vcx.cx.executor().advance_clock(Duration::from_millis(70));
             vcx.run_until_parked();
             if shell.read_with(vcx, |s, _| want(s)) {
                 return true;
             }
-            std::thread::sleep(Duration::from_millis(5));
+            std::thread::sleep(Duration::from_millis(10));
         }
         shell.read_with(vcx, |s, _| want(s))
     }
@@ -10506,11 +10858,19 @@ mod tests {
         assert!(focus_ids.iter().any(|f| f == &format!("pref-model-cancel-{id}")), "focus order shows Cancel for active download: {focus_ids:?}");
         assert!(!focus_ids.iter().any(|f| f == &format!("pref-model-download-{id}")), "Download hidden while downloading");
 
-        // Cancel: kills child, calls CLI models cancel <id>, removes job.
+        // Cancel is asynchronous: the job stays tracked (controls locked, Cancelling… shown) until
+        // the background worker calls CLI `models cancel <id>`, waits the grace period and kills.
         shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::PrefCancel(id.into()), cx));
+        let immediate = shell.read_with(&vcx, |s, _| s.downloads.get(id).map(|j| (j.cancelling, j.status.clone())));
+        assert_eq!(immediate, Some((true, "cancelling…".into())), "cancel marks the job cancelling; UI stays responsive");
+        let focus_cancelling = shell.read_with(&vcx, |s, _| focus_items(s).iter().map(|it| it.id.clone()).collect::<Vec<_>>());
+        assert!(!focus_cancelling.iter().any(|f| f == &format!("pref-model-cancel-{id}")), "disabled Cancelling… control is not focusable");
+        assert!(!focus_cancelling.iter().any(|f| f.starts_with("pref-model-")), "other model actions stay locked while cancelling: {focus_cancelling:?}");
+        let cancelled = wait_for_download(&shell, &mut vcx, |s| !s.downloads.contains_key(id));
+        assert!(cancelled, "background cancel worker removes the job after cleanup/kill");
         assert_eq!(fake.marker("cancel.id").as_deref(), Some(id), "cancel cleaned partial via scarpa-speech models cancel");
         assert!(!shell.read_with(&vcx, |s, _| s.downloads.contains_key(id)), "cancelled job removed");
-        assert!(shell.read_with(&vcx, |s, _| s.history.iter().rev().take(4).any(|h| h.text.contains("cancelled") && h.text.contains("models cancel"))));
+        assert!(shell.read_with(&vcx, |s, _| s.history.iter().rev().take(6).any(|h| h.text.contains("cancelled") && h.text.contains("models cancel"))));
         // Give the reader thread's Finished event time to be drained before reusing the id.
         let _ = wait_for_download(&shell, &mut vcx, |s| s.downloads.is_empty());
         std::thread::sleep(Duration::from_millis(120));
@@ -10530,6 +10890,263 @@ mod tests {
         assert_eq!(after.1.as_deref(), Some("parakeet-unified-en-0.6b"), "existing active model unchanged");
         assert_eq!(prefs::load_settings(&settings_path).settings.speech.model_id, "", "download does not silently select a model");
         assert!(shell.read_with(&vcx, |s, _| s.history.iter().rev().take(4).any(|h| h.text.contains("downloaded and installed"))));
+        let _ = fs::remove_dir_all(&fake.dir);
+        let _ = fs::remove_dir_all(settings_path.parent().unwrap());
+    }
+
+    /// Review 008b P2-2: active/selected display is derived from settings.model_id + installed +
+    /// models-status reconciliation; missing selections and CLI mismatches are warnings (never
+    /// green / never a false ACTIVE chip), and removing the selected model clears the selection
+    /// instead of silently falling back to another CLI-active model.
+    #[gpui::test]
+    async fn preferences_active_model_honesty_reconciles_status_and_never_false_green(cx: &mut TestAppContext) {
+        let _lock = SPEECH_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let fake = FakeSpeech::new("prefs-active-honesty");
+        fake.write("list.json", &catalog_json("parakeet-unified-en-0.6b", false, true).to_string());
+        // status.json is authoritative over the stale list active flag.
+        fake.write(
+            "status.json",
+            &json!({"active_model":"whisper-small","installed_bytes":1199000000u64,"total_bytes":1199001000u64}).to_string(),
+        );
+        fake.write("list-active.json", &catalog_json("whisper-small", false, true).to_string());
+        fake.write("list-installed.json", &catalog_json("parakeet-unified-en-0.6b", true, true).to_string());
+        // Even if the CLI lists another active model after removal, the UI must not auto-select it.
+        fake.write("list-removed.json", &catalog_json("parakeet-unified-en-0.6b", false, true).to_string());
+        let _env = EnvGuard::set("SCARPA_SPEECH_EXE", &fake.exe.to_string_lossy());
+        let settings_path = test_settings_with("prefs-active-missing", |s| {
+            s.speech.model_id = "qwen3-asr-0.6b".into();
+        });
+        let (shell, mut vcx) = open_test_shell_with_settings(cx, None, Some(settings_path.clone())).await;
+        type_line(&mut vcx, "PREFERENCES");
+        vcx.run_until_parked();
+
+        let (models, status, summary, selected) = shell.read_with(&vcx, |s, _| match &s.speech {
+            SpeechState::Ready { models, status, .. } => (
+                models.clone(),
+                status.clone(),
+                prefs::active_model_summary(models, &s.settings.speech.model_id, status),
+                s.settings.speech.model_id.clone(),
+            ),
+            other => panic!("expected Ready catalog, got {other:?}"),
+        });
+        assert_eq!(
+            prefs::active_model(&models).map(|m| m.id.as_str()),
+            Some("whisper-small"),
+            "models status active wins over the stale list flag"
+        );
+        assert!(!summary.ok && summary.warning, "{summary:?}");
+        assert!(matches!(summary.state, prefs::ModelActiveState::SelectedUnavailable { .. }));
+        assert!(summary.text.contains("Selected model unavailable") && summary.text.contains("qwen3-asr-0.6b"), "{}", summary.text);
+        let cli_active = prefs::cli_active_id(&models, &status);
+        assert!(
+            !models.iter().any(|m| prefs::row_is_active(m, &selected, cli_active.as_deref())),
+            "no row may show ACTIVE while the selected model is missing"
+        );
+        let warnings = shell.read_with(&vcx, |s, _| {
+            s.inbox
+                .iter()
+                .filter(|e| e.source == "SPEECH" && e.severity == Severity::Warning && e.message.contains("qwen3-asr-0.6b"))
+                .count()
+        });
+        assert_eq!(warnings, 1, "selected-missing warning lands once in the Inbox");
+        let focus_ids = shell.read_with(&vcx, |s, _| focus_items(s).iter().map(|it| it.id.clone()).collect::<Vec<_>>());
+        assert!(focus_ids.iter().any(|id| id == "pref-model-active-whisper-small"), "Set active offered to make an explicit choice: {focus_ids:?}");
+
+        // Pick whisper explicitly while the CLI status still reports parakeet active: the panel
+        // must say the CLI disagrees, not show green ACTIVE.
+        fake.write(
+            "status.json",
+            &json!({"active_model":"parakeet-unified-en-0.6b","installed_bytes":1199000000u64,"total_bytes":1199001000u64}).to_string(),
+        );
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::PrefSetActive("whisper-small".into()), cx));
+        let (mismatch, selected) = shell.read_with(&vcx, |s, _| match &s.speech {
+            SpeechState::Ready { models, status, .. } => (
+                prefs::active_model_summary(models, &s.settings.speech.model_id, status),
+                s.settings.speech.model_id.clone(),
+            ),
+            other => panic!("expected Ready catalog, got {other:?}"),
+        });
+        assert_eq!(selected, "whisper-small", "Set active persists the selection");
+        assert_eq!(fake.marker("set-active.id").as_deref(), Some("whisper-small"));
+        assert!(!mismatch.ok && mismatch.warning, "{mismatch:?}");
+        assert!(
+            matches!(&mismatch.state, prefs::ModelActiveState::NotActiveInCli { cli_active: Some(cid), .. } if cid == "parakeet-unified-en-0.6b"),
+            "{mismatch:?}"
+        );
+        assert!(mismatch.text.contains("scarpa-speech reports active 'parakeet-unified-en-0.6b'"), "{}", mismatch.text);
+        let focus_mismatch = shell.read_with(&vcx, |s, _| focus_items(s).iter().map(|it| it.id.clone()).collect::<Vec<_>>());
+        assert!(
+            focus_mismatch.iter().any(|id| id == "pref-model-active-whisper-small"),
+            "Set active still offered to align the CLI: {focus_mismatch:?}"
+        );
+
+        // Status catches up (reported active whisper): only installed+selected+CLI agreement is green.
+        fake.write("status.json", &json!({"active_model":"whisper-small","installed_bytes":1199000000u64,"total_bytes":1199001000u64}).to_string());
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::PrefRefreshSpeech, cx));
+        let (agreed, row_ok, parakeet_ok) = shell.read_with(&vcx, |s, _| match &s.speech {
+            SpeechState::Ready { models, status, .. } => {
+                let summary = prefs::active_model_summary(models, &s.settings.speech.model_id, status);
+                let cli = prefs::cli_active_id(models, status);
+                let whisper = models.iter().find(|m| m.id == "whisper-small").unwrap();
+                let parakeet = models.iter().find(|m| m.id == "parakeet-unified-en-0.6b").unwrap();
+                (summary, prefs::row_is_active(whisper, &s.settings.speech.model_id, cli.as_deref()), prefs::row_is_active(parakeet, &s.settings.speech.model_id, cli.as_deref()))
+            }
+            other => panic!("expected Ready catalog, got {other:?}"),
+        });
+        assert!(agreed.ok && !agreed.warning, "{agreed:?}");
+        assert!(agreed.text.starts_with("Active model: Whisper Small (whisper-small)"), "{}", agreed.text);
+        assert!(row_ok && !parakeet_ok, "only the selected installed CLI-active row is ACTIVE");
+        let focus_agreed = shell.read_with(&vcx, |s, _| focus_items(s).iter().map(|it| it.id.clone()).collect::<Vec<_>>());
+        assert!(!focus_agreed.iter().any(|id| id == "pref-model-active-whisper-small"), "already active row hides Set active");
+
+        // Removing the selected model while the CLI would report parakeet active: selection is
+        // cleared honestly, never auto-reverted to parakeet.
+        fake.write("status.json", &json!({"active_model":"parakeet-unified-en-0.6b","installed_bytes":1199000000u64,"total_bytes":1199001000u64}).to_string());
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::PrefRemove("whisper-small".into()), cx));
+        assert_eq!(fake.marker("remove.id").as_deref(), Some("whisper-small"));
+        let after = shell.read_with(&vcx, |s, _| {
+            let settings = prefs::load_settings(&settings_path).settings;
+            let summary = match &s.speech {
+                SpeechState::Ready { models, status, .. } => Some(prefs::active_model_summary(models, &s.settings.speech.model_id, status)),
+                _ => None,
+            };
+            let models = match &s.speech {
+                SpeechState::Ready { models, .. } => models.clone(),
+                _ => Vec::new(),
+            };
+            (s.settings.speech.model_id.clone(), settings.speech.model_id, summary, models)
+        });
+        assert_eq!(after.0, "", "in-memory selection cleared after removing the selected model");
+        assert_eq!(after.1, "", "persisted selection cleared after removing the selected model");
+        let summary = after.2.expect("speech should still be Ready");
+        assert!(!summary.ok && summary.warning, "{summary:?}");
+        assert_eq!(summary.state, prefs::ModelActiveState::NoSelection { cli_active: Some("parakeet-unified-en-0.6b".into()) });
+        assert!(summary.text.contains("no model is selected"), "{}", summary.text);
+        assert_eq!(prefs::active_model(&after.3).map(|m| m.id.as_str()), Some("parakeet-unified-en-0.6b"), "CLI still reports parakeet active");
+        assert!(
+            !after.3.iter().any(|m| prefs::row_is_active(m, &after.0, Some("parakeet-unified-en-0.6b"))),
+            "CLI-active model is not shown as selected ACTIVE after the selection was cleared"
+        );
+        assert!(
+            echo_tail(&shell, &vcx).contains("no active model") || shell.read_with(&vcx, |s, _| s.history.iter().rev().take(4).any(|h| h.text.contains("no active model"))),
+            "remove echo explicitly says no active model selected"
+        );
+        let _ = fs::remove_dir_all(&fake.dir);
+        let _ = fs::remove_dir_all(settings_path.parent().unwrap());
+    }
+
+    /// Review 008b P2-3 + busy locking: one download at a time, conflicting model actions are
+    /// disabled (and guarded server-side), cancel is async/non-blocking, and the active job with
+    /// its Cancel control survives a failed catalog Refresh.
+    #[gpui::test]
+    async fn preferences_download_busy_locks_controls_and_job_survives_refresh_error(cx: &mut TestAppContext) {
+        let _lock = SPEECH_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let fake = FakeSpeech::new("prefs-busy");
+        let mut catalog = catalog_json("parakeet-unified-en-0.6b", false, true);
+        if let Value::Array(arr) = &mut catalog {
+            arr.push(json!({
+                "id":"moonshine-tiny","name":"Moonshine Tiny","engine":"transcribe.cpp GGUF","languages":["en"],
+                "size_bytes":250000000u64,"streaming":false,"punctuation":false,"licence":"MIT",
+                "installed":false,"active":false,"path":null,"url":"https://example.invalid/moonshine"
+            }));
+        }
+        fake.write("list.json", &catalog.to_string());
+        fake.write("list-installed.json", &catalog.to_string());
+        fake.write("list-active.json", &catalog_json("parakeet-unified-en-0.6b", false, true).to_string());
+        fake.write("list-removed.json", &catalog_json("parakeet-unified-en-0.6b", false, true).to_string());
+        fake.flag("slow.flag");
+        let _env = EnvGuard::set("SCARPA_SPEECH_EXE", &fake.exe.to_string_lossy());
+        let settings_path = test_settings_with("prefs-busy-settings", |s| {
+            s.speech.model_id = "parakeet-unified-en-0.6b".into();
+        });
+        let (shell, mut vcx) = open_test_shell_with_settings(cx, None, Some(settings_path.clone())).await;
+        type_line(&mut vcx, "PREFERENCES");
+        vcx.run_until_parked();
+        assert!(shell.read_with(&vcx, |s, _| matches!(s.speech, SpeechState::Ready { .. })));
+
+        let id = "qwen3-asr-0.6b";
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::PrefDownload(id.into()), cx));
+        assert!(shell.read_with(&vcx, |s, _| s.downloads.contains_key(id)), "download job tracked");
+        let saw_progress = wait_for_download(&shell, &mut vcx, |s| s.downloads.get(id).map(|j| j.downloaded >= 750).unwrap_or(false));
+        assert!(saw_progress, "slow mock download should report progress");
+
+        // While busy: only Cancel for the downloading model is focusable; all conflicting model
+        // actions are rendered disabled (with accessible unavailable state) and omitted from focus.
+        let busy_focus = shell.read_with(&vcx, |s, _| focus_items(s).iter().map(|it| it.id.clone()).collect::<Vec<_>>());
+        assert!(busy_focus.iter().any(|f| f == &format!("pref-model-cancel-{id}")), "{busy_focus:?}");
+        for disabled in [
+            format!("pref-model-download-{id}"),
+            "pref-model-download-moonshine-tiny".to_string(),
+            "pref-model-active-whisper-small".to_string(),
+            "pref-model-remove-whisper-small".to_string(),
+            "pref-model-remove-parakeet-unified-en-0.6b".to_string(),
+        ] {
+            assert!(!busy_focus.iter().any(|f| f == &disabled), "disabled control must not be focusable: {disabled} in {busy_focus:?}");
+        }
+
+        // Direct actions are refused too (not just visually disabled).
+        let before_settings = prefs::load_settings(&settings_path).settings;
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::PrefDownload("moonshine-tiny".into()), cx));
+        let msg = shell.read_with(&vcx, |s, _| s.inbox.last().map(|e| (e.source.clone(), e.message.clone())).unwrap_or_default());
+        assert_eq!(msg.0, "SPEECH");
+        assert!(msg.1.contains("already running"), "{msg:?}");
+        assert_eq!(shell.read_with(&vcx, |s, _| s.downloads.len()), 1, "second download refused");
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::PrefRemove("whisper-small".into()), cx));
+        let msg = shell.read_with(&vcx, |s, _| s.inbox.last().map(|e| (e.source.clone(), e.message.clone())).unwrap_or_default());
+        assert_eq!(msg.0, "SPEECH");
+        assert!(msg.1.contains("download is in progress"), "{msg:?}");
+        assert_eq!(fake.marker("remove.id"), None, "remove blocked while download is busy");
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::PrefSetActive("whisper-small".into()), cx));
+        let msg = shell.read_with(&vcx, |s, _| s.inbox.last().map(|e| (e.source.clone(), e.message.clone())).unwrap_or_default());
+        assert_eq!(msg.0, "SPEECH");
+        assert!(msg.1.contains("download is in progress"), "{msg:?}");
+        assert_eq!(fake.marker("set-active.id"), None, "set-active blocked while download is busy");
+        assert_eq!(prefs::load_settings(&settings_path).settings, before_settings, "busy guards do not mutate settings");
+
+        // Failed Refresh: SpeechState becomes Error, but the active job and Cancel stay available.
+        fake.write("list.json", "not valid JSON");
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::PrefRefreshSpeech, cx));
+        let err = shell.read_with(&vcx, |s, _| match &s.speech {
+            SpeechState::Error { message } => Some(message.clone()),
+            _ => None,
+        });
+        assert!(err.as_deref().map(|m| m.contains("JSON")).unwrap_or(false), "refresh error should be typed: {err:?}");
+        assert!(shell.read_with(&vcx, |s, _| s.downloads.contains_key(id)), "job survives failed catalog refresh");
+        let error_focus = shell.read_with(&vcx, |s, _| focus_items(s).iter().map(|it| it.id.clone()).collect::<Vec<_>>());
+        assert!(
+            error_focus.iter().any(|f| f == &format!("pref-model-cancel-{id}")),
+            "Cancel stays focusable outside the errored catalog: {error_focus:?}"
+        );
+        assert!(!error_focus.iter().any(|f| f.starts_with("pref-model-download-") || f.starts_with("pref-model-remove-") || f.starts_with("pref-model-active-")));
+
+        // Cancel from the Error state still works: the job carries its spawn-time Exe/models dir.
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::PrefCancel(id.into()), cx));
+        let cancelling = shell.read_with(&vcx, |s, _| s.downloads.get(id).map(|j| j.cancelling));
+        assert_eq!(cancelling, Some(true), "cancel marks job cancelling immediately");
+        // Duplicate Cancel while cancelling is a no-op; Remove stays blocked.
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::PrefCancel(id.into()), cx));
+        assert!(echo_tail(&shell, &vcx).contains("already in progress"), "{}", echo_tail(&shell, &vcx));
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::PrefRemove("whisper-small".into()), cx));
+        assert_eq!(fake.marker("remove.id"), None, "remove stays blocked during cancellation");
+        let focus_cancelling = shell.read_with(&vcx, |s, _| focus_items(s).iter().map(|it| it.id.clone()).collect::<Vec<_>>());
+        assert!(!focus_cancelling.iter().any(|f| f.starts_with("pref-model-")), "Cancelling… is disabled and hidden from focus: {focus_cancelling:?}");
+        let cancelled = wait_for_download(&shell, &mut vcx, |s| !s.downloads.contains_key(id));
+        assert!(cancelled, "background cancel worker completes and removes the job even from Error state");
+        assert_eq!(fake.marker("cancel.id").as_deref(), Some(id), "models cancel marker written");
+        assert!(
+            shell.read_with(&vcx, |s, _| s.history.iter().rev().take(10).any(|h| h.text.contains("cancelled") && h.text.contains("models cancel"))),
+            "cancel outcome reported honestly"
+        );
+
+        // Catalog recovery unlocks the remaining model actions again.
+        fake.write("list.json", &catalog.to_string());
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::PrefRefreshSpeech, cx));
+        assert!(shell.read_with(&vcx, |s, _| matches!(s.speech, SpeechState::Ready { .. })));
+        let recovered_focus = shell.read_with(&vcx, |s, _| focus_items(s).iter().map(|it| it.id.clone()).collect::<Vec<_>>());
+        assert!(recovered_focus.iter().any(|f| f == "pref-model-remove-whisper-small"), "{recovered_focus:?}");
+        assert!(recovered_focus.iter().any(|f| f == "pref-model-active-whisper-small"), "{recovered_focus:?}");
+        assert!(recovered_focus.iter().any(|f| f == "pref-model-download-moonshine-tiny"), "{recovered_focus:?}");
+        assert!(shell.read_with(&vcx, |s, _| s.downloads.is_empty()));
         let _ = fs::remove_dir_all(&fake.dir);
         let _ = fs::remove_dir_all(settings_path.parent().unwrap());
     }

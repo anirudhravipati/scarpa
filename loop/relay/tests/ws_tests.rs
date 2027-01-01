@@ -174,6 +174,7 @@ async fn camera_frames_are_ingested_saved_in_ring_and_served_by_the_control_api(
     let ack = send_frame(&mut ws, 1, 640, 480, &jpg1).await;
     assert_eq!(ack["accepted"], true);
     assert_eq!(ack["ingest_seq"], 1);
+    assert_eq!(ack["saved"], true, "with --out, accepted:true ack confirms atomic persist");
     assert!(ack.get("reason").is_none());
 
     let st = wait_device(addr, "dev-1", "first frame", |d| d["frames_accepted"] == 1).await;
@@ -875,4 +876,69 @@ async fn graceful_shutdown_notifies_and_closes_connected_devices() {
         .expect("server shutdown timeout")
         .unwrap();
     assert!(res.is_ok(), "shutdown error: {res:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn snapshot_persist_failure_rejects_frame_without_partial_files_and_recovers() {
+    let dir = TestDir::new("atomic-ingest");
+    let out_path = dir.path.join("frames");
+    let server = start_with(|c| c.out = Some(out_path.clone())).await;
+    let addr = server.addr();
+    let mut ws = open(addr, &format!("token={TEST_TOKEN}&device=phone&role=camera")).await;
+
+    // Make the output directory unavailable: the temp file cannot be created.
+    std::fs::remove_dir_all(&out_path).unwrap();
+    let jpg1 = tiny_jpeg(0x11);
+    ws_send_binary(&mut ws, jpeg_frame(1, 320, 240, &jpg1)).await;
+    // Typed error first, then a non-accepted ack that makes no false save claim.
+    let err = ws_recv_type(&mut ws, "error").await;
+    assert_eq!(err["code"], "snapshot_write_failed");
+    let ack = ws_recv_ack(&mut ws, "frame", 1).await;
+    assert_eq!(ack["accepted"], false, "{ack}");
+    assert_eq!(ack["reason"], "snapshot_write_failed");
+    assert_eq!(ack["saved"], false);
+    assert!(ack.get("ingest_seq").is_none());
+    assert!(!out_path.exists(), "failed persist must not create a partial frame file or directory");
+
+    let st = status_json(addr).await;
+    assert_eq!(st["frames"]["total_accepted"], 0);
+    assert_eq!(st["frames"]["total_rejected"], 1);
+    assert_eq!(st["frames"]["snapshots_saved"], 0);
+    assert_eq!(st["frames"]["snapshot_write_errors"], 1);
+    assert_eq!(st["frames"]["ring_count"], 0);
+    assert!(st["frames"]["latest"].is_null());
+    assert_eq!(st["devices"][0]["frames_accepted"], 0);
+    assert_eq!(st["devices"][0]["frames_rejected"], 1);
+
+    // Restore the directory: the next frame persists atomically and is accepted with
+    // saved:true. The failed frame consumed ingest sequence 1, so this one is #2.
+    std::fs::create_dir_all(&out_path).unwrap();
+    let jpg2 = tiny_jpeg(0x22);
+    ws_send_binary(&mut ws, jpeg_frame(2, 320, 240, &jpg2)).await;
+    let ack = ws_recv_ack(&mut ws, "frame", 2).await;
+    assert_eq!(ack["accepted"], true, "{ack}");
+    assert_eq!(ack["ingest_seq"], 2);
+    assert_eq!(ack["saved"], true);
+    assert_eq!(std::fs::read(out_path.join("frame-00000002.jpg")).unwrap(), jpg2);
+    let entries: Vec<String> = std::fs::read_dir(&out_path)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(entries, vec!["frame-00000002.jpg".to_string()], "no temp or partial files remain");
+
+    let st = wait_device(addr, "dev-1", "recovered frame", |d| d["frames_accepted"] == 1).await;
+    assert_eq!(st["frames"]["total_accepted"], 1);
+    assert_eq!(st["frames"]["total_rejected"], 1);
+    assert_eq!(st["frames"]["snapshots_saved"], 1);
+    assert_eq!(st["frames"]["snapshot_write_errors"], 1);
+    assert_eq!(st["frames"]["ring_count"], 1);
+    assert_eq!(st["frames"]["latest"]["ingest_seq"], 2);
+    assert!(st["frames"]["latest"]["saved_path"].as_str().unwrap().ends_with("frame-00000002.jpg"));
+    let r = http_get(addr, "/api/frame/latest").await;
+    assert_eq!(r.status, 200);
+    assert_eq!(r.body, jpg2);
+
+    close(&mut ws).await;
+    drop(ws);
+    server.shutdown().await.unwrap();
 }

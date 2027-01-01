@@ -8,7 +8,7 @@ use scarpa_agent::audit::AuditLog;
 use scarpa_agent::error::codes;
 use scarpa_agent::loop_cli::LoopCli;
 use scarpa_agent::proposals::{
-    default_audit_path, Acceptance, Proposal, ProposalState, ProposalStore, ProposedCommand,
+    default_audit_path, lock_path_for, Acceptance, Proposal, ProposalState, ProposalStore,
 };
 use scarpa_agent::spec::AgentSpec;
 use serde_json::{json, Value};
@@ -191,61 +191,268 @@ fn reject_never_touches_the_plan_and_unknown_ids_are_typed() {
 }
 
 #[test]
-fn failing_batch_on_accept_aborts_whole_batch_atomically_and_keeps_proposal_pending() {
+fn tampered_proposals_are_refused_type_before_any_write_and_audited() {
     let ws = temp_ws();
     let before = plan_sha(&ws.plan);
-    // Handcraft a pending proposal whose preview is fine but whose second command fails at
-    // commit time (duplicate layer name): exec-batch must abort the whole batch.
-    let store = ProposalStore::open(&proposals_path(&ws.ws)).unwrap();
-    let seq = store.peek_next_seq().unwrap();
-    // proposal id is deterministic: p-<session>-<seq>
-    let real_id = ProposalStore::proposal_id("s-badbatch", seq);
-    let bad = Proposal {
-        id: real_id.clone(),
-        agent_id: "drafter".into(),
-        session: "s-badbatch".into(),
-        seq,
-        created_at: "2027-01-01T00:00:00.000Z".into(),
-        actor: "agent:drafter".into(),
-        actor_kind: "agent".into(),
-        plan: ws.plan.display().to_string(),
-        source: "tool".into(),
-        script: None,
-        commands: vec![
-            proposed_line("curves", 0),
-            ProposedCommand {
-                name: "layer.create".into(),
-                version: 1,
-                args: json!({ "name": "curves" }), // duplicate existing layer -> fails at commit
-            },
-        ],
-        preview: json!({ "ok": true, "result": {}, "change": {}, "affected_ids": ["e13"], "register": "preview-only" }),
-        base_sha256: before.clone(),
-        state: ProposalState::Pending,
-        accepted: None,
-        rejected: None,
-    };
-    store.add(bad).unwrap();
+    let id = propose_one(&ws, "s-tamper", 0);
+    let original = fs::read_to_string(proposals_path(&ws.ws)).unwrap();
     let audit = AuditLog::open(&audit_path(&ws.ws)).unwrap();
-    let err = store.accept(&real_id, None, "human:cli", &loop_cli(), &audit).unwrap_err();
-    assert_eq!(err.code, codes::LOOP_FAILED, "{err}");
-    assert!(err.message.contains("layer"), "{}", err.message);
-    assert_eq!(before, plan_sha(&ws.plan), "a failing batch must leave the plan byte-identical");
-    assert_eq!(accepted_proposal(&store, &real_id).state, ProposalState::Pending);
-    // No temporary outputs left in the workspace.
-    let leftovers: Vec<String> = fs::read_dir(&ws.ws)
-        .unwrap()
-        .filter_map(|e| e.ok())
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|n| n.contains(".agent-accept-"))
-        .collect();
-    assert!(leftovers.is_empty(), "temp files left: {leftovers:?}");
-    let records = audit_records(&audit_path(&ws.ws));
-    let failed = records
-        .iter()
-        .find(|r| r["event"] == "proposal_accept_failed")
-        .expect("failure audited");
-    assert_eq!(failed["error"]["code"], "LoopFailed");
+
+    let tamper = |name: &str, mutate: &dyn Fn(&mut Value)| {
+        let mut file: Value = serde_json::from_str(&original).unwrap();
+        let p = file["proposals"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|p| p["id"] == id.as_str())
+            .expect("proposal in store");
+        mutate(p);
+        write_json(&proposals_path(&ws.ws), &file);
+        let store = ProposalStore::open(&proposals_path(&ws.ws)).unwrap();
+        let err = store
+            .accept(&id, None, "human:cli", &loop_cli(), &audit)
+            .unwrap_err();
+        assert_eq!(err.code, codes::PROPOSAL_INVALID, "{name}: {err}");
+        assert!(err.message.contains("integrity check"), "{name}: {}", err.message);
+        assert_eq!(before, plan_sha(&ws.plan), "{name}: tampered accept must not write the plan");
+        let reopened = ProposalStore::open(&proposals_path(&ws.ws)).unwrap();
+        assert_eq!(reopened.get(&id).unwrap().unwrap().state, ProposalState::Pending, "{name}");
+        let records = audit_records(&audit_path(&ws.ws));
+        let last = records.last().unwrap();
+        assert_eq!(last["event"], "proposal_accept_failed", "{name}");
+        assert_eq!(last["error"]["code"], "ProposalInvalid", "{name}");
+        assert_eq!(last["proposal_id"], id.as_str(), "{name}");
+    };
+
+    // 1. Commands changed but stored preview kept: passes structural checks, then the fresh
+    //    preview disagrees with the stored preview fingerprint.
+    tamper("commands-substituted", &|p| {
+        p["commands"][0]["args"]["b_um"] = json!([999999, 0]);
+    });
+    // 2. Forged actor kind.
+    tamper("actor-kind", &|p| {
+        p["actor_kind"] = json!("human");
+        p["actor"] = json!("human:drafter");
+    });
+    // 3. Actor label does not match actor_kind:agent_id.
+    tamper("actor-label", &|p| {
+        p["actor"] = json!("agent:someone-else");
+    });
+    // 4. Non-token agent id / script path trick.
+    tamper("agent-id", &|p| {
+        p["agent_id"] = json!("../evil");
+    });
+    // 5. Unknown argument smuggled into a valid command.
+    tamper("unknown-arg", &|p| {
+        p["commands"][0]["args"]["evil"] = json!(1);
+    });
+    // 6. Command not in the catalog.
+    tamper("unknown-command", &|p| {
+        p["commands"][0]["name"] = json!("drawing.ghost");
+    });
+    // 7. Non-envelope CLI verb.
+    tamper("cli-only-command", &|p| {
+        p["commands"][0]["name"] = json!("report");
+    });
+    // 8. Wrong command version.
+    tamper("bad-version", &|p| {
+        p["commands"][0]["version"] = json!(9);
+    });
+    // 9. Stored preview altered (preview.ok false / after hash changed).
+    tamper("preview-after", &|p| {
+        p["preview"]["change"]["after_sha256"] = json!("0".repeat(64));
+    });
+    // 10. Base hash in the preview differs from base_sha256.
+    tamper("preview-before", &|p| {
+        p["preview"]["change"]["before_sha256"] = json!("1".repeat(64));
+    });
+
+    // Restore the pristine store: the original proposal is still valid and accepts cleanly.
+    write_file(&proposals_path(&ws.ws), &original);
+    let store = ProposalStore::open(&proposals_path(&ws.ws)).unwrap();
+    let out = store.accept(&id, None, "human:cli", &loop_cli(), &audit).expect("pristine proposal accepts");
+    assert_eq!(out.proposal.state, ProposalState::Accepted);
+    assert_ne!(before, plan_sha(&ws.plan));
+}
+
+#[test]
+fn rename_failure_during_accept_keeps_plan_and_proposal_consistent() {
+    let ws = temp_ws();
+    let before = plan_sha(&ws.plan);
+    let id = propose_one(&ws, "s-rename", 0);
+    let store = ProposalStore::open(&proposals_path(&ws.ws)).unwrap();
+    let audit = AuditLog::open(&audit_path(&ws.ws)).unwrap();
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // Hold the plan open with FILE_SHARE_READ only (1): exec-batch can read the plan and
+        // write its temp output, but replacing the plan by rename fails with a sharing
+        // violation - the race/failure path after the batch was produced.
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .share_mode(1)
+            .open(&ws.plan)
+            .expect("hold plan");
+        let err = store.accept(&id, None, "human:cli", &loop_cli(), &audit).unwrap_err();
+        assert_eq!(err.code, codes::IO, "{err}");
+        assert_eq!(before, plan_sha(&ws.plan), "failed rename must leave the plan byte-identical");
+        assert_eq!(
+            store.get(&id).unwrap().unwrap().state,
+            ProposalState::Pending,
+            "proposal must stay pending"
+        );
+        let leftovers: Vec<String> = fs::read_dir(&ws.ws)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.contains(".agent-accept-"))
+            .collect();
+        assert!(leftovers.is_empty(), "temp files left: {leftovers:?}");
+        let records = audit_records(&audit_path(&ws.ws));
+        let failed = records
+            .iter()
+            .rev()
+            .find(|r| r["event"] == "proposal_accept_failed")
+            .expect("rename failure audited");
+        assert_eq!(failed["error"]["code"], "Io");
+        assert_eq!(failed["proposal_id"], id.as_str());
+        drop(held);
+    }
+    #[cfg(not(windows))]
+    {
+        eprintln!("rename-failure injection is Windows-specific (share-mode lock); covered by lock tests on this platform");
+        assert_eq!(before, plan_sha(&ws.plan));
+    }
+
+    // Once the obstacle is gone the same pending proposal accepts normally.
+    let out = store.accept(&id, None, "human:cli", &loop_cli(), &audit).expect("accept after failure cleared");
+    assert_eq!(out.proposal.state, ProposalState::Accepted);
+    assert_ne!(before, plan_sha(&ws.plan));
+    assert!(report_text(&ws.plan).contains("lines=1"));
+}
+
+#[test]
+fn concurrent_accepts_serialize_and_only_one_wins() {
+    use std::sync::{Arc, Barrier};
+    for round in 0..3 {
+        let ws = temp_ws();
+        let before = plan_sha(&ws.plan);
+        let session = format!("s-race-{round}");
+        let id = propose_one(&ws, &session, 0);
+        let store = ProposalStore::open(&proposals_path(&ws.ws)).unwrap();
+        let audit = AuditLog::open(&audit_path(&ws.ws)).unwrap();
+        let barrier = Arc::new(Barrier::new(2));
+        let mut handles = Vec::new();
+        for who in 0..2 {
+            let store = store.clone();
+            let audit = audit.clone();
+            let barrier = barrier.clone();
+            let id = id.clone();
+            let cli = loop_cli();
+            handles.push(std::thread::spawn(move || {
+                barrier.wait();
+                store.accept(&id, None, &format!("human:thread-{who}"), &cli, &audit)
+            }));
+        }
+        let results: Vec<_> = handles.into_iter().map(|h| h.join().expect("thread")).collect();
+        let wins = results.iter().filter(|r| r.is_ok()).count();
+        assert_eq!(wins, 1, "exactly one concurrent accept must win: {results:?}");
+        let loser = results.iter().find(|r| r.is_err()).unwrap();
+        let err = loser.as_ref().unwrap_err();
+        assert!(
+            matches!(err.code.as_str(), "ProposalState" | "ProposalBusy"),
+            "loser must be refused typed: {err}"
+        );
+        // The plan was changed exactly once (one line added), never twice.
+        let report = report_text(&ws.plan);
+        assert!(report.contains("entities total=13 confirmed=13 proposed=0"), "round {round}: {report}");
+        assert!(report.contains("lines=1"), "round {round}: {report}");
+        assert_ne!(before, plan_sha(&ws.plan));
+        let store = ProposalStore::open(&proposals_path(&ws.ws)).unwrap();
+        let p = store.get(&id).unwrap().unwrap();
+        assert_eq!(p.state, ProposalState::Accepted);
+        let records = audit_records(&audit_path(&ws.ws));
+        assert_eq!(
+            records.iter().filter(|r| r["event"] == "proposal_accepted").count(),
+            1,
+            "exactly one acceptance audit record"
+        );
+        // Lock file is cleaned up after the race.
+        assert!(!lock_path_for(&proposals_path(&ws.ws)).exists());
+    }
+}
+
+#[test]
+fn held_store_lock_refuses_add_accept_and_reject_typed() {
+    let ws = temp_ws();
+    let before = plan_sha(&ws.plan);
+    let id = propose_one(&ws, "s-lock", 0);
+    let store = ProposalStore::open(&proposals_path(&ws.ws)).unwrap();
+    let audit = AuditLog::open(&audit_path(&ws.ws)).unwrap();
+    let lock = lock_path_for(&proposals_path(&ws.ws));
+    assert!(!lock.exists());
+    // Simulate another process (fresh lock file).
+    write_file(&lock, "pid=999999 ts=fresh\n");
+
+    let err = store.accept(&id, None, "human:cli", &loop_cli(), &audit).unwrap_err();
+    assert_eq!(err.code, codes::PROPOSAL_BUSY, "{err}");
+    assert!(err.message.contains("locked by another"), "{}", err.message);
+    let err = store.reject(&id, "human:cli", None, &audit).unwrap_err();
+    assert_eq!(err.code, codes::PROPOSAL_BUSY, "{err}");
+    let err = store
+        .add(Proposal {
+            id: "p-s-lock-2".into(),
+            agent_id: "drafter".into(),
+            session: "s-lock".into(),
+            seq: 2,
+            created_at: "t".into(),
+            actor: "agent:drafter".into(),
+            actor_kind: "agent".into(),
+            plan: ws.plan.display().to_string(),
+            source: "tool".into(),
+            script: None,
+            commands: vec![proposed_line("curves", 0)],
+            preview: json!({}),
+            base_sha256: before.clone(),
+            state: ProposalState::Pending,
+            accepted: None,
+            rejected: None,
+        })
+        .unwrap_err();
+    assert_eq!(err.code, codes::PROPOSAL_BUSY, "{err}");
+    assert_eq!(before, plan_sha(&ws.plan));
+    assert_eq!(store.get(&id).unwrap().unwrap().state, ProposalState::Pending);
+    assert!(lock.exists(), "a foreign fresh lock must not be removed by a refused caller");
+
+    // Releasing the lock lets the operation proceed.
+    fs::remove_file(&lock).unwrap();
+    let out = store.accept(&id, None, "human:cli", &loop_cli(), &audit).expect("accept after lock released");
+    assert_eq!(out.proposal.state, ProposalState::Accepted);
+    assert!(!lock.exists(), "lock cleaned up after accept");
+}
+
+#[test]
+fn audit_write_failure_after_commit_reports_acceptance_honestly() {
+    let ws = temp_ws();
+    let before = plan_sha(&ws.plan);
+    let id = propose_one(&ws, "s-auditfail", 0);
+    let store = ProposalStore::open(&proposals_path(&ws.ws)).unwrap();
+    // Open the audit log at a path that does not exist yet, then make that path a directory so
+    // the final audit append fails after the plan and store were already committed.
+    let bad_audit_path = ws.ws.join("audit-now-a-directory");
+    let audit = AuditLog::open(&bad_audit_path).unwrap();
+    fs::create_dir_all(&bad_audit_path).unwrap();
+    let err = store.accept(&id, None, "human:cli", &loop_cli(), &audit).unwrap_err();
+    assert_eq!(err.code, codes::IO, "{err}");
+    assert!(err.message.contains("was accepted and the plan was updated"), "{}", err.message);
+    assert!(err.message.contains("audit record could not be written"), "{}", err.message);
+    // The acceptance stands; the error says so instead of pretending nothing happened.
+    assert_ne!(before, plan_sha(&ws.plan));
+    assert!(report_text(&ws.plan).contains("lines=1"));
+    let reopened = ProposalStore::open(&proposals_path(&ws.ws)).unwrap();
+    assert_eq!(reopened.get(&id).unwrap().unwrap().state, ProposalState::Accepted);
 }
 
 #[test]

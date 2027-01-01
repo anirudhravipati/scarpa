@@ -79,14 +79,9 @@ impl LoopCli {
     }
 
     fn work_dir(&self, workspace: &Path) -> AgentResult<PathBuf> {
-        let dir = workspace.join(".scarpa-agent").join("work");
-        fs::create_dir_all(&dir).map_err(|e| {
-            AgentError::new(
-                codes::IO,
-                format!("cannot create workspace work directory '{}': {e}", dir.display()),
-            )
-        })?;
-        Ok(dir)
+        // Symlink-safe creation: `.scarpa-agent` and `work` must be plain directories inside the
+        // workspace (a pre-existing junction/symlink is refused instead of followed).
+        crate::sensor::confined_output_dir(workspace, ".scarpa-agent/work")
     }
 
     /// Preview one command through the typed envelope (`exec --preview`). Zero side effects.

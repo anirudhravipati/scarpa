@@ -54,7 +54,9 @@ POLICY:
   are refused. commit='never' can only read/preview; commit='confirm' (default) records pending
   proposals and never writes the plan; commit='auto' executes directly only exact non-destructive
   commands in commit_command_allow. --allow-commit is the human's approval of proposals created
-  by that run (policy 'confirm' only); it never widens an agent's spec.
+  by a SUCCESSFULLY COMPLETED run (policy 'confirm' only); a failed, budget-exceeded, timed-out
+  or cancelled run never auto-accepts — its proposals stay pending and the plan is untouched.
+  The flag never widens an agent's spec.
 
 STATE:
   Default audit log:  <workspace>/.scarpa-agent/audit.jsonl (append-only JSONL)
@@ -661,10 +663,18 @@ fn build_provider(
                         .map(PathBuf::from)
                 })
                 .or_else(|| {
+                    // `model.model` may name a workspace-relative scenario file. Re-check the
+                    // confined-path rule and canonicalize so a link/junction inside the
+                    // workspace cannot redirect the read outside it.
                     if spec.model.model.ends_with(".json") {
+                        if !scarpa_agent::spec::is_relative_confined_path(&spec.model.model) {
+                            return None;
+                        }
                         let p = workspace.join(&spec.model.model);
-                        if p.is_file() {
-                            return Some(p);
+                        let root = std::fs::canonicalize(workspace).ok()?;
+                        let resolved = std::fs::canonicalize(&p).ok()?;
+                        if resolved.starts_with(&root) && resolved.is_file() {
+                            return Some(scarpa_agent::util::normalize_path(&resolved));
                         }
                     }
                     None
@@ -832,52 +842,81 @@ fn cmd_run(args: &[String]) -> i32 {
                 }
             }
             CommitMode::Confirm => {
-                let ids = report.summary.proposal_ids.clone();
-                if ids.len() > 1 && !ra.jsonl {
-                    write_stdout_line(&format!(
-                        "[note] {} proposals were created against the same base plan; accepting the first changes the plan, so later ones will be refused as stale. Accept them one at a time from separate runs, or re-run after accepting one.",
-                        ids.len()
-                    ));
-                }
-                for id in ids {
-                    let res = session.ctx.proposals.accept(
-                        &id,
-                        Some(&plan),
-                        &ra.approver,
-                        &session.ctx.loop_cli,
-                        &session.ctx.audit,
-                    );
-                    match res {
-                        Ok(out) => {
-                            if ra.jsonl {
-                                write_stdout_line(
-                                    &json!({
-                                        "type": "accepted",
-                                        "proposal_id": out.proposal.id,
-                                        "approver": ra.approver,
-                                        "actor": out.proposal.actor,
-                                        "before_sha256": out.before_sha256,
-                                        "after_sha256": out.after_sha256,
-                                        "affected_ids": out.proposal.accepted.as_ref().map(|a| a.affected_ids.clone()).unwrap_or_default(),
-                                    })
-                                    .to_string(),
-                                );
+                if !report.accept_eligible() {
+                    // A failed, budget-exceeded, timed-out or cancelled run is never eligible for
+                    // --allow-commit: the plan is not changed and pending proposals stay pending.
+                    let stop = report.summary.stop_reason.clone();
+                    let pending = report.summary.proposal_ids.clone();
+                    if ra.jsonl {
+                        write_stdout_line(
+                            &json!({
+                                "type": "allow_commit_skipped",
+                                "reason": "the run did not complete successfully; --allow-commit only applies to completed runs",
+                                "stop_reason": stop,
+                                "pending_proposals": pending,
+                                "plan_changed": false,
+                            })
+                            .to_string(),
+                        );
+                    } else {
+                        write_stdout_line(&format!(
+                            "[allow-commit] skipped: run did not complete successfully (stop={stop}); the plan was not changed{}",
+                            if pending.is_empty() {
+                                String::new()
                             } else {
-                                write_stdout_line(&format!(
-                                    "[accepted] {} by {} — after={} ({})",
-                                    out.proposal.id,
-                                    ra.approver,
-                                    short_sha(&out.after_sha256),
-                                    out.proposal.accepted.as_ref().map(|a| a.register.clone()).unwrap_or_default()
-                                ));
+                                format!(
+                                    " and {} proposal(s) stay pending ({}) — accept explicitly with `scarpa-agent proposals accept <id>` if you still want them",
+                                    pending.len(),
+                                    pending.join(", ")
+                                )
                             }
-                            // Reflect the changed plan in the summary for the caller.
-                            report.summary.plan_changed = true;
-                            report.summary.plan_after_sha256 = Some(out.after_sha256.clone());
-                        }
+                        ));
+                    }
+                } else {
+                    match session.accept_run_proposals(&report, Some(&plan), &ra.approver) {
                         Err(e) => {
+                            // Defensive: eligibility was checked above; never accept on failure.
                             eprintln!("scarpa-agent for {}: {e}", plan.display());
                             exit_code = 1;
+                        }
+                        Ok(acceptance) => {
+                            if acceptance.accepted.len() + acceptance.failures.len() > 1 && !ra.jsonl {
+                                write_stdout_line(&format!(
+                                    "[note] {} proposals were created against the same base plan; accepting the first changes the plan, so later ones are refused as stale. Accept them one at a time from separate runs, or re-run after accepting one.",
+                                    acceptance.accepted.len() + acceptance.failures.len()
+                                ));
+                            }
+                            for (id, e) in &acceptance.failures {
+                                eprintln!("scarpa-agent for {}: proposal '{}' was not accepted: {e}", plan.display(), id);
+                                exit_code = 1;
+                            }
+                            for out in &acceptance.accepted {
+                                if ra.jsonl {
+                                    write_stdout_line(
+                                        &json!({
+                                            "type": "accepted",
+                                            "proposal_id": out.proposal.id,
+                                            "approver": ra.approver,
+                                            "actor": out.proposal.actor,
+                                            "before_sha256": out.before_sha256,
+                                            "after_sha256": out.after_sha256,
+                                            "affected_ids": out.proposal.accepted.as_ref().map(|a| a.affected_ids.clone()).unwrap_or_default(),
+                                        })
+                                        .to_string(),
+                                    );
+                                } else {
+                                    write_stdout_line(&format!(
+                                        "[accepted] {} by {} — after={} ({})",
+                                        out.proposal.id,
+                                        ra.approver,
+                                        short_sha(&out.after_sha256),
+                                        out.proposal.accepted.as_ref().map(|a| a.register.clone()).unwrap_or_default()
+                                    ));
+                                }
+                                // Reflect the changed plan in the summary for the caller.
+                                report.summary.plan_changed = true;
+                                report.summary.plan_after_sha256 = Some(out.after_sha256.clone());
+                            }
                         }
                     }
                 }

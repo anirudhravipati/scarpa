@@ -592,6 +592,10 @@ pub enum ServerControl {
         reason: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         ingest_seq: Option<u64>,
+        /// Present for frame acks when `--out` is configured: `true` only after the
+        /// snapshot was atomically persisted; `false` on a persisted-frame refusal.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        saved: Option<bool>,
     },
     Error {
         code: String,

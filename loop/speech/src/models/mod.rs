@@ -20,10 +20,14 @@ pub mod catalog;
 pub mod download;
 pub mod store;
 
-pub use catalog::{ModelCatalog, ModelEntry, CATALOG_SCHEMA, EMBEDDED_CATALOG};
+pub use catalog::{
+    validate_model_url, ModelCatalog, ModelEntry, CATALOG_SCHEMA, EMBEDDED_CATALOG,
+};
 pub use download::{
-    cancel_download, download, download_entry, download_marker_path, part_path_for, CancelToken,
-    DownloadPhase, DownloadProgress,
+    cancel_download, download, download_entry, download_entry_with_options, download_marker_path,
+    download_with_options, part_path_for, CancelToken, DownloadOptions, DownloadPhase,
+    DownloadProgress, DEFAULT_CONNECT_TIMEOUT, DEFAULT_IDLE_TIMEOUT, DEFAULT_MAX_TOTAL_DURATION,
+    DEFAULT_POLL_INTERVAL, DEFAULT_RESPONSE_TIMEOUT,
 };
 pub use store::{
     default_models_dir, disk_usage, list_installed, models_dir_from_env, remove_installed,

@@ -175,8 +175,24 @@ fn catalog_refuses_duplicate_ids_and_unsafe_or_unverifiable_entries() {
     // Non-https remote URL.
     let http = fake_entry_json("x", "a.gguf", "http://example.com/a.gguf", GOOD_SHA, None);
     match ModelCatalog::from_json(&catalog_with(&[http])) {
-        Err(SpeechError::Config(r)) => assert!(r.contains("https://")),
+        Err(SpeechError::Config(r)) => assert!(r.contains("loopback"), "{r}"),
         other => panic!("expected url error, got {other:?}"),
+    }
+    // Loopback-lookalike hosts are refused: exact loopback authority only.
+    for bad_url in [
+        "http://localhost.evil.com/a.gguf",
+        "http://127.0.0.1.evil.com/a.gguf",
+        "http://127.0.0.1@evil.com/a.gguf",
+        "http://localhost:80@evil.com/a.gguf",
+        "https://user:pass@huggingface.co/a.gguf",
+        "https:///no-host.gguf",
+        "ftp://127.0.0.1/a.gguf",
+    ] {
+        let bad = fake_entry_json("x", "a.gguf", bad_url, GOOD_SHA, None);
+        assert!(
+            ModelCatalog::from_json(&catalog_with(&[bad])).is_err(),
+            "{bad_url:?} should be refused"
+        );
     }
     // Zero size.
     let zero = fake_entry_json("x", "a.gguf", GOOD_URL, GOOD_SHA, None).replace("\"size_bytes\":10", "\"size_bytes\":0");
@@ -227,4 +243,50 @@ fn filename_confinement_rules() {
         assert!(validate_filename(bad).is_err(), "{bad:?} should be refused");
     }
     assert!(validate_filename(&format!("{}.gguf", "a".repeat(120))).is_ok());
+}
+
+#[test]
+fn model_url_validation_accepts_https_and_exact_loopback_only() {
+    use scarpa_speech::models::validate_model_url;
+    for ok in [
+        "https://huggingface.co/handy-computer/parakeet-ultra-gguf/resolve/abc/parakeet-ultra-Q8_0.gguf",
+        "https://example.com/model.gguf",
+        "https://huggingface.co:443/x",
+        "http://127.0.0.1/fixture.bin",
+        "http://127.0.0.1:8080/fixture.bin",
+        "http://localhost/fixture.bin",
+        "http://localhost:9/fixture.bin",
+        "http://[::1]/fixture.bin",
+        "http://[::1]:8080/fixture.bin",
+    ] {
+        assert!(validate_model_url(ok).is_ok(), "{ok} should be accepted");
+    }
+    for bad in [
+        "",
+        "http://localhost.evil.com/fixture.bin",
+        "http://localhost:80.evil.com/fixture.bin",
+        "http://127.0.0.1.evil.com/fixture.bin",
+        "http://127.0.0.1.nip.io/fixture.bin",
+        "http://127.0.0.1@evil.com/fixture.bin",
+        "http://localhost@evil.com/fixture.bin",
+        "http://localhost:80@evil.com/fixture.bin",
+        "http://[::1].evil.com/fixture.bin",
+        "http://[::1]@evil.com/fixture.bin",
+        "http://localhost:abc/fixture.bin",
+        "http://localhost:0/fixture.bin",
+        "http://localhost:999999/fixture.bin",
+        "http://localhost?x=1",
+        "http://192.168.1.5/fixture.bin",
+        "http://0.0.0.0/fixture.bin",
+        "http://127.0.0.2/fixture.bin",
+        "https://",
+        "https:///path",
+        "https://user@example.com/model.gguf",
+        "https://user:pass@example.com/model.gguf",
+        "https://example.com/model with space.gguf",
+        "ftp://example.com/model.gguf",
+        "file:///tmp/model.gguf",
+    ] {
+        assert!(validate_model_url(bad).is_err(), "{bad:?} should be refused");
+    }
 }

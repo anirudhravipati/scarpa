@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::future::Future;
 use std::net::SocketAddr;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -201,11 +202,11 @@ struct WsQuery {
     role: Option<String>,
 }
 
-fn authorize_ws(state: &RelayState, q: &WsQuery) -> Result<(), RelayError> {
+fn authorize_ws(state: &RelayState, q: &WsQuery, source: std::net::IpAddr) -> Result<(), RelayError> {
     match (&q.token, &q.code) {
         (Some(t), _) if !t.is_empty() => state.validate_token(t),
         (Some(_), Some(c)) | (None, Some(c)) if !c.is_empty() => {
-            state.exchange_code(c).map(|_| ())
+            state.exchange_code_from(source, c).map(|_| ())
         }
         _ => Err(RelayError::MissingToken),
     }
@@ -217,7 +218,7 @@ async fn ws_handler(
     Query(q): Query<WsQuery>,
     ws: WebSocketUpgrade,
 ) -> Response {
-    if let Err(e) = authorize_ws(&state, &q) {
+    if let Err(e) = authorize_ws(&state, &q, peer.0.ip()) {
         return json_error(&e);
     }
     let role = match Role::parse(q.role.as_deref().unwrap_or("")) {
@@ -259,7 +260,7 @@ async fn ws_phone_handler(
     Query(q): Query<WsQuery>,
     ws: WebSocketUpgrade,
 ) -> Response {
-    if let Err(e) = authorize_ws(&state, &q) {
+    if let Err(e) = authorize_ws(&state, &q, peer.0.ip()) {
         return json_error(&e);
     }
     if let Some(role) = q.role.as_deref() {
@@ -290,7 +291,11 @@ async fn ws_phone_handler(
     })
 }
 
-async fn pair_handler(State(state): State<RelayState>, body: axum::body::Bytes) -> Response {
+async fn pair_handler(
+    State(state): State<RelayState>,
+    ConnectInfo(peer): ConnectInfo<PeerAddr>,
+    body: axum::body::Bytes,
+) -> Response {
     #[derive(Deserialize)]
     struct PairRequest {
         code: String,
@@ -304,9 +309,9 @@ async fn pair_handler(State(state): State<RelayState>, body: axum::body::Bytes) 
             )
         }
     };
-    match state.exchange_code(&req.code) {
+    match state.exchange_code_from(peer.0.ip(), &req.code) {
         Ok(token) => {
-            state.emit("paired", "pairing code exchanged for the session token");
+            state.emit("paired", "pairing code exchanged for the session token (now single-use)");
             (StatusCode::OK, Json(json!({ "ok": true, "token": token }))).into_response()
         }
         Err(e) => json_error(&e),
@@ -721,6 +726,7 @@ async fn say_handler(
                     "ok": true,
                     "chunks": out.chunks,
                     "seqs": out.seqs,
+                    "epoch": out.epoch,
                     "phones": out.phones,
                     "queued": out.queued,
                     "dropped": out.dropped,
@@ -821,6 +827,7 @@ async fn send_ack(
     accepted: bool,
     reason: Option<&str>,
     ingest_seq: Option<u64>,
+    saved: Option<bool>,
 ) {
     send_control(
         socket,
@@ -830,6 +837,7 @@ async fn send_ack(
             accepted,
             reason: reason.map(str::to_string),
             ingest_seq,
+            saved,
         },
     )
     .await;
@@ -1003,9 +1011,13 @@ async fn run_interface_device(
     if let Ok(mut map) = state.cancel_lock() {
         map.insert(device_id.clone(), cancel_tx);
     }
-    let mut out_rx = state.interface_out_register(&device_id);
+    let (mut out_rx, out_queued_bytes) = state.interface_out_register(&device_id);
     let mut state_rx = state.subscribe_interface_state();
+    let mut stop_rx = state.subscribe_tts_stop();
     let initial_state = state_rx.borrow_and_update().clone();
+    let initial_stop = stop_rx.borrow_and_update().clone();
+    let mut stopped_epoch: u64 = initial_stop.map(|s| s.epoch).unwrap_or(0);
+    let mut announced_epoch: u64 = 0;
     state.emit(
         "device_connected",
         format!(
@@ -1018,9 +1030,9 @@ async fn run_interface_device(
     if let Some(st) = device_status_control(&state, &device_id) {
         send_control(&mut socket, &st).await;
     }
-    if let Some(text) = initial_state {
+    if let Some(b) = initial_state {
         let _ = socket
-            .send(Message::Text((*text).clone().into()))
+            .send(Message::Text((*b.text).clone().into()))
             .await;
     }
 
@@ -1030,7 +1042,12 @@ async fn run_interface_device(
     let mut drop_logged = false;
 
     loop {
+        // `biased` gives the reliable control watches priority over TTS audio: a full
+        // audio queue can never delay or drop state snapshots, proposal_update,
+        // tts_stop or tts_begin. `changed()` marks the value seen, so each branch reads
+        // and handles the new value directly.
         tokio::select! {
+            biased;
             changed = cancel_rx.changed() => {
                 if changed.is_err() {
                     break;
@@ -1051,24 +1068,98 @@ async fn run_interface_device(
                     break;
                 }
             }
+            changed = stop_rx.changed() => {
+                if changed.is_err() {
+                    break;
+                }
+                let signal = stop_rx.borrow_and_update().clone();
+                if let Some(signal) = signal {
+                    if signal.epoch >= stopped_epoch {
+                        stopped_epoch = signal.epoch;
+                        announced_epoch = 0;
+                        let msg = json!({
+                            "type": "tts_stop",
+                            "reason": signal.reason,
+                            "epoch": signal.epoch,
+                        });
+                        if socket
+                            .send(Message::Text(msg.to_string().into()))
+                            .await
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
+                }
+            }
             changed = state_rx.changed() => {
                 if changed.is_err() {
                     break;
                 }
-                let latest = state_rx.borrow_and_update().clone();
-                if let Some(text) = latest {
-                    let _ = socket.send(Message::Text((*text).clone().into())).await;
+                let broadcast = state_rx.borrow_and_update().clone();
+                if let Some(b) = broadcast {
+                    if socket
+                        .send(Message::Text((*b.text).clone().into()))
+                        .await
+                        .is_err()
+                    {
+                        break;
+                    }
+                    for (id, new_state) in &b.updates {
+                        let msg = json!({
+                            "type": "proposal_update",
+                            "id": id,
+                            "state": new_state.as_str(),
+                            "seq": b.seq,
+                        });
+                        if socket
+                            .send(Message::Text(msg.to_string().into()))
+                            .await
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
                 }
             }
             out = out_rx.recv() => {
                 match out {
-                    Some(InterfaceOut::Text(text)) => {
-                        let _ = socket.send(Message::Text((*text).clone().into())).await;
+                    Some(InterfaceOut::Tts { epoch, bytes }) => {
+                        let len = bytes.len();
+                        let _ = out_queued_bytes.try_update(
+                            Ordering::AcqRel,
+                            Ordering::Acquire,
+                            |cur| Some(cur.saturating_sub(len)),
+                        );
+                        let _ = state.inner.tts_queued_bytes_total.try_update(
+                            Ordering::AcqRel,
+                            Ordering::Acquire,
+                            |cur| Some(cur.saturating_sub(len)),
+                        );
+                        // Frames of a stopped epoch are discarded without touching the wire.
+                        if epoch <= stopped_epoch {
+                            continue;
+                        }
+                        if epoch != announced_epoch {
+                            let begin = json!({"type": "tts_begin", "epoch": epoch});
+                            if socket
+                                .send(Message::Text(begin.to_string().into()))
+                                .await
+                                .is_err()
+                            {
+                                break;
+                            }
+                            announced_epoch = epoch;
+                        }
+                        if socket
+                            .send(Message::Binary((*bytes).to_vec().into()))
+                            .await
+                            .is_err()
+                        {
+                            break;
+                        }
                     }
-                    Some(InterfaceOut::Tts(bytes)) => {
-                        let _ = socket.send(Message::Binary((*bytes).to_vec().into())).await;
-                    }
-                    None => {}
+                    None => break,
                 }
             }
             msg = socket.recv() => {
@@ -1180,6 +1271,9 @@ async fn handle_interface_intent(
     if matches!(intent, PhoneIntent::Interrupt) {
         // Interrupt clears playback on every interface phone before the intent is queued.
         state.interface_tts_stop("interrupt");
+    } else if matches!(intent, PhoneIntent::CancelRun) {
+        // Cancelling the run also stops any reply speech on every phone.
+        state.interface_tts_stop("cancel_run");
     }
     let ack = match state.submit_interface_intent(device_id, device_name, intent, now_ms) {
         Ok(IntentAck::Queued { seq, kind }) => {
@@ -1359,48 +1453,60 @@ async fn handle_binary(
                     );
                 }
                 let _ = dropped_total;
-                send_ack(socket, "frame", h.seq, false, Some("fps_cap"), None).await;
+                send_ack(socket, "frame", h.seq, false, Some("fps_cap"), None, None).await;
                 return;
             }
 
             let ingest_seq = state.next_ingest_seq();
+            let had_out = state.out_dir().is_some();
             let mut saved_path: Option<String> = None;
             if let Some(out) = state.out_dir() {
-                match out.snapshot_path(ingest_seq, h.format) {
-                    Ok(path) => match tokio::fs::write(&path, frame.payload).await {
-                        Ok(()) => {
-                            saved_path = Some(path.display().to_string());
-                            if let Ok(mut stats) = state.stats_lock() {
-                                stats.snapshots_saved += 1;
-                            }
+                // Atomic persistence: temp sibling + fsync + atomic replace. A failed
+                // persist rejects the frame (no ring push, no accepted:true ack) and
+                // leaves no partial frame-* file behind.
+                match out
+                    .write_snapshot_atomic(ingest_seq, h.format, frame.payload)
+                    .await
+                {
+                    Ok(path) => {
+                        saved_path = Some(path.display().to_string());
+                        if let Ok(mut stats) = state.stats_lock() {
+                            stats.snapshots_saved += 1;
                         }
-                        Err(err) => {
+                    }
+                    Err(err) => {
+                        {
                             if let Ok(mut stats) = state.stats_lock() {
                                 stats.snapshot_write_errors += 1;
+                                stats.frames_rejected += 1;
                             }
-                            state.emit(
-                                "snapshot_write_failed",
-                                format!("device {device_id}: cannot write {}: {err}", path.display()),
-                            );
-                            send_control(
-                                socket,
-                                &ServerControl::error_msg(
-                                    "snapshot_write_failed",
-                                    format!("cannot write snapshot: {err}"),
-                                ),
-                            )
-                            .await;
-                        }
-                    },
-                    Err(err) => {
-                        if let Ok(mut stats) = state.stats_lock() {
-                            stats.snapshot_write_errors += 1;
+                            if let Ok(mut reg) = state.registry_lock() {
+                                reg.record_frame_rejected(device_id);
+                            }
                         }
                         state.emit(
                             "snapshot_write_failed",
                             format!("device {device_id}: {err}"),
                         );
-                        send_control(socket, &ServerControl::error(&err)).await;
+                        send_control(
+                            socket,
+                            &ServerControl::error_msg(
+                                "snapshot_write_failed",
+                                format!("cannot persist snapshot atomically: {err}"),
+                            ),
+                        )
+                        .await;
+                        send_ack(
+                            socket,
+                            "frame",
+                            h.seq,
+                            false,
+                            Some("snapshot_write_failed"),
+                            None,
+                            Some(false),
+                        )
+                        .await;
+                        return;
                     }
                 }
             }
@@ -1435,6 +1541,7 @@ async fn handle_binary(
                 true,
                 None,
                 Some(ingest_seq),
+                if had_out { Some(true) } else { None },
             )
             .await;
             // Old frames leaving the ring are backpressure, not device drops; the
@@ -1508,7 +1615,7 @@ async fn handle_binary(
                     stats.audio_bytes += audio.payload.len() as u64;
                 }
             }
-            send_ack(socket, "audio", a.seq, true, None, None).await;
+            send_ack(socket, "audio", a.seq, true, None, None, None).await;
             if *first_audio {
                 *first_audio = false;
                 state.emit(
@@ -1780,20 +1887,17 @@ impl RelayServer {
     }
 
     /// Wait for the server task to finish (it finishes after shutdown is requested,
-    /// e.g. by Ctrl+C, `/api/revoke`, or `--once` device disconnect).
+    /// e.g. by Ctrl+C, `/api/revoke`, or `--once` device disconnect). No internal
+    /// timeout: a CLI `serve` runs for hours, and tests wrap this in their own timeout.
     pub async fn wait(mut self) -> Result<(), RelayError> {
         let Some(task) = self.task.take() else {
             return Ok(());
         };
-        match tokio::time::timeout(Duration::from_secs(10), task).await {
-            Ok(Ok(result)) => result,
-            Ok(Err(join_err)) => Err(RelayError::Io {
+        match task.await {
+            Ok(result) => result,
+            Err(join_err) => Err(RelayError::Io {
                 context: "serve".to_string(),
                 reason: format!("server task failed: {join_err}"),
-            }),
-            Err(_) => Err(RelayError::Io {
-                context: "serve".to_string(),
-                reason: "timed out waiting for graceful shutdown".to_string(),
             }),
         }
     }

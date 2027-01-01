@@ -1,7 +1,13 @@
-//! WAV 16-bit PCM read/write tests: roundtrip, layout, stereo/other rates, typed errors.
+//! WAV 16-bit PCM read/write tests: roundtrip, layout, stereo/other rates, typed errors,
+//! low-rate / over-duration allocation bounds before resampling, and decode fuzz/proptest.
 
+mod common;
+
+use std::time::{Duration, Instant};
+
+use proptest::prelude::*;
 use scarpa_speech::wav::{decode_wav, encode_wav, read_wav, read_wav_16k_mono, write_wav};
-use scarpa_speech::{AudioPcm, SpeechError, MAX_WAV_BYTES};
+use scarpa_speech::{prepare_pcm16_16k, to_16k_mono, AudioPcm, SpeechError, MAX_PTT_SAMPLES, MAX_WAV_BYTES};
 use tempfile::tempdir;
 
 fn tone(sample_rate: u32, channels: u8, frames: usize) -> AudioPcm {
@@ -208,9 +214,206 @@ fn wav_reader_refuses_oversize_files() {
         Err(SpeechError::Limit { limit, .. }) => assert_eq!(limit, MAX_WAV_BYTES),
         other => panic!("expected Limit error, got {other:?}"),
     }
-    // In-memory decode cap too.
+    // In-memory decode cap too (same file size cap before touching any chunk).
     let mut bytes = vec![0u8; 16];
     bytes[0..4].copy_from_slice(b"RIFF");
     // Building a > MAX_WAV_BYTES vector is cheap enough (64 MiB) but avoid it in debug:
     // skip the in-memory case; the file path above covers the cap.
+}
+
+// ---------------------------------------------------------------------------
+// Review 008a P1-1: low sample rates / long inputs are refused BEFORE any resample
+// allocation expansion; 1 Hz must never be resampled to 16 kHz.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn one_hz_wavs_are_refused_from_the_header_before_allocation() {
+    // Small 1 Hz WAV (64 frames): rejected typed by the decoder.
+    let tiny = common::raw_wav_bytes(1, 1, &vec![0i16; 64]);
+    match decode_wav(&tiny) {
+        Err(SpeechError::Audio(r)) => {
+            assert!(r.contains("unsupported sample rate 1"), "{r}");
+            assert!(r.contains("8000..=192000"), "{r}");
+        }
+        other => panic!("expected Audio error for 1 Hz WAV, got {other:?}"),
+    }
+    // Large 1 Hz WAV: 500,000 stereo frames = 2 MB payload (~5.8 days of audio at 1 Hz).
+    // Resampling this naively to 16 kHz would ask for 8 billion samples (~16 GB); the
+    // decoder must refuse it from the header in bounded time with no PCM/resample work.
+    let large = common::raw_wav_bytes(1, 2, &vec![0i16; 1_000_000]);
+    assert_eq!(large.len(), 44 + 2_000_000);
+    let start = Instant::now();
+    match decode_wav(&large) {
+        Err(SpeechError::Audio(r)) => assert!(r.contains("unsupported sample rate 1"), "{r}"),
+        other => panic!("expected Audio error for large 1 Hz WAV, got {other:?}"),
+    }
+    assert!(
+        start.elapsed() < Duration::from_secs(1),
+        "1 Hz rejection should be immediate, took {:?}",
+        start.elapsed()
+    );
+    // File path: read_wav_16k_mono refuses typed, not after resampling.
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("one-hz.wav");
+    std::fs::write(&path, &large).unwrap();
+    match read_wav_16k_mono(&path) {
+        Err(SpeechError::Audio(r)) => assert!(r.contains("sample rate 1"), "{r}"),
+        other => panic!("expected Audio error, got {other:?}"),
+    }
+    // An AudioPcm constructed directly at 1 Hz (or 4 kHz) is refused by prepare/to_16k_mono
+    // before any resampling (typed Audio error, not Limit after expansion).
+    for bad_rate in [0u32, 1, 100, 4000, 7999, 192_001] {
+        let audio = AudioPcm {
+            sample_rate: bad_rate,
+            channels: 1,
+            pcm16: vec![100i16; 64],
+        };
+        match prepare_pcm16_16k(&audio, None) {
+            Err(SpeechError::Audio(r)) => assert!(r.contains("sample rate"), "rate {bad_rate}: {r}"),
+            other => panic!("expected Audio error for rate {bad_rate}, got {other:?}"),
+        }
+        match to_16k_mono(&audio) {
+            Err(SpeechError::Audio(r)) => assert!(r.contains("sample rate"), "rate {bad_rate}: {r}"),
+            other => panic!("expected Audio error for rate {bad_rate}, got {other:?}"),
+        }
+        // Encoder refuses the same implausible rates.
+        assert!(
+            matches!(encode_wav(&audio), Err(SpeechError::Audio(_))),
+            "encode rate {bad_rate}"
+        );
+        // A hand-built WAV header at this rate is refused by decode too.
+        let bytes = common::raw_wav_bytes(bad_rate, 1, &[0i16; 16]);
+        assert!(
+            matches!(decode_wav(&bytes), Err(SpeechError::Audio(_))),
+            "decode rate {bad_rate}"
+        );
+    }
+    // Boundary rates that are accepted (roundtrip).
+    for rate in [8_000u32, 16_000, 44_100, 192_000] {
+        let audio = AudioPcm {
+            sample_rate: rate,
+            channels: 1,
+            pcm16: vec![0i16; 32],
+        };
+        let bytes = encode_wav(&audio).unwrap();
+        assert_eq!(decode_wav(&bytes).unwrap(), audio, "rate {rate}");
+    }
+    // 192,001 Hz is refused by the decoder/encoder (upper bound).
+    assert!(matches!(
+        decode_wav(&common::raw_wav_bytes(192_001, 1, &[0i16; 8])),
+        Err(SpeechError::Audio(_))
+    ));
+}
+
+#[test]
+fn multichannel_and_over_duration_inputs_are_bounded_before_resampling() {
+    // 8 channels at 48 kHz for 1 s converts fine to 16 kHz mono.
+    let frames = 48_000usize;
+    let audio = AudioPcm {
+        sample_rate: 48_000,
+        channels: 8,
+        pcm16: vec![1000i16; frames * 8],
+    };
+    let converted = to_16k_mono(&audio).unwrap();
+    assert_eq!(converted.sample_rate, 16_000);
+    assert_eq!(converted.channels, 1);
+    assert_eq!(converted.pcm16.len(), 16_000);
+    // 9 channels are refused by WAV decode (cap 8).
+    let nine = common::raw_wav_bytes(48_000, 9, &[0i16; 9]);
+    assert!(matches!(decode_wav(&nine), Err(SpeechError::Audio(_))));
+
+    // 8-channel 8 kHz input of 61 s (3,904,000 samples): refused with Limit from the
+    // duration check BEFORE downmix/resample (out would be 976,000 > 960,000).
+    let frames_61 = 8_000usize * 61;
+    let audio = AudioPcm {
+        sample_rate: 8_000,
+        channels: 8,
+        pcm16: vec![0i16; frames_61 * 8],
+    };
+    let expected_out = frames_61 * 2;
+    match to_16k_mono(&audio) {
+        Err(SpeechError::Limit { what, limit, got }) => {
+            assert!(what.contains("utterance samples at 16 kHz"), "{what}");
+            assert_eq!(limit, MAX_PTT_SAMPLES);
+            assert_eq!(got, expected_out);
+        }
+        other => panic!("expected Limit error, got {:?}", other.map(|_| ())),
+    }
+    match prepare_pcm16_16k(&audio, None) {
+        Err(SpeechError::Limit { limit, got, .. }) => {
+            assert_eq!(limit, MAX_PTT_SAMPLES);
+            assert_eq!(got, expected_out);
+        }
+        other => panic!("expected Limit error, got {:?}", other.map(|_| ())),
+    }
+    // Exactly 60 s at 8 kHz 8ch is accepted: 960,000 output samples.
+    let ok_frames = 8_000usize * 60;
+    let audio = AudioPcm {
+        sample_rate: 8_000,
+        channels: 8,
+        pcm16: vec![1000i16; ok_frames * 8],
+    };
+    let converted = to_16k_mono(&audio).unwrap();
+    assert_eq!(converted.pcm16.len(), MAX_PTT_SAMPLES);
+    assert!(converted.pcm16.iter().all(|&s| s == 1000));
+
+    // 48 kHz stereo 61 s -> Limit before resample (out = 976,000).
+    let audio = AudioPcm {
+        sample_rate: 48_000,
+        channels: 2,
+        pcm16: vec![0i16; 48_000 * 61 * 2],
+    };
+    match to_16k_mono(&audio) {
+        Err(SpeechError::Limit { limit, got, .. }) => {
+            assert_eq!(limit, MAX_PTT_SAMPLES);
+            assert_eq!(got, 976_000);
+        }
+        other => panic!("expected Limit error, got {:?}", other.map(|_| ())),
+    }
+    // A 48 kHz stereo input whose PCM length is not a multiple of channels is typed Audio.
+    let audio = AudioPcm {
+        sample_rate: 48_000,
+        channels: 2,
+        pcm16: vec![0i16; 101],
+    };
+    assert!(matches!(to_16k_mono(&audio), Err(SpeechError::Audio(_))));
+}
+
+proptest! {
+    #[test]
+    fn decode_wav_never_panics_on_arbitrary_bytes(data in prop::collection::vec(any::<u8>(), 0..600)) {
+        let _ = decode_wav(&data);
+    }
+
+    #[test]
+    fn decode_wav_never_panics_on_mutated_valid_wav(
+        payload in prop::collection::vec(any::<i16>(), 0..80),
+        rate in prop::sample::select(vec![8000u32, 16000, 44100, 48000, 192000]),
+        channels in prop::sample::select(vec![1u8, 2, 8]),
+        ops in prop::collection::vec((any::<usize>(), any::<u8>(), any::<bool>()), 0..8),
+    ) {
+        let frames = payload.len() / channels as usize;
+        let audio = AudioPcm {
+            sample_rate: rate,
+            channels,
+            pcm16: payload[..frames * channels as usize].to_vec(),
+        };
+        let mut bytes = encode_wav(&audio).unwrap();
+        for (idx, val, insert) in ops {
+            if bytes.is_empty() { break; }
+            if insert {
+                let at = idx % (bytes.len() + 1);
+                bytes.insert(at, val);
+            } else {
+                let at = idx % bytes.len();
+                bytes[at] = val;
+            }
+        }
+        // Must return Ok or Err typed, never panic, and any decoded audio must respect
+        // the sanity bounds (rate 8-192 kHz, 1-8 channels).
+        if let Ok(decoded) = decode_wav(&bytes) {
+            prop_assert!((8000..=192000).contains(&decoded.sample_rate));
+            prop_assert!((1..=8).contains(&decoded.channels));
+        }
+    }
 }

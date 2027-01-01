@@ -28,8 +28,10 @@
 //!   ("the the" → "the"). Off by default because it can delete real words ("that that").
 //!
 //! Filler list (English only; other languages have no filler list yet): `um`, `uh`, `erm`,
-//! `uhh`, `umm`, `hmm`, `er`. A filler is removed only as a standalone token (outer
-//! punctuation ignored); multi-word discourse fillers ("you know", "like") are kept.
+//! `uhh`, `umm`, `hmm`. A filler is removed only as a standalone token (outer punctuation
+//! ignored); multi-word discourse fillers ("you know", "like") are kept. `er` was removed
+//! from the list after review because "ER" is a real acronym/word (emergency room,
+//! entity-relationship); quality remains conservative over aggressive.
 //!
 //! Sentence/question repair is English-only and conservative: a sentence ending in `.` (or
 //! unterminated) is turned into a question only when it starts with a wh-word followed by a
@@ -176,7 +178,8 @@ fn note_rule(rules: &mut Vec<CleanupRule>, rule: CleanupRule) {
 }
 
 /// English standalone hesitation sounds removed by `polished` and `notes`.
-pub const FILLER_WORDS_EN: &[&str] = &["um", "uh", "erm", "uhh", "umm", "hmm", "er"];
+/// Deliberately small; `er` is excluded because "ER" is a real acronym/word.
+pub const FILLER_WORDS_EN: &[&str] = &["um", "uh", "erm", "uhh", "umm", "hmm"];
 
 /// Conservative filler list per language. Only English has a list in v0; every other
 /// language returns an empty slice (nothing is removed).

@@ -69,6 +69,63 @@ fn is_sha256_hex(s: &str) -> bool {
     s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit())
 }
 
+/// Validate a catalog URL: `https://<host>…` with a host and no userinfo, or — for local
+/// test fixtures only — `http://` with an authority that is *exactly* `127.0.0.1`,
+/// `localhost` or `[::1]` (optionally followed by `:port` and a path). Prefix lookalikes
+/// such as `http://localhost.evil.com/` or `http://127.0.0.1@evil.com/` are refused.
+pub fn validate_model_url(url: &str) -> Result<(), SpeechError> {
+    if url.is_empty()
+        || url
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control())
+    {
+        return Err(SpeechError::Config(format!(
+            "model URL is empty or contains whitespace/control characters: {url:?}"
+        )));
+    }
+    if let Some(rest) = url.strip_prefix("https://") {
+        let authority = rest.split('/').next().unwrap_or("");
+        if authority.is_empty() || authority.contains('@') || authority.starts_with(':') {
+            return Err(SpeechError::Config(format!(
+                "model URL must be https:// with a host and no userinfo (got {url:?})"
+            )));
+        }
+        return Ok(());
+    }
+    let Some(rest) = url.strip_prefix("http://") else {
+        return Err(SpeechError::Config(format!(
+            "model URL must be https:// (got {url:?})"
+        )));
+    };
+    let after_host = if let Some(r) = rest.strip_prefix("[::1]") {
+        r
+    } else if let Some(r) = rest.strip_prefix("127.0.0.1") {
+        r
+    } else if let Some(r) = rest.strip_prefix("localhost") {
+        r
+    } else {
+        return Err(SpeechError::Config(format!(
+            "plain http model URLs are allowed only for the exact loopback hosts 127.0.0.1, localhost or [::1] (got {url:?})"
+        )));
+    };
+    let ok = if after_host.is_empty() || after_host.starts_with('/') {
+        true
+    } else if let Some(port_rest) = after_host.strip_prefix(':') {
+        let end = port_rest.find('/').unwrap_or(port_rest.len());
+        let port = &port_rest[..end];
+        port.parse::<u16>().map(|p| p > 0).unwrap_or(false)
+    } else {
+        false
+    };
+    if ok {
+        Ok(())
+    } else {
+        Err(SpeechError::Config(format!(
+            "plain http model URLs are allowed only for the exact loopback hosts 127.0.0.1, localhost or [::1] with an optional port (got {url:?})"
+        )))
+    }
+}
+
 impl ModelEntry {
     /// Validate one entry's download-relevant fields.
     pub fn validate(&self) -> Result<(), SpeechError> {
@@ -84,15 +141,9 @@ impl ModelEntry {
             )));
         }
         validate_filename(&self.filename)?;
-        if !(self.url.starts_with("https://")
-            || self.url.starts_with("http://127.0.0.1")
-            || self.url.starts_with("http://localhost"))
-        {
-            return Err(SpeechError::Config(format!(
-                "model {:?} url must be https:// (got {:?})",
-                self.id, self.url
-            )));
-        }
+        validate_model_url(&self.url).map_err(|e| {
+            SpeechError::Config(format!("model {:?}: {}", self.id, e.reason()))
+        })?;
         if self.size_bytes == 0 {
             return Err(SpeechError::Config(format!(
                 "model {:?} size_bytes must be greater than zero",

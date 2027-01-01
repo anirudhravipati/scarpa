@@ -44,6 +44,7 @@ pub enum RelayError {
     TokenExpired,
     TokenRevoked,
     InvalidCode,
+    CodeUsed,
     TooManyAttempts { retry_after_secs: u64 },
     InvalidDeviceName(String),
     InvalidRole(String),
@@ -113,6 +114,7 @@ impl RelayError {
             RelayError::TokenExpired => "token_expired",
             RelayError::TokenRevoked => "token_revoked",
             RelayError::InvalidCode => "invalid_code",
+            RelayError::CodeUsed => "code_used",
             RelayError::TooManyAttempts { .. } => "too_many_attempts",
             RelayError::InvalidDeviceName(_) => "invalid_device_name",
             RelayError::InvalidRole(_) => "invalid_role",
@@ -133,6 +135,7 @@ impl RelayError {
             | RelayError::InvalidToken
             | RelayError::TokenExpired
             | RelayError::InvalidCode
+            | RelayError::CodeUsed
             | RelayError::Unauthorized(_) => 401,
             RelayError::TokenRevoked => 403,
             RelayError::TooManyAttempts { .. } => 429,
@@ -226,6 +229,10 @@ impl fmt::Display for RelayError {
             RelayError::TokenExpired => write!(f, "session token expired"),
             RelayError::TokenRevoked => write!(f, "session token revoked"),
             RelayError::InvalidCode => write!(f, "invalid pairing code"),
+            RelayError::CodeUsed => write!(
+                f,
+                "pairing code has already been used; use the session token, rotate the token, or restart the relay"
+            ),
             RelayError::TooManyAttempts { retry_after_secs } => write!(
                 f,
                 "too many wrong pairing-code attempts; locked for {retry_after_secs}s"

@@ -33,15 +33,34 @@ fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     haystack.windows(needle.len()).position(|w| w == needle)
 }
 
+#[derive(Clone)]
+struct FakeReply {
+    status: u16,
+    headers: Vec<(String, String)>,
+    body: String,
+}
+
 /// Start a tiny HTTP/1.1 server on 127.0.0.1 that answers `responses` in order (one connection
 /// each), records each request and closes the connection. The thread is detached.
 fn spawn_fake_server(responses: Vec<(u16, String)>, delay: Option<Duration>) -> FakeServer {
+    let replies = responses
+        .into_iter()
+        .map(|(status, body)| FakeReply {
+            status,
+            headers: Vec::new(),
+            body,
+        })
+        .collect();
+    spawn_fake_server_full(replies, delay)
+}
+
+fn spawn_fake_server_full(responses: Vec<FakeReply>, delay: Option<Duration>) -> FakeServer {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let addr = listener.local_addr().unwrap();
     let requests: Arc<Mutex<Vec<RecordedRequest>>> = Arc::new(Mutex::new(Vec::new()));
     let record = requests.clone();
     std::thread::spawn(move || {
-        for (status, body) in responses {
+        for FakeReply { status, headers: extra_headers, body } in responses {
             let Ok((mut stream, _)) = listener.accept() else {
                 break;
             };
@@ -98,11 +117,16 @@ fn spawn_fake_server(responses: Vec<(u16, String)>, delay: Option<Duration>) -> 
             }
             let reason = match status {
                 200 => "OK",
+                302 => "Found",
                 401 => "Unauthorized",
                 _ => "Error",
             };
+            let mut extra = String::new();
+            for (k, v) in &extra_headers {
+                extra.push_str(&format!("{k}: {v}\r\n"));
+            }
             let response = format!(
-                "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n{extra}\r\n{body}",
                 body.len()
             );
             let _ = stream.write_all(response.as_bytes());
@@ -300,6 +324,55 @@ fn provider_config_http_and_parse_errors_are_typed() {
     let err = provider.complete(&simple_request()).unwrap_err();
     assert!(matches!(err.code.as_str(), "ProviderError" | "Timeout"), "{err}");
     std::env::remove_var(env_ok);
+}
+
+#[test]
+fn huge_response_bodies_are_capped_and_redirects_are_not_followed() {
+    use scarpa_agent::provider::{MAX_PROVIDER_ERROR_BODY_BYTES, MAX_PROVIDER_RESPONSE_BYTES};
+    let env_name = "SCARPA_AGENT_TEST_KEY_D";
+    std::env::set_var(env_name, "huge-body-key");
+
+    // 1. A 2 MiB+ response body stops at the cap with a typed ProviderError (never buffered whole).
+    let huge = format!("{{\"pad\":\"{}\"}}", "x".repeat(MAX_PROVIDER_RESPONSE_BYTES));
+    assert!(huge.len() > MAX_PROVIDER_RESPONSE_BYTES);
+    let server = spawn_fake_server(vec![(200, huge)], None);
+    let mut provider =
+        OpenAiCompatibleProvider::new(&server.base_url, "m", env_name, Duration::from_secs(10)).unwrap();
+    let start = Instant::now();
+    let err = provider.complete(&simple_request()).unwrap_err();
+    assert_eq!(err.code, "ProviderError", "{err}");
+    assert!(err.message.contains("byte cap"), "{}", err.message);
+    assert!(err.message.contains(&MAX_PROVIDER_RESPONSE_BYTES.to_string()), "{}", err.message);
+    assert!(start.elapsed() < Duration::from_secs(10));
+
+    // 2. A 3xx redirect is refused typed and never followed (the API key is not forwarded).
+    let server = spawn_fake_server_full(
+        vec![FakeReply {
+            status: 302,
+            headers: vec![("Location".into(), "http://127.0.0.1:9/steal-the-key".into())],
+            body: String::new(),
+        }],
+        None,
+    );
+    let mut provider =
+        OpenAiCompatibleProvider::new(&server.base_url, "m", env_name, Duration::from_secs(5)).unwrap();
+    let err = provider.complete(&simple_request()).unwrap_err();
+    assert_eq!(err.code, "ProviderError", "{err}");
+    assert!(err.message.contains("302") && err.message.contains("redirect"), "{}", err.message);
+    let reqs = server.requests.lock().unwrap().clone();
+    assert_eq!(reqs.len(), 1, "the redirect target must never be contacted");
+    assert_eq!(reqs[0].headers.get("authorization").map(String::as_str), Some("Bearer huge-body-key"));
+
+    // 3. A huge error body is capped at the smaller error-body limit and refused typed.
+    let huge_err = format!("{{\"error\":{{\"message\":\"{}\"}}}}", "y".repeat(MAX_PROVIDER_ERROR_BODY_BYTES + 100));
+    let server = spawn_fake_server(vec![(401, huge_err)], None);
+    let mut provider =
+        OpenAiCompatibleProvider::new(&server.base_url, "m", env_name, Duration::from_secs(5)).unwrap();
+    let err = provider.complete(&simple_request()).unwrap_err();
+    assert_eq!(err.code, "ProviderError", "{err}");
+    assert!(err.message.contains("byte cap"), "{}", err.message);
+    assert!(err.message.contains(&MAX_PROVIDER_ERROR_BODY_BYTES.to_string()), "{}", err.message);
+    std::env::remove_var(env_name);
 }
 
 #[test]

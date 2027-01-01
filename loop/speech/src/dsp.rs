@@ -10,6 +10,18 @@ use crate::{
     TARGET_SAMPLE_RATE,
 };
 
+/// Lowest audio sample rate accepted by WAV decoding, resampling and 16 kHz conversion
+/// (8 kHz telephony). Lower rates (e.g. a 1 Hz WAV) are refused typed before any
+/// allocation so tiny headers cannot expand into huge resampled buffers.
+pub const MIN_AUDIO_SAMPLE_RATE: u32 = 8_000;
+/// Highest audio sample rate accepted by WAV decoding, resampling and 16 kHz conversion.
+pub const MAX_AUDIO_SAMPLE_RATE: u32 = 192_000;
+/// Hard cap on mono samples accepted by [`resample_linear`] (64 MiB of PCM16).
+pub const MAX_RESAMPLE_INPUT_SAMPLES: usize = 32_000_000;
+/// Hard cap on samples produced by [`resample_linear`] before any allocation
+/// (4 × the 60 s PTT cap = 3,840,000 samples ≈ 7.7 MiB).
+pub const MAX_RESAMPLE_OUTPUT_SAMPLES: usize = 4 * MAX_PTT_SAMPLES;
+
 /// Frame size for energy-based trimming: 10 ms at 16 kHz.
 pub const TRIM_FRAME_SAMPLES: usize = 160;
 /// Default RMS threshold for [`trim_silence`] in i16 units (about -44 dBFS).
@@ -53,22 +65,52 @@ pub fn downmix_to_mono(pcm: &[i16], channels: u8) -> Result<Vec<i16>, SpeechErro
         .collect())
 }
 
+fn check_audio_rate(rate: u32, role: &str) -> Result<(), SpeechError> {
+    if !(MIN_AUDIO_SAMPLE_RATE..=MAX_AUDIO_SAMPLE_RATE).contains(&rate) {
+        return Err(SpeechError::Audio(format!(
+            "unsupported {role} sample rate {rate} ({MIN_AUDIO_SAMPLE_RATE}..={MAX_AUDIO_SAMPLE_RATE} supported)"
+        )));
+    }
+    Ok(())
+}
+
 /// Linear-interpolation resampler for mono PCM16.
 ///
 /// Output length is `round(input.len() * to_rate / from_rate)` (at least 1 for non-empty
 /// input). `from_rate == to_rate` returns a copy; empty input returns an empty vector.
+///
+/// Bounded before any allocation: both rates must be in
+/// [`MIN_AUDIO_SAMPLE_RATE`]..=[`MAX_AUDIO_SAMPLE_RATE`], the input may hold at most
+/// [`MAX_RESAMPLE_INPUT_SAMPLES`] samples and the computed output may hold at most
+/// [`MAX_RESAMPLE_OUTPUT_SAMPLES`] samples; beyond that a typed [`SpeechError::Limit`] is
+/// returned without allocating.
 pub fn resample_linear(input: &[i16], from_rate: u32, to_rate: u32) -> Result<Vec<i16>, SpeechError> {
-    if from_rate == 0 || to_rate == 0 {
-        return Err(SpeechError::Audio(format!(
-            "sample rate must be non-zero (from {from_rate}, to {to_rate})"
-        )));
+    check_audio_rate(from_rate, "source")?;
+    check_audio_rate(to_rate, "target")?;
+    if input.len() > MAX_RESAMPLE_INPUT_SAMPLES {
+        return Err(SpeechError::limit(
+            "resample input samples",
+            MAX_RESAMPLE_INPUT_SAMPLES,
+            input.len(),
+        ));
     }
-    if from_rate == to_rate || input.is_empty() {
-        return Ok(input.to_vec());
+    if input.is_empty() {
+        return Ok(Vec::new());
     }
     let len = input.len() as u128;
-    let out_len = ((len * to_rate as u128 + (from_rate as u128) / 2) / from_rate as u128).max(1)
-        as usize;
+    let out_len_u128 = (len * to_rate as u128 + (from_rate as u128) / 2) / from_rate as u128;
+    let out_len_u128 = out_len_u128.max(1);
+    if out_len_u128 > MAX_RESAMPLE_OUTPUT_SAMPLES as u128 {
+        return Err(SpeechError::limit(
+            "resampled samples",
+            MAX_RESAMPLE_OUTPUT_SAMPLES,
+            usize::try_from(out_len_u128).unwrap_or(usize::MAX),
+        ));
+    }
+    let out_len = out_len_u128 as usize;
+    if from_rate == to_rate {
+        return Ok(input.to_vec());
+    }
     let last = input.len() - 1;
     let from = from_rate as f64;
     let to = to_rate as f64;
@@ -87,19 +129,47 @@ pub fn resample_linear(input: &[i16], from_rate: u32, to_rate: u32) -> Result<Ve
 }
 
 /// Convert any [`AudioPcm`] to 16 kHz mono PCM16 (downmix then linear resample).
+///
+/// Bounded before any allocation: the sample rate must be in
+/// [`MIN_AUDIO_SAMPLE_RATE`]..=[`MAX_AUDIO_SAMPLE_RATE`], the PCM length must be a whole
+/// number of frames, and the duration (frames / sample_rate) must not exceed the 60 s PTT
+/// cap (`round(frames * 16000 / sample_rate) <= MAX_PTT_SAMPLES`). A low-rate or over-long
+/// input is refused typed before downmix/resample memory is allocated.
 pub fn to_16k_mono(audio: &AudioPcm) -> Result<AudioPcm, SpeechError> {
     if audio.channels == 0 {
         return Err(SpeechError::Audio(
             "channel count must be at least 1".to_string(),
         ));
     }
-    if audio.sample_rate == 0 {
-        return Err(SpeechError::Audio(
-            "sample rate must be non-zero".to_string(),
+    check_audio_rate(audio.sample_rate, "input")?;
+    let channels = audio.channels as usize;
+    if audio.pcm16.len() % channels != 0 {
+        return Err(SpeechError::Audio(format!(
+            "PCM length {} is not a multiple of channels {}",
+            audio.pcm16.len(),
+            channels
+        )));
+    }
+    let frames = audio.pcm16.len() / channels;
+    let out_frames_u128 =
+        (frames as u128 * TARGET_SAMPLE_RATE as u128 + (audio.sample_rate as u128) / 2)
+            / audio.sample_rate as u128;
+    if out_frames_u128 > MAX_PTT_SAMPLES as u128 {
+        return Err(SpeechError::limit(
+            "utterance samples at 16 kHz",
+            MAX_PTT_SAMPLES,
+            usize::try_from(out_frames_u128).unwrap_or(usize::MAX),
         ));
     }
     let mono = downmix_to_mono(&audio.pcm16, audio.channels)?;
     let resampled = resample_linear(&mono, audio.sample_rate, TARGET_SAMPLE_RATE)?;
+    if resampled.len() > MAX_PTT_SAMPLES {
+        return Err(SpeechError::limit(
+            "utterance samples at 16 kHz",
+            MAX_PTT_SAMPLES,
+            resampled.len(),
+        ));
+    }
     Ok(AudioPcm {
         sample_rate: TARGET_SAMPLE_RATE,
         channels: 1,

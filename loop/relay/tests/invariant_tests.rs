@@ -42,6 +42,7 @@ fn default_server_config_is_lan_https_with_the_documented_limits() {
     assert!(!c.once);
     assert_eq!(c.token_ttl.as_secs(), 1800);
     assert!(c.out.is_none());
+    assert!(!c.allow_insecure_lan);
     c.validate().unwrap();
     assert_eq!(c.scheme(), "https");
 
@@ -60,6 +61,13 @@ fn default_server_config_is_lan_https_with_the_documented_limits() {
         Box::new(|c| c.ring_max_bytes = 1024),
         Box::new(|c| c.token_ttl = std::time::Duration::ZERO),
         Box::new(|c| c.token = TokenSpec::Fixed("bad token".into())),
+        // --no-tls is refused on the default 0.0.0.0 bind and on a LAN IP without the
+        // explicit allow_insecure_lan override.
+        Box::new(|c| c.no_tls = true),
+        Box::new(|c| {
+            c.no_tls = true;
+            c.bind = "192.168.1.50".parse().unwrap();
+        }),
     ];
     for mutate in bad {
         let mut c = ServerConfig::default();

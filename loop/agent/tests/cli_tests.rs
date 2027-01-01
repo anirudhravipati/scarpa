@@ -601,3 +601,167 @@ print("a=" + a.ok + " b=" + b.ok + " bcode=" + b.error.code);
     assert!(report.contains("entities total=13 confirmed=13 proposed=0"), "{report}");
     assert!(!report.contains("not-allowed"), "{report}");
 }
+
+#[test]
+fn cli_allow_commit_never_accepts_proposals_from_a_failed_run() {
+    let ws = temp_ws();
+    let before = plan_sha(&ws.plan);
+    // A token-budget failure after turn 1 queued a proposal: the run ends BudgetExceeded
+    // (exit 1) and --allow-commit must NOT accept the pending proposal.
+    let agent_dir = ws.ws.join("allow-agents");
+    let mut spec = base_spec("budget-cli");
+    spec["permissions"]["max_tokens_per_run"] = json!(500);
+    write_json(&agent_dir.join("budget-cli.json"), &spec);
+    let scen = ws.ws.join("budget-scenario.json");
+    write_json(
+        &scen,
+        &json!({
+            "schema": "scarpa.agent.mock/1",
+            "usage": { "prompt_tokens": 600, "completion_tokens": 400, "total_tokens": 1000 },
+            "turns": [
+                { "text": "Proposing a line.", "tool_calls": [
+                    { "name": "drawing_line_create", "args": { "layer": "curves", "a_um": [0, 0], "b_um": [50000, 0], "mode": "commit" } }
+                ] },
+                { "text": "never reached", "tool_calls": [] }
+            ]
+        }),
+    );
+    let loop_arg = loop_s();
+    let out = run_cli(
+        &ws.ws,
+        &[
+            "run", "--agent", "budget-cli", "--plan", "plan.scarpa", "--prompt", "Draw a line",
+            "--scenario", &scen.display().to_string(), "--loop-exe", &loop_arg, "--session", "s-allow-fail",
+            "--agents-dir", &agent_dir.display().to_string(), "--allow-commit",
+        ],
+    );
+    assert_eq!(out.code, Some(1), "failed run must exit 1\nstdout:\n{}\nstderr:\n{}", out.stdout, out.stderr);
+    assert!(out.stdout.contains("[done] failed stop=BudgetExceeded"), "{}", out.stdout);
+    assert!(
+        out.stdout.contains("[allow-commit] skipped: run did not complete successfully (stop=BudgetExceeded)"),
+        "{}",
+        out.stdout
+    );
+    assert!(out.stdout.contains("p-s-allow-fail-1"), "{}", out.stdout);
+    assert!(!out.stdout.contains("[accepted]"), "a failed run must not print an acceptance: {}", out.stdout);
+    assert!(out.stderr.contains("BudgetExceeded"), "{}", out.stderr);
+    assert_eq!(before, plan_sha(&ws.plan), "a failed run with --allow-commit must leave the plan untouched");
+    let proj: Value = read_json(&proposals_path(&ws.ws));
+    assert_eq!(proj["proposals"][0]["id"], "p-s-allow-fail-1");
+    assert_eq!(proj["proposals"][0]["state"], "pending", "proposal stays pending for explicit decision");
+    let records = audit_records(&audit_path(&ws.ws));
+    assert!(
+        !records.iter().any(|r| r["event"] == "proposal_accepted" || r["event"] == "proposal_accept_failed"),
+        "no accept attempt may be made for an ineligible run"
+    );
+
+    // JSONL mode: the skip is a typed JSON line; exit still 1 and nothing accepted.
+    let ws_jsonl = temp_ws();
+    let before_j = plan_sha(&ws_jsonl.plan);
+    let agent_dir_j = ws_jsonl.ws.join("allow-agents");
+    write_json(&agent_dir_j.join("budget-cli.json"), &spec);
+    let scen_j = ws_jsonl.ws.join("budget-scenario.json");
+    std::fs::copy(&scen, &scen_j).unwrap();
+    let out = run_cli(
+        &ws_jsonl.ws,
+        &[
+            "run", "--agent", "budget-cli", "--plan", "plan.scarpa", "--prompt", "Draw a line",
+            "--scenario", &scen_j.display().to_string(), "--loop-exe", &loop_arg, "--session", "s-allow-fail",
+            "--agents-dir", &agent_dir_j.display().to_string(), "--allow-commit", "--jsonl",
+        ],
+    );
+    assert_eq!(out.code, Some(1), "{}", out.stderr);
+    let events: Vec<Value> = out.stdout.lines().map(|l| serde_json::from_str::<Value>(l).expect("jsonl")).collect();
+    let skip = events
+        .iter()
+        .find(|e| e["type"] == "allow_commit_skipped")
+        .expect("allow_commit_skipped event");
+    assert_eq!(skip["stop_reason"], "BudgetExceeded");
+    assert_eq!(skip["plan_changed"], false);
+    assert_eq!(skip["pending_proposals"], json!(["p-s-allow-fail-1"]));
+    assert!(!events.iter().any(|e| e["type"] == "accepted"));
+    assert_eq!(before_j, plan_sha(&ws_jsonl.plan));
+
+    // The same pending proposal can still be accepted explicitly (a human decision).
+    let out = run_cli(&ws.ws, &["proposals", "accept", "p-s-allow-fail-1", "--loop-exe", &loop_arg, "--approver", "human:explicit"]);
+    assert_ok(&out, "explicit accept");
+    assert_ne!(before, plan_sha(&ws.plan));
+    let proj: Value = read_json(&proposals_path(&ws.ws));
+    assert_eq!(proj["proposals"][0]["state"], "accepted");
+    assert_eq!(proj["proposals"][0]["accepted"]["approver"], "human:explicit");
+}
+
+#[test]
+fn cli_mock_scenario_paths_from_model_config_are_confined_to_the_workspace() {
+    let ws = temp_ws();
+    let loop_arg = loop_s();
+    let before = plan_sha(&ws.plan);
+    // 1. model.model with `..` is refused at spec load (InvalidSpec), even before any file read.
+    let trav_dir = ws.ws.join("trav-agents");
+    let mut trav = base_spec("trav");
+    trav["model"] = json!({ "provider": "mock", "model": "../outside-scenario.json" });
+    write_json(&trav_dir.join("trav.json"), &trav);
+    let trav_s = trav_dir.display().to_string();
+    let out = run_cli(&ws.ws, &["list", "--agents-dir", &trav_s]);
+    let err = typed_err(&out, "trav.json", "InvalidSpec");
+    assert!(err.contains("model.model"), "{err}");
+    let out = run_cli(
+        &ws.ws,
+        &["run", "--agent", "trav", "--plan", "plan.scarpa", "--prompt", "x", "--loop-exe", &loop_arg, "--agents-dir", &trav_s],
+    );
+    let err = typed_err(&out, "plan.scarpa", "InvalidSpec");
+    assert!(err.contains("model.model"), "{err}");
+    assert_eq!(before, plan_sha(&ws.plan));
+
+    // 2. A plain workspace-relative scenario file named in model.model still works.
+    let scen = scenario(
+        json!([
+            { "text": "Proposing.", "tool_calls": [
+                { "name": "drawing_line_create", "args": { "layer": "curves", "a_um": [0, 0], "b_um": [50000, 0], "mode": "commit" } }
+            ] },
+            { "text": "Done.", "tool_calls": [] }
+        ]),
+        "",
+    );
+    write_json(&ws.ws.join("scenarios").join("demo.json"), &scen);
+    let mut local = base_spec("local-scen");
+    local["model"] = json!({ "provider": "mock", "model": "scenarios/demo.json" });
+    write_json(&ws.ws.join("agents").join("local-scen.json"), &local);
+    let out = run_cli(
+        &ws.ws,
+        &["run", "--agent", "local-scen", "--plan", "plan.scarpa", "--prompt", "Draw", "--loop-exe", &loop_arg, "--session", "s-local-scen"],
+    );
+    assert_ok(&out, "workspace-relative scenario in model.model");
+    assert!(out.stdout.contains("[proposal] p-s-local-scen-1 pending"), "{}", out.stdout);
+    assert_eq!(before, plan_sha(&ws.plan));
+
+    // 3. A symlinked scenario file inside the workspace that resolves outside is not read.
+    let outside = tempfile::tempdir().unwrap();
+    let target = outside.path().join("outside.json");
+    write_json(&target, &scen);
+    let link = ws.ws.join("link-scenario.json");
+    let made = std::process::Command::new("cmd")
+        .args(["/C", "mklink"])
+        .arg(&link)
+        .arg(&target)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+        || std::os::windows::fs::symlink_file(&target, &link).is_ok();
+    if made && std::fs::symlink_metadata(&link).map(|md| scarpa_agent::sensor::is_link_like(&md)).unwrap_or(false) {
+        let mut linked = base_spec("link-scen");
+        linked["model"] = json!({ "provider": "mock", "model": "link-scenario.json" });
+        write_json(&ws.ws.join("agents").join("link-scen.json"), &linked);
+        let out = run_cli(
+            &ws.ws,
+            &["run", "--agent", "link-scen", "--plan", "plan.scarpa", "--prompt", "Draw", "--loop-exe", &loop_arg, "--session", "s-link-scen"],
+        );
+        let err = typed_err(&out, "plan.scarpa", "ProviderConfig");
+        assert!(err.contains("scenario"), "{err}");
+        assert_eq!(before, plan_sha(&ws.plan));
+    } else {
+        eprintln!("file symlinks unavailable on this host; linked-scenario check skipped (documented)");
+    }
+}

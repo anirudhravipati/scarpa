@@ -29,8 +29,10 @@ pub enum SpeechError {
         limit: usize,
         got: usize,
     },
-    /// Operation cancelled by the user (CancellationToken or cancel marker file).
+    /// Operation cancelled by the user (CancelToken, cancel marker file or Ctrl+C).
     Cancelled(String),
+    /// A bounded operation exceeded its wall-clock / idle timeout and was stopped.
+    Timeout(String),
     /// Download/verification failure for a network resource.
     Http { url: String, reason: String },
     /// Command-line usage error (exit code 2).
@@ -123,6 +125,7 @@ impl SpeechError {
                 format!("{what} is {got}, above the limit of {limit}")
             }
             SpeechError::Cancelled(r) => format!("cancelled: {r}"),
+            SpeechError::Timeout(r) => format!("timed out: {r}"),
             SpeechError::Http { url: _, reason } => reason.clone(),
             SpeechError::Usage(r) => r.clone(),
         }

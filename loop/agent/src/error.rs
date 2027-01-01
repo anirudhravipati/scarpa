@@ -22,6 +22,9 @@ pub mod codes {
     pub const STALE_BASE: &str = "StaleBase";
     pub const PROPOSAL_STATE: &str = "ProposalState";
     pub const PROPOSAL_NOT_FOUND: &str = "ProposalNotFound";
+    pub const PROPOSAL_INVALID: &str = "ProposalInvalid";
+    pub const PROPOSAL_BUSY: &str = "ProposalBusy";
+    pub const RUN_FAILED: &str = "RunFailed";
     pub const BUDGET_EXCEEDED: &str = "BudgetExceeded";
     pub const TIMEOUT: &str = "Timeout";
     pub const CANCELLED: &str = "Cancelled";

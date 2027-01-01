@@ -5,7 +5,10 @@ mod common;
 
 use common::*;
 use scarpa_agent::error::codes;
-use scarpa_agent::sensor::{confined_input, confined_output, discover_sensor_exe, execute_sensor};
+use scarpa_agent::sensor::{
+    confined_input, confined_output, confined_output_dir, discover_sensor_exe, execute_sensor,
+    is_link_like,
+};
 use scarpa_agent::tools::build_tool_surface;
 use serde_json::json;
 use std::fs;
@@ -217,4 +220,143 @@ fn sensor_image_validates_args_and_confines_paths() {
         matches!(err.code.as_str(), codes::SENSOR_FAILED | codes::SENSOR_UNAVAILABLE),
         "{err}"
     );
+}
+
+fn make_junction(link: &std::path::Path, target: &std::path::Path) -> bool {
+    #[cfg(windows)]
+    {
+        let status = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(link)
+            .arg(target)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+        if let Ok(s) = status {
+            if s.success() {
+                return std::fs::symlink_metadata(link).map(|md| is_link_like(&md)).unwrap_or(false);
+            }
+        }
+        false
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (link, target);
+        false
+    }
+}
+
+fn make_file_symlink(link: &std::path::Path, target: &std::path::Path) -> bool {
+    #[cfg(windows)]
+    {
+        let status = std::process::Command::new("cmd")
+            .args(["/C", "mklink"])
+            .arg(link)
+            .arg(target)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+        if let Ok(s) = status {
+            if s.success() {
+                return std::fs::symlink_metadata(link).map(|md| is_link_like(&md)).unwrap_or(false);
+            }
+        }
+        std::os::windows::fs::symlink_file(target, link).is_ok()
+            && std::fs::symlink_metadata(link).map(|md| is_link_like(&md)).unwrap_or(false)
+    }
+    #[cfg(not(windows))]
+    {
+        std::os::unix::fs::symlink(target, link).is_ok()
+    }
+}
+
+fn names(dir: &std::path::Path) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    v.sort();
+    v
+}
+
+#[test]
+fn junctions_and_symlinks_are_refused_without_creating_anything_outside() {
+    let ws = temp_ws();
+    let outside = tempfile::tempdir().unwrap();
+    fs::write(outside.path().join("secret.dxf"), MINIMAL_DXF).unwrap();
+    fs::write(ws.ws.join("wall.dxf"), MINIMAL_DXF).unwrap();
+    let spec = sensor_spec(&["dxf"]);
+    let ctx = agent_ctx(&spec, &ws.ws, &ws.plan, "s-junction");
+
+    let junction = ws.ws.join("junc");
+    if make_junction(&junction, outside.path()) {
+        assert!(is_link_like(&fs::symlink_metadata(&junction).unwrap()));
+        let before = names(outside.path());
+
+        // Output files and directories through the junction are refused before anything is
+        // created: no directory is made inside the junction target.
+        let err = confined_output(&ws.ws, "junc/out.json").unwrap_err();
+        assert_eq!(err.code, codes::PATH_OUTSIDE_WORKSPACE, "{err}");
+        assert!(err.message.contains("junction") || err.message.contains("symbolic link"), "{}", err.message);
+        let err = confined_output(&ws.ws, "junc/newdir/deep/out.json").unwrap_err();
+        assert_eq!(err.code, codes::PATH_OUTSIDE_WORKSPACE, "{err}");
+        let err = confined_output_dir(&ws.ws, "junc/subdir").unwrap_err();
+        assert_eq!(err.code, codes::PATH_OUTSIDE_WORKSPACE, "{err}");
+        assert!(!outside.path().join("newdir").exists(), "must not create directories outside");
+        assert!(!outside.path().join("subdir").exists(), "must not create directories outside");
+        assert!(!outside.path().join("out.json").exists());
+
+        // Inputs through the junction (existing file) are refused.
+        let err = confined_input(&ws.ws, "junc/secret.dxf").unwrap_err();
+        assert_eq!(err.code, codes::PATH_OUTSIDE_WORKSPACE, "{err}");
+        let err = confined_input(&ws.ws, "junc").unwrap_err();
+        assert_eq!(err.code, codes::PATH_OUTSIDE_WORKSPACE, "{err}");
+
+        // The sensor tool refuses too and the outside file is never written.
+        let err = execute_sensor(&ctx, "dxf", &json!({"input": "wall.dxf", "output": "junc/escape.json"})).unwrap_err();
+        assert_eq!(err.code, codes::PATH_OUTSIDE_WORKSPACE, "{err}");
+        let err = execute_sensor(&ctx, "dxf", &json!({"input": "junc/secret.dxf"})).unwrap_err();
+        assert_eq!(err.code, codes::PATH_OUTSIDE_WORKSPACE, "{err}");
+        assert_eq!(before, names(outside.path()), "nothing may be created outside the workspace");
+
+        // A junction at `.scarpa-agent` must not let scratch/work directories escape either.
+        let ws2 = temp_ws();
+        let target2 = outside.path().join("work-outside");
+        fs::create_dir_all(&target2).unwrap();
+        let before2 = names(&target2);
+        if make_junction(&ws2.ws.join(".scarpa-agent"), &target2) {
+            let err = confined_output_dir(&ws2.ws, ".scarpa-agent/work").unwrap_err();
+            assert_eq!(err.code, codes::PATH_OUTSIDE_WORKSPACE, "{err}");
+            assert_eq!(before2, names(&target2), "no work directory may be created outside");
+        }
+    } else {
+        eprintln!("junctions unavailable on this host; junction checks skipped (documented in build report)");
+    }
+
+    // Pre-existing file symlink as the final output component.
+    let target_file = outside.path().join("target.json");
+    fs::write(&target_file, "ORIGINAL").unwrap();
+    let out_link = ws.ws.join("outlink.json");
+    if make_file_symlink(&out_link, &target_file) {
+        let err = confined_output(&ws.ws, "outlink.json").unwrap_err();
+        assert_eq!(err.code, codes::PATH_OUTSIDE_WORKSPACE, "{err}");
+        assert!(err.message.contains("symbolic link") || err.message.contains("junction"), "{}", err.message);
+        let err = execute_sensor(&ctx, "dxf", &json!({"input": "wall.dxf", "output": "outlink.json"})).unwrap_err();
+        assert_eq!(err.code, codes::PATH_OUTSIDE_WORKSPACE, "{err}");
+        assert_eq!(fs::read_to_string(&target_file).unwrap(), "ORIGINAL", "symlink target untouched");
+
+        // Pre-existing file symlink as an input component.
+        let in_link = ws.ws.join("inlink.dxf");
+        let outside_dxf = outside.path().join("outside.dxf");
+        fs::write(&outside_dxf, MINIMAL_DXF).unwrap();
+        if make_file_symlink(&in_link, &outside_dxf) {
+            let err = confined_input(&ws.ws, "inlink.dxf").unwrap_err();
+            assert_eq!(err.code, codes::PATH_OUTSIDE_WORKSPACE, "{err}");
+            let err = execute_sensor(&ctx, "dxf", &json!({"input": "inlink.dxf"})).unwrap_err();
+            assert_eq!(err.code, codes::PATH_OUTSIDE_WORKSPACE, "{err}");
+        }
+    } else {
+        eprintln!("file symlinks unavailable on this host; file-symlink checks skipped (documented in build report)");
+    }
 }

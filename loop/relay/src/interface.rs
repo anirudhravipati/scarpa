@@ -12,6 +12,7 @@
 //! remains the authority for applying an approval.
 
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -38,6 +39,10 @@ pub const MAX_TTS_CHUNKS_PER_REQUEST: usize = 8;
 pub const MAX_INTERFACE_EVENTS: usize = 256;
 pub const MAX_DECIDED_PROPOSALS: usize = 512;
 pub const INTERFACE_OUT_CHANNEL: usize = 64;
+/// Queued (unsent) TTS bytes allowed per phone and across all phones. Control messages
+/// (state, proposal_update, tts_stop/tts_begin, acks) do not travel through this queue.
+pub const MAX_TTS_QUEUED_BYTES_PER_PHONE: usize = 2 * 1024 * 1024;
+pub const MAX_TTS_QUEUED_BYTES_TOTAL: usize = 8 * 1024 * 1024;
 
 pub const MAX_PROMPT_TEXT_CHARS: usize = 4000;
 pub const MAX_INTENT_ID_CHARS: usize = 128;
@@ -310,6 +315,11 @@ impl InterfaceState {
                 return Err(RelayError::InvalidState(format!(
                     "proposal id must be 1..={MAX_INTENT_ID_CHARS} characters"
                 )));
+            }
+            if p.id.chars().any(|c| c.is_control()) {
+                return Err(RelayError::InvalidState(
+                    "proposal id contains a control character".to_string(),
+                ));
             }
             if !seen_ids.insert(p.id.as_str()) {
                 return Err(RelayError::InvalidState(format!(
@@ -650,6 +660,12 @@ pub struct InterfaceBridge {
     pub decided: HashMap<String, Decision>,
     pub decided_order: VecDeque<String>,
     pub next_tts_seq: u32,
+    /// Monotonic speech-session epoch: incremented when a new speech session starts
+    /// (`interface_say` while no speech is active). `tts_begin {epoch}` precedes the
+    /// epoch's first `SCV1` frame; `tts_stop {epoch, reason}` closes it.
+    pub tts_epoch: u64,
+    /// True while at least one `SCV1` chunk has been sent in the current active session.
+    pub tts_started: bool,
     pub tts_active: bool,
     pub tts_chunks_sent: u64,
     pub tts_dropped: u64,
@@ -673,6 +689,8 @@ impl InterfaceBridge {
             decided: HashMap::new(),
             decided_order: VecDeque::new(),
             next_tts_seq: 1,
+            tts_epoch: 0,
+            tts_started: false,
             tts_active: false,
             tts_chunks_sent: 0,
             tts_dropped: 0,
@@ -720,11 +738,42 @@ impl InterfaceBridge {
     }
 }
 
-/// Outbound control/TTS message for one interface WebSocket (bounded channel).
+/// Outbound TTS audio item for one interface WebSocket's bounded audio queue. Control
+/// messages never travel here: state/proposal updates use the coalescing `watch`
+/// (`StateBroadcast`), and tts_stop/tts_begin are derived from the stop `watch`
+/// (`TtsStopSignal`) + epoch, so a full audio queue can never drop a stop or update.
 #[derive(Debug, Clone)]
 pub enum InterfaceOut {
-    Text(Arc<String>),
-    Tts(Arc<[u8]>),
+    Tts { epoch: u64, bytes: Arc<[u8]> },
+}
+
+/// Per-phone TTS audio sink: bounded channel + queued-byte accounting.
+#[derive(Debug, Clone)]
+pub struct InterfaceSink {
+    pub tx: mpsc::Sender<InterfaceOut>,
+    pub queued_tts_bytes: Arc<AtomicUsize>,
+}
+
+/// One accepted state snapshot plus the proposal updates derived from it, delivered in
+/// order (`state` first, then its `proposal_update`s) through the coalescing watch.
+#[derive(Debug, Clone)]
+pub struct StateBroadcast {
+    pub text: Arc<String>,
+    pub seq: u64,
+    pub updates: Vec<(String, ProposalState)>,
+}
+
+/// Reliable TTS stop signal delivered through a coalescing watch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TtsStopSignal {
+    pub epoch: u64,
+    pub reason: String,
+}
+
+fn atomic_sub_saturating(counter: &AtomicUsize, n: usize) {
+    let _ = counter.try_update(Ordering::AcqRel, Ordering::Acquire, |cur| {
+        Some(cur.saturating_sub(n))
+    });
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -755,28 +804,56 @@ fn bridge_lock(
 }
 
 impl RelayState {
-    pub fn subscribe_interface_state(&self) -> tokio::sync::watch::Receiver<Option<Arc<String>>> {
+    pub fn subscribe_interface_state(
+        &self,
+    ) -> tokio::sync::watch::Receiver<Option<Arc<StateBroadcast>>> {
         self.inner.interface_state_tx.subscribe()
     }
 
-    /// Register an interface device's bounded outbound channel.
-    pub fn interface_out_register(&self, device_id: &str) -> mpsc::Receiver<InterfaceOut> {
+    pub fn subscribe_tts_stop(
+        &self,
+    ) -> tokio::sync::watch::Receiver<Option<TtsStopSignal>> {
+        self.inner.tts_stop_tx.subscribe()
+    }
+
+    /// Register an interface device's bounded TTS audio queue. Returns the receiver and
+    /// the shared queued-bytes counter the task decrements as it drains frames.
+    pub fn interface_out_register(
+        &self,
+        device_id: &str,
+    ) -> (mpsc::Receiver<InterfaceOut>, Arc<AtomicUsize>) {
         let (tx, rx) = mpsc::channel(INTERFACE_OUT_CHANNEL);
+        let queued = Arc::new(AtomicUsize::new(0));
         if let Ok(mut map) = self.inner.interface_tx.lock() {
-            map.insert(device_id.to_string(), tx);
+            map.insert(
+                device_id.to_string(),
+                InterfaceSink {
+                    tx,
+                    queued_tts_bytes: queued.clone(),
+                },
+            );
         }
-        rx
+        (rx, queued)
     }
 
     pub fn interface_out_unregister(&self, device_id: &str) {
-        if let Ok(mut map) = self.inner.interface_tx.lock() {
-            map.remove(device_id);
+        let removed = match self.inner.interface_tx.lock() {
+            Ok(mut map) => map.remove(device_id),
+            Err(_) => None,
+        };
+        if let Some(sink) = removed {
+            // Frames still queued for a vanished phone are no longer retained: release
+            // their budget from the aggregate counter.
+            let remaining = sink.queued_tts_bytes.swap(0, Ordering::AcqRel);
+            if remaining > 0 {
+                atomic_sub_saturating(&self.inner.tts_queued_bytes_total, remaining);
+            }
         }
     }
 
-    fn interface_senders(&self) -> Vec<(String, mpsc::Sender<InterfaceOut>)> {
+    fn interface_sinks(&self) -> Vec<InterfaceSink> {
         match self.inner.interface_tx.lock() {
-            Ok(map) => map.iter().map(|(id, tx)| (id.clone(), tx.clone())).collect(),
+            Ok(map) => map.values().cloned().collect(),
             Err(_) => Vec::new(),
         }
     }
@@ -787,17 +864,6 @@ impl RelayState {
             .lock()
             .map(|m| m.len())
             .unwrap_or(0)
-    }
-
-    fn broadcast_control(&self, msg: &serde_json::Value) -> usize {
-        let text: Arc<String> = Arc::new(msg.to_string());
-        let mut delivered = 0;
-        for (_, tx) in self.interface_senders() {
-            if tx.try_send(InterfaceOut::Text(text.clone())).is_ok() {
-                delivered += 1;
-            }
-        }
-        delivered
     }
 
     /// Publish a validated `scarpa.phone/1` snapshot. `seq` must strictly exceed the
@@ -811,7 +877,7 @@ impl RelayState {
     ) -> Result<PublishOutcome, RelayError> {
         state.validate()?;
         let mut updates: Vec<(String, ProposalState)> = Vec::new();
-        let mut stop_tts = false;
+        let mut stop_signal: Option<TtsStopSignal> = None;
         let seq = state.seq;
         {
             let mut bridge = bridge_lock(self)?;
@@ -849,12 +915,19 @@ impl RelayState {
                     }
                 }
             }
-            // Any state that says tts.speaking=false stops TTS that /say had activated,
-            // even when this is the first state snapshot.
-            if bridge.tts_active && !state.tts.speaking {
-                stop_tts = true;
+            // Any state with tts.speaking=false stops active TTS (even the first snapshot).
+            if !state.tts.speaking {
+                if bridge.tts_active || bridge.tts_started {
+                    stop_signal = Some(TtsStopSignal {
+                        epoch: bridge.tts_epoch,
+                        reason: "state".to_string(),
+                    });
+                }
+                bridge.tts_active = false;
+                bridge.tts_started = false;
+            } else {
+                bridge.tts_active = true;
             }
-            bridge.tts_active = state.tts.speaking;
             for p in &state.proposals {
                 match p.state {
                     ProposalState::Accepted => {
@@ -870,26 +943,22 @@ impl RelayState {
             bridge.last_state_seq = seq;
             let text = Arc::new(state_envelope_json(&state));
             bridge.latest = Some(Arc::new(state));
-            // `send_replace` stores the snapshot even when no phone is connected yet, so
-            // a phone that joins later receives the latest state immediately.
-            self.inner.interface_state_tx.send_replace(Some(text));
+            // `send_replace` stores the broadcast even when no phone is connected yet, so
+            // a phone that joins later receives the latest state immediately. The state
+            // snapshot and its proposal updates share one ordered watch value; TTS audio
+            // backpressure can never delay or drop them.
+            self.inner
+                .interface_state_tx
+                .send_replace(Some(Arc::new(StateBroadcast {
+                    text,
+                    seq,
+                    updates: updates.clone(),
+                })));
+        }
+        if let Some(signal) = stop_signal {
+            self.inner.tts_stop_tx.send_replace(Some(signal));
         }
         let phones = self.interface_phone_count();
-        for (id, new_state) in &updates {
-            let msg = serde_json::json!({
-                "type": "proposal_update",
-                "id": id,
-                "state": new_state.as_str(),
-                "seq": seq,
-            });
-            self.broadcast_control(&msg);
-        }
-        if stop_tts {
-            self.broadcast_control(&serde_json::json!({
-                "type": "tts_stop",
-                "reason": "state",
-            }));
-        }
         Ok(PublishOutcome {
             seq,
             duplicate: false,
@@ -998,9 +1067,22 @@ impl RelayState {
                 cap: MAX_TTS_TOTAL_PAYLOAD,
             });
         }
-        let mut frames: Vec<(u32, Arc<[u8]>)> = Vec::with_capacity(chunks.len());
+        let mut frames: Vec<(u32, u64, Arc<[u8]>)> = Vec::with_capacity(chunks.len());
+        let epoch;
         {
             let mut bridge = bridge_lock(self)?;
+            // A new speech session starts whenever audio is pushed while no speech is
+            // active/started; it gets a new epoch. Every `SCV1` frame of the session is
+            // tagged with it so tasks can order `tts_begin`/`tts_stop` against audio.
+            if !bridge.tts_active || !bridge.tts_started {
+                bridge.tts_epoch = bridge.tts_epoch.wrapping_add(1);
+                if bridge.tts_epoch == 0 {
+                    bridge.tts_epoch = 1;
+                }
+                bridge.tts_started = true;
+            }
+            bridge.tts_active = true;
+            epoch = bridge.tts_epoch;
             for c in &chunks {
                 let seq = bridge.next_tts_seq;
                 let next = seq.wrapping_add(1);
@@ -1016,19 +1098,42 @@ impl RelayState {
                     &c.payload,
                 )?;
                 bridge.tts_chunks_sent += 1;
-                frames.push((seq, Arc::from(frame)));
+                frames.push((seq, epoch, Arc::from(frame)));
             }
-            bridge.tts_active = true;
         }
-        let senders = self.interface_senders();
-        let phones = senders.len();
+        let sinks = self.interface_sinks();
+        let phones = sinks.len();
+        let total_bytes = &self.inner.tts_queued_bytes_total;
         let mut queued = 0usize;
         let mut dropped = 0usize;
-        for (_, frame) in &frames {
-            for (_, tx) in &senders {
-                match tx.try_send(InterfaceOut::Tts(frame.clone())) {
+        for (_, frame_epoch, frame) in &frames {
+            let len = frame.len();
+            for sink in &sinks {
+                // Reserve aggregate budget, then per-phone budget, then the queue slot.
+                // Any refusal rolls the reservations back and counts one dropped frame.
+                let prev_total = total_bytes.fetch_add(len, Ordering::AcqRel);
+                if prev_total.saturating_add(len) > MAX_TTS_QUEUED_BYTES_TOTAL {
+                    total_bytes.fetch_sub(len, Ordering::AcqRel);
+                    dropped += 1;
+                    continue;
+                }
+                let prev_dev = sink.queued_tts_bytes.fetch_add(len, Ordering::AcqRel);
+                if prev_dev.saturating_add(len) > MAX_TTS_QUEUED_BYTES_PER_PHONE {
+                    sink.queued_tts_bytes.fetch_sub(len, Ordering::AcqRel);
+                    total_bytes.fetch_sub(len, Ordering::AcqRel);
+                    dropped += 1;
+                    continue;
+                }
+                match sink.tx.try_send(InterfaceOut::Tts {
+                    epoch: *frame_epoch,
+                    bytes: frame.clone(),
+                }) {
                     Ok(()) => queued += 1,
-                    Err(_) => dropped += 1,
+                    Err(_) => {
+                        sink.queued_tts_bytes.fetch_sub(len, Ordering::AcqRel);
+                        total_bytes.fetch_sub(len, Ordering::AcqRel);
+                        dropped += 1;
+                    }
                 }
             }
         }
@@ -1039,7 +1144,8 @@ impl RelayState {
         }
         Ok(TtsOutcome {
             chunks: chunks.len(),
-            seqs: frames.iter().map(|(s, _)| *s).collect(),
+            seqs: frames.iter().map(|(s, _, _)| *s).collect(),
+            epoch,
             phones,
             queued,
             dropped,
@@ -1047,20 +1153,38 @@ impl RelayState {
         })
     }
 
-    /// Stop TTS on every phone (`tts_stop` control message) and clear the active flag.
-    /// Returns the number of phones the stop message was queued for.
+    /// Stop TTS on every phone. The stop is delivered through a coalescing watch
+    /// (`TtsStopSignal`), never through the bounded TTS audio queue, so it cannot be
+    /// dropped when a phone's audio queue is full. Interface tasks process it before
+    /// any further audio frames, skip queued frames of the stopped epoch and emit
+    /// `tts_stop {reason, epoch}`; a later `say` starts a new epoch with `tts_begin`.
+    /// Returns the number of connected phones the stop signal reaches.
     pub fn interface_tts_stop(&self, reason: &str) -> usize {
-        if let Ok(mut bridge) = bridge_lock(self) {
-            bridge.tts_active = false;
-        }
-        self.broadcast_control(&serde_json::json!({
-            "type": "tts_stop",
-            "reason": reason,
-        }))
+        let signal = match bridge_lock(self) {
+            Ok(mut bridge) => {
+                let epoch = bridge.tts_epoch;
+                bridge.tts_active = false;
+                bridge.tts_started = false;
+                TtsStopSignal {
+                    epoch,
+                    reason: reason.to_string(),
+                }
+            }
+            Err(_) => return 0,
+        };
+        self.inner.tts_stop_tx.send_replace(Some(signal));
+        self.interface_phone_count()
     }
 
     pub fn interface_status(&self) -> InterfaceStatusReport {
         let now = std::time::Instant::now();
+        let queued_by_device: HashMap<String, usize> = match self.inner.interface_tx.lock() {
+            Ok(map) => map
+                .iter()
+                .map(|(id, sink)| (id.clone(), sink.queued_tts_bytes.load(Ordering::Acquire)))
+                .collect(),
+            Err(_) => HashMap::new(),
+        };
         let phones: Vec<InterfacePhoneStatus> = match self.registry_lock() {
             Ok(reg) => reg
                 .devices()
@@ -1075,10 +1199,15 @@ impl RelayState {
                     audio_chunks: d.audio_chunks,
                     audio_bytes: d.audio_bytes,
                     streaming: d.streaming_at(now),
+                    tts_queued_bytes: queued_by_device.get(&d.id).copied().unwrap_or(0),
                 })
                 .collect(),
             Err(_) => Vec::new(),
         };
+        let queued_bytes_total = self
+            .inner
+            .tts_queued_bytes_total
+            .load(Ordering::Acquire);
         match bridge_lock(self) {
             Ok(bridge) => {
                 let tts_last = if bridge.next_tts_seq == 1 {
@@ -1098,10 +1227,14 @@ impl RelayState {
                     decided_proposals: bridge.decided.len(),
                     duplicates_rejected: bridge.duplicates_rejected,
                     tts: InterfaceTtsStatus {
-                        speaking: bridge.tts_active,
+                        speaking: bridge.tts_active || bridge.tts_started,
+                        epoch: bridge.tts_epoch,
                         last_seq: tts_last,
                         chunks_sent: bridge.tts_chunks_sent,
                         dropped: bridge.tts_dropped,
+                        queued_bytes_total,
+                        max_queued_bytes_per_phone: MAX_TTS_QUEUED_BYTES_PER_PHONE,
+                        max_queued_bytes_total: MAX_TTS_QUEUED_BYTES_TOTAL,
                     },
                 }
             }
@@ -1118,9 +1251,13 @@ impl RelayState {
                 duplicates_rejected: 0,
                 tts: InterfaceTtsStatus {
                     speaking: false,
+                    epoch: 0,
                     last_seq: 0,
                     chunks_sent: 0,
                     dropped: 0,
+                    queued_bytes_total: 0,
+                    max_queued_bytes_per_phone: MAX_TTS_QUEUED_BYTES_PER_PHONE,
+                    max_queued_bytes_total: MAX_TTS_QUEUED_BYTES_TOTAL,
                 },
             },
         }
@@ -1137,14 +1274,21 @@ pub struct InterfacePhoneStatus {
     pub audio_chunks: u64,
     pub audio_bytes: u64,
     pub streaming: bool,
+    /// Bytes of TTS frames queued (not yet written to the socket) for this phone.
+    pub tts_queued_bytes: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct InterfaceTtsStatus {
     pub speaking: bool,
+    /// Current speech-session epoch (0 before the first `say`; increments per session).
+    pub epoch: u64,
     pub last_seq: u32,
     pub chunks_sent: u64,
     pub dropped: u64,
+    pub queued_bytes_total: usize,
+    pub max_queued_bytes_per_phone: usize,
+    pub max_queued_bytes_total: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1178,6 +1322,7 @@ pub struct TtsChunkInput {
 pub struct TtsOutcome {
     pub chunks: usize,
     pub seqs: Vec<u32>,
+    pub epoch: u64,
     pub phones: usize,
     pub queued: usize,
     pub dropped: usize,

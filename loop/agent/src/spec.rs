@@ -604,6 +604,14 @@ fn parse_model(v: Option<&Value>) -> AgentResult<ModelConfig> {
             "model.model must be 1..=128 non-whitespace characters",
         ));
     }
+    // For the mock provider a `.json` model name is treated as a workspace-relative scenario
+    // file by the CLI, so it must stay confined to the workspace: no `..`, drive prefix, or
+    // backslash path tricks.
+    if provider == ProviderKind::Mock && model.ends_with(".json") && !is_relative_confined_path(&model) {
+        return Err(AgentError::invalid_spec(
+            "model.model names a mock scenario file and must be a workspace-relative path with no '..', drive prefix or backslash",
+        ));
+    }
     let base_url = opt_str(obj, "base_url", "model")?;
     if let Some(url) = &base_url {
         validate_base_url(url)?;
@@ -1086,6 +1094,32 @@ mod tests {
         }
         let mut v = base_spec();
         v["memory"] = json!({ "project_notes": "agent-memory.md" });
+        assert!(parse(&v).is_ok());
+    }
+
+    #[test]
+    fn mock_scenario_model_path_is_confined_to_the_workspace() {
+        for bad in [
+            "../x.json",
+            "a/../x.json",
+            "..\\x.json",
+            "C:x.json",
+            "/abs.json",
+            "\\\\server\\share\\x.json",
+        ] {
+            let mut v = base_spec();
+            v["model"] = json!({ "provider": "mock", "model": bad });
+            let err = parse(&v).unwrap_err();
+            assert!(err.message.contains("model.model"), "path {bad:?} should be refused: {err}");
+        }
+        for ok in ["scenario.json", "scenarios/demo.json", "my-scenario.v2.json"] {
+            let mut v = base_spec();
+            v["model"] = json!({ "provider": "mock", "model": ok });
+            assert!(parse(&v).is_ok(), "path {ok:?} should be accepted");
+        }
+        // Non-mock model names are identifiers, never workspace file paths.
+        let mut v = base_spec();
+        v["model"] = json!({ "provider": "openai-compatible", "model": "vendor/model.json", "base_url": "https://api.example.com/v1", "api_key_env": "KEY" });
         assert!(parse(&v).is_ok());
     }
 

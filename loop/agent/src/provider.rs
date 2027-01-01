@@ -13,6 +13,18 @@ use std::fmt;
 use std::path::Path;
 use std::time::Duration;
 
+/// Hard cap on a successful chat-completions response body (2 MiB). Reading stops at the cap with
+/// a typed `ProviderError` (`BodyExceedsLimit`) instead of buffering an unbounded body.
+pub const MAX_PROVIDER_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
+/// Cap on an HTTP error body read for diagnostics (64 KiB).
+pub const MAX_PROVIDER_ERROR_BODY_BYTES: usize = 64 * 1024;
+/// Bounds on tool calls accepted from one response; names are echoed in unknown-tool errors, so
+/// they are length- and charset-bounded too.
+pub const MAX_TOOL_CALLS_PER_RESPONSE: usize = 64;
+pub const MAX_TOOL_CALL_NAME_BYTES: usize = 128;
+pub const MAX_TOOL_CALL_ARGUMENTS_BYTES: usize = 256 * 1024;
+pub const MAX_TOOL_CALL_ID_BYTES: usize = 256;
+
 /// One tool call requested by the model.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ToolCall {
@@ -335,6 +347,11 @@ impl OpenAiCompatibleProvider {
         let agent = ureq::Agent::new_with_config(
             ureq::Agent::config_builder()
                 .timeout_global(Some(timeout))
+                .timeout_recv_body(Some(timeout))
+                // Redirects are never followed: the Authorization header (API key) must not be
+                // forwarded to another location; a 3xx response is a typed error instead.
+                .max_redirects(0)
+                .max_redirects_will_error(false)
                 .http_status_as_error(false)
                 .build(),
         );
@@ -458,33 +475,80 @@ pub fn parse_openai_response(value: &Value) -> AgentResult<CompletionResponse> {
         .ok_or_else(|| AgentError::new(codes::PROVIDER_ERROR, "chat completions choice has no message"))?;
     let text = content_to_text(message.get("content"));
     let mut tool_calls = Vec::new();
-    if let Some(calls) = message.get("tool_calls").and_then(Value::as_array) {
-        for (i, c) in calls.iter().enumerate() {
-            let id = c
-                .get("id")
-                .and_then(Value::as_str)
-                .map(|s| s.to_string())
-                .unwrap_or_else(|| format!("call-{i}"));
-            let func = c.get("function").ok_or_else(|| {
-                AgentError::new(codes::PROVIDER_ERROR, "chat completions tool_call has no function")
+    if let Some(calls_val) = message.get("tool_calls") {
+        if !calls_val.is_null() {
+            let calls = calls_val.as_array().ok_or_else(|| {
+                AgentError::new(codes::PROVIDER_ERROR, "chat completions tool_calls is not an array")
             })?;
-            let name = func
-                .get("name")
-                .and_then(Value::as_str)
-                .ok_or_else(|| AgentError::new(codes::PROVIDER_ERROR, "chat completions tool_call has no function.name"))?
-                .to_string();
-            let raw_args = func.get("arguments").cloned().unwrap_or_else(|| json!("{}"));
-            let arguments = match raw_args {
-                Value::String(s) if s.trim().is_empty() => json!({}),
-                Value::String(s) => serde_json::from_str::<Value>(&s).map_err(|e| {
-                    AgentError::new(
+            if calls.len() > MAX_TOOL_CALLS_PER_RESPONSE {
+                return Err(AgentError::new(
+                    codes::PROVIDER_ERROR,
+                    format!(
+                        "chat completions response has {} tool calls; at most {} are accepted",
+                        calls.len(),
+                        MAX_TOOL_CALLS_PER_RESPONSE
+                    ),
+                ));
+            }
+            for (i, c) in calls.iter().enumerate() {
+                let id = match c.get("id").and_then(Value::as_str) {
+                    Some(s) if s.is_empty() || s.len() > MAX_TOOL_CALL_ID_BYTES || s.chars().any(|ch| ch.is_control()) => {
+                        return Err(AgentError::new(
+                            codes::PROVIDER_ERROR,
+                            format!("tool call #{i} id is empty, too long or contains control characters"),
+                        ))
+                    }
+                    Some(s) => s.to_string(),
+                    None => format!("call-{i}"),
+                };
+                let func = c.get("function").ok_or_else(|| {
+                    AgentError::new(codes::PROVIDER_ERROR, "chat completions tool_call has no function")
+                })?;
+                let name = func
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| AgentError::new(codes::PROVIDER_ERROR, "chat completions tool_call has no function.name"))?
+                    .to_string();
+                if name.is_empty()
+                    || name.len() > MAX_TOOL_CALL_NAME_BYTES
+                    || !name
+                        .chars()
+                        .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.'))
+                {
+                    return Err(AgentError::new(
                         codes::PROVIDER_ERROR,
-                        format!("tool call '{name}' arguments are not valid JSON: {e}"),
-                    )
-                })?,
-                other => other,
-            };
-            tool_calls.push(ToolCall { id, name, arguments });
+                        format!(
+                            "tool call #{i} name is invalid (empty, longer than {} bytes, or contains characters outside letters/digits/'_'/'-'/'.')",
+                            MAX_TOOL_CALL_NAME_BYTES
+                        ),
+                    ));
+                }
+                let raw_args = func.get("arguments").cloned().unwrap_or_else(|| json!("{}"));
+                let arguments = match raw_args {
+                    Value::String(s) if s.trim().is_empty() => json!({}),
+                    Value::String(s) => {
+                        if s.len() > MAX_TOOL_CALL_ARGUMENTS_BYTES {
+                            return Err(AgentError::new(
+                                codes::PROVIDER_ERROR,
+                                format!(
+                                    "tool call '{}' arguments are {} bytes; at most {} are accepted",
+                                    crate::util::truncate_text(&name, 64),
+                                    s.len(),
+                                    MAX_TOOL_CALL_ARGUMENTS_BYTES
+                                ),
+                            ));
+                        }
+                        serde_json::from_str::<Value>(&s).map_err(|e| {
+                            AgentError::new(
+                                codes::PROVIDER_ERROR,
+                                format!("tool call '{name}' arguments are not valid JSON: {e}"),
+                            )
+                        })?
+                    }
+                    other => other,
+                };
+                tool_calls.push(ToolCall { id, name, arguments });
+            }
         }
     }
     let usage = value.get("usage").map(|u| TokenUsage {
@@ -536,11 +600,20 @@ impl ModelProvider for OpenAiCompatibleProvider {
             })?;
         let status = response.status().as_u16();
         let mut response = response;
-        let text = response
-            .body_mut()
-            .read_to_string()
-            .map_err(|e| AgentError::new(codes::PROVIDER_ERROR, format!("cannot read provider response: {e}")))?;
+        if (300..400).contains(&status) {
+            return Err(AgentError::new(
+                codes::PROVIDER_ERROR,
+                format!(
+                    "chat completions returned HTTP {status} redirect; redirects are not followed (the API key is never forwarded to another location)"
+                ),
+            ));
+        }
         if status >= 400 {
+            let text = read_bounded_body(
+                response.body_mut(),
+                MAX_PROVIDER_ERROR_BODY_BYTES,
+                self.timeout,
+            )?;
             let detail = serde_json::from_str::<Value>(&text)
                 .ok()
                 .and_then(|v| {
@@ -555,9 +628,43 @@ impl ModelProvider for OpenAiCompatibleProvider {
                 format!("chat completions returned HTTP {status}: {detail}"),
             ));
         }
+        if !(200..300).contains(&status) {
+            return Err(AgentError::new(
+                codes::PROVIDER_ERROR,
+                format!("chat completions returned unexpected HTTP {status}"),
+            ));
+        }
+        let text = read_bounded_body(
+            response.body_mut(),
+            MAX_PROVIDER_RESPONSE_BYTES,
+            self.timeout,
+        )?;
         let value: Value = serde_json::from_str(&text)
             .map_err(|e| AgentError::new(codes::PROVIDER_ERROR, format!("chat completions response is not JSON: {e}")))?;
         parse_openai_response(&value)
+    }
+}
+
+/// Read an HTTP response body with a hard byte cap (bounded memory; a larger body stops with a
+/// typed `ProviderError` instead of being buffered). Timeouts during the body read are `Timeout`.
+fn read_bounded_body(body: &mut ureq::Body, limit: usize, timeout: Duration) -> AgentResult<String> {
+    match body.with_config().limit(limit as u64).read_to_string() {
+        Ok(s) => Ok(s),
+        Err(ureq::Error::BodyExceedsLimit(v)) => Err(AgentError::new(
+            codes::PROVIDER_ERROR,
+            format!("provider response body exceeded the {v} byte cap"),
+        )),
+        Err(ureq::Error::Timeout(_)) => Err(AgentError::new(
+            codes::TIMEOUT,
+            format!(
+                "provider response body exceeded the time budget ({} ms)",
+                timeout.as_millis()
+            ),
+        )),
+        Err(other) => Err(AgentError::new(
+            codes::PROVIDER_ERROR,
+            format!("cannot read provider response: {other}"),
+        )),
     }
 }
 
@@ -644,6 +751,46 @@ mod tests {
         assert_eq!(body["messages"][2]["tool_calls"][0]["function"]["arguments"], "{}");
         assert_eq!(body["messages"][3], json!({"role":"tool","tool_call_id":"call-1","content":"{\"ok\":true}"}));
         assert_eq!(body["tools"][0]["function"]["name"], "report");
+    }
+
+    #[test]
+    fn openai_response_bounds_tool_calls_names_ids_and_arguments() {
+        let mk = |name: &str, args: &str| {
+            json!({"choices": [{"message": {"tool_calls": [{"id": "c", "type": "function", "function": {"name": name, "arguments": args}}]}, "finish_reason": "tool_calls"}]})
+        };
+        assert!(parse_openai_response(&mk("report", "{}")).is_ok());
+        assert!(parse_openai_response(&json!({"choices": [{"message": {"content": "ok", "tool_calls": null}}]})).is_ok());
+
+        let long = "a".repeat(MAX_TOOL_CALL_NAME_BYTES + 1);
+        let err = parse_openai_response(&mk(&long, "{}")).unwrap_err();
+        assert_eq!(err.code, codes::PROVIDER_ERROR);
+        assert!(err.message.contains("name is invalid"), "{}", err.message);
+        assert!(!err.message.contains(&long), "the oversized name must not be echoed in full");
+        for bad in ["has space", "slash/name", "", "colon:name", "ctrl\u{1}name"] {
+            let err = parse_openai_response(&mk(bad, "{}")).unwrap_err();
+            assert_eq!(err.code, codes::PROVIDER_ERROR, "name {bad:?} must be refused");
+        }
+
+        let calls: Vec<Value> = (0..=MAX_TOOL_CALLS_PER_RESPONSE)
+            .map(|i| json!({"id": format!("c{i}"), "type": "function", "function": {"name": "report", "arguments": "{}"}}))
+            .collect();
+        let err = parse_openai_response(&json!({"choices": [{"message": {"tool_calls": calls}}]})).unwrap_err();
+        assert_eq!(err.code, codes::PROVIDER_ERROR);
+        assert!(err.message.contains("at most"), "{}", err.message);
+
+        let big_args = format!("{{\"x\":\"{}\"}}", "a".repeat(MAX_TOOL_CALL_ARGUMENTS_BYTES));
+        let err = parse_openai_response(&mk("report", &big_args)).unwrap_err();
+        assert_eq!(err.code, codes::PROVIDER_ERROR);
+        assert!(err.message.contains("arguments"), "{}", err.message);
+        assert!(err.message.contains("at most"), "{}", err.message);
+
+        let long_id = "x".repeat(MAX_TOOL_CALL_ID_BYTES + 1);
+        let err = parse_openai_response(&json!({"choices": [{"message": {"tool_calls": [{"id": long_id, "type": "function", "function": {"name": "report", "arguments": "{}"}}]}}]})).unwrap_err();
+        assert_eq!(err.code, codes::PROVIDER_ERROR);
+        assert!(err.message.contains("id"), "{}", err.message);
+
+        let bad_type = json!({"choices": [{"message": {"tool_calls": "nope"}}]});
+        assert!(parse_openai_response(&bad_type).unwrap_err().message.contains("not an array"));
     }
 
     #[test]

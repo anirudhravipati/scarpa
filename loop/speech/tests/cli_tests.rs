@@ -2,8 +2,11 @@
 //! transcribe.cpp if configured), cleanup, info, models list/status/remove/set-active/cancel,
 //! and an opt-in real catalog download (`SCARPA_TEST_ONLINE_DOWNLOAD=1`).
 
+mod common;
+
 use std::fs;
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 use scarpa_speech::models::{
     part_path_for, InstalledManifest, InstalledModel, INSTALLED_FILE,
@@ -21,7 +24,9 @@ fn run_env(args: &[&str], envs: &[(&str, &str)]) -> Output {
         "SCARPA_TRANSCRIBE_BIN",
         "SCARPA_TRANSCRIBE_MODEL",
         "SCARPA_TRANSCRIBE_VOCABULARY",
+        "SCARPA_TRANSCRIBE_TIMEOUT_MS",
         "SCARPA_WHISPER_MODEL",
+        "SCARPA_WHISPER_TIMEOUT_MS",
         "SCARPA_MODEL_DIR",
         "SCARPA_TEST_AUDIO_WAV",
     ] {
@@ -35,6 +40,51 @@ fn run_env(args: &[&str], envs: &[(&str, &str)]) -> Output {
 
 fn run(args: &[&str]) -> Output {
     run_env(args, &[])
+}
+
+/// Like `run_env`, but stdout/stderr go to files instead of pipes, so a killed `.cmd` test
+/// helper's orphaned `ping` grandchild (which inherits the handles) cannot delay the CLI
+/// process's own exit from being observed. Returns (exit code, stdout, stderr, elapsed).
+fn run_env_to_files(
+    args: &[&str],
+    envs: &[(&str, &str)],
+    dir: &std::path::Path,
+    tag: &str,
+) -> (i32, String, String, Duration) {
+    let mut cmd = Command::new(bin());
+    for key in [
+        "SCARPA_TRANSCRIBE_BIN",
+        "SCARPA_TRANSCRIBE_MODEL",
+        "SCARPA_TRANSCRIBE_VOCABULARY",
+        "SCARPA_TRANSCRIBE_TIMEOUT_MS",
+        "SCARPA_WHISPER_MODEL",
+        "SCARPA_WHISPER_TIMEOUT_MS",
+        "SCARPA_MODEL_DIR",
+        "SCARPA_TEST_AUDIO_WAV",
+    ] {
+        cmd.env_remove(key);
+    }
+    for (k, v) in envs {
+        cmd.env(k, v);
+    }
+    let out_file = dir.join(format!("{tag}.out"));
+    let err_file = dir.join(format!("{tag}.err"));
+    let out_handle = fs::File::create(&out_file).unwrap();
+    let err_handle = fs::File::create(&err_file).unwrap();
+    let start = Instant::now();
+    let status = cmd
+        .args(args)
+        .stdout(Stdio::from(out_handle))
+        .stderr(Stdio::from(err_handle))
+        .status()
+        .expect("run scarpa-speech");
+    let elapsed = start.elapsed();
+    (
+        status.code().unwrap_or(-1),
+        fs::read_to_string(&out_file).unwrap_or_default(),
+        fs::read_to_string(&err_file).unwrap_or_default(),
+        elapsed,
+    )
 }
 
 fn out(o: &Output) -> String {
@@ -78,6 +128,10 @@ fn help_exits_zero_for_every_command() {
         "--json-progress",
         "--format-numbers",
         "no models bundled",
+        "--raw-text",
+        "--timeout-ms",
+        "--idle-timeout-ms",
+        "prepare_tts_text",
     ] {
         assert!(help.contains(needle), "help missing {needle}");
     }
@@ -96,9 +150,14 @@ fn usage_errors_exit_two_with_typed_stderr() {
         (vec!["tts", "--text", "hi", "--out", "x.wav", "--bogus"], "unknown option"),
         (vec!["tts", "--out"], "needs a value"),
         (vec!["tts", "--text", "hi", "--out", "x.wav", "--pcm=yes"], "takes no value"),
+        (vec!["tts", "--text", "hi", "--out", "x.wav", "--raw-text=yes"], "takes no value"),
         (vec!["asr"], "asr requires --file"),
         (vec!["asr", "--file", "x.wav", "--language", "fr"], "unsupported language"),
         (vec!["asr", "--file", "x.wav", "--provider", "nope"], "unknown provider"),
+        (vec!["asr", "--file", "x.wav", "--timeout-ms", "abc"], "timeout-ms must be a positive integer"),
+        (vec!["asr", "--file", "x.wav", "--timeout-ms", "0"], "timeout-ms must be a positive integer"),
+        (vec!["models", "download", "moonshine-tiny", "--idle-timeout-ms", "0"], "idle-timeout-ms must be a positive integer"),
+        (vec!["models", "download", "moonshine-tiny", "--idle-timeout-ms", "abc"], "idle-timeout-ms must be a positive integer"),
         (vec!["asr", "--file", "x.wav", "extra"], "unexpected argument"),
         (vec!["cleanup"], "cleanup requires --text"),
         (vec!["cleanup", "--text", "hi", "--style", "fancy"], "unsupported cleanup style"),
@@ -346,6 +405,216 @@ fn asr_mock_cli_and_typed_errors() {
 }
 
 #[test]
+fn tts_cli_prepares_text_by_default_and_raw_text_bypasses_prep() {
+    let dir = tempdir().unwrap();
+    let wav_path = dir.path().join("prepped.wav");
+    // "**hello**" is 9 raw chars; preparation strips the markdown to 5 chars ("hello"),
+    // giving 5 * 20 ms * 16 kHz / 1000 = 1600 samples instead of 9 * 320 = 2880.
+    let o = run(&[
+        "tts",
+        "--provider",
+        "mock",
+        "--text",
+        "**hello**",
+        "--out",
+        wav_path.to_str().unwrap(),
+    ]);
+    assert_eq!(code(&o), 0, "stderr={}", err(&o));
+    let s = out(&o);
+    assert!(s.contains("prepared: 1 chunk(s), 5 chars"), "stdout={s}");
+    assert!(s.contains("1600 samples"), "stdout={s}");
+    let audio = wav::read_wav(&wav_path).unwrap();
+    assert_eq!(audio.pcm16.len(), 1600);
+
+    // --raw-text sends the text as-is: 9 chars -> 2880 samples.
+    let raw_path = dir.path().join("raw.wav");
+    let o = run(&[
+        "tts",
+        "--provider",
+        "mock",
+        "--text",
+        "**hello**",
+        "--out",
+        raw_path.to_str().unwrap(),
+        "--raw-text",
+    ]);
+    assert_eq!(code(&o), 0, "stderr={}", err(&o));
+    let s = out(&o);
+    assert!(s.contains("raw text"), "stdout={s}");
+    assert!(s.contains("2880 samples"), "stdout={s}");
+    assert_eq!(wav::read_wav(&raw_path).unwrap().pcm16.len(), 2880);
+
+    // Two short sentences fit in one 220-char prepared chunk: 32 chars -> 10240 samples.
+    let multi_path = dir.path().join("multi.wav");
+    let o = run(&[
+        "tts",
+        "--provider",
+        "mock",
+        "--text",
+        "First sentence. Second sentence.",
+        "--out",
+        multi_path.to_str().unwrap(),
+    ]);
+    assert_eq!(code(&o), 0, "stderr={}", err(&o));
+    let s = out(&o);
+    assert!(s.contains("prepared: 1 chunk(s), 32 chars"), "stdout={s}");
+    assert!(s.contains("10240 samples"), "stdout={s}");
+    assert_eq!(wav::read_wav(&multi_path).unwrap().pcm16.len(), 10240);
+
+    // A long reply is split into sentence chunks (2 chunks here: 5 sentences = 209 chars,
+    // 3 sentences = 125 chars; MockTts gives (209 + 125) * 320 = 106,880 samples).
+    let sentence = "The soffit is two point four metres high.";
+    let long_text = (0..8).map(|_| sentence).collect::<Vec<_>>().join(" ");
+    let long_path = dir.path().join("long.wav");
+    let o = run(&[
+        "tts",
+        "--provider",
+        "mock",
+        "--text",
+        &long_text,
+        "--out",
+        long_path.to_str().unwrap(),
+    ]);
+    assert_eq!(code(&o), 0, "stderr={}", err(&o));
+    let s = out(&o);
+    assert!(s.contains("prepared: 2 chunk(s), 335 chars"), "stdout={s}");
+    assert!(s.contains("106880 samples"), "stdout={s}");
+    assert_eq!(wav::read_wav(&long_path).unwrap().pcm16.len(), 106_880);
+
+    // Units are expanded before synthesis: "3.5m" (4 chars) -> "3.5 metres" (10 chars).
+    let unit_path = dir.path().join("unit.wav");
+    let o = run(&[
+        "tts",
+        "--provider",
+        "mock",
+        "--text",
+        "3.5m",
+        "--out",
+        unit_path.to_str().unwrap(),
+    ]);
+    assert_eq!(code(&o), 0, "stderr={}", err(&o));
+    let s = out(&o);
+    assert!(s.contains("prepared: 1 chunk(s), 10 chars"), "stdout={s}");
+    assert_eq!(wav::read_wav(&unit_path).unwrap().pcm16.len(), 10 * 320);
+
+    // Text that is only a fenced code block becomes empty after preparation -> typed exit 1.
+    let empty_path = dir.path().join("empty.wav");
+    let o = run(&[
+        "tts",
+        "--provider",
+        "mock",
+        "--text",
+        "```\nlet x = 1;\n```",
+        "--out",
+        empty_path.to_str().unwrap(),
+    ]);
+    assert_eq!(code(&o), 1, "stderr={}", err(&o));
+    let e = err(&o);
+    assert!(e.starts_with("scarpa-speech for tts: "), "stderr={e:?}");
+    assert!(e.contains("text is empty after TTS preparation"), "stderr={e:?}");
+    assert!(!empty_path.exists());
+}
+
+#[test]
+fn asr_cli_low_sample_rate_wav_is_rejected_before_resampling() {
+    let dir = tempdir().unwrap();
+    // 1 Hz stereo WAV with 500,000 frames (2 MB payload): resampling naively to 16 kHz
+    // would need 8 billion samples (~16 GB); the CLI must reject it typed and promptly.
+    let low = dir.path().join("one-hz-large.wav");
+    let pcm = vec![0i16; 1_000_000]; // 500,000 stereo frames
+    let bytes = common::raw_wav_bytes(1, 2, &pcm);
+    assert_eq!(bytes.len(), 44 + 2_000_000);
+    fs::write(&low, &bytes).unwrap();
+    let start = Instant::now();
+    let o = run(&["asr", "--file", low.to_str().unwrap(), "--provider", "mock"]);
+    let elapsed = start.elapsed();
+    assert_eq!(code(&o), 1, "stdout={} stderr={}", out(&o), err(&o));
+    let e = err(&o);
+    assert!(
+        e.starts_with(&format!("scarpa-speech for {}: ", low.display())),
+        "stderr={e:?}"
+    );
+    assert!(e.contains("invalid audio: unsupported sample rate 1"), "stderr={e:?}");
+    assert!(out(&o).is_empty());
+    assert!(elapsed < Duration::from_secs(5), "1 Hz WAV rejection took {elapsed:?}");
+
+    // Small 1 Hz WAV too (64 frames): same typed refusal.
+    let small = dir.path().join("one-hz-small.wav");
+    fs::write(&small, common::raw_wav_bytes(1, 1, &vec![0i16; 64])).unwrap();
+    let o = run(&["asr", "--file", small.to_str().unwrap(), "--provider", "mock"]);
+    assert_eq!(code(&o), 1);
+    assert!(err(&o).contains("invalid audio: unsupported sample rate 1"), "stderr={}", err(&o));
+
+    // Extreme rates above the bound are refused too.
+    let fast = dir.path().join("too-fast.wav");
+    fs::write(&fast, common::raw_wav_bytes(192_001, 1, &vec![0i16; 64])).unwrap();
+    let o = run(&["asr", "--file", fast.to_str().unwrap(), "--provider", "mock"]);
+    assert_eq!(code(&o), 1);
+    assert!(err(&o).contains("invalid audio: unsupported sample rate 192001"), "stderr={}", err(&o));
+}
+
+#[test]
+fn asr_cli_timeout_flag_kills_slow_helper_and_reports_typed_timeout() {
+    let dir = tempdir().unwrap();
+    let marker = dir.path().join("cli-finished.txt");
+    let script = common::slow_script(dir.path(), "slowcli", 4, &marker);
+    let model = dir.path().join("model.gguf");
+    fs::write(&model, b"fake").unwrap();
+    let wav_path = dir.path().join("speech.wav");
+    wav::write_wav(
+        &wav_path,
+        &scarpa_speech::AudioPcm {
+            sample_rate: 16_000,
+            channels: 1,
+            pcm16: vec![1000i16; 1600],
+        },
+    )
+    .unwrap();
+    let script_str = script.to_str().unwrap().to_string();
+    let model_str = model.to_str().unwrap().to_string();
+    let (exit, stdout, stderr, elapsed) = run_env_to_files(
+        &["asr", "--file", wav_path.to_str().unwrap(), "--timeout-ms", "250"],
+        &[
+            ("SCARPA_TRANSCRIBE_BIN", &script_str),
+            ("SCARPA_TRANSCRIBE_MODEL", &model_str),
+        ],
+        dir.path(),
+        "asr-timeout",
+    );
+    assert_eq!(exit, 1, "stdout={stdout:?} stderr={stderr:?}");
+    assert!(
+        stderr.starts_with(&format!("scarpa-speech for {}: ", wav_path.display())),
+        "stderr={stderr:?}"
+    );
+    assert!(
+        stderr.contains("timed out: transcribe-cli did not finish within 250 ms"),
+        "stderr={stderr:?}"
+    );
+    assert!(stdout.is_empty(), "stdout={stdout:?}");
+    assert!(
+        elapsed < Duration::from_secs(2),
+        "CLI timeout should exit promptly (~250 ms + startup), took {elapsed:?}"
+    );
+    assert!(elapsed >= Duration::from_millis(200), "CLI returned before the timeout: {elapsed:?}");
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!marker.exists(), "timed-out CLI child was not killed");
+
+    // Invalid env timeout is a typed Config error, exit 1.
+    let o = run_env(
+        &["asr", "--file", wav_path.to_str().unwrap()],
+        &[
+            ("SCARPA_TRANSCRIBE_BIN", &script_str),
+            ("SCARPA_TRANSCRIBE_MODEL", &model_str),
+            ("SCARPA_TRANSCRIBE_TIMEOUT_MS", "abc"),
+        ],
+    );
+    assert_eq!(code(&o), 1);
+    let e = err(&o);
+    assert!(e.starts_with("scarpa-speech for asr: "), "stderr={e:?}");
+    assert!(e.contains("SCARPA_TRANSCRIBE_TIMEOUT_MS must be a positive integer"), "stderr={e:?}");
+}
+
+#[test]
 fn asr_real_transcribe_cli_if_env_configured() {
     let bin = std::env::var("SCARPA_TRANSCRIBE_BIN").ok().filter(|s| !s.trim().is_empty());
     let model = std::env::var("SCARPA_TRANSCRIBE_MODEL").ok().filter(|s| !s.trim().is_empty());
@@ -448,6 +717,12 @@ fn info_cli_human_and_json() {
     assert_eq!(j["caps"]["max_ptt_seconds"], 60);
     assert_eq!(j["caps"]["max_reply_audio_bytes"], 2_097_152);
     assert_eq!(j["caps"]["target_sample_rate"], 16_000);
+    assert_eq!(j["timeouts"]["transcribe_ms"], 120_000);
+    assert_eq!(j["timeouts"]["whisper_ms"], 120_000);
+    assert_eq!(j["timeouts"]["tts_ms"], 30_000);
+    assert_eq!(j["timeouts"]["download_idle_ms"], 30_000);
+    assert_eq!(j["timeouts"]["download_poll_ms"], 200);
+    assert_eq!(j["timeouts"]["download_response_ms"], 30_000);
     assert_eq!(j["models"]["catalog_count"], 10);
     assert!(j["models"]["dir"].is_string());
     #[cfg(windows)]

@@ -11,14 +11,17 @@ use common::*;
 use futures_util::{SinkExt, StreamExt};
 use scarpa_relay::error::RelayError;
 use scarpa_relay::interface::{
-    Decision, InterfaceBridge, InterfaceState, MAX_DECIDED_PROPOSALS, MAX_STATE_BODY_BYTES,
-    MAX_TTS_TOTAL_PAYLOAD,
+    Decision, InterfaceBridge, InterfaceOut, InterfaceState, TtsChunkInput,
+    MAX_DECIDED_PROPOSALS, MAX_STATE_BODY_BYTES, MAX_TTS_QUEUED_BYTES_PER_PHONE,
+    MAX_TTS_QUEUED_BYTES_TOTAL, MAX_TTS_TOTAL_PAYLOAD,
 };
 use scarpa_relay::protocol::{
     decode_scv1, encode_scv1, AudioCodec, Scv1Header, TtsCodec, MAX_TTS_BYTES, SCV1_HEADER_LEN,
 };
+use scarpa_relay::registry::Role;
 use scarpa_relay::server::RelayServer;
-use scarpa_relay::state::ServerConfig;
+use scarpa_relay::state::{RelayState, ServerConfig, TokenSpec};
+use scarpa_relay::token::SessionAuth;
 use serde_json::{json, Value};
 use tokio_tungstenite::tungstenite::Message;
 
@@ -1496,4 +1499,385 @@ fn interface_state_accepts_typed_minimal_json() {
     assert_eq!(parsed.camera.calibration, scarpa_relay::interface::Calibration::Unclaimed);
     let bad = serde_json::from_str::<InterfaceState>(r#"{"schema":"scarpa.phone/1","seq":"one"}"#);
     assert!(bad.is_err());
+}
+
+// ---------------------------------------------------------------------------
+// Review 008b fixes: TTS stop/interrupt reliability, budgets, ordering, ids
+// ---------------------------------------------------------------------------
+
+fn bare_state() -> RelayState {
+    let mut cfg = ServerConfig::default();
+    cfg.bind = "127.0.0.1".parse().unwrap();
+    cfg.no_tls = true;
+    cfg.token = TokenSpec::Fixed(TEST_TOKEN.to_string());
+    let now = std::time::Instant::now();
+    RelayState::new(
+        cfg,
+        SessionAuth::from_parts(TEST_TOKEN, "042917", now + Duration::from_secs(300), Duration::from_secs(300)),
+        None,
+    )
+    .unwrap()
+}
+
+fn pcm_chunk(len: usize, seed: u8) -> TtsChunkInput {
+    TtsChunkInput {
+        codec: TtsCodec::Pcm16,
+        sample_rate: 16000,
+        timestamp_us: None,
+        payload: pcm_pattern(len, seed),
+    }
+}
+
+fn register_fake_phone(state: &RelayState, name: &str) -> String {
+    let id = state
+        .registry_lock()
+        .unwrap()
+        .register(name, Role::Interface, "127.0.0.1:1", 1, std::time::Instant::now())
+        .unwrap();
+    id
+}
+
+#[test]
+fn tts_stop_watch_survives_a_full_audio_queue_and_budget_caps_queued_bytes() {
+    let state = bare_state();
+    let dev = register_fake_phone(&state, "phone-1");
+    assert_eq!(dev, "dev-1");
+    let mut stop_rx = state.subscribe_tts_stop();
+    // Sink with no consumer: the 64-slot audio queue fills deterministically.
+    let (mut rx, queued_bytes) = state.interface_out_register(&dev);
+    let mut first_epoch = 0u64;
+    let mut last_seq = 0u32;
+    for i in 0..70u8 {
+        let out = state.interface_say(vec![pcm_chunk(2, i)], 1_000_000).unwrap();
+        if i == 0 {
+            first_epoch = out.epoch;
+            assert_eq!(out.epoch, 1);
+        }
+        assert_eq!(out.epoch, first_epoch, "active speech keeps one epoch");
+        last_seq = *out.seqs.last().unwrap();
+        assert_eq!(out.phones, 1);
+    }
+    assert_eq!(last_seq, 70);
+    let st = state.interface_status();
+    assert_eq!(st.tts.speaking, true);
+    assert_eq!(st.tts.epoch, 1);
+    assert_eq!(st.tts.chunks_sent, 70);
+    // Channel capacity 64: 64 queued, 6 dropped (control messages do not use this queue).
+    assert_eq!(st.tts.dropped, 6);
+    assert_eq!(st.phones[0].tts_queued_bytes, 64 * (SCV1_HEADER_LEN + 2));
+    assert_eq!(st.tts.queued_bytes_total, 64 * (SCV1_HEADER_LEN + 2));
+    assert_eq!(queued_bytes.load(std::sync::atomic::Ordering::Acquire), 64 * (SCV1_HEADER_LEN + 2));
+
+    // Stop is delivered through the watch even though the audio queue is completely full.
+    assert!(!stop_rx.has_changed().unwrap());
+    assert_eq!(state.interface_tts_stop("interrupt"), 1);
+    assert!(stop_rx.has_changed().unwrap());
+    let signal = stop_rx.borrow_and_update().clone().expect("tts_stop signal");
+    assert_eq!(signal.epoch, 1);
+    assert_eq!(signal.reason, "interrupt");
+    let st = state.interface_status();
+    assert_eq!(st.tts.speaking, false);
+    assert_eq!(st.tts.epoch, 1);
+    // Every frame already in the audio queue is tagged with the stopped epoch (the task
+    // discards frames with epoch <= stopped_epoch and never writes them after tts_stop).
+    let mut seen = 0usize;
+    while let Ok(item) = rx.try_recv() {
+        match item {
+            InterfaceOut::Tts { epoch, .. } => {
+                assert_eq!(epoch, 1);
+                seen += 1;
+            }
+        }
+    }
+    assert_eq!(seen, 64);
+    assert_eq!(queued_bytes.load(std::sync::atomic::Ordering::Acquire), 64 * (SCV1_HEADER_LEN + 2), "task would subtract on drain");
+
+    // New speech after a stop starts a new epoch and new sequence numbers continue.
+    let out = state.interface_say(vec![pcm_chunk(2, 9)], 2_000_000).unwrap();
+    assert_eq!(out.epoch, 2);
+    assert_eq!(out.seqs, vec![71]);
+    let st = state.interface_status();
+    assert_eq!(st.tts.speaking, true);
+    assert_eq!(st.tts.epoch, 2);
+    // Unregistering a vanished phone releases its queued-byte budget.
+    state.interface_out_unregister(&dev);
+    let st = state.interface_status();
+    assert_eq!(st.tts.queued_bytes_total, 0);
+    let _ = rx;
+}
+
+#[test]
+fn tts_byte_budgets_are_enforced_per_phone_and_globally_with_drop_accounting() {
+    // Each request: 8 chunks x 40 000 bytes = 320 000 bytes (< 1 MiB/chunk, < 2 MiB/request).
+    let chunk_len = 40_000usize;
+    let frame_len = SCV1_HEADER_LEN + chunk_len;
+
+    // Phase A - per-phone budget binds with a single slow phone (64 frames attempted).
+    let state = bare_state();
+    let id = register_fake_phone(&state, "phone-1");
+    let (rx_a, _q) = state.interface_out_register(&id);
+    for _ in 0..8 {
+        let chunks: Vec<TtsChunkInput> = (0..8).map(|j| pcm_chunk(chunk_len, j)).collect();
+        let out = state.interface_say(chunks, 1_000).unwrap();
+        assert_eq!(out.chunks, 8);
+        assert_eq!(out.epoch, 1);
+        assert_eq!(out.phones, 1);
+        assert_eq!(out.queued + out.dropped, 8);
+    }
+    let per_phone_cap_frames = MAX_TTS_QUEUED_BYTES_PER_PHONE / frame_len;
+    assert_eq!(per_phone_cap_frames, 52);
+    let st = state.interface_status();
+    assert_eq!(st.phones[0].tts_queued_bytes, per_phone_cap_frames * frame_len);
+    assert_eq!(st.tts.queued_bytes_total, per_phone_cap_frames * frame_len);
+    assert_eq!(st.tts.dropped, (64 - per_phone_cap_frames) as u64);
+    assert_eq!(st.tts.chunks_sent, 64);
+    // Unregistering releases the queued-byte budget back to zero.
+    drop(rx_a);
+    state.interface_out_unregister(&id);
+    assert_eq!(state.interface_status().tts.queued_bytes_total, 0);
+
+    // Phase B - aggregate budget binds across 5 slow phones (320 frame enqueues attempted).
+    let state = bare_state();
+    let mut rxs = Vec::new();
+    let mut ids = Vec::new();
+    for i in 1..=5 {
+        let id = register_fake_phone(&state, &format!("phone-{i}"));
+        let (rx, _queued) = state.interface_out_register(&id);
+        ids.push(id);
+        rxs.push(rx);
+    }
+    let mut queued_total = 0usize;
+    let mut dropped_total = 0usize;
+    for _ in 0..8 {
+        let chunks: Vec<TtsChunkInput> = (0..8).map(|j| pcm_chunk(chunk_len, j)).collect();
+        let out = state.interface_say(chunks, 1_000).unwrap();
+        assert_eq!(out.chunks, 8);
+        assert_eq!(out.epoch, 1);
+        assert_eq!(out.phones, 5);
+        assert_eq!(out.queued + out.dropped, 40);
+        queued_total += out.queued;
+        dropped_total += out.dropped;
+    }
+    let st = state.interface_status();
+    let global_cap_frames = MAX_TTS_QUEUED_BYTES_TOTAL / frame_len;
+    assert_eq!(global_cap_frames, 209);
+    assert_eq!(queued_total, global_cap_frames);
+    assert_eq!(dropped_total, 320 - global_cap_frames);
+    assert_eq!(st.tts.queued_bytes_total, global_cap_frames * frame_len);
+    assert!(st.tts.queued_bytes_total <= MAX_TTS_QUEUED_BYTES_TOTAL);
+    assert_eq!(st.tts.dropped, dropped_total as u64);
+    assert_eq!(st.tts.chunks_sent, 64);
+    let sum_phones: usize = st.phones.iter().map(|p| p.tts_queued_bytes).sum();
+    assert_eq!(sum_phones, st.tts.queued_bytes_total);
+    for p in &st.phones {
+        assert!(p.tts_queued_bytes <= MAX_TTS_QUEUED_BYTES_PER_PHONE);
+        // 209 frames spread over 5 phones: 41 or 42 frames each, none at the per-phone cap.
+        let frames = p.tts_queued_bytes / frame_len;
+        assert_eq!(p.tts_queued_bytes % frame_len, 0);
+        assert!(frames == 41 || frames == 42, "{} frames", frames);
+    }
+    // Unregistering one phone frees exactly its queued bytes from the aggregate counter.
+    let removed = st.phones[0].tts_queued_bytes;
+    state.interface_out_unregister(&ids[0]);
+    let st2 = state.interface_status();
+    assert_eq!(st2.tts.queued_bytes_total, st.tts.queued_bytes_total - removed);
+    assert_eq!(st2.phones[0].tts_queued_bytes, 0);
+    // Unregistering the rest releases their budgets too.
+    drop(rxs);
+    for id in &ids[1..] {
+        state.interface_out_unregister(id);
+    }
+    assert_eq!(state.interface_status().tts.queued_bytes_total, 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn tts_stop_is_delivered_under_real_socket_backpressure_and_no_frame_follows_it() {
+    let server = start_with(|_| {}).await;
+    let addr = server.addr();
+    let mut ws = open_phone(addr, "slow-phone").await;
+    // Do not read from `ws`: the server task blocks on socket writes, the per-phone
+    // audio queue/budget fills and further TTS frames are dropped.
+    let big = vec![0u8; 1024 * 1024];
+    let mut dropped_any = 0u64;
+    for _ in 0..12 {
+        let r = http_request(addr, "POST", "/api/interface/say?codec=pcm16&sample_rate=16000", &[], &big).await;
+        assert_eq!(r.status, 200, "{}", r.text());
+        let j = r.json();
+        assert_eq!(j["ok"], true);
+        assert_eq!(j["phones"], 1);
+        dropped_any += j["dropped"].as_u64().unwrap();
+    }
+    // The 1 MiB chunks exceed the 2 MiB per-phone queue budget quickly.
+    assert!(dropped_any > 0, "expected backpressure drops, status={}", http_get(addr, "/api/interface/status").await.json()["tts"]);
+    let st = http_get(addr, "/api/interface/status").await.json();
+    assert!(st["tts"]["queued_bytes_total"].as_u64().unwrap() <= MAX_TTS_QUEUED_BYTES_PER_PHONE as u64);
+    assert_eq!(st["tts"]["speaking"], true);
+
+    // Stop while the phone is not reading: HTTP stop returns immediately (watch, not queue).
+    let r = http_request(addr, "DELETE", "/api/interface/say", &[], &[]).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(r.json()["stopped"], true);
+    let st = http_get(addr, "/api/interface/status").await.json();
+    assert_eq!(st["tts"]["speaking"], false);
+
+    // Now the phone starts reading. It drains whatever was already in flight, then must
+    // receive tts_stop; after tts_stop no further SCV1 frame may arrive.
+    let mut saw_stop = false;
+    let mut binaries_before_stop = 0usize;
+    for _ in 0..200 {
+        match ws_recv(&mut ws).await {
+            Message::Binary(_) => {
+                assert!(!saw_stop, "a TTS frame arrived after tts_stop");
+                binaries_before_stop += 1;
+            }
+            Message::Text(t) => {
+                let v: Value = serde_json::from_str(&t).unwrap();
+                if v["type"] == "tts_stop" {
+                    assert_eq!(v["reason"], "stopped");
+                    assert_eq!(v["epoch"], 1);
+                    saw_stop = true;
+                    break;
+                }
+            }
+            other => panic!("unexpected ws message while draining: {other:?}"),
+        }
+    }
+    assert!(saw_stop, "tts_stop was not delivered under backpressure (read {binaries_before_stop} frames)");
+    // No stale queued frame may follow the stop: wait for the next message to be a new
+    // tts_begin after a new say, not a leftover SCV1.
+    let small = pcm_pattern(320, 3);
+    let r = http_post_json(addr, "/api/interface/say", &json!({"audio_base64": b64(&small)}).to_string()).await;
+    assert_eq!(r.status, 200);
+    let j = r.json();
+    assert_eq!(j["epoch"], 2);
+    assert_eq!(j["seqs"], json!([13]));
+    let mut saw_begin = false;
+    let mut saw_binary = false;
+    for _ in 0..10 {
+        match ws_recv(&mut ws).await {
+            Message::Binary(b) => {
+                assert!(saw_begin, "SCV1 arrived before the new tts_begin");
+                let d = decode_scv1(&b).unwrap();
+                assert_eq!(d.header.seq, 13);
+                assert_eq!(d.payload, &small[..]);
+                saw_binary = true;
+                break;
+            }
+            Message::Text(t) => {
+                let v: Value = serde_json::from_str(&t).unwrap();
+                if v["type"] == "tts_begin" {
+                    assert_eq!(v["epoch"], 2);
+                    saw_begin = true;
+                } else if v["type"] == "tts_stop" {
+                    panic!("unexpected stop before new speech");
+                }
+            }
+            other => panic!("unexpected message: {other:?}"),
+        }
+    }
+    assert!(saw_begin && saw_binary);
+    drop(ws);
+    server.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancel_run_also_stops_tts_and_is_queued() {
+    let server = start_with(|_| {}).await;
+    let addr = server.addr();
+    let mut ws = open_phone(addr, "phone-a").await;
+    let pcm = pcm_pattern(64, 1);
+    let r = http_post_json(addr, "/api/interface/say", &json!({"audio_base64": b64(&pcm)}).to_string()).await;
+    assert_eq!(r.status, 200);
+    // New speech: tts_begin then binary.
+    let begin = recv_json_of_type(&mut ws, "tts_begin").await;
+    assert_eq!(begin["epoch"], 1);
+    let _ = recv_scv1(&mut ws).await;
+    ws_send_text(&mut ws, r#"{"type":"cancel_run"}"#).await;
+    let mut ack = None;
+    let mut stop = None;
+    for _ in 0..8 {
+        let v = ws_recv_json(&mut ws).await;
+        match v["type"].as_str() {
+            Some("ack") if v.get("ok").is_some() => ack = Some(v),
+            Some("tts_stop") => stop = Some(v),
+            _ => {}
+        }
+        if ack.is_some() && stop.is_some() {
+            break;
+        }
+    }
+    assert_eq!(ack.expect("ack")["kind"], "cancel_run");
+    let stop = stop.expect("tts_stop");
+    assert_eq!(stop["reason"], "cancel_run");
+    assert_eq!(stop["epoch"], 1);
+    let st = http_get(addr, "/api/interface/status").await.json();
+    assert_eq!(st["tts"]["speaking"], false);
+    let ev = http_get(addr, "/api/interface/events?after=0").await.json();
+    assert_eq!(ev[0]["type"], "cancel_run");
+    drop(ws);
+    server.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn proposal_update_follows_its_state_snapshot_in_wire_order() {
+    let server = start_with(|_| {}).await;
+    let addr = server.addr();
+    let mut ws = open_phone(addr, "phone-a").await;
+    assert_eq!(publish(addr, &state_at(1, "proposing")).await.status, 200);
+    let first = recv_json_of_type(&mut ws, "state").await;
+    assert_eq!(first["seq"], 1);
+
+    let mut s2 = state_at(2, "idle");
+    s2["proposals"][0]["state"] = json!("accepted");
+    assert_eq!(publish(addr, &s2).await.status, 200);
+    // Wire order: state(seq 2) must arrive before proposal_update(seq 2). The page also
+    // ignores updates whose seq is not the currently applied snapshot seq (defence in depth).
+    let mut order = Vec::new();
+    for _ in 0..4 {
+        match ws_recv(&mut ws).await {
+            Message::Text(t) => {
+                let v: Value = serde_json::from_str(&t).unwrap();
+                match v["type"].as_str() {
+                    Some("state") => {
+                        order.push("state");
+                        assert_eq!(v["seq"], 2);
+                        assert_eq!(v["proposals"][0]["state"], "accepted");
+                    }
+                    Some("proposal_update") => {
+                        order.push("proposal_update");
+                        assert_eq!(v["seq"], 2);
+                        assert_eq!(v["id"], "p-1");
+                        assert_eq!(v["state"], "accepted");
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            other => panic!("unexpected message: {other:?}"),
+        }
+    }
+    assert_eq!(order, vec!["state", "proposal_update"]);
+
+    // A later state without proposal change sends only the state.
+    assert_eq!(publish(addr, &state_at(3, "thinking")).await.status, 200);
+    let s3 = recv_json_of_type(&mut ws, "state").await;
+    assert_eq!(s3["seq"], 3);
+    drop(ws);
+    server.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn state_proposal_ids_with_control_characters_are_refused() {
+    let server = start_with(|_| {}).await;
+    let addr = server.addr();
+    let mut bad = state_at(1, "idle");
+    bad["proposals"][0]["id"] = json!("p-1\u{0001}");
+    let r = publish(addr, &bad).await;
+    assert_eq!(r.status, 400);
+    assert_eq!(r.json()["error"], "invalid_state");
+    // Prototype-key ids are ordinary strings for the relay (the page stores acks in a Map).
+    let mut ok = state_at(1, "idle");
+    ok["proposals"][0]["id"] = json!("__proto__");
+    assert_eq!(publish(addr, &ok).await.status, 200);
+    server.shutdown().await.unwrap();
 }

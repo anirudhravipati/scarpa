@@ -4,7 +4,8 @@ use proptest::prelude::*;
 use scarpa_speech::{
     check_ptt_cap, check_reply_pcm, downmix_to_mono, pcm16_to_f32, prepare_pcm16_16k,
     resample_linear, to_16k_mono, trim_silence, AudioPcm, SpeechError, DEFAULT_TRIM_THRESHOLD_RMS,
-    MAX_PTT_SAMPLES, MAX_REPLY_SAMPLES_16K, TRIM_FRAME_SAMPLES,
+    MAX_AUDIO_SAMPLE_RATE, MAX_PTT_SAMPLES, MAX_REPLY_SAMPLES_16K, MAX_RESAMPLE_OUTPUT_SAMPLES,
+    MIN_AUDIO_SAMPLE_RATE, TRIM_FRAME_SAMPLES,
 };
 
 #[test]
@@ -212,6 +213,99 @@ fn pcm16_to_f32_scales_to_unit_range() {
     assert_eq!(f[4], -1.0);
 }
 
+#[test]
+fn resample_rejects_implausible_rates_and_checks_output_cap_before_allocation() {
+    let input: Vec<i16> = vec![100; 64];
+    // 1 Hz / extreme rates are refused typed (Audio) before any output-length computation.
+    for (from, to) in [
+        (1u32, 16_000u32),
+        (16_000, 1),
+        (0, 16_000),
+        (16_000, 0),
+        (7_999, 16_000),
+        (16_000, 192_001),
+        (MIN_AUDIO_SAMPLE_RATE - 1, 16_000),
+        (16_000, MAX_AUDIO_SAMPLE_RATE + 1),
+    ] {
+        match resample_linear(&input, from, to) {
+            Err(SpeechError::Audio(r)) => assert!(r.contains("sample rate"), "{from}->{to}: {r}"),
+            other => panic!("expected Audio error for {from}->{to}, got {other:?}"),
+        }
+    }
+    // Rate bounds themselves are accepted.
+    assert!(resample_linear(&input, MIN_AUDIO_SAMPLE_RATE, 16_000).is_ok());
+    assert!(resample_linear(&input, 16_000, MAX_AUDIO_SAMPLE_RATE).is_ok());
+
+    // Output expansion beyond MAX_RESAMPLE_OUTPUT_SAMPLES is refused typed (Limit) before
+    // Vec::with_capacity: 8 kHz -> 192 kHz is x24, so 160,001 samples would produce
+    // 3,840,024 samples (above the 3,840,000 cap). Input is tiny (320 KB).
+    let input = vec![0i16; 160_001];
+    match resample_linear(&input, 8_000, 192_000) {
+        Err(SpeechError::Limit { what, limit, got }) => {
+            assert_eq!(what, "resampled samples");
+            assert_eq!(limit, MAX_RESAMPLE_OUTPUT_SAMPLES);
+            assert_eq!(got, 3_840_024);
+        }
+        other => panic!("expected Limit error, got {:?}", other.map(|_| ())),
+    }
+    // Exactly at the cap is accepted (3,840,000 samples from 160,000 input samples).
+    let at_cap = resample_linear(&vec![0i16; 160_000], 8_000, 192_000).unwrap();
+    assert_eq!(at_cap.len(), MAX_RESAMPLE_OUTPUT_SAMPLES);
+}
+
+#[test]
+fn to_16k_mono_refuses_low_rates_and_over_duration_before_conversion() {
+    // 1 Hz PCM with 64 frames would expand to 1,024,000 samples at 16 kHz; it is refused
+    // as Audio (rate out of range) with no resampling.
+    let one_hz = AudioPcm {
+        sample_rate: 1,
+        channels: 1,
+        pcm16: vec![100i16; 64],
+    };
+    match to_16k_mono(&one_hz) {
+        Err(SpeechError::Audio(r)) => assert!(r.contains("unsupported input sample rate 1"), "{r}"),
+        other => panic!("expected Audio error, got {:?}", other.map(|_| ())),
+    }
+    // 8 kHz input of 60 s + 1 frame: refused with Limit before downmix/resample.
+    let frames = 8_000usize * 60 + 1;
+    let audio = AudioPcm {
+        sample_rate: 8_000,
+        channels: 1,
+        pcm16: vec![0i16; frames],
+    };
+    match to_16k_mono(&audio) {
+        Err(SpeechError::Limit { what, limit, got }) => {
+            assert!(what.contains("utterance samples at 16 kHz"), "{what}");
+            assert_eq!(limit, MAX_PTT_SAMPLES);
+            assert_eq!(got, frames * 2);
+        }
+        other => panic!("expected Limit error, got {:?}", other.map(|_| ())),
+    }
+    // 192,000 Hz mono of 61 s (11.7M samples, 23 MB) would also be refused; test the
+    // boundary with a smaller rate (48 kHz mono 61 s = 2.9M samples, 5.8 MB).
+    let audio = AudioPcm {
+        sample_rate: 48_000,
+        channels: 1,
+        pcm16: vec![0i16; 48_000 * 61],
+    };
+    match to_16k_mono(&audio) {
+        Err(SpeechError::Limit { limit, got, .. }) => {
+            assert_eq!(limit, MAX_PTT_SAMPLES);
+            assert_eq!(got, 976_000);
+        }
+        other => panic!("expected Limit error, got {:?}", other.map(|_| ())),
+    }
+    // 192,000 Hz is accepted at the rate bound (1 s -> 16,000 samples).
+    let audio = AudioPcm {
+        sample_rate: 192_000,
+        channels: 1,
+        pcm16: vec![500i16; 192_000],
+    };
+    let converted = to_16k_mono(&audio).unwrap();
+    assert_eq!(converted.pcm16.len(), 16_000);
+    assert!(converted.pcm16.iter().all(|&s| s == 500));
+}
+
 proptest! {
     #[test]
     fn resample_output_length_and_range_are_bounded(
@@ -257,8 +351,12 @@ proptest! {
     ) {
         let trimmed = trim_silence(&samples, threshold);
         prop_assert!(trimmed.len() <= samples.len());
-        // Must be a contiguous subslice somewhere in the input.
-        let found = samples.windows(trimmed.len().max(1)).any(|w| trimmed.is_empty() || w.starts_with(trimmed));
+        // Must be a contiguous subslice somewhere in the input (empty counts as a subslice,
+        // including of an empty input).
+        let found = trimmed.is_empty() || samples.windows(trimmed.len()).any(|w| w == trimmed);
         prop_assert!(found);
+        // Non-empty trims start and end on frame boundaries that actually had energy:
+        // trimming is idempotent on the result.
+        prop_assert_eq!(trim_silence(trimmed, threshold), trimmed);
     }
 }

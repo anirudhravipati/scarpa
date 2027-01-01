@@ -10,20 +10,26 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use scarpa_speech::cleanup::{cleanup, CleanupOptions, CleanupStyle};
+use scarpa_speech::models::download::download_entry_with_options;
 use scarpa_speech::models::{
     cancel_download, disk_usage, list_installed, models_dir_from_env, remove_installed,
-    resolve_model, set_active, CancelToken, DownloadPhase, InstalledManifest, ModelCatalog,
-    ModelEntry,
+    resolve_model, set_active, CancelToken, DownloadOptions, DownloadPhase, InstalledManifest,
+    ModelCatalog, ModelEntry, DEFAULT_IDLE_TIMEOUT, DEFAULT_POLL_INTERVAL,
+    DEFAULT_RESPONSE_TIMEOUT,
 };
 use scarpa_speech::transcribe::{
-    TranscribeCppAsr, TRANSCRIBE_BIN_ENV, TRANSCRIBE_MODEL_ENV, TRANSCRIBE_VOCABULARY_ENV,
+    TranscribeCppAsr, TRANSCRIBE_BIN_ENV, TRANSCRIBE_MODEL_ENV, TRANSCRIBE_TIMEOUT_ENV,
+    TRANSCRIBE_VOCABULARY_ENV,
 };
-use scarpa_speech::whisper::{WhisperAsr, WHISPER_MODEL_ENV};
+use scarpa_speech::whisper::{WhisperAsr, WHISPER_MODEL_ENV, WHISPER_TIMEOUT_ENV};
 use scarpa_speech::{
-    check_reply_pcm, prepare_pcm16_16k, wav, AsrLanguage, AsrProvider, MockAsr, MockTts,
-    SpeechError, TtsProvider, WindowsTts, DEFAULT_TTS_CHUNK_SAMPLES, MAX_PTT_SECONDS,
-    MAX_REPLY_AUDIO_BYTES, MAX_SCV1_PAYLOAD_BYTES, MAX_TTS_CHUNK_BYTES, TARGET_SAMPLE_RATE,
+    check_reply_pcm, prepare_pcm16_16k, synthesize_reply, wav, AsrLanguage, AsrProvider, MockAsr,
+    MockTts, SpeechError, TtsPrepOptions, TtsProvider, WindowsTts, DEFAULT_TTS_CHUNK_SAMPLES,
+    DEFAULT_TTS_TIMEOUT_MS, MAX_PTT_SECONDS, MAX_REPLY_AUDIO_BYTES, MAX_SCV1_PAYLOAD_BYTES,
+    MAX_TTS_CHUNK_BYTES, TARGET_SAMPLE_RATE,
 };
+use scarpa_speech::transcribe::DEFAULT_TRANSCRIBE_TIMEOUT_MS;
+use scarpa_speech::whisper::DEFAULT_WHISPER_TIMEOUT_MS;
 
 const HELP: &str = "\
 scarpa-speech — local speech-to-text and text-to-speech for the Scarpa phone interface
@@ -31,14 +37,15 @@ scarpa-speech — local speech-to-text and text-to-speech for the Scarpa phone i
 
 USAGE:
   scarpa-speech tts --text \"TEXT\" --out FILE [--pcm] [--provider windows|mock] [--voice SELECTOR]
+                   [--raw-text]
   scarpa-speech asr --file in.wav [--model PATH] [--language auto|en|zh]
-                   [--provider auto|transcribe|whisper|mock]
+                   [--provider auto|transcribe|whisper|mock] [--timeout-ms N]
   scarpa-speech cleanup --text \"TEXT\" [--style polished|casual|notes|verbatim]
                         [--language LANG] [--format-numbers] [--resolve-self-corrections]
                         [--collapse-restarts] [--json] [--show-raw]
   scarpa-speech models list [--json] [--models-dir DIR]
   scarpa-speech models status [--json] [--models-dir DIR]
-  scarpa-speech models download <id> [--json-progress] [--models-dir DIR]
+  scarpa-speech models download <id> [--json-progress] [--idle-timeout-ms N] [--models-dir DIR]
   scarpa-speech models cancel <id> [--models-dir DIR]
   scarpa-speech models remove <id> [--models-dir DIR]
   scarpa-speech models set-active <id> [--models-dir DIR]
@@ -46,16 +53,20 @@ USAGE:
   scarpa-speech --help
 
 TTS OPTIONS:
-  --text TEXT        text to synthesise (required, non-empty; cap 4000 characters)
+  --text TEXT        text to synthesise (required, non-empty)
   --out FILE         output file (required)
   --pcm              write raw PCM16 little-endian to --out instead of a WAV container
   --provider NAME    windows (default; SAPI/OneCore, PCM16 16 kHz mono) or mock (tests/dev)
   --voice SELECTOR   Windows voice id, display name, or unique display-name substring
                      (default: system default voice; see `scarpa-speech info`)
+  --raw-text         skip TTS text preparation. By default reply text is prepared first:
+                     markdown/code is stripped, units/abbreviations expanded, and long text
+                     is split into sentence chunks (prepare_tts_text / synthesize_reply);
+                     with --raw-text --text is sent to the provider as-is.
 
 ASR OPTIONS:
-  --file FILE        input WAV (16-bit PCM, any rate/channels; resampled to 16 kHz mono;
-                     capped at 60 s)
+  --file FILE        input WAV (16-bit PCM, 8-192 kHz, 1-8 channels; resampled to 16 kHz
+                     mono; capped at 60 s before resampling)
   --model PATH       model file; default: $SCARPA_TRANSCRIBE_MODEL (transcribe provider) or
                      $SCARPA_WHISPER_MODEL (whisper provider)
   --language LANG    auto (default), en or zh
@@ -63,6 +74,9 @@ ASR OPTIONS:
                      auto: transcribe.cpp when SCARPA_TRANSCRIBE_BIN and
                      SCARPA_TRANSCRIBE_MODEL are set, else whisper.cpp when --model or
                      SCARPA_WHISPER_MODEL is set, else a typed error.
+  --timeout-ms N     wall-clock timeout per recognition call in milliseconds (default
+                     120000; timeout kills/aborts and returns a typed timeout error; Ctrl+C
+                     cancels). Env: SCARPA_TRANSCRIBE_TIMEOUT_MS / SCARPA_WHISPER_TIMEOUT_MS.
 
                     transcribe.cpp (preferred; MIT, GGUF models from the catalog):
                       SCARPA_TRANSCRIBE_BIN       path to transcribe-cli (build transcribe.cpp)
@@ -70,7 +84,8 @@ ASR OPTIONS:
                       SCARPA_TRANSCRIBE_VOCABULARY optional comma-separated custom terms
                     whisper.cpp (fallback; requires `--features whisper` at build time):
                       SCARPA_WHISPER_MODEL        path to a whisper.cpp GGML model
-                    stdout is the transcript text only.
+                    stdout is the transcript text only (raw transcript; run `cleanup` or use
+                    the cleanup library to clean it).
 
 CLEANUP OPTIONS (deterministic, no LLM; raw transcript always kept alongside):
   --text TEXT        transcript to clean (required)
@@ -86,11 +101,14 @@ CLEANUP OPTIONS (deterministic, no LLM; raw transcript always kept alongside):
 MODELS (catalog + downloads; models are never bundled and never fetched silently):
   list [--json]                catalog with installed/active/size/languages/licence
   status [--json]              installed models, active model, disk usage, in-progress files
-  download <id> [--json-progress]
-                               stream to <file>.part, verify sha256 (or pinned ETag),
-                               atomic rename, record in installed.json (does NOT auto-activate;
-                               run set-active after downloading). Ctrl+C or `models cancel <id>`
-                               cancels and removes partial files.
+  download <id> [--json-progress] [--idle-timeout-ms N]
+                               stream to <file>.part, verify sha256 (or pinned ETag + size,
+                               re-downloading for ETag-only entries), atomic rename, record in
+                               installed.json (does NOT auto-activate; run set-active after
+                               downloading). Ctrl+C or `models cancel <id>` cancels and removes
+                               partial files; a stalled body (no bytes for --idle-timeout-ms,
+                               default 30000) fails typed and removes the .part; cancel is
+                               noticed within ~200 ms even while a body read is stalled.
   cancel <id>                  write a cancel marker for a running download
   remove <id>                  remove an installed model file and its manifest entry
   set-active <id>              select an installed model as active
@@ -109,9 +127,12 @@ EXIT CODES:
 
 HONEST LIMITS:
   ASR is turn-based (no streaming in this crate). transcribe.cpp runs as a subprocess on a
-  transient temp WAV removed when the call returns. Whisper needs --features whisper.
-  Windows TTS is OS voices only (non-Windows: unsupported). No cloud provider. Audio and
-  transcripts are not persisted unless you pass --out (TTS).
+  transient, uniquely named private temp WAV removed when the call returns or is killed
+  (a hard process crash can leave one random-named .wav in the OS temp directory). Whisper
+  needs --features whisper; on timeout/cancel whisper returns typed promptly but the C call
+  finishes in a detached worker. Windows TTS is OS voices only (non-Windows: unsupported);
+  synthesis waits are bounded by a 30 s timeout and cancel via IAsyncInfo::Cancel. No cloud
+  provider. Audio and transcripts are not persisted unless you pass --out (TTS).
 ";
 
 fn usage_fail(reason: &str) -> i32 {
@@ -289,7 +310,7 @@ fn cmd_tts(args: &[String]) -> i32 {
     let parsed = match parse_args(
         args,
         &["--text", "--out", "--provider", "--voice"],
-        &["--pcm"],
+        &["--pcm", "--raw-text"],
         "tts",
     ) {
         Ok(p) => p,
@@ -313,8 +334,9 @@ fn cmd_tts(args: &[String]) -> i32 {
         return usage_fail("tts: --voice applies to the windows provider only");
     }
     let raw_pcm = parsed.flag("--pcm");
+    let raw_text = parsed.flag("--raw-text");
 
-    let (audio, provider_label, elapsed) = match provider_name {
+    let (provider, provider_label): (Box<dyn TtsProvider>, String) = match provider_name {
         "windows" => {
             let provider = match voice {
                 Some(selector) => WindowsTts::with_voice(selector),
@@ -328,33 +350,50 @@ fn cmd_tts(args: &[String]) -> i32 {
                 Some(v) => format!("windows ({})", v.label()),
                 None => "windows".to_string(),
             };
-            let start = Instant::now();
-            let audio = match provider.synthesize(text) {
-                Ok(a) => a,
-                Err(e) => return fail(&e, "tts"),
-            };
-            (audio, label, start.elapsed())
+            (Box::new(provider), label)
         }
-        "mock" => {
-            let provider = MockTts::new();
-            let start = Instant::now();
-            let audio = match provider.synthesize(text) {
-                Ok(a) => a,
-                Err(e) => return fail(&e, "tts"),
-            };
-            (audio, "mock".to_string(), start.elapsed())
-        }
+        "mock" => (Box::new(MockTts::new()), "mock".to_string()),
         other => {
             return usage_fail(&format!(
                 "tts: unknown provider {other:?} (expected windows or mock)"
             ))
         }
     };
+
+    // Shipped synthesis path: prepare reply text (markdown/units/chunking) and synthesise
+    // each prepared chunk, unless --raw-text asks to send --text as-is.
+    let start = Instant::now();
+    let (audio, prep_note) = if raw_text {
+        match provider.synthesize(text) {
+            Ok(a) => (a, None),
+            Err(e) => return fail(&e, "tts"),
+        }
+    } else {
+        match synthesize_reply(provider.as_ref(), text, &TtsPrepOptions::default()) {
+            Ok(reply) => {
+                let note = format!(
+                    "prepared: {} chunk(s), {} chars",
+                    reply.prepared.chunks.len(),
+                    reply.prepared.spoken.chars().count()
+                );
+                (reply.audio, Some(note))
+            }
+            Err(e) => return fail(&e, "tts"),
+        }
+    };
+    let elapsed = start.elapsed();
     let out_path = Path::new(out);
     if let Err(e) = write_tts_output(out_path, &audio, raw_pcm) {
         return fail(&e, "tts");
     }
-    print_tts_summary(out_path, &audio, raw_pcm, &provider_label, elapsed);
+    print_tts_summary(
+        out_path,
+        &audio,
+        raw_pcm,
+        &provider_label,
+        elapsed,
+        prep_note.as_deref(),
+    );
     0
 }
 
@@ -378,6 +417,7 @@ fn print_tts_summary(
     raw_pcm: bool,
     provider: &str,
     elapsed: Duration,
+    prep_note: Option<&str>,
 ) {
     let container = if raw_pcm { "raw PCM16 LE" } else { "WAV" };
     let seconds = audio.pcm16.len() as f64 / audio.sample_rate as f64;
@@ -386,8 +426,12 @@ fn print_tts_summary(
     } else {
         wav::encode_wav(audio).map(|b| b.len()).unwrap_or(0)
     };
+    let prep = match prep_note {
+        Some(note) => format!("; {note}"),
+        None => "; raw text".to_string(),
+    };
     println!(
-        "wrote {}: pcm16 {} Hz mono, {} samples ({:.2} s), {} bytes, {}; provider {}; synthesis {} ms",
+        "wrote {}: pcm16 {} Hz mono, {} samples ({:.2} s), {} bytes, {}; provider {}; synthesis {} ms{}",
         path.display(),
         audio.sample_rate,
         audio.pcm16.len(),
@@ -395,7 +439,8 @@ fn print_tts_summary(
         bytes,
         container,
         provider,
-        elapsed.as_millis()
+        elapsed.as_millis(),
+        prep
     );
 }
 
@@ -406,7 +451,7 @@ fn print_tts_summary(
 fn cmd_asr(args: &[String]) -> i32 {
     let parsed = match parse_args(
         args,
-        &["--file", "--model", "--language", "--provider"],
+        &["--file", "--model", "--language", "--provider", "--timeout-ms"],
         &[],
         "asr",
     ) {
@@ -426,12 +471,32 @@ fn cmd_asr(args: &[String]) -> i32 {
         Ok(l) => l,
         Err(e) => return usage_fail(&format!("asr: {}", e.reason())),
     };
+    let timeout_ms = match parsed.value("--timeout-ms") {
+        Some(raw) => match raw.parse::<u64>() {
+            Ok(ms) if ms > 0 => Some(ms),
+            _ => {
+                return usage_fail(&format!(
+                    "asr: --timeout-ms must be a positive integer number of milliseconds (got {raw:?})"
+                ))
+            }
+        },
+        None => None,
+    };
     let provider_name = parsed.value("--provider").unwrap_or("auto");
     let model = parsed.value("--model");
-    let provider: Box<dyn AsrProvider> = match build_asr_provider(provider_name, model, language) {
-        Ok(p) => p,
-        Err(e) => return fail(&e, "asr"),
-    };
+
+    // Ctrl+C cancels a running recognition: transcribe.cpp kills/reaps its child, whisper
+    // returns typed cancellation promptly (its worker finishes in the background).
+    let cancel = CancelToken::new();
+    let handler_token = cancel.clone();
+    let _ = ctrlc::set_handler(move || {
+        handler_token.cancel();
+    });
+    let provider: Box<dyn AsrProvider> =
+        match build_asr_provider(provider_name, model, language, timeout_ms, cancel) {
+            Ok(p) => p,
+            Err(e) => return fail(&e, "asr"),
+        };
     let path = Path::new(file);
     let audio = match wav::read_wav(path) {
         Ok(a) => a,
@@ -454,23 +519,25 @@ fn build_asr_provider(
     provider_name: &str,
     model: Option<&str>,
     language: AsrLanguage,
+    timeout_ms: Option<u64>,
+    cancel: CancelToken,
 ) -> Result<Box<dyn AsrProvider>, SpeechError> {
     match provider_name {
         "auto" => {
             if TranscribeCppAsr::env_configured() {
-                Ok(Box::new(build_transcribe(model, language)?))
+                Ok(Box::new(build_transcribe(model, language, timeout_ms, cancel)?))
             } else if model.is_some() || non_empty_env(WHISPER_MODEL_ENV).is_some() {
-                Ok(Box::new(build_whisper(model, language)?))
+                Ok(Box::new(build_whisper(model, language, timeout_ms, cancel)?))
             } else {
                 Err(SpeechError::Config(format!(
                     "no ASR engine configured: set {TRANSCRIBE_BIN_ENV} and {TRANSCRIBE_MODEL_ENV} (transcribe.cpp, preferred) or {WHISPER_MODEL_ENV} (whisper.cpp), pass --model with --provider whisper, or use --provider mock"
                 )))
             }
         }
-        "transcribe" => Ok(Box::new(build_transcribe(model, language)?)),
-        "whisper" => Ok(Box::new(build_whisper(model, language)?)),
+        "transcribe" => Ok(Box::new(build_transcribe(model, language, timeout_ms, cancel)?)),
+        "whisper" => Ok(Box::new(build_whisper(model, language, timeout_ms, cancel)?)),
         "mock" => {
-            let _ = (model, language);
+            let _ = (model, language, timeout_ms, cancel);
             Ok(Box::new(MockAsr::new()))
         }
         other => Err(SpeechError::Usage(format!(
@@ -482,6 +549,8 @@ fn build_asr_provider(
 fn build_transcribe(
     model: Option<&str>,
     language: AsrLanguage,
+    timeout_ms: Option<u64>,
+    cancel: CancelToken,
 ) -> Result<TranscribeCppAsr, SpeechError> {
     let bin = non_empty_env(TRANSCRIBE_BIN_ENV).ok_or_else(|| {
         SpeechError::Config(format!(
@@ -496,18 +565,49 @@ fn build_transcribe(
             ))
         })?,
     };
+    let env_timeout = match non_empty_env(TRANSCRIBE_TIMEOUT_ENV) {
+        Some(raw) => Some(parse_timeout_env(TRANSCRIBE_TIMEOUT_ENV, &raw)?),
+        None => None,
+    };
     let mut provider = TranscribeCppAsr::new(bin, model, language)?;
     if let Some(vocab) = non_empty_env(TRANSCRIBE_VOCABULARY_ENV) {
         provider = provider.with_vocabulary(vocab.split(',').map(|s| s.trim().to_string()));
     }
+    provider = provider.with_cancel_token(cancel);
+    if let Some(ms) = timeout_ms.or(env_timeout) {
+        provider = provider.with_timeout_ms(ms);
+    }
     Ok(provider)
 }
 
-fn build_whisper(model: Option<&str>, language: AsrLanguage) -> Result<WhisperAsr, SpeechError> {
-    match model {
-        Some(path) => WhisperAsr::from_model_path(path, language),
-        None => WhisperAsr::from_env(language),
+fn parse_timeout_env(name: &str, raw: &str) -> Result<u64, SpeechError> {
+    match raw.parse::<u64>() {
+        Ok(ms) if ms > 0 => Ok(ms),
+        _ => Err(SpeechError::Config(format!(
+            "{name} must be a positive integer number of milliseconds (got {raw:?})"
+        ))),
     }
+}
+
+fn build_whisper(
+    model: Option<&str>,
+    language: AsrLanguage,
+    timeout_ms: Option<u64>,
+    cancel: CancelToken,
+) -> Result<WhisperAsr, SpeechError> {
+    let env_timeout = match non_empty_env(WHISPER_TIMEOUT_ENV) {
+        Some(raw) => Some(parse_timeout_env(WHISPER_TIMEOUT_ENV, &raw)?),
+        None => None,
+    };
+    let mut provider = match model {
+        Some(path) => WhisperAsr::from_model_path(path, language)?,
+        None => WhisperAsr::from_env(language)?,
+    };
+    provider = provider.with_cancel_token(cancel);
+    if let Some(ms) = timeout_ms.or(env_timeout) {
+        provider = provider.with_timeout_ms(ms);
+    }
+    Ok(provider)
 }
 
 // ---------------------------------------------------------------------------
@@ -657,6 +757,14 @@ fn cmd_info(args: &[String]) -> i32 {
                 "max_scv1_payload_bytes": MAX_SCV1_PAYLOAD_BYTES,
                 "max_tts_chunk_bytes": MAX_TTS_CHUNK_BYTES,
                 "default_tts_chunk_samples": DEFAULT_TTS_CHUNK_SAMPLES,
+            },
+            "timeouts": {
+                "transcribe_ms": DEFAULT_TRANSCRIBE_TIMEOUT_MS,
+                "whisper_ms": DEFAULT_WHISPER_TIMEOUT_MS,
+                "tts_ms": DEFAULT_TTS_TIMEOUT_MS,
+                "download_response_ms": DEFAULT_RESPONSE_TIMEOUT.as_millis() as u64,
+                "download_idle_ms": DEFAULT_IDLE_TIMEOUT.as_millis() as u64,
+                "download_poll_ms": DEFAULT_POLL_INTERVAL.as_millis() as u64,
             }
         });
         match serde_json::to_string_pretty(&doc) {
@@ -741,6 +849,15 @@ fn cmd_info(args: &[String]) -> i32 {
             MAX_TTS_CHUNK_BYTES,
             DEFAULT_TTS_CHUNK_SAMPLES,
             TARGET_SAMPLE_RATE
+        );
+        println!(
+            "timeouts: transcribe {} ms, whisper {} ms, tts {} ms, download response {} ms, idle {} ms, poll {} ms",
+            DEFAULT_TRANSCRIBE_TIMEOUT_MS,
+            DEFAULT_WHISPER_TIMEOUT_MS,
+            DEFAULT_TTS_TIMEOUT_MS,
+            DEFAULT_RESPONSE_TIMEOUT.as_millis(),
+            DEFAULT_IDLE_TIMEOUT.as_millis(),
+            DEFAULT_POLL_INTERVAL.as_millis()
         );
     }
     0
@@ -1065,7 +1182,7 @@ fn cmd_models_status(args: &[String]) -> i32 {
 fn cmd_models_download(args: &[String]) -> i32 {
     let parsed = match parse_args(
         args,
-        &["--models-dir"],
+        &["--models-dir", "--idle-timeout-ms"],
         &["--json-progress"],
         "models download",
     ) {
@@ -1078,6 +1195,22 @@ fn cmd_models_download(args: &[String]) -> i32 {
     let id = &parsed.positional[0];
     let dir = resolve_models_dir(&parsed);
     let json_progress = parsed.flag("--json-progress");
+    let mut download_options = DownloadOptions::default();
+    if let Some(raw) = parsed.value("--idle-timeout-ms") {
+        match raw.parse::<u64>() {
+            Ok(ms) if ms > 0 => {
+                download_options.idle_timeout = Duration::from_millis(ms);
+                // Poll several times per idle window (clamped 5..=200 ms) so cancellation
+                // is noticed promptly even while a body read is stalled.
+                download_options.poll_interval = Duration::from_millis((ms / 4).clamp(5, 200));
+            }
+            _ => {
+                return usage_fail(&format!(
+                    "models download: --idle-timeout-ms must be a positive integer number of milliseconds (got {raw:?})"
+                ))
+            }
+        }
+    }
     let catalog = match ModelCatalog::load() {
         Ok(c) => c,
         Err(e) => return fail(&e, "models"),
@@ -1210,7 +1343,7 @@ fn cmd_models_download(args: &[String]) -> i32 {
         }
     };
 
-    match scarpa_speech::models::download_entry(&entry, &dir, &mut progress_cb, &cancel) {
+    match download_entry_with_options(&entry, &dir, &download_options, &mut progress_cb, &cancel) {
         Ok(installed) => {
             let path = dir.join(&installed.file);
             if json_progress {

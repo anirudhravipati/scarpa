@@ -36,7 +36,10 @@ SERVE OPTIONS:
   --token auto|T    random session token (default) or a fixed 8..128 char [A-Za-z0-9_-] token
   --qr              print the pairing URL as a terminal ASCII QR code
   --qr-out FILE     also write the pairing URL QR as an SVG file
-  --no-tls          DEV/LOCALHOST ONLY: serve plain HTTP (browsers need HTTPS for camera/mic on LAN)
+  --no-tls          DEV/LOCALHOST ONLY: serve plain HTTP; requires a loopback --bind (127.0.0.1/::1)
+  --allow-insecure-lan
+                    explicit override allowing --no-tls on a non-loopback bind (plaintext token/audio
+                    on the LAN; browsers refuse camera/mic over plain HTTP there)
   --once            exit after the first connected device disconnects (tests)
   --max-devices N   maximum simultaneously connected devices, 1..64 (default 8)
   --token-ttl SECS  session token + pairing-code lifetime in seconds (default 1800)
@@ -49,10 +52,12 @@ STATUS OPTIONS:
   --json            (default) print the /api/status JSON document
 
 PAIRING:
-  Open the printed URL (or scan the QR) on a phone on the same WiFi, accept the local
-  self-signed certificate once, choose a role (camera / microphone / view) and press
-  Start sensing. Without the token URL, enter the 6-digit pairing code on the phone page.
-  The token and code rotate every server session and expire after --token-ttl seconds.
+  Open the printed URL (or scan the QR) on a phone on the same WiFi and accept the local
+  self-signed certificate once after comparing its SHA-256 fingerprint (printed as
+  `cert sha256:<64 hex>`; the QR payload also carries `&fp=<64 hex>` and the page shows it).
+  Without the token URL, enter the 6-digit pairing code on the phone page (single use;
+  five wrong tries lock that source IP for 60 s). The token and code rotate every server
+  session and expire after --token-ttl seconds.
 
 PROTOCOL (v0, all integers little-endian):
   WS /ws?token=...&device=<name>&role=camera|mic|view  (or &code=123456)
@@ -67,7 +72,8 @@ PHONE INTERFACE (scarpa.phone/1, docs/paper-loop/phone-interface.md):
   WS /ws/phone?token=...&device=<name>   (same pairing as /ws; role=interface)
     Desktop -> phone JSON: state (type=state, schema=scarpa.phone/1, seq, plan, agent,
       transcript, proposals, register, errors, camera, tts), proposal_update, ack, error,
-      pong, tts_stop; binary SCV1 TTS frames.
+      pong, tts_stop {reason, epoch}, tts_begin {epoch}; binary SCV1 TTS frames. State,
+      proposal_update and tts_stop/tts_begin travel outside the bounded TTS audio queue.
     Phone -> desktop JSON intents (queued): prompt, voice_start, voice_stop, interrupt,
       cancel_run, proposal_accept, proposal_reject, proposal_edit, tab, camera_start,
       camera_stop, ping (answered directly with pong). Proposal actions are idempotent
@@ -170,6 +176,7 @@ fn parse_serve(args: &[String]) -> Result<Option<ServeOptions>, RelayError> {
             "--help" | "-h" => return Ok(None),
             "--qr" => qr_ascii = true,
             "--no-tls" => config.no_tls = true,
+            "--allow-insecure-lan" => config.allow_insecure_lan = true,
             "--once" => config.once = true,
             "--port" => {
                 let v = value()?;
@@ -375,7 +382,12 @@ async fn run_serve(opts: ServeOptions) -> i32 {
         }
     }
     if no_tls {
-        println!("WARNING     TLS is OFF (--no-tls): dev/localhost only. Browsers refuse camera/mic on plain HTTP over a LAN; use HTTPS for real phones.");
+        let non_loopback = bound.as_ref().is_some_and(|b| !b.bind.is_loopback());
+        if non_loopback {
+            println!("WARNING     TLS is OFF on a non-loopback bind (--allow-insecure-lan): plaintext token and audio cross the LAN. Use HTTPS for real phones.");
+        } else {
+            println!("WARNING     TLS is OFF (--no-tls): dev/localhost only. Browsers refuse camera/mic on plain HTTP over a LAN; use HTTPS for real phones.");
+        }
     }
     println!(
         "config      fps {} (cap {}), max side {} px, max devices {}, {}",
@@ -395,7 +407,11 @@ async fn run_serve(opts: ServeOptions) -> i32 {
     }
     println!("sensing     OFF — waiting for devices");
 
-    let qr_url = lan_url.clone().unwrap_or_else(|| local_url.clone());
+    let base_qr_url = lan_url.clone().unwrap_or_else(|| local_url.clone());
+    let fingerprint = bound.as_ref().and_then(|b| b.fingerprint_hex.as_deref());
+    // With TLS the QR payload carries `&fp=<64 hex>` (same SHA-256 of the DER cert as the
+    // printed `cert sha256:<hex>` line); the /join page reads it and shows it for comparison.
+    let qr_url = scarpa_relay::token::qr_payload_url(&base_qr_url, fingerprint);
     if opts.qr {
         match qr::render_ascii(&qr_url) {
             Ok(art) => {

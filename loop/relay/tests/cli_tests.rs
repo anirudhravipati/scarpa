@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use common::*;
 use futures_util::SinkExt;
+use scarpa_relay::state::{ServerConfig, TokenSpec};
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio_tungstenite::{connect_async_tls_with_config, Connector};
 
@@ -371,9 +372,54 @@ fn serve_port(port: u16) -> std::net::SocketAddr {
     format!("127.0.0.1:{port}").parse().unwrap()
 }
 
+#[test]
+fn no_tls_non_loopback_bind_is_refused_unless_allow_insecure_lan() {
+    for bind in ["0.0.0.0", "192.168.1.50", "::"] {
+        let (code, out, err) = run_cli(&[
+            "serve", "--no-tls", "--bind", bind, "--port", "0", "--token", TEST_TOKEN,
+        ]);
+        assert_eq!(code, 2, "bind {bind}: stdout {out} stderr {err}");
+        assert!(out.is_empty());
+        assert!(err.starts_with("scarpa-relay for usage: "), "bind {bind}: {err}");
+        assert!(err.contains("--no-tls is dev/localhost only"), "bind {bind}: {err}");
+        assert!(err.contains("--allow-insecure-lan"), "bind {bind}: {err}");
+    }
+    // Library validation: loopback is allowed, a LAN bind needs the explicit override.
+    let base = || {
+        let mut c = ServerConfig::default();
+        c.no_tls = true;
+        c.token = TokenSpec::Fixed(TEST_TOKEN.to_string());
+        c
+    };
+    let mut loopback = base();
+    loopback.bind = "127.0.0.1".parse().unwrap();
+    assert!(loopback.validate().is_ok());
+    let mut v6_loopback = base();
+    v6_loopback.bind = "::1".parse().unwrap();
+    assert!(v6_loopback.validate().is_ok());
+    let mut wildcard = base();
+    wildcard.bind = "0.0.0.0".parse().unwrap();
+    let err = wildcard.validate().unwrap_err();
+    assert_eq!(err.exit_code(), 2);
+    assert!(err.to_string().contains("--no-tls is dev/localhost only"));
+    let mut lan = base();
+    lan.bind = "192.168.1.50".parse().unwrap();
+    assert!(lan.validate().is_err());
+    lan.allow_insecure_lan = true;
+    assert!(lan.validate().is_ok());
+    // Default TLS config with 0.0.0.0 remains valid.
+    let tls_default = ServerConfig::default();
+    assert!(tls_default.validate().is_ok());
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn serve_tls_with_auto_token_prints_fingerprint_and_serves_https_status_and_wss() {
-    let mut serve = CliServe::spawn(&["--bind", "127.0.0.1", "--port", "0", "--once"]);
+    let dir = TestDir::new("cli-tls-qr");
+    let qr_path = dir.path.join("pairing.svg");
+    let mut args = vec!["--bind", "127.0.0.1", "--port", "0", "--once", "--qr", "--qr-out"];
+    let qr_path_s = qr_path.to_string_lossy().into_owned();
+    args.push(&qr_path_s);
+    let mut serve = CliServe::spawn(&args);
     serve.read_until("banner", |l| l.starts_with("scarpa-relay 0.1.0")).await;
     serve.read_until("TLS bind", |l| l.contains("(TLS on, ephemeral self-signed certificate)")).await;
     let local = serve.read_until("local url", |l| l.starts_with("local url ")).await;
@@ -396,6 +442,20 @@ async fn serve_tls_with_auto_token_prints_fingerprint_and_serves_https_status_an
     let colon_line = serve.read_until("colon fingerprint", |l| l.trim().contains(':')).await;
     assert_eq!(colon_line.trim().replace(':', ""), fp_hex);
     serve.read_until("sensing off", |l| l.starts_with("sensing     OFF")).await;
+
+    // QR payload = pairing URL + `&fp=<cert sha256 hex>`; the QR SVG encodes the same URL.
+    // Printed local/lan URLs keep the shorter token-only form.
+    let scan_line = serve.read_until("scan to join", |l| l.starts_with("scan to join ")).await;
+    let scan_url = scan_line.trim_start_matches("scan to join ");
+    assert_eq!(
+        scan_url,
+        format!("https://127.0.0.1:{port}/join?token={token}&fp={fp_hex}"),
+        "QR/scan URL must carry the certificate fingerprint"
+    );
+    assert!(!local.contains("&fp="), "printed local url keeps the short form: {local}");
+    serve.read_until("qr svg line", |l| l.starts_with("qr svg      ")).await;
+    let svg = std::fs::read_to_string(&qr_path).expect("QR SVG written");
+    assert!(svg.contains("<svg") && svg.contains("</svg>"));
 
     // status auto-detects TLS and prints the JSON (loopback, no token flag needed).
     let port_s = port.to_string();

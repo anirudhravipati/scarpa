@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -21,7 +21,9 @@ use crate::protocol::{
 };
 use crate::registry::{now_unix_ms, DeviceRegistry, DeviceStatus};
 use crate::ring::{FrameRing, StoredFrame};
-use crate::token::{pairing_url, validate_custom_token, SessionAuth, DEFAULT_TOKEN_TTL_SECS};
+use crate::token::{
+    pairing_url, validate_custom_token, CodeLimiter, SessionAuth, DEFAULT_TOKEN_TTL_SECS,
+};
 
 /// Maximum events kept in memory for `/api/status` and the CLI log.
 pub const MAX_EVENT_LOG: usize = 200;
@@ -66,6 +68,9 @@ pub struct ServerConfig {
     pub ring_max_bytes: usize,
     /// Hard accepted-frame rate cap (default 30; library/tests may lower it).
     pub fps_cap: u32,
+    /// Explicit opt-in for plaintext `--no-tls` on a non-loopback bind (dev only;
+    /// default false: `--no-tls` must bind a loopback address).
+    pub allow_insecure_lan: bool,
 }
 
 impl Default for ServerConfig {
@@ -84,6 +89,7 @@ impl Default for ServerConfig {
             ring_frames: DEFAULT_RING_FRAMES,
             ring_max_bytes: DEFAULT_RING_MAX_BYTES,
             fps_cap: MAX_FPS,
+            allow_insecure_lan: false,
         }
     }
 }
@@ -131,6 +137,12 @@ impl ServerConfig {
         }
         if let TokenSpec::Fixed(t) = &self.token {
             validate_custom_token(t)?;
+        }
+        if self.no_tls && !self.bind.is_loopback() && !self.allow_insecure_lan {
+            return Err(RelayError::usage(format!(
+                "--no-tls is dev/localhost only: bind a loopback address (127.0.0.1 or ::1) or pass --allow-insecure-lan to accept plaintext on the LAN (bind {})",
+                self.bind
+            )));
         }
         Ok(())
     }
@@ -232,12 +244,20 @@ pub struct Inner {
     pub shutdown_tx: watch::Sender<bool>,
     pub bound: Mutex<Option<BoundInfo>>,
     pub next_ingest_seq: AtomicU64,
+    /// Per-source pairing-code attempt buckets (per-IP lockout, not global).
+    pub code_limiter: Mutex<CodeLimiter>,
     /// scarpa.phone/1 bridge: latest state, intent queue, proposal decisions, TTS counters.
     pub interface: Mutex<crate::interface::InterfaceBridge>,
-    /// Latest serialized state envelope (`{type:"state", ...}`), coalescing for phones.
-    pub interface_state_tx: watch::Sender<Option<Arc<String>>>,
-    /// Per-interface-device bounded outbound channels (proposal updates, tts_stop, TTS).
-    pub interface_tx: Mutex<HashMap<String, tokio::sync::mpsc::Sender<crate::interface::InterfaceOut>>>,
+    /// Latest state broadcast (serialized `{type:"state", ...}` + proposal updates),
+    /// coalescing for phones; never dropped by TTS backpressure.
+    pub interface_state_tx: watch::Sender<Option<Arc<crate::interface::StateBroadcast>>>,
+    /// Per-interface-device TTS audio sinks (bounded channel + byte accounting).
+    pub interface_tx: Mutex<HashMap<String, crate::interface::InterfaceSink>>,
+    /// Reliable TTS stop signal (epoch + reason), a coalescing watch so stop/interrupt
+    /// is never dropped when a phone's audio queue is full.
+    pub tts_stop_tx: watch::Sender<Option<crate::interface::TtsStopSignal>>,
+    /// Total bytes of queued (unsent) TTS frames across all interface phones.
+    pub tts_queued_bytes_total: AtomicUsize,
 }
 
 impl RelayState {
@@ -253,6 +273,7 @@ impl RelayState {
         let (event_tx, _) = broadcast::channel(256);
         let (shutdown_tx, _) = watch::channel(false);
         let (interface_state_tx, _) = watch::channel(None);
+        let (tts_stop_tx, _) = watch::channel(None);
         Ok(Self {
             inner: Arc::new(Inner {
                 config,
@@ -268,9 +289,12 @@ impl RelayState {
                 shutdown_tx,
                 bound: Mutex::new(None),
                 next_ingest_seq: AtomicU64::new(1),
+                code_limiter: Mutex::new(CodeLimiter::new()),
                 interface: Mutex::new(crate::interface::InterfaceBridge::new()),
                 interface_state_tx,
                 interface_tx: Mutex::new(HashMap::new()),
+                tts_stop_tx,
+                tts_queued_bytes_total: AtomicUsize::new(0),
             }),
         })
     }
@@ -317,9 +341,22 @@ impl RelayState {
         auth.validate_token(token, Instant::now())
     }
 
-    pub fn exchange_code(&self, code: &str) -> Result<String, RelayError> {
+    /// Redeem the single-use pairing code for the token, rate-limited per source IP.
+    /// One source's lockout never blocks other sources; a successful redemption
+    /// consumes the code. Lock order: auth then code_limiter.
+    pub fn exchange_code_from(&self, source: IpAddr, code: &str) -> Result<String, RelayError> {
+        let now = Instant::now();
         let mut auth = self.inner.auth.lock().map_err(lock_err)?;
-        auth.exchange_code(code, Instant::now())
+        let mut limiter = self.inner.code_limiter.lock().map_err(lock_err)?;
+        limiter.check(source, now)?;
+        match auth.redeem_code(code, now) {
+            Ok(token) => {
+                limiter.record_success(source);
+                Ok(token)
+            }
+            Err(RelayError::InvalidCode) => Err(limiter.record_failure(source, now)),
+            Err(e) => Err(e),
+        }
     }
 
     /// Rotate the session token + pairing code (old token stops working for new joins;
@@ -551,7 +588,13 @@ impl RelayState {
 
         let (pairing, secrets_token, secrets_code) = match self.inner.auth.lock() {
             Ok(auth) => {
-                let locked = auth.code_locked_for(now).is_some();
+                // Lock order auth -> code_limiter (same as exchange_code_from).
+                let locked = self
+                    .inner
+                    .code_limiter
+                    .lock()
+                    .map(|l| l.any_locked(now))
+                    .unwrap_or(false);
                 let info = PairingInfo {
                     token: if include_secrets {
                         Some(auth.token().to_string())
@@ -568,6 +611,7 @@ impl RelayState {
                     revoked: auth.is_revoked(),
                     generation: auth.generation(),
                     code_locked: locked,
+                    code_used: auth.code_used(),
                 };
                 let token = if include_secrets {
                     Some(auth.token().to_string())
@@ -703,6 +747,7 @@ pub struct PairingInfo {
     pub revoked: bool,
     pub generation: u64,
     pub code_locked: bool,
+    pub code_used: bool,
 }
 
 impl PairingInfo {
@@ -715,6 +760,7 @@ impl PairingInfo {
             revoked: false,
             generation: 0,
             code_locked: false,
+            code_used: false,
         }
     }
 }

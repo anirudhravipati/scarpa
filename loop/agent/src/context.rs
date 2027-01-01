@@ -243,6 +243,11 @@ pub fn extract_register(report: &str) -> Option<String> {
 }
 
 /// Assemble the context object. `report` is the deterministic `scarpa-loop report` text.
+///
+/// `permissions.read == false` means no plan-derived data at all: the plan summary, selection,
+/// active space, nearby briefs, report/register and recent proposals are omitted and an honest
+/// `read_permission: false` note is sent instead. Only declared conventions (caller-supplied
+/// instructions) may still be included; workspace project notes are not read.
 pub fn build_context(
     spec: &AgentSpec,
     plan: &Value,
@@ -251,6 +256,37 @@ pub fn build_context(
     recent_proposals: &[ProposalSummary],
 ) -> Value {
     let mut out = Map::new();
+    if !spec.permissions.read {
+        out.insert("read_permission".into(), json!(false));
+        out.insert(
+            "note".into(),
+            json!(
+                "permissions.read is false: no plan-derived data (plan summary, selection, active space, nearby entities, report/register, recent proposals) was read or included in this context"
+            ),
+        );
+        if spec.context.conventions {
+            let conv = ctx.conventions.as_deref();
+            out.insert(
+                "conventions".into(),
+                json!({
+                    "text": conv.map(|t| truncate_text(t, MAX_MEMORY_CHARS)),
+                    "provided": conv.is_some(),
+                    "truncated": conv.map(|t| t.len() > MAX_MEMORY_CHARS).unwrap_or(false),
+                    "note": if conv.is_some() { "caller-supplied conventions; not read from the plan" } else { "no conventions were supplied for this session" },
+                }),
+            );
+            out.insert(
+                "project_notes".into(),
+                json!({
+                    "text": null,
+                    "provided": false,
+                    "truncated": false,
+                    "note": "read=false: workspace project notes were not read",
+                }),
+            );
+        }
+        return Value::Object(out);
+    }
     out.insert("plan".into(), plan_summary(plan));
 
     if spec.context.active_space {
@@ -563,9 +599,12 @@ pub fn load_context_texts(
     conventions_file: Option<&Path>,
 ) -> AgentResult<(Option<String>, Option<String>)> {
     let mut conventions = None;
+    // An explicit --conventions-file is a direct human choice and always allowed. The automatic
+    // plan-adjacent file is a workspace read, so it requires read=true and must be a plain file
+    // (never a symlink/junction).
     let conv_path: Option<std::path::PathBuf> = if let Some(p) = conventions_file {
         Some(p.to_path_buf())
-    } else {
+    } else if spec.permissions.read {
         let stem = plan
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())
@@ -574,11 +613,29 @@ pub fn load_context_texts(
             .parent()
             .unwrap_or_else(|| Path::new("."))
             .join(format!("{stem}.conventions.md"));
-        if adjacent.is_file() {
-            Some(adjacent)
-        } else {
-            None
+        match fs::symlink_metadata(&adjacent) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => {
+                return Err(AgentError::new(
+                    codes::IO,
+                    format!("cannot inspect plan-adjacent conventions file '{}': {e}", adjacent.display()),
+                ))
+            }
+            Ok(md) => {
+                if crate::sensor::is_link_like(&md) || !md.is_file() {
+                    return Err(AgentError::new(
+                        codes::PATH_OUTSIDE_WORKSPACE,
+                        format!(
+                            "plan-adjacent conventions file '{}' is a symbolic link/reparse point or not a regular file; refusing to read it automatically (pass --conventions-file explicitly or replace it with a plain file)",
+                            adjacent.display()
+                        ),
+                    ));
+                }
+                Some(adjacent)
+            }
         }
+    } else {
+        None
     };
     if let Some(path) = conv_path {
         let text = read_bounded_text(&path, 64 * 1024).map_err(|e| {
@@ -589,18 +646,35 @@ pub fn load_context_texts(
         })?;
         conventions = Some(text);
     }
-    let notes = if let Some(mem) = &spec.memory {
+    // Project notes are a workspace read: only with read=true, and only through plain
+    // components inside the workspace (junctions/symlinks are refused by confined_input).
+    let notes = if !spec.permissions.read {
+        None
+    } else if let Some(mem) = &spec.memory {
         if let Some(rel) = &mem.project_notes {
             let p = workspace.join(rel);
-            if p.is_file() {
-                Some(read_bounded_text(&p, 64 * 1024).map_err(|e| {
-                    AgentError::new(
+            match fs::symlink_metadata(&p) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                Err(e) => {
+                    return Err(AgentError::new(
                         codes::IO,
-                        format!("cannot read project notes '{}': {e}", p.display()),
-                    )
-                })?)
-            } else {
-                None
+                        format!("cannot inspect project notes '{}': {e}", p.display()),
+                    ))
+                }
+                Ok(_) => {
+                    let resolved = crate::sensor::confined_input(workspace, rel).map_err(|e| {
+                        AgentError::new(
+                            e.code.as_str(),
+                            format!("project notes '{rel}': {}", e.message),
+                        )
+                    })?;
+                    Some(read_bounded_text(&resolved, 64 * 1024).map_err(|e| {
+                        AgentError::new(
+                            codes::IO,
+                            format!("cannot read project notes '{}': {e}", p.display()),
+                        )
+                    })?)
+                }
             }
         } else {
             None

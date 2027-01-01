@@ -4,16 +4,32 @@
 //! This runs on **agent reply text** before synthesis — never on the raw ASR transcript.
 //! It is deterministic and deliberately small. Numbers stay numeric ("3.5" stays "3.5",
 //! spoken consistently by the TTS voice); only unambiguous unit suffixes are expanded
-//! ("3.5m" → "3.5 metres", "50%" → "50 percent"). SSML is produced for SAPI/Piper-style
+//! ("3.5m" → "3.5 metres", "50%" → "50 percent"). Inline markdown markers (`*`, `_`, `~`,
+//! backticks, `|`) are replaced by spaces, never deleted, so arithmetic like `2*3` becomes
+//! `2 3` and never silently collapses to `23`. SSML is produced for SAPI/Piper-style
 //! providers; the v0 Windows speech synthesizer (`WindowsTts`) takes the plain chunk text.
+//!
+//! **Wiring:** [`synthesize_reply`] is the shipped synthesis path (used by the
+//! `scarpa-speech tts` CLI): it runs [`prepare_tts_text`], synthesises each prepared chunk
+//! through any [`TtsProvider`] and concatenates the PCM under the 2 MiB reply cap.
+//! `WindowsTts::synthesize` itself stays a plain-text provider; callers that use the
+//! provider directly should call `prepare_tts_text` (or `synthesize_reply`) first.
+//!
+//! Chunk and total limits are clamped to the provider input cap
+//! ([`crate::tts::MAX_TTS_TEXT_CHARS`], 4000 characters) so a prepared chunk can never be
+//! rejected by a provider for length.
+
+use crate::tts::MAX_TTS_TEXT_CHARS;
+use crate::{check_reply_pcm, AudioPcm, SpeechError, TtsProvider, MAX_REPLY_SAMPLES_16K};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TtsPrepOptions {
-    /// Maximum characters per spoken chunk (default 220). Chunks break at sentence
-    /// boundaries when possible, otherwise at word boundaries.
+    /// Maximum characters per spoken chunk (default 220; clamped to 1..=4000).
+    /// Chunks break at sentence boundaries when possible, otherwise at word boundaries.
     pub max_chars_per_chunk: usize,
-    /// Maximum total characters kept for one reply (default 2000). Longer input is
-    /// truncated at a word/sentence boundary and `PreparedTts::truncated` is set.
+    /// Maximum total characters kept for one reply (default 2000; clamped to 1..=4000).
+    /// Longer input is truncated at a word/sentence boundary and `PreparedTts::truncated`
+    /// is set.
     pub max_total_chars: usize,
     /// Expand common units and abbreviations (default true). Numbers are never changed.
     pub expand_abbreviations: bool,
@@ -53,8 +69,10 @@ pub struct PreparedTts {
 
 /// Prepare agent reply text for speech. Never panics on arbitrary Unicode input.
 pub fn prepare_tts_text(text: &str, options: &TtsPrepOptions) -> PreparedTts {
-    let chunk_limit = options.max_chars_per_chunk.max(1);
-    let total_limit = options.max_total_chars.max(1);
+    // Providers accept at most MAX_TTS_TEXT_CHARS; clamp both limits so one prepared chunk
+    // is always synthesizable in one provider call and the reply total never exceeds it.
+    let chunk_limit = options.max_chars_per_chunk.clamp(1, MAX_TTS_TEXT_CHARS);
+    let total_limit = options.max_total_chars.clamp(1, MAX_TTS_TEXT_CHARS);
 
     let (stripped, stripped_markdown) = strip_markdown(text);
     let (expanded, expanded_abbreviations) = if options.expand_abbreviations {
@@ -85,8 +103,29 @@ pub fn prepare_tts_text(text: &str, options: &TtsPrepOptions) -> PreparedTts {
 // Markdown / code / HTML stripping
 // ---------------------------------------------------------------------------
 
+/// Collapse runs of whitespace to single spaces and drop a space before sentence
+/// punctuation (so replacing markdown markers by spaces never leaves `thick .` or `2 ,`).
 fn collapse_whitespace(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+    let mut out = String::with_capacity(text.len());
+    let mut pending_space = false;
+    for c in text.chars() {
+        if c.is_whitespace() {
+            pending_space = true;
+            continue;
+        }
+        if pending_space
+            && !out.is_empty()
+            && !matches!(
+                c,
+                ',' | '.' | ';' | ':' | '!' | '?' | '%' | ')' | ']' | '}' | '，' | '。' | '；' | '：'
+            )
+        {
+            out.push(' ');
+        }
+        out.push(c);
+        pending_space = false;
+    }
+    out
 }
 
 fn strip_markdown(text: &str) -> (String, bool) {
@@ -216,19 +255,15 @@ fn strip_markdown(text: &str) -> (String, bool) {
         }
         line = body.to_string();
 
-        // Inline formatting: emphasis markers, inline code ticks, table pipes.
+        // Inline formatting: emphasis markers, inline code ticks, table pipes. Every marker
+        // becomes a space (never deletion), so operators/digits around it survive as
+        // separate tokens: "2*3" -> "2 3" (not "23"), "**Walls**" -> "Walls",
+        // "`build`" -> "build".
         if line.contains('*') || line.contains('`') || line.contains('~') || line.contains('_') || line.contains('|') {
             let mut inline = String::with_capacity(line.len());
             for c in line.chars() {
                 match c {
-                    '*' | '`' | '~' => {
-                        changed = true;
-                    }
-                    '_' => {
-                        inline.push(' ');
-                        changed = true;
-                    }
-                    '|' => {
+                    '*' | '`' | '~' | '_' | '|' => {
                         inline.push(' ');
                         changed = true;
                     }
@@ -610,4 +645,58 @@ pub fn text_to_ssml(text: &str) -> String {
         "<speak version=\"1.0\" xmlns=\"http://www.w3.org/2001/10/synthesis\" xml:lang=\"en-US\">{}</speak>",
         xml_escape(text)
     )
+}
+
+/// Output of [`synthesize_reply`]: the prepared text/chunks that were spoken and the
+/// concatenated 16 kHz mono PCM16 reply.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SynthesizedReply {
+    pub audio: AudioPcm,
+    pub prepared: PreparedTts,
+}
+
+/// Shipped reply-synthesis path: prepare reply text with [`prepare_tts_text`], synthesise
+/// each prepared chunk through `provider`, and concatenate the PCM16 16 kHz mono chunks.
+///
+/// - Empty/whitespace text → [`SpeechError::Config`] `"text is empty"`.
+/// - Text that becomes empty after preparation (e.g. only a fenced code block) →
+///   [`SpeechError::Config`] `"text is empty after TTS preparation (only markdown/code formatting)"`.
+/// - Every chunk must be valid 16 kHz mono reply PCM (`check_reply_pcm`); the combined
+///   audio must stay within the 2 MiB reply cap (`SpeechError::Limit` otherwise).
+/// - Provider synthesis errors propagate typed (e.g. timeout/cancellation).
+pub fn synthesize_reply(
+    provider: &dyn TtsProvider,
+    text: &str,
+    options: &TtsPrepOptions,
+) -> Result<SynthesizedReply, SpeechError> {
+    if text.trim().is_empty() {
+        return Err(SpeechError::Config("text is empty".to_string()));
+    }
+    let prepared = prepare_tts_text(text, options);
+    if prepared.chunks.is_empty() {
+        return Err(SpeechError::Config(
+            "text is empty after TTS preparation (only markdown/code formatting)".to_string(),
+        ));
+    }
+    let mut pcm16: Vec<i16> = Vec::new();
+    for chunk in &prepared.chunks {
+        let audio = provider.synthesize(&chunk.text)?;
+        check_reply_pcm(&audio)?;
+        let total = pcm16.len() + audio.pcm16.len();
+        if total > MAX_REPLY_SAMPLES_16K {
+            return Err(SpeechError::limit(
+                "reply audio samples",
+                MAX_REPLY_SAMPLES_16K,
+                total,
+            ));
+        }
+        pcm16.extend_from_slice(&audio.pcm16);
+    }
+    let audio = AudioPcm {
+        sample_rate: crate::TARGET_SAMPLE_RATE,
+        channels: 1,
+        pcm16,
+    };
+    check_reply_pcm(&audio)?;
+    Ok(SynthesizedReply { audio, prepared })
 }

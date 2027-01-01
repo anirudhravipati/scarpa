@@ -8,16 +8,28 @@
 //!
 //! `commit: "never"` agents cannot create proposals. `commit: "auto"` executes directly only
 //! commands matching `commit_command_allow`; destructive commands are refused at spec load.
+//!
+//! Accept safety: the store is guarded by a process-local mutex **and** a cross-process sibling
+//! `.lock` file for the duration of `add` / `accept` / `reject`. Before executing anything the
+//! proposal is re-validated against the live command catalog (actor kind/token/label, command
+//! names, versions, arg names and required args) and its stored preview is compared with a fresh
+//! zero-side-effect batch preview; a tampered or stale proposal is refused typed
+//! (`ProposalInvalid`, `StaleBase`) before any write. If replacing the plan, verifying the
+//! resulting hash, or saving the store fails after the batch was produced, the original plan
+//! bytes are restored or kept (never half-updated) and the failed accept is audited.
 
 use crate::audit::{AuditDraft, AuditLog};
+use crate::catalog::CommandCatalog;
 use crate::error::{codes, AgentError, AgentResult};
 use crate::loop_cli::{Actor, BatchCommand, LoopCli};
-use crate::util::{rfc3339_now, sha256_file, unique_suffix, write_atomic};
+use crate::spec::is_token;
+use crate::util::{normalize_path, rfc3339_now, sha256_file, sha256_hex, unique_suffix, write_atomic};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 pub const PROPOSALS_SCHEMA: &str = "scarpa.agent.proposals/1";
 
@@ -34,6 +46,11 @@ pub fn default_audit_path(workspace: &Path) -> PathBuf {
 /// Default proposal store: `<workspace>/.scarpa-agent/proposals.json`.
 pub fn default_proposals_path(workspace: &Path) -> PathBuf {
     agent_state_dir(workspace).join("proposals.json")
+}
+
+/// The cross-process lock file used beside a proposal store (`<store>.lock`).
+pub fn lock_path_for(store_path: &Path) -> PathBuf {
+    store_path.with_extension("lock")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -222,6 +239,262 @@ pub struct AcceptOutcome {
     pub after_sha256: String,
 }
 
+/// Cross-process advisory lock for the proposal store: a sibling `.lock` file created
+/// exclusively (`create_new`). Removed on drop. A lock older than 120 s is assumed to belong to
+/// a crashed process and is broken once; a fresh lock makes the caller fail typed
+/// (`ProposalBusy`) instead of racing. Together with the store mutex this serializes
+/// `add`/`accept`/`reject` within and across processes.
+struct StoreLock {
+    path: PathBuf,
+}
+
+impl Drop for StoreLock {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+impl StoreLock {
+    fn acquire(store_path: &Path) -> AgentResult<StoreLock> {
+        let lock_path = lock_path_for(store_path);
+        if let Some(parent) = lock_path.parent() {
+            if !parent.as_os_str().is_empty() {
+                fs::create_dir_all(parent).map_err(|e| {
+                    AgentError::new(
+                        codes::IO,
+                        format!("cannot create proposal lock directory '{}': {e}", parent.display()),
+                    )
+                })?;
+            }
+        }
+        for attempt in 0..2 {
+            match fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&lock_path)
+            {
+                Ok(mut f) => {
+                    use std::io::Write as _;
+                    let _ = writeln!(
+                        f,
+                        "pid={} ts={}",
+                        std::process::id(),
+                        rfc3339_now()
+                    );
+                    return Ok(StoreLock { path: lock_path });
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    if attempt == 0 {
+                        let stale = fs::metadata(&lock_path)
+                            .ok()
+                            .and_then(|m| m.modified().ok())
+                            .and_then(|t| t.elapsed().ok())
+                            .map(|d| d > Duration::from_secs(120))
+                            .unwrap_or(false);
+                        if stale {
+                            let _ = fs::remove_file(&lock_path);
+                            continue;
+                        }
+                    }
+                    return Err(AgentError::new(
+                        codes::PROPOSAL_BUSY,
+                        format!(
+                            "proposal store is locked by another add/accept/reject operation ('{}'); retry after it finishes",
+                            lock_path.display()
+                        ),
+                    ));
+                }
+                Err(e) => {
+                    return Err(AgentError::new(
+                        codes::IO,
+                        format!("cannot create proposal lock '{}': {e}", lock_path.display()),
+                    ))
+                }
+            }
+        }
+        Err(AgentError::new(
+            codes::PROPOSAL_BUSY,
+            "proposal store lock could not be acquired",
+        ))
+    }
+}
+
+/// Fingerprint taken from a proposal's stored preview that must match a fresh preview.
+#[derive(Debug)]
+struct PreviewFingerprint {
+    after_sha256: String,
+    affected_ids: Vec<String>,
+}
+
+fn is_lower_hex_sha256(s: &str) -> bool {
+    s.len() == 64 && s.chars().all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c))
+}
+
+fn bad_proposal(proposal: &Proposal, msg: impl Into<String>) -> AgentError {
+    AgentError::new(
+        codes::PROPOSAL_INVALID,
+        format!(
+            "proposal '{}' failed integrity check: {}; nothing was written",
+            proposal.id,
+            msg.into()
+        ),
+    )
+}
+
+/// Re-validate a stored proposal against the live command catalog before accepting it. The
+/// store is local state a human may inspect or edit; a tampered or malformed record must never
+/// execute commands, forge an actor or substitute a different batch under a stale preview.
+fn validate_proposal_integrity(
+    proposal: &Proposal,
+    catalog: &CommandCatalog,
+) -> AgentResult<PreviewFingerprint> {
+    if proposal.actor_kind != "agent" && proposal.actor_kind != "script" {
+        return Err(bad_proposal(
+            proposal,
+            format!("actor_kind {:?} must be 'agent' or 'script'", proposal.actor_kind),
+        ));
+    }
+    if !is_token(&proposal.agent_id) {
+        return Err(bad_proposal(
+            proposal,
+            format!("agent_id {:?} is not a valid token", proposal.agent_id),
+        ));
+    }
+    let expected_actor = format!("{}:{}", proposal.actor_kind, proposal.agent_id);
+    if proposal.actor != expected_actor {
+        return Err(bad_proposal(
+            proposal,
+            format!(
+                "actor {:?} does not match actor_kind:agent_id ({expected_actor:?})",
+                proposal.actor
+            ),
+        ));
+    }
+    if !is_lower_hex_sha256(&proposal.base_sha256) {
+        return Err(bad_proposal(
+            proposal,
+            "base_sha256 is not a lowercase hex SHA-256",
+        ));
+    }
+    if proposal.commands.is_empty() {
+        return Err(bad_proposal(proposal, "commands is empty"));
+    }
+    if proposal.commands.len() > 10_000 {
+        return Err(bad_proposal(proposal, "more than 10000 commands"));
+    }
+    for (i, c) in proposal.commands.iter().enumerate() {
+        let info = catalog.find(&c.name).ok_or_else(|| {
+            bad_proposal(proposal, format!("command #{i} '{}' is not in the command catalog", c.name))
+        })?;
+        if !info.envelope_executable() {
+            return Err(bad_proposal(
+                proposal,
+                format!("command #{i} '{}' is not executable through the command envelope", c.name),
+            ));
+        }
+        if c.version != info.version {
+            return Err(bad_proposal(
+                proposal,
+                format!(
+                    "command #{i} '{}' version {} does not match catalog version {}",
+                    c.name, c.version, info.version
+                ),
+            ));
+        }
+        let obj = c.args.as_object().ok_or_else(|| {
+            bad_proposal(proposal, format!("command #{i} '{}' args must be an object", c.name))
+        })?;
+        for key in obj.keys() {
+            if !info.args.iter().any(|a| &a.name == key) {
+                return Err(bad_proposal(
+                    proposal,
+                    format!("command #{i} '{}' has unknown arg '{key}'", c.name),
+                ));
+            }
+        }
+        for a in &info.args {
+            if a.required && !obj.contains_key(&a.name) {
+                return Err(bad_proposal(
+                    proposal,
+                    format!("command #{i} '{}' is missing required arg '{}'", c.name, a.name),
+                ));
+            }
+        }
+    }
+    if proposal.preview.get("ok").and_then(Value::as_bool) != Some(true) {
+        return Err(bad_proposal(proposal, "preview.ok is not true"));
+    }
+    let change = proposal
+        .preview
+        .get("change")
+        .and_then(Value::as_object)
+        .ok_or_else(|| bad_proposal(proposal, "preview.change is missing"))?;
+    let before = change
+        .get("before_sha256")
+        .and_then(Value::as_str)
+        .ok_or_else(|| bad_proposal(proposal, "preview.change.before_sha256 is missing"))?;
+    let after = change
+        .get("after_sha256")
+        .and_then(Value::as_str)
+        .ok_or_else(|| bad_proposal(proposal, "preview.change.after_sha256 is missing"))?;
+    if before != proposal.base_sha256 {
+        return Err(bad_proposal(
+            proposal,
+            "preview.change.before_sha256 does not equal base_sha256",
+        ));
+    }
+    if !is_lower_hex_sha256(after) {
+        return Err(bad_proposal(
+            proposal,
+            "preview.change.after_sha256 is not a lowercase hex SHA-256",
+        ));
+    }
+    let strings = |v: &Value, what: &str| -> AgentResult<Vec<String>> {
+        let arr = v
+            .as_array()
+            .ok_or_else(|| bad_proposal(proposal, format!("{what} is missing or not an array")))?;
+        let mut out = Vec::with_capacity(arr.len());
+        for item in arr {
+            out.push(
+                item.as_str()
+                    .ok_or_else(|| bad_proposal(proposal, format!("{what} must contain strings")))?
+                    .to_string(),
+            );
+        }
+        Ok(out)
+    };
+    let affected_ids = strings(
+        proposal.preview.get("affected_ids").unwrap_or(&Value::Null),
+        "preview.affected_ids",
+    )?;
+    let change_affected = strings(
+        change.get("affected_ids").unwrap_or(&Value::Null),
+        "preview.change.affected_ids",
+    )?;
+    if affected_ids != change_affected {
+        return Err(bad_proposal(
+            proposal,
+            "preview.affected_ids and preview.change.affected_ids differ",
+        ));
+    }
+    Ok(PreviewFingerprint {
+        after_sha256: after.to_string(),
+        affected_ids,
+    })
+}
+
+fn audit_accept_failed(audit: &AuditLog, proposal: &Proposal, approver: &str, e: &AgentError) {
+    let _ = audit.log(
+        AuditDraft::new(&proposal.session, &proposal.actor, "proposal_accept_failed")
+            .tool("proposals.accept")
+            .args(json!({ "proposal_id": proposal.id, "approver": approver }))
+            .proposal_id(&proposal.id)
+            .approver(approver)
+            .ok(false)
+            .error(e),
+    );
+}
+
 impl ProposalStore {
     /// Open the store at `path` (a missing file is an empty store).
     pub fn open(path: &Path) -> AgentResult<ProposalStore> {
@@ -294,8 +567,11 @@ impl ProposalStore {
         write_atomic(&inner.path, &bytes)
     }
 
-    /// Persist a new pending proposal (its `seq` must be the store's next sequence).
+    /// Persist a new pending proposal (its `seq` must be the store's next sequence). Serialized
+    /// with the cross-process store lock.
     pub fn add(&self, proposal: Proposal) -> AgentResult<Proposal> {
+        let path = self.path();
+        let _guard = StoreLock::acquire(&path)?;
         let mut inner = self.lock()?;
         if inner.proposals.iter().any(|p| p.id == proposal.id) {
             return Err(AgentError::new(
@@ -331,37 +607,27 @@ impl ProposalStore {
             .cloned())
     }
 
-    fn require_pending<'a>(
-        proposals: &'a mut [Proposal],
-        id: &str,
-        action: &str,
-    ) -> AgentResult<&'a mut Proposal> {
-        let proposal = proposals
-            .iter_mut()
-            .find(|p| p.id == id)
-            .ok_or_else(|| {
-                AgentError::new(
-                    codes::PROPOSAL_NOT_FOUND,
-                    format!("unknown proposal '{id}'"),
-                )
-            })?;
-        if proposal.state != ProposalState::Pending {
-            return Err(AgentError::new(
-                codes::PROPOSAL_STATE,
-                format!(
-                    "proposal '{id}' is {}; only a pending proposal can be {action}",
-                    proposal.state.as_str()
-                ),
-            ));
-        }
-        Ok(proposal)
-    }
-
-    /// Accept a pending proposal: verify the base hash, execute the command batch with actor
-    /// `agent:<id>` (or `script:<name>`) through `scarpa-loop exec-batch`, replace the plan
-    /// atomically, mark the proposal accepted with approver provenance and append the audit log.
+    /// Accept a pending proposal. Serialized within the process (store mutex) and across
+    /// processes (sibling `.lock` file).
     ///
-    /// Any failure leaves the plan file, the proposal state and its store untouched.
+    /// Steps, each refused typed with **no** change on failure:
+    /// 1. proposal exists and is `pending` (duplicate accept/reject is refused);
+    /// 2. integrity check against the live catalog (actor kind/token/label, commands, versions,
+    ///    arg names/required args, preview fingerprint structure);
+    /// 3. current plan SHA-256 equals `base_sha256` (`StaleBase`);
+    /// 4. a fresh zero-side-effect `exec-batch --preview` matches the stored preview's
+    ///    `after_sha256` and `affected_ids` (`ProposalInvalid` on mismatch, e.g. tampered store);
+    /// 5. execute the batch to a temp output (`exec-batch --out`), check `ok` and
+    ///    `after_sha256`, re-check the plan hash, keep the original plan bytes for rollback;
+    /// 6. atomically rename the temp output over the plan and verify the resulting hash;
+    /// 7. mark the proposal accepted and save the store — if saving fails the original plan
+    ///    bytes are restored and the proposal stays pending;
+    /// 8. append the `proposal_accepted` audit record.
+    ///
+    /// Plan-replacing failures roll back (or never touch) the plan; failed accepts are audited
+    /// as `proposal_accept_failed`. The only window left is a failure to write the audit record
+    /// after the plan and store were already committed: that returns a typed error saying the
+    /// proposal was accepted and the plan updated but the audit record is missing.
     pub fn accept(
         &self,
         id: &str,
@@ -370,9 +636,18 @@ impl ProposalStore {
         loop_cli: &LoopCli,
         audit: &AuditLog,
     ) -> AgentResult<AcceptOutcome> {
-        let proposal = self
-            .get(id)?
-            .ok_or_else(|| AgentError::new(codes::PROPOSAL_NOT_FOUND, format!("unknown proposal '{id}'")))?;
+        let store_path = self.path();
+        let _guard = StoreLock::acquire(&store_path)?;
+        let mut inner = self.lock()?;
+        let proposal = match inner.proposals.iter().find(|p| p.id == id) {
+            Some(p) => p.clone(),
+            None => {
+                return Err(AgentError::new(
+                    codes::PROPOSAL_NOT_FOUND,
+                    format!("unknown proposal '{id}'"),
+                ))
+            }
+        };
         if proposal.state != ProposalState::Pending {
             return Err(AgentError::new(
                 codes::PROPOSAL_STATE,
@@ -382,51 +657,100 @@ impl ProposalStore {
                 ),
             ));
         }
+
+        macro_rules! fail_accept {
+            ($e:expr) => {{
+                let e: AgentError = $e;
+                audit_accept_failed(audit, &proposal, approver, &e);
+                return Err(e);
+            }};
+        }
+
         let plan_path = plan_override
             .map(Path::to_path_buf)
             .unwrap_or_else(|| PathBuf::from(&proposal.plan));
-        let plan_abs = crate::util::normalize_path(&fs::canonicalize(&plan_path).map_err(|e| {
-            AgentError::new(
+        let plan_abs = match fs::canonicalize(&plan_path) {
+            Ok(p) => normalize_path(&p),
+            Err(e) => fail_accept!(AgentError::new(
                 codes::IO,
-                format!("cannot open plan '{}': {e}", plan_path.display()),
-            )
-        })?);
+                format!("cannot open plan '{}': {e}", plan_path.display())
+            )),
+        };
         let workspace = plan_abs
             .parent()
             .map(Path::to_path_buf)
             .unwrap_or_else(|| PathBuf::from("."));
-        let current_sha = sha256_file(&plan_abs)?;
+
+        // 2. integrity against the live catalog + stored preview fingerprint.
+        let catalog = match CommandCatalog::load_from_exe(&loop_cli.exe) {
+            Ok(c) => c,
+            Err(e) => fail_accept!(e),
+        };
+        let fingerprint = match validate_proposal_integrity(&proposal, &catalog) {
+            Ok(fp) => fp,
+            Err(e) => fail_accept!(e),
+        };
+
+        // 3. base hash.
+        let current_sha = match sha256_file(&plan_abs) {
+            Ok(s) => s,
+            Err(e) => fail_accept!(e),
+        };
         if current_sha != proposal.base_sha256 {
-            let e = AgentError::new(
+            fail_accept!(AgentError::new(
                 codes::STALE_BASE,
                 format!(
                     "stale base: plan '{}' changed since proposal '{id}' was created (expected {}, found {}); nothing was written",
                     plan_abs.display(),
                     proposal.base_sha256,
                     current_sha
-                ),
-            );
-            let _ = audit.log(
-                AuditDraft::new(&proposal.session, &proposal.actor, "proposal_accept_failed")
-                    .tool("proposals.accept")
-                    .args(json!({ "proposal_id": id, "approver": approver }))
-                    .proposal_id(id)
-                    .approver(approver)
-                    .ok(false)
-                    .error(&e)
-                    .detail(json!({ "plan": plan_abs.display().to_string(), "base_sha256": proposal.base_sha256, "current_sha256": current_sha })),
-            );
-            return Err(e);
+                )
+            ));
         }
 
         let actor = proposal.envelope_actor();
         let cmds = proposal.batch_commands();
+
+        // 4. fresh zero-side-effect preview must agree with the stored preview.
+        let fresh = match loop_cli.exec_batch_preview(&workspace, &plan_abs, &cmds, &actor) {
+            Ok(v) => v,
+            Err(e) => fail_accept!(e),
+        };
+        if fresh.get("ok").and_then(Value::as_bool) != Some(true) {
+            fail_accept!(AgentError::new(
+                codes::LOOP_FAILED,
+                "fresh preview of the proposal batch did not report ok:true; nothing was written".to_string()
+            ));
+        }
+        let fresh_after = fresh
+            .get("after_sha256")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let fresh_affected: Vec<String> = fresh
+            .get("affected_ids")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        if fresh_after != fingerprint.after_sha256 || fresh_affected != fingerprint.affected_ids {
+            fail_accept!(AgentError::new(
+                codes::PROPOSAL_INVALID,
+                format!(
+                    "proposal '{id}' failed integrity check: the stored preview does not match what its commands would do now (stored after {}, affected {:?}; fresh after {}, affected {:?}); nothing was written",
+                    fingerprint.after_sha256, fingerprint.affected_ids, fresh_after, fresh_affected
+                )
+            ));
+        }
+
+        // 5. execute the batch to a temp file in the plan directory.
         let file_name = plan_abs
             .file_name()
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_else(|| "plan.scarpa".to_string());
         let tmp_out = workspace.join(format!(".{file_name}.agent-accept-{}.tmp", unique_suffix()));
-
         let result = match loop_cli.exec_batch_commit(
             &workspace,
             &plan_abs,
@@ -438,41 +762,111 @@ impl ProposalStore {
             Ok(r) => r,
             Err(e) => {
                 let _ = fs::remove_file(&tmp_out);
-                let _ = audit.log(
-                    AuditDraft::new(&proposal.session, &proposal.actor, "proposal_accept_failed")
-                        .tool("proposals.accept")
-                        .args(json!({ "proposal_id": id, "approver": approver }))
-                        .proposal_id(id)
-                        .approver(approver)
-                        .ok(false)
-                        .error(&e),
-                );
-                return Err(e);
+                fail_accept!(e);
             }
         };
         if result.get("ok").and_then(Value::as_bool) != Some(true) {
             let _ = fs::remove_file(&tmp_out);
-            return Err(AgentError::new(
+            fail_accept!(AgentError::new(
                 codes::LOOP_FAILED,
-                "scarpa-loop exec-batch did not report ok:true; plan untouched",
+                "scarpa-loop exec-batch did not report ok:true; plan untouched"
             ));
         }
-        // Atomic replace: the committed output is moved over the plan in the same directory.
-        loop_cli.replace_plan_with(&plan_abs, &tmp_out)?;
-        let after_sha = sha256_file(&plan_abs)?;
-        let expected_after = result
+        let result_after = result
             .get("after_sha256")
             .and_then(Value::as_str)
             .unwrap_or("");
-        if !expected_after.is_empty() && expected_after != after_sha {
-            return Err(AgentError::new(
+        if result_after != fingerprint.after_sha256 {
+            let _ = fs::remove_file(&tmp_out);
+            fail_accept!(AgentError::new(
                 codes::LOOP_FAILED,
                 format!(
-                    "committed plan hash {after_sha} does not match exec-batch after_sha256 {expected_after}"
-                ),
+                    "exec-batch after_sha256 {result_after} differs from the previewed after_sha256 {}; nothing was written",
+                    fingerprint.after_sha256
+                )
             ));
         }
-        let affected_ids: Vec<String> = result
+
+        // Re-check the plan hash and keep the original bytes for rollback. External writers
+        // that ignore the lock file are detected here before the plan is replaced.
+        let sha_now = match sha256_file(&plan_abs) {
+            Ok(s) => s,
+            Err(e) => {
+                let _ = fs::remove_file(&tmp_out);
+                fail_accept!(e);
+            }
+        };
+        if sha_now != current_sha {
+            let _ = fs::remove_file(&tmp_out);
+            fail_accept!(AgentError::new(
+                codes::STALE_BASE,
+                format!(
+                    "stale base: plan '{}' changed while proposal '{id}' was being accepted; nothing was written",
+                    plan_abs.display()
+                )
+            ));
+        }
+        let original_bytes = match fs::read(&plan_abs) {
+            Ok(b) => b,
+            Err(e) => {
+                let _ = fs::remove_file(&tmp_out);
+                fail_accept!(AgentError::new(
+                    codes::IO,
+                    format!("cannot read plan '{}' before replacing it: {e}", plan_abs.display())
+                ));
+            }
+        };
+        if sha256_hex(&original_bytes) != current_sha {
+            let _ = fs::remove_file(&tmp_out);
+            fail_accept!(AgentError::new(
+                codes::STALE_BASE,
+                format!(
+                    "stale base: plan '{}' changed while proposal '{id}' was being accepted; nothing was written",
+                    plan_abs.display()
+                )
+            ));
+        }
+
+        // 6. atomic replace + verify.
+        if let Err(e) = loop_cli.replace_plan_with(&plan_abs, &tmp_out) {
+            let _ = fs::remove_file(&tmp_out);
+            fail_accept!(e);
+        }
+        let after_sha = match sha256_file(&plan_abs) {
+            Ok(s) => s,
+            Err(e) => {
+                let restored = write_atomic(&plan_abs, &original_bytes).is_ok();
+                fail_accept!(AgentError::new(
+                    codes::IO,
+                    format!(
+                        "cannot verify the plan after replacing it: {e}; {}",
+                        if restored {
+                            "the plan was restored to its original bytes and the proposal stays pending"
+                        } else {
+                            "restoring the plan also failed; reconcile the plan file manually"
+                        }
+                    )
+                ));
+            }
+        };
+        if after_sha != fingerprint.after_sha256 {
+            let restored = write_atomic(&plan_abs, &original_bytes).is_ok();
+            fail_accept!(AgentError::new(
+                codes::LOOP_FAILED,
+                format!(
+                    "plan hash after replace ({after_sha}) did not match the previewed after_sha256 ({}); {}",
+                    fingerprint.after_sha256,
+                    if restored {
+                        "the plan was restored to its original bytes and the proposal stays pending"
+                    } else {
+                        "restoring the plan also failed; the plan may contain the batch while the proposal stays pending — reconcile manually"
+                    }
+                )
+            ));
+        }
+
+        // 7. mark accepted and save the store; roll the plan back if the store cannot be saved.
+        let result_affected: Vec<String> = result
             .get("affected_ids")
             .and_then(Value::as_array)
             .map(|a| {
@@ -486,31 +880,50 @@ impl ProposalStore {
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_string();
-
         let updated = {
-            let mut inner = self.lock()?;
-            let p = Self::require_pending(&mut inner.proposals, id, "accepted")?;
+            let p = inner
+                .proposals
+                .iter_mut()
+                .find(|p| p.id == id)
+                .expect("proposal present under the store mutex");
             p.state = ProposalState::Accepted;
             p.accepted = Some(Acceptance {
                 approver: approver.to_string(),
                 accepted_at: rfc3339_now(),
                 before_sha256: current_sha.clone(),
                 after_sha256: after_sha.clone(),
-                affected_ids: affected_ids.clone(),
+                affected_ids: result_affected.clone(),
                 register: register.clone(),
                 result: result.clone(),
             });
-            let updated = p.clone();
-            Self::save_locked(&inner)?;
-            updated
+            p.clone()
         };
+        if let Err(e) = Self::save_locked(&inner) {
+            let restored = write_atomic(&plan_abs, &original_bytes).is_ok();
+            fail_accept!(AgentError::new(
+                codes::IO,
+                format!(
+                    "cannot save the proposal store after accepting '{id}': {e}; {}",
+                    if restored {
+                        "the plan was restored to its original bytes and the proposal stays pending"
+                    } else {
+                        "restoring the plan also failed; the plan may contain the batch while the proposal store still says pending — reconcile manually"
+                    }
+                )
+            ));
+        }
+        // Release the mutex and lock file before the final audit append.
+        drop(inner);
+        drop(_guard);
 
-        audit.log(
+        // 8. audit. The plan and store are committed at this point; an audit write failure is
+        // reported honestly as an error that says the acceptance already happened.
+        let audit_res = audit.log(
             AuditDraft::new(&proposal.session, &proposal.actor, "proposal_accepted")
                 .tool("proposals.accept")
                 .args(json!({ "proposal_id": id, "approver": approver }))
                 .preview(json!({
-                    "affected_ids": affected_ids,
+                    "affected_ids": result_affected,
                     "register": register,
                     "before_sha256": current_sha,
                     "after_sha256": after_sha,
@@ -523,7 +936,16 @@ impl ProposalStore {
                     "commands": proposal.commands.iter().map(|c| c.name.clone()).collect::<Vec<_>>(),
                     "batch_result": result,
                 })),
-        )?;
+        );
+        if let Err(e) = audit_res {
+            return Err(AgentError::new(
+                codes::IO,
+                format!(
+                    "proposal '{id}' was accepted and the plan was updated ({} -> {after_sha}), but its audit record could not be written: {}; the acceptance stands — investigate the audit path",
+                    current_sha, e.message
+                ),
+            ));
+        }
 
         Ok(AcceptOutcome {
             proposal: updated,
@@ -535,7 +957,7 @@ impl ProposalStore {
     }
 
     /// Reject a pending proposal: mark it rejected, persist, append the audit log. The plan file
-    /// is never touched.
+    /// is never touched. Serialized with the same cross-process store lock as `accept`.
     pub fn reject(
         &self,
         id: &str,
@@ -543,19 +965,37 @@ impl ProposalStore {
         reason: Option<&str>,
         audit: &AuditLog,
     ) -> AgentResult<Proposal> {
+        let store_path = self.path();
+        let _guard = StoreLock::acquire(&store_path)?;
+        let mut inner = self.lock()?;
         let updated = {
-            let mut inner = self.lock()?;
-            let p = Self::require_pending(&mut inner.proposals, id, "rejected")?;
+            let p = inner
+                .proposals
+                .iter_mut()
+                .find(|p| p.id == id)
+                .ok_or_else(|| {
+                    AgentError::new(codes::PROPOSAL_NOT_FOUND, format!("unknown proposal '{id}'"))
+                })?;
+            if p.state != ProposalState::Pending {
+                return Err(AgentError::new(
+                    codes::PROPOSAL_STATE,
+                    format!(
+                        "proposal '{id}' is {}; only a pending proposal can be rejected",
+                        p.state.as_str()
+                    ),
+                ));
+            }
             p.state = ProposalState::Rejected;
             p.rejected = Some(Rejection {
                 rejected_at: rfc3339_now(),
                 approver: approver.to_string(),
                 reason: reason.map(|s| s.to_string()),
             });
-            let updated = p.clone();
-            Self::save_locked(&inner)?;
-            updated
+            p.clone()
         };
+        Self::save_locked(&inner)?;
+        drop(inner);
+        drop(_guard);
         audit.log(
             AuditDraft::new(&updated.session, &updated.actor, "proposal_rejected")
                 .tool("proposals.reject")
@@ -631,6 +1071,73 @@ mod tests {
         assert_eq!(err.code, codes::PROPOSAL_NOT_FOUND);
         assert_eq!(store.peek_next_seq().unwrap(), 1);
         assert!(store.list().unwrap().is_empty());
+        // The lock file is removed after recognized operations.
+        assert!(!lock_path_for(&dir.path().join("proposals.json")).exists());
+    }
+
+    #[test]
+    fn integrity_validation_rejects_bad_actor_and_unknown_args() {
+        let catalog = CommandCatalog::from_json_str(
+            r#"[
+              {"name":"layer.create","version":1,"args":[{"name":"name","type":"layer_name","required":true},{"name":"color","type":"hex_color","required":false}],"mutates":"document","requires_confirm":false},
+              {"name":"report","version":1,"args":[],"mutates":"none","requires_confirm":false}
+            ]"#,
+        )
+        .unwrap();
+        let sha = "a".repeat(64);
+        let p = Proposal {
+            id: "p-s-1".into(),
+            agent_id: "drafter".into(),
+            session: "s".into(),
+            seq: 1,
+            created_at: "t".into(),
+            actor: "agent:drafter".into(),
+            actor_kind: "agent".into(),
+            plan: "/tmp/plan.scarpa".into(),
+            source: "tool".into(),
+            script: None,
+            commands: vec![ProposedCommand { name: "layer.create".into(), version: 1, args: json!({"name":"x"}) }],
+            preview: json!({"ok": true, "affected_ids": [], "change": {"affected_ids": [], "before_sha256": sha, "after_sha256": "b".repeat(64)}, "register": ""}),
+            base_sha256: sha.clone(),
+            state: ProposalState::Pending,
+            accepted: None,
+            rejected: None,
+        };
+        assert!(validate_proposal_integrity(&p, &catalog).is_ok());
+
+        let mut forged = p.clone();
+        forged.actor_kind = "human".into();
+        assert_eq!(validate_proposal_integrity(&forged, &catalog).unwrap_err().code, codes::PROPOSAL_INVALID);
+
+        let mut forged = p.clone();
+        forged.actor_kind = "script".into();
+        forged.actor = "script:drafter".into();
+        forged.agent_id = "../evil".into();
+        assert_eq!(validate_proposal_integrity(&forged, &catalog).unwrap_err().code, codes::PROPOSAL_INVALID);
+
+        let mut forged = p.clone();
+        forged.actor = "agent:someone-else".into();
+        assert_eq!(validate_proposal_integrity(&forged, &catalog).unwrap_err().code, codes::PROPOSAL_INVALID);
+
+        let mut forged = p.clone();
+        forged.commands[0].args = json!({"name":"x","bogus":1});
+        assert_eq!(validate_proposal_integrity(&forged, &catalog).unwrap_err().code, codes::PROPOSAL_INVALID);
+
+        let mut forged = p.clone();
+        forged.commands[0].args = json!({});
+        assert_eq!(validate_proposal_integrity(&forged, &catalog).unwrap_err().code, codes::PROPOSAL_INVALID);
+
+        let mut forged = p.clone();
+        forged.commands[0].name = "report".into();
+        assert_eq!(validate_proposal_integrity(&forged, &catalog).unwrap_err().code, codes::PROPOSAL_INVALID);
+
+        let mut forged = p.clone();
+        forged.commands[0].version = 2;
+        assert_eq!(validate_proposal_integrity(&forged, &catalog).unwrap_err().code, codes::PROPOSAL_INVALID);
+
+        let mut forged = p.clone();
+        forged.preview["change"]["before_sha256"] = json!("c".repeat(64));
+        assert_eq!(validate_proposal_integrity(&forged, &catalog).unwrap_err().code, codes::PROPOSAL_INVALID);
     }
 
     #[test]

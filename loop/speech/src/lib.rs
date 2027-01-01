@@ -31,6 +31,7 @@ pub mod scv1;
 pub mod transcribe;
 pub mod tts;
 pub mod tts_prep;
+mod util;
 pub mod wav;
 pub mod whisper;
 
@@ -39,7 +40,9 @@ pub use cleanup::{
 };
 pub use dsp::{
     check_ptt_cap, check_reply_pcm, downmix_to_mono, prepare_pcm16_16k, pcm16_to_f32,
-    resample_linear, to_16k_mono, trim_silence, DEFAULT_TRIM_THRESHOLD_RMS, TRIM_FRAME_SAMPLES,
+    resample_linear, to_16k_mono, trim_silence, DEFAULT_TRIM_THRESHOLD_RMS,
+    MAX_AUDIO_SAMPLE_RATE, MAX_RESAMPLE_INPUT_SAMPLES, MAX_RESAMPLE_OUTPUT_SAMPLES,
+    MIN_AUDIO_SAMPLE_RATE, TRIM_FRAME_SAMPLES,
 };
 pub use error::SpeechError;
 pub use mock::{MockAsr, MockTts};
@@ -56,7 +59,11 @@ pub use scv1::{
 };
 pub use transcribe::TranscribeCppAsr;
 pub use tts::{select_voice, WindowsTts, VoiceInfo};
-pub use tts_prep::{prepare_tts_text, text_to_ssml, PreparedTts, TtsChunk, TtsPrepOptions};
+pub use tts::{DEFAULT_TTS_TIMEOUT_MS, MAX_TTS_TEXT_CHARS};
+pub use tts_prep::{
+    prepare_tts_text, synthesize_reply, text_to_ssml, PreparedTts, SynthesizedReply, TtsChunk,
+    TtsPrepOptions,
+};
 pub use whisper::WhisperAsr;
 
 /// Target phone audio sample rate (Hz).

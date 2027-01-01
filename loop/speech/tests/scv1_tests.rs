@@ -1,12 +1,125 @@
-//! SCV1 frame layout, caps, chunking roundtrip and cross-check against the relay's
-//! protocol implementation (`loop/relay/src/protocol.rs`, read-only dev-dependency).
+//! SCV1 frame layout, caps, chunking roundtrip and cross-check against an independent
+//! reference implementation of the relay's documented 25-byte SCV1 wire format
+//! (`loop/relay/src/protocol.rs`: `"SCV1" | seq u32 | timestamp_us u64 | codec u8 |
+//! sample_rate u32 | payload_len u32 | payload`, little-endian, payload 1 B..1 MiB, sample
+//! rate 8000..=48000, PCM16 even length).
+//!
+//! The reference codec is mirrored here (not imported from `../relay`) so this crate's
+//! tests build independently of the relay crate.
 
-use scarpa_relay::protocol as relay;
+use proptest::prelude::*;
 use scarpa_speech::{
     chunk_pcm16_16k, chunk_pcm16_16k_encoded, decode_scv1, encode_scv1, encode_scv1_pcm16,
     Scv1Frame, Scv1Header, SpeechError, DEFAULT_TTS_CHUNK_SAMPLES, MAX_SCV1_PAYLOAD_BYTES,
     MAX_TTS_CHUNK_BYTES, SCV1_CODEC_OPUS, SCV1_CODEC_PCM16, SCV1_HEADER_LEN, SCV1_MAGIC,
 };
+
+/// Independent reference mirror of the relay's SCV1 codec (wire-compatible by contract).
+mod relay_reference {
+    pub const SCV1_MAGIC: &[u8; 4] = b"SCV1";
+    pub const SCV1_HEADER_LEN: usize = 25;
+    pub const MAX_TTS_BYTES: usize = 1024 * 1024;
+    pub const MIN_TTS_SAMPLE_RATE: u32 = 8000;
+    pub const MAX_TTS_SAMPLE_RATE: u32 = 48000;
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum TtsCodec {
+        Pcm16 = 0,
+        Opus = 1,
+    }
+
+    impl TtsCodec {
+        pub fn from_u8(v: u8) -> Result<Self, &'static str> {
+            match v {
+                0 => Ok(TtsCodec::Pcm16),
+                1 => Ok(TtsCodec::Opus),
+                _ => Err("unsupported codec"),
+            }
+        }
+        pub fn as_u8(self) -> u8 {
+            self as u8
+        }
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct Scv1Header {
+        pub seq: u32,
+        pub timestamp_us: u64,
+        pub codec: TtsCodec,
+        pub sample_rate: u32,
+        pub payload_len: u32,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct DecodedTts<'a> {
+        pub header: Scv1Header,
+        pub payload: &'a [u8],
+    }
+
+    fn validate(h: &Scv1Header) -> Result<(), &'static str> {
+        let declared = h.payload_len as usize;
+        if declared > MAX_TTS_BYTES {
+            return Err("payload too large");
+        }
+        if !(MIN_TTS_SAMPLE_RATE..=MAX_TTS_SAMPLE_RATE).contains(&h.sample_rate) {
+            return Err("invalid sample rate");
+        }
+        if declared == 0 {
+            return Err("empty payload");
+        }
+        if h.codec == TtsCodec::Pcm16 && declared % 2 != 0 {
+            return Err("pcm length mismatch");
+        }
+        Ok(())
+    }
+
+    pub fn encode_scv1(header: Scv1Header, payload: &[u8]) -> Result<Vec<u8>, &'static str> {
+        if header.payload_len as usize != payload.len() {
+            return Err("length mismatch");
+        }
+        validate(&header)?;
+        let mut out = Vec::with_capacity(SCV1_HEADER_LEN + payload.len());
+        out.extend_from_slice(SCV1_MAGIC);
+        out.extend_from_slice(&header.seq.to_le_bytes());
+        out.extend_from_slice(&header.timestamp_us.to_le_bytes());
+        out.push(header.codec.as_u8());
+        out.extend_from_slice(&header.sample_rate.to_le_bytes());
+        out.extend_from_slice(&header.payload_len.to_le_bytes());
+        out.extend_from_slice(payload);
+        Ok(out)
+    }
+
+    pub fn decode_scv1(bytes: &[u8]) -> Result<DecodedTts<'_>, &'static str> {
+        if bytes.len() < SCV1_HEADER_LEN {
+            return Err("truncated");
+        }
+        if &bytes[0..4] != SCV1_MAGIC {
+            return Err("bad magic");
+        }
+        let header = Scv1Header {
+            seq: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]),
+            timestamp_us: u64::from_le_bytes([
+                bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14],
+                bytes[15],
+            ]),
+            codec: TtsCodec::from_u8(bytes[16])?,
+            sample_rate: u32::from_le_bytes([bytes[17], bytes[18], bytes[19], bytes[20]]),
+            payload_len: u32::from_le_bytes([bytes[21], bytes[22], bytes[23], bytes[24]]),
+        };
+        validate(&header)?;
+        let actual = bytes.len() - SCV1_HEADER_LEN;
+        let declared = header.payload_len as usize;
+        if declared != actual {
+            return Err("length mismatch");
+        }
+        Ok(DecodedTts {
+            header,
+            payload: &bytes[SCV1_HEADER_LEN..],
+        })
+    }
+}
+
+use relay_reference as relay;
 
 #[test]
 fn scv1_header_is_exactly_the_relay_layout() {
@@ -27,14 +140,14 @@ fn scv1_header_is_exactly_the_relay_layout() {
     assert_eq!(&bytes[25..27], &(-2000i16).to_le_bytes());
     assert_eq!(&bytes[27..29], &(-1900i16).to_le_bytes());
 
-    // Constant cross-check against relay constants.
+    // Constant cross-check against the relay protocol constants.
     assert_eq!(SCV1_HEADER_LEN, relay::SCV1_HEADER_LEN);
     assert_eq!(SCV1_MAGIC, relay::SCV1_MAGIC);
     assert_eq!(MAX_SCV1_PAYLOAD_BYTES, relay::MAX_TTS_BYTES);
 }
 
 #[test]
-fn our_frames_decode_with_relay_encoder_and_decoder() {
+fn our_frames_decode_with_reference_encoder_and_decoder() {
     let samples: Vec<i16> = (0..7777).map(|i| ((i * 37) % 30_000 - 15_000) as i16).collect();
     let frames = chunk_pcm16_16k(&samples, DEFAULT_TTS_CHUNK_SAMPLES, 1, 1_000_000).unwrap();
     assert_eq!(frames.len(), 3); // 3200 + 3200 + 1377
@@ -42,8 +155,8 @@ fn our_frames_decode_with_relay_encoder_and_decoder() {
     for frame in &frames {
         // Our encoding.
         let ours = frame.encode().unwrap();
-        // Relay strict decoder accepts it and sees the same header.
-        let decoded = relay::decode_scv1(&ours).expect("relay decode_scv1 accepts our frame");
+        // Reference strict decoder accepts it and sees the same header.
+        let decoded = relay::decode_scv1(&ours).expect("reference decode_scv1 accepts our frame");
         assert_eq!(decoded.header.seq, frame.header.seq);
         assert_eq!(decoded.header.timestamp_us, frame.header.timestamp_us);
         assert_eq!(decoded.header.codec, relay::TtsCodec::Pcm16);
@@ -51,7 +164,7 @@ fn our_frames_decode_with_relay_encoder_and_decoder() {
         assert_eq!(decoded.header.payload_len as usize, frame.payload.len());
         assert_eq!(decoded.payload, frame.payload.as_slice());
 
-        // Relay encoder -> our decoder.
+        // Reference encoder -> our decoder.
         let relay_bytes = relay::encode_scv1(
             relay::Scv1Header {
                 seq: frame.header.seq,
@@ -186,7 +299,7 @@ fn encode_decode_validation_matches_relay_caps() {
     let mut extra = ok.clone();
     extra.push(0);
     assert!(matches!(decode_scv1(&extra), Err(SpeechError::Audio(r)) if r.contains("mismatch")));
-    // Declared oversize is refused (also by the relay).
+    // Declared oversize is refused (also by the reference).
     let mut h = base;
     h.payload_len = (MAX_SCV1_PAYLOAD_BYTES + 2) as u32;
     let oversize_payload = vec![0u8; MAX_SCV1_PAYLOAD_BYTES + 2];
@@ -238,4 +351,57 @@ fn opus_frame_pcm16_samples_is_unsupported_and_frame_helpers_work() {
     assert_eq!(decode_scv1(&bytes).unwrap(), frame);
     let relay_ok = relay::decode_scv1(&bytes).unwrap();
     assert_eq!(relay_ok.header.codec, relay::TtsCodec::Opus);
+}
+
+proptest! {
+    #[test]
+    fn chunking_roundtrips_with_bounded_sizes_and_monotonic_timestamps(
+        samples in prop::collection::vec(any::<i16>(), 1..9000),
+        chunk_samples in 1usize..=8000,
+        start_seq in any::<u32>(),
+        start_ts in 0u64..1_000_000_000,
+    ) {
+        let frames = chunk_pcm16_16k(&samples, chunk_samples, start_seq, start_ts);
+        // Either overflow was refused typed or every chunk is valid.
+        match frames {
+            Ok(frames) => {
+                let expected_chunks = samples.len().div_ceil(chunk_samples);
+                prop_assert_eq!(frames.len(), expected_chunks);
+                let mut rebuilt: Vec<i16> = Vec::with_capacity(samples.len());
+                let mut prev_ts = None;
+                for (i, frame) in frames.iter().enumerate() {
+                    prop_assert_eq!(frame.header.payload_len as usize, frame.payload.len());
+                    prop_assert!(!frame.payload.is_empty());
+                    prop_assert_eq!(frame.payload.len() % 2, 0);
+                    let max_payload = chunk_samples * 2;
+                    prop_assert!(frame.payload.len() <= max_payload.max(2));
+                    let expected_bytes = frame.header.payload_len as usize;
+                    prop_assert_eq!(frame.payload.len(), expected_bytes);
+                    prop_assert_eq!(frame.header.sample_rate, 16_000);
+                    prop_assert_eq!(frame.header.codec, SCV1_CODEC_PCM16);
+                    if i > 0 {
+                        prop_assert_eq!(frame.header.seq, frames[i - 1].header.seq.wrapping_add(1));
+                    }
+                    if let Some(prev) = prev_ts {
+                        prop_assert!(frame.header.timestamp_us >= prev);
+                    }
+                    prev_ts = Some(frame.header.timestamp_us);
+                    // Our frame encodes and decodes back identically (and the reference
+                    // decoder accepts the same bytes).
+                    let wire = frame.encode().unwrap();
+                    prop_assert_eq!(wire.len(), SCV1_HEADER_LEN + frame.payload.len());
+                    let decoded = decode_scv1(&wire).unwrap();
+                    prop_assert_eq!(&decoded, frame);
+                    prop_assert_eq!(relay::decode_scv1(&wire).unwrap().payload, frame.payload.as_slice());
+                    rebuilt.extend_from_slice(&frame.pcm16_samples().unwrap());
+                }
+                prop_assert_eq!(rebuilt, samples);
+            }
+            Err(SpeechError::Limit { .. }) => {
+                // Only sequence/timestamp overflow may refuse; must be near u32::MAX.
+                prop_assert!(start_seq > u32::MAX - 9000 || start_ts > u64::MAX - 1_000_000);
+            }
+            Err(other) => prop_assert!(false, "unexpected error: {other:?}"),
+        }
+    }
 }

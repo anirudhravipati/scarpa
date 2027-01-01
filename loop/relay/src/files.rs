@@ -6,9 +6,12 @@
 //! symlink targets so the helper is safe for any caller-supplied single-component name.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::error::RelayError;
 use crate::protocol::FrameFormat;
+
+static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// Windows reserved device names (also refused on other platforms so a snapshot tree
 /// stays portable to Windows).
@@ -110,4 +113,106 @@ impl OutDir {
     pub fn snapshot_path(&self, ingest_seq: u64, format: FrameFormat) -> Result<PathBuf, RelayError> {
         confine_join(&self.dir, &Self::snapshot_name(ingest_seq, format))
     }
+
+    /// Atomically persist a snapshot frame: write a hidden temp sibling, `sync_all`, then
+    /// atomically replace `frame-<seq>.<ext>`. On any failure the temp file is removed,
+    /// any pre-existing final file is untouched, and no partial final file is created.
+    pub async fn write_snapshot_atomic(
+        &self,
+        ingest_seq: u64,
+        format: FrameFormat,
+        payload: &[u8],
+    ) -> Result<PathBuf, RelayError> {
+        atomic_write_in_dir(&self.dir, &Self::snapshot_name(ingest_seq, format), payload).await
+    }
+}
+
+/// Hidden temp sibling name for `final_name` inside the output directory.
+fn temp_name(final_name: &str) -> String {
+    let n = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    format!(".{}.{}.{}.tmp", final_name, std::process::id(), n)
+}
+
+/// Replace `final_path` with `tmp_path` atomically. On Windows `MoveFileExW` with
+/// `REPLACE_EXISTING | WRITE_THROUGH` is used because `std::fs::rename` refuses an
+/// existing destination there; on other platforms `rename(2)` replaces atomically.
+fn replace_atomically(tmp_path: &Path, final_path: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Storage::FileSystem::{
+            MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
+        };
+        let from: Vec<u16> = tmp_path
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let to: Vec<u16> = final_path
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        // SAFETY: both pointers are valid NUL-terminated UTF-16 buffers that outlive the call.
+        let ok = unsafe {
+            MoveFileExW(
+                from.as_ptr(),
+                to.as_ptr(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+            )
+        };
+        if ok == 0 {
+            Err(std::io::Error::last_os_error())
+        } else {
+            Ok(())
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        std::fs::rename(tmp_path, final_path)
+    }
+}
+
+/// Atomic single-file write inside a canonicalized directory: confined final name,
+/// unique hidden temp sibling created with `create_new`, `write_all` + `flush` +
+/// `sync_all`, then atomic replace. The temp is removed on every failure path so only
+/// complete final-named files ever exist.
+pub async fn atomic_write_in_dir(
+    dir: &Path,
+    final_name: &str,
+    payload: &[u8],
+) -> Result<PathBuf, RelayError> {
+    let final_path = confine_join(dir, final_name)?;
+    let tmp_file_name = temp_name(final_name);
+    let tmp_path = confine_join(dir, &tmp_file_name)?;
+    let context = final_path.display().to_string();
+    let write_result: std::io::Result<()> = async {
+        use tokio::io::AsyncWriteExt;
+        let mut file = tokio::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp_path)
+            .await?;
+        file.write_all(payload).await?;
+        file.flush().await?;
+        file.sync_all().await?;
+        drop(file);
+        Ok(())
+    }
+    .await;
+    if let Err(e) = write_result {
+        let _ = tokio::fs::remove_file(&tmp_path).await;
+        return Err(RelayError::Io {
+            context,
+            reason: format!("cannot write snapshot temp file: {e}"),
+        });
+    }
+    if let Err(e) = replace_atomically(&tmp_path, &final_path) {
+        let _ = tokio::fs::remove_file(&tmp_path).await;
+        return Err(RelayError::Io {
+            context,
+            reason: format!("cannot atomically replace snapshot: {e}"),
+        });
+    }
+    Ok(final_path)
 }

@@ -471,6 +471,7 @@ fn server_control_serializes_with_type_tags() {
         accepted: false,
         reason: Some("fps_cap".into()),
         ingest_seq: None,
+        saved: None,
     };
     let v = serde_json::to_value(&ack).unwrap();
     assert_eq!(v["type"], "ack");

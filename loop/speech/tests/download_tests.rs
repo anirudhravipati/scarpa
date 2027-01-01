@@ -9,13 +9,14 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use scarpa_speech::models::store::{format_unix_utc, InstalledManifest};
 use scarpa_speech::models::{
-    cancel_download, disk_usage, download, download_entry, download_marker_path, list_installed,
-    part_path_for, remove_installed, resolve_active_model, resolve_model, set_active, sha256_file,
-    verify_installed, CancelToken, DownloadPhase, DownloadProgress, InstalledModel, ModelEntry,
+    cancel_download, disk_usage, download, download_entry, download_entry_with_options,
+    download_marker_path, list_installed, part_path_for, remove_installed, resolve_active_model,
+    resolve_model, set_active, sha256_file, verify_installed, CancelToken, DownloadOptions,
+    DownloadPhase, DownloadProgress, InstalledModel, ModelEntry,
 };
 use scarpa_speech::SpeechError;
 use sha2::{Digest, Sha256};
@@ -31,6 +32,12 @@ struct ServerOpts {
     support_range: bool,
     etag: Option<String>,
     status_override: Option<u16>,
+    /// Send response headers + Content-Length of the full body, write `prefix` bytes, then
+    /// stall (holding the connection open) for the given duration or until the server stops.
+    stall_after: Option<(usize, Duration)>,
+    /// Send headers for the full body, then trickle `total` bytes in `chunk`-sized pieces
+    /// every `interval` (slow but never idle) until done or the server stops.
+    trickle: Option<(usize, usize, Duration)>,
 }
 
 impl ServerOpts {
@@ -40,7 +47,19 @@ impl ServerOpts {
             support_range: true,
             etag: None,
             status_override: None,
+            stall_after: None,
+            trickle: None,
         }
+    }
+
+    fn with_stall(mut self, prefix: usize, stall: Duration) -> Self {
+        self.stall_after = Some((prefix, stall));
+        self
+    }
+
+    fn with_trickle(mut self, total: usize, chunk: usize, interval: Duration) -> Self {
+        self.trickle = Some((total, chunk, interval));
+        self
     }
 }
 
@@ -68,7 +87,7 @@ impl TestServer {
                         // writes are required so large fixture bodies are fully sent.
                         let _ = stream.set_nonblocking(false);
                         let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-                        handle_connection(&mut stream, &opts, &hits_thread);
+                        handle_connection(&mut stream, &opts, &hits_thread, &stop_thread);
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                         thread::sleep(Duration::from_millis(2));
@@ -104,7 +123,12 @@ impl Drop for TestServer {
     }
 }
 
-fn handle_connection(stream: &mut TcpStream, opts: &ServerOpts, hits: &Arc<Mutex<Vec<String>>>) {
+fn handle_connection(
+    stream: &mut TcpStream,
+    opts: &ServerOpts,
+    hits: &Arc<Mutex<Vec<String>>>,
+    stop: &Arc<AtomicBool>,
+) {
     let mut request = Vec::new();
     let mut buf = [0u8; 1024];
     loop {
@@ -160,6 +184,52 @@ fn handle_connection(stream: &mut TcpStream, opts: &ServerOpts, hits: &Arc<Mutex
         None => String::new(),
     };
     let total = opts.body.len();
+
+    // Stall: headers + full Content-Length, a prefix of the body, then nothing while the
+    // connection stays open (stop-aware sleep so tests tear down quickly).
+    if let Some((prefix, stall)) = opts.stall_after {
+        let head = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {total}\r\nConnection: close\r\nAccept-Ranges: none\r\n{etag_header}\r\n"
+        );
+        let _ = stream.write_all(head.as_bytes());
+        let n = prefix.min(total);
+        let _ = stream.write_all(&opts.body[..n]);
+        let _ = stream.flush();
+        let start = Instant::now();
+        while !stop.load(Ordering::SeqCst) && start.elapsed() < stall {
+            thread::sleep(Duration::from_millis(10));
+        }
+        return;
+    }
+    // Trickle: headers + full Content-Length, then slow chunks that never go idle long.
+    if let Some((trickle_total, chunk, interval)) = opts.trickle {
+        let head = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {total}\r\nConnection: close\r\nAccept-Ranges: none\r\n{etag_header}\r\n"
+        );
+        let _ = stream.write_all(head.as_bytes());
+        let _ = stream.flush();
+        let send_total = trickle_total.min(total);
+        let mut sent = 0usize;
+        while sent < send_total && !stop.load(Ordering::SeqCst) {
+            let n = chunk.max(1).min(send_total - sent);
+            if stream.write_all(&opts.body[sent..sent + n]).is_err() {
+                return;
+            }
+            let _ = stream.flush();
+            sent += n;
+            let chunk_start = Instant::now();
+            while !stop.load(Ordering::SeqCst) && chunk_start.elapsed() < interval {
+                thread::sleep(Duration::from_millis(5));
+            }
+        }
+        // Keep the connection open (no more bytes, below Content-Length) until stop so the
+        // client's total-budget timeout (not an EOF) is what ends the download.
+        while !stop.load(Ordering::SeqCst) {
+            thread::sleep(Duration::from_millis(10));
+        }
+        return;
+    }
+
     if let Some(start) = range_start {
         if opts.support_range {
             if start >= total {
@@ -777,11 +847,14 @@ fn resume_appends_from_existing_part_with_range_request() {
     assert!(hits[0].contains("range=Some(70000)"), "hits: {hits:?}");
     assert_eq!(events[0].phase, DownloadPhase::Started);
     assert_eq!(events[0].downloaded_bytes, 70_000);
+    // The first progress event after the resume offset must include the appended bytes
+    // (a single read may return less than the 64 KiB buffer depending on TCP framing).
     let first_download = events
         .iter()
         .find(|e| e.phase == DownloadPhase::Downloading)
         .unwrap();
-    assert_eq!(first_download.downloaded_bytes, 70_000 + 64 * 1024);
+    assert!(first_download.downloaded_bytes > 70_000);
+    assert!(first_download.downloaded_bytes <= body.len() as u64);
 }
 
 #[test]
@@ -812,7 +885,17 @@ fn server_ignoring_range_restarts_from_zero() {
         .iter()
         .find(|e| e.phase == DownloadPhase::Downloading)
         .unwrap();
-    assert_eq!(first_download.downloaded_bytes, 64 * 1024, "restarted from zero");
+    // Restarted from zero (not from the 40,000-byte garbage part): progress starts small
+    // and the final bytes/sha match the full server body.
+    assert!(first_download.downloaded_bytes > 0);
+    assert!(first_download.downloaded_bytes <= 64 * 1024);
+    let last = events
+        .iter()
+        .filter(|e| e.phase == DownloadPhase::Downloading)
+        .map(|e| e.downloaded_bytes)
+        .max()
+        .unwrap();
+    assert_eq!(last, body.len() as u64, "restarted from zero and completed the full body");
 }
 
 #[test]
@@ -985,4 +1068,339 @@ fn utc_timestamp_formatting_is_exact() {
     assert_eq!(format_unix_utc(1_735_689_600), "2025-01-01T00:00:00Z");
     // Leap day.
     assert_eq!(format_unix_utc(1_709_164_800), "2024-02-29T00:00:00Z");
+}
+
+// ---------------------------------------------------------------------------
+// Review 008a P1-3: stalled/trickling servers time out typed; cancel is prompt during a
+// stalled body; .part/.cancel cleanup always happens.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn stalled_body_times_out_typed_and_removes_partial() {
+    let body = fixture(100_000, 21);
+    let server = TestServer::start(ServerOpts::new(body.clone()).with_stall(1_000, Duration::from_secs(6)));
+    let dir = tempdir().unwrap();
+    let entry = fake_entry(
+        "stalled",
+        "stalled.gguf",
+        &server.url("/stalled.gguf"),
+        body.len() as u64,
+        Some(&sha256_hex(&body)),
+        None,
+    );
+    let options = DownloadOptions {
+        idle_timeout: Duration::from_millis(250),
+        poll_interval: Duration::from_millis(40),
+        ..DownloadOptions::default()
+    };
+    let cancel = CancelToken::new();
+    let mut events: Vec<DownloadProgress> = Vec::new();
+    let mut cb = |p: &DownloadProgress| events.push(p.clone());
+    let start = Instant::now();
+    let result = download_entry_with_options(&entry, dir.path(), &options, &mut cb, &cancel);
+    let elapsed = start.elapsed();
+    match result {
+        Err(SpeechError::Timeout(reason)) => {
+            assert!(reason.contains("download stalled"), "{reason}");
+            assert!(reason.contains("no data for"), "{reason}");
+            assert!(reason.contains("1000 of 100000 bytes"), "{reason}");
+        }
+        other => panic!("expected Timeout error, got {other:?}"),
+    }
+    assert!(
+        elapsed < Duration::from_secs(3),
+        "stalled download took {elapsed:?} with a 250 ms idle timeout"
+    );
+    assert!(elapsed >= Duration::from_millis(220), "timed out too early: {elapsed:?}");
+    assert_no_leftovers(dir.path(), "stalled.gguf");
+    assert!(events.iter().any(|e| e.phase == DownloadPhase::Downloading));
+    assert!(!events.iter().any(|e| e.phase == DownloadPhase::Verifying));
+}
+
+#[test]
+fn cancel_token_stops_stalled_body_promptly() {
+    let body = fixture(100_000, 22);
+    let server = TestServer::start(ServerOpts::new(body.clone()).with_stall(1_000, Duration::from_secs(10)));
+    let dir = tempdir().unwrap();
+    let entry = fake_entry(
+        "stallcancel",
+        "stallcancel.gguf",
+        &server.url("/stallcancel.gguf"),
+        body.len() as u64,
+        Some(&sha256_hex(&body)),
+        None,
+    );
+    // Idle timeout is deliberately long (30 s): only the cancel token can end this quickly.
+    let options = DownloadOptions {
+        idle_timeout: Duration::from_secs(30),
+        poll_interval: Duration::from_millis(40),
+        ..DownloadOptions::default()
+    };
+    let cancel = CancelToken::new();
+    let cancel_thread = cancel.clone();
+    let dir_path = dir.path().to_path_buf();
+    let entry_thread = entry.clone();
+    let handle = thread::spawn(move || {
+        let mut cb = |_: &DownloadProgress| {};
+        let start = Instant::now();
+        let result = download_entry_with_options(&entry_thread, &dir_path, &options, &mut cb, &cancel_thread);
+        (result, start.elapsed())
+    });
+    // Let the request reach the stalled body (headers + 1000 bytes arrive immediately).
+    thread::sleep(Duration::from_millis(250));
+    let cancel_at = Instant::now();
+    cancel.cancel();
+    let (result, total_elapsed) = handle.join().unwrap();
+    let cancel_latency = cancel_at.elapsed();
+    match result {
+        Err(SpeechError::Cancelled(reason)) => {
+            assert!(reason.contains("cancelled at"), "{reason}");
+        }
+        other => panic!("expected Cancelled error, got {other:?}"),
+    }
+    assert!(
+        cancel_latency < Duration::from_secs(1),
+        "cancel took {cancel_latency:?} during a stalled body (idle timeout was 30 s)"
+    );
+    assert!(total_elapsed < Duration::from_secs(3), "total {total_elapsed:?}");
+    assert_no_leftovers(dir.path(), "stallcancel.gguf");
+}
+
+#[test]
+fn cancel_marker_stops_stalled_body_promptly() {
+    let body = fixture(100_000, 23);
+    let server = TestServer::start(ServerOpts::new(body.clone()).with_stall(1_000, Duration::from_secs(10)));
+    let dir = tempdir().unwrap();
+    let entry = fake_entry(
+        "stallmarker",
+        "stallmarker.gguf",
+        &server.url("/stallmarker.gguf"),
+        body.len() as u64,
+        Some(&sha256_hex(&body)),
+        None,
+    );
+    let options = DownloadOptions {
+        idle_timeout: Duration::from_secs(30),
+        poll_interval: Duration::from_millis(40),
+        ..DownloadOptions::default()
+    };
+    let marker = download_marker_path(dir.path(), "stallmarker.gguf");
+    let cancel = CancelToken::new();
+    let dir_path = dir.path().to_path_buf();
+    let entry_thread = entry.clone();
+    let handle = thread::spawn(move || {
+        let mut cb = |_: &DownloadProgress| {};
+        let start = Instant::now();
+        let result = download_entry_with_options(&entry_thread, &dir_path, &options, &mut cb, &cancel);
+        (result, start.elapsed())
+    });
+    thread::sleep(Duration::from_millis(250));
+    std::fs::write(&marker, b"cancel\n").unwrap();
+    let marker_at = Instant::now();
+    let (result, total_elapsed) = handle.join().unwrap();
+    let marker_latency = marker_at.elapsed();
+    match result {
+        Err(SpeechError::Cancelled(reason)) => {
+            assert!(reason.contains("marker file"), "{reason}");
+        }
+        other => panic!("expected Cancelled error, got {other:?}"),
+    }
+    assert!(
+        marker_latency < Duration::from_secs(1),
+        "marker cancel took {marker_latency:?} during a stalled body"
+    );
+    assert!(total_elapsed < Duration::from_secs(3), "total {total_elapsed:?}");
+    assert_no_leftovers(dir.path(), "stallmarker.gguf");
+}
+
+#[test]
+fn trickling_body_hits_total_budget_typed_timeout() {
+    let body = fixture(100_000, 24);
+    let server = TestServer::start(ServerOpts::new(body.clone()).with_trickle(
+        3_000,
+        40,
+        Duration::from_millis(40),
+    ));
+    let dir = tempdir().unwrap();
+    let entry = fake_entry(
+        "trickle",
+        "trickle.gguf",
+        &server.url("/trickle.gguf"),
+        body.len() as u64,
+        Some(&sha256_hex(&body)),
+        None,
+    );
+    let options = DownloadOptions {
+        idle_timeout: Duration::from_secs(2),
+        poll_interval: Duration::from_millis(30),
+        max_total_duration: Some(Duration::from_millis(250)),
+        ..DownloadOptions::default()
+    };
+    let cancel = CancelToken::new();
+    let mut events: Vec<DownloadProgress> = Vec::new();
+    let mut cb = |p: &DownloadProgress| events.push(p.clone());
+    let start = Instant::now();
+    let result = download_entry_with_options(&entry, dir.path(), &options, &mut cb, &cancel);
+    let elapsed = start.elapsed();
+    match result {
+        Err(SpeechError::Timeout(reason)) => {
+            assert!(reason.contains("total body budget"), "{reason}");
+            assert!(reason.contains("250 ms"), "{reason}");
+        }
+        other => panic!("expected Timeout error, got {other:?}"),
+    }
+    assert!(elapsed < Duration::from_secs(2), "trickle timeout took {elapsed:?}");
+    assert!(elapsed >= Duration::from_millis(200), "timed out too early: {elapsed:?}");
+    assert_no_leftovers(dir.path(), "trickle.gguf");
+    last_downloaded(&events);
+}
+
+fn last_downloaded(events: &[DownloadProgress]) -> u64 {
+    events
+        .iter()
+        .filter(|e| e.phase == DownloadPhase::Downloading)
+        .map(|e| e.downloaded_bytes)
+        .max()
+        .unwrap_or(0)
+}
+
+// ---------------------------------------------------------------------------
+// Review 008a P2-S3: ETag-only entries are re-verified; manifest save is atomic; remove
+// leaves a consistent manifest.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn etag_only_entry_is_reverified_and_repairs_a_tampered_file() {
+    let body = fixture(80_000, 25);
+    let etag = format!("\"{}\"", sha256_hex(&body));
+    let mut opts = ServerOpts::new(body.clone());
+    opts.etag = Some(etag.clone());
+    let server = TestServer::start(opts);
+    let dir = tempdir().unwrap();
+    let entry = fake_entry(
+        "etag-recheck",
+        "etag-recheck.gguf",
+        &server.url("/etag-recheck.gguf"),
+        body.len() as u64,
+        None,
+        Some(&etag),
+    );
+    let cancel = CancelToken::new();
+    let (first, _) = collect_progress(&entry, dir.path(), &cancel);
+    let first = first.expect("first ETag-only download");
+    assert_eq!(server.hits().len(), 1);
+    // Second call must NOT take the already-installed shortcut for an ETag-only entry: it
+    // re-downloads, re-checks the ETag/byte count and recomputes the recorded SHA-256.
+    let (second, events) = collect_progress(&entry, dir.path(), &cancel);
+    let second = second.expect("second ETag-only download");
+    assert_eq!(server.hits().len(), 2, "ETag-only entries must be re-verified");
+    assert_eq!(second.sha256, first.sha256);
+    assert_eq!(second.sha256, sha256_hex(&body));
+    assert!(events.iter().any(|e| e.phase == DownloadPhase::Downloading));
+    assert!(events.iter().any(|e| e.phase == DownloadPhase::Verifying));
+
+    // Tamper with the installed file (same size, different bytes): the next call repairs it.
+    let final_path = dir.path().join("etag-recheck.gguf");
+    std::fs::write(&final_path, vec![0u8; body.len()]).unwrap();
+    let (third, _) = collect_progress(&entry, dir.path(), &cancel);
+    let third = third.expect("third ETag-only download repairs the file");
+    assert_eq!(server.hits().len(), 3);
+    assert_eq!(std::fs::read(&final_path).unwrap(), body);
+    assert_eq!(third.sha256, sha256_hex(&body));
+    assert_eq!(
+        InstalledManifest::load(dir.path()).unwrap().models["etag-recheck"].sha256,
+        third.sha256
+    );
+}
+
+fn manifest_tmp_files(dir: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(dir).unwrap().flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with("installed.json") && name.ends_with(".tmp") {
+            out.push(name);
+        }
+    }
+    out
+}
+
+#[test]
+fn manifest_saves_replace_atomically_without_leaving_temp_siblings() {
+    let dir = tempdir().unwrap();
+    let mut manifest = InstalledManifest::default();
+    for i in 0..5 {
+        manifest.active = Some(format!("model-{i}"));
+        manifest.save(dir.path()).unwrap();
+        let loaded = InstalledManifest::load(dir.path()).unwrap();
+        assert_eq!(loaded.active.as_deref(), Some(format!("model-{i}").as_str()));
+        assert!(
+            manifest_tmp_files(dir.path()).is_empty(),
+            "temp manifest siblings left behind: {:?}",
+            manifest_tmp_files(dir.path())
+        );
+        // Only the manifest itself exists in the directory.
+        let names: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .collect();
+        assert_eq!(names, vec!["installed.json".to_string()]);
+    }
+
+    // Failure path: a directory sits at installed.json, so the atomic rename fails. The
+    // temp sibling is removed and the typed error names installed.json.
+    let blocked = tempdir().unwrap();
+    std::fs::create_dir(blocked.path().join("installed.json")).unwrap();
+    let err = InstalledManifest::default().save(blocked.path()).unwrap_err();
+    match err {
+        SpeechError::Io { path, .. } => assert!(path.ends_with("installed.json"), "{path}"),
+        other => panic!("expected Io error, got {other:?}"),
+    }
+    assert!(manifest_tmp_files(blocked.path()).is_empty());
+    let names: Vec<String> = std::fs::read_dir(blocked.path())
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .collect();
+    assert_eq!(names, vec!["installed.json".to_string()]);
+}
+
+#[test]
+fn remove_failure_leaves_manifest_consistent_and_file_as_orphan() {
+    let dir = tempdir().unwrap();
+    // Manifest entry whose `file` is actually a directory: deleting it as a file fails after
+    // the manifest was already saved without the entry.
+    let orphan_dir = dir.path().join("orphan-model.gguf");
+    std::fs::create_dir(&orphan_dir).unwrap();
+    std::fs::write(orphan_dir.join("inside.bin"), b"x").unwrap();
+    let mut manifest = InstalledManifest::default();
+    manifest.active = Some("orphan".to_string());
+    manifest.models.insert(
+        "orphan".to_string(),
+        InstalledModel {
+            id: "orphan".to_string(),
+            file: "orphan-model.gguf".to_string(),
+            sha256: "a".repeat(64),
+            size_bytes: 1,
+            installed_at: "2027-01-01T00:00:00Z".to_string(),
+            engine: "transcribe.cpp".to_string(),
+            name: "Orphan".to_string(),
+            source_url: "https://example.com/orphan.gguf".to_string(),
+        },
+    );
+    manifest.save(dir.path()).unwrap();
+    let err = remove_installed(dir.path(), "orphan").unwrap_err();
+    match err {
+        SpeechError::Io { path, reason } => {
+            assert!(path.ends_with("orphan-model.gguf"), "{path}");
+            assert!(reason.contains("orphan"), "{reason}");
+        }
+        other => panic!("expected Io error, got {other:?}"),
+    }
+    // Manifest no longer references the undeletable file, and active was cleared.
+    let after = InstalledManifest::load(dir.path()).unwrap();
+    assert!(after.models.get("orphan").is_none());
+    assert!(after.active.is_none());
+    assert!(orphan_dir.is_dir(), "undeletable path stays on disk as an orphan");
+    assert!(!manifest_tmp_files(dir.path()).iter().any(|n| n.contains("installed.json")));
 }

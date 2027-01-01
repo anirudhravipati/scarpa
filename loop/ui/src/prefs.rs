@@ -19,6 +19,39 @@ use crate::shell::atomic_write_bytes;
 use crate::theme::ThemeMode;
 
 pub const SETTINGS_SCHEMA: &str = "scarpa.settings/1";
+/// Hard caps so a corrupt/hostile settings file or vocabulary note can never grow without bound.
+pub const MAX_SETTINGS_FILE_BYTES: usize = 64 * 1024;
+pub const MAX_VOCABULARY_NOTE_CHARS: usize = 8_192;
+pub const MAX_SETTING_FIELD_CHARS: usize = 1_024;
+
+/// Why a vocabulary note cannot be saved/loaded (too long), or `None` when acceptable.
+pub fn vocabulary_note_problem(note: &str) -> Option<String> {
+    let n = note.chars().count();
+    if n > MAX_VOCABULARY_NOTE_CHARS {
+        Some(format!(
+            "vocabulary note is too long ({n} characters; limit {MAX_VOCABULARY_NOTE_CHARS}) — shorten it and try again"
+        ))
+    } else {
+        None
+    }
+}
+
+fn settings_too_large(len: usize) -> String {
+    format!(
+        "settings file is too large ({len} bytes; limit {MAX_SETTINGS_FILE_BYTES} bytes)"
+    )
+}
+
+fn capped_string(value: &Value, field: &str, max_chars: usize) -> Result<String, String> {
+    let s = value
+        .as_str()
+        .ok_or_else(|| format!("{field} must be a string"))?;
+    let n = s.chars().count();
+    if n > max_chars {
+        return Err(format!("{field} is too long ({n} characters; limit {max_chars})"));
+    }
+    Ok(s.to_string())
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SpeechLanguage {
@@ -216,6 +249,14 @@ pub fn effective_models_dir(settings_dir: Option<&str>) -> PathBuf {
 }
 
 pub fn load_settings(path: &Path) -> SettingsLoad {
+    if let Ok(meta) = std::fs::metadata(path) {
+        if meta.len() > MAX_SETTINGS_FILE_BYTES as u64 {
+            return SettingsLoad {
+                settings: Settings::default(),
+                status: SettingsLoadStatus::Corrupt(settings_too_large(meta.len() as usize)),
+            };
+        }
+    }
     match std::fs::read_to_string(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             SettingsLoad { settings: Settings::default(), status: SettingsLoadStatus::Missing }
@@ -224,14 +265,27 @@ pub fn load_settings(path: &Path) -> SettingsLoad {
             settings: Settings::default(),
             status: SettingsLoadStatus::Corrupt(format!("cannot read settings file: {e}")),
         },
-        Ok(text) => match parse_settings(&text) {
-            Ok(settings) => SettingsLoad { settings, status: SettingsLoadStatus::Loaded },
-            Err(e) => SettingsLoad { settings: Settings::default(), status: SettingsLoadStatus::Corrupt(e) },
-        },
+        Ok(text) => {
+            if text.len() > MAX_SETTINGS_FILE_BYTES {
+                return SettingsLoad {
+                    settings: Settings::default(),
+                    status: SettingsLoadStatus::Corrupt(settings_too_large(text.len())),
+                };
+            }
+            match parse_settings(&text) {
+                Ok(settings) => SettingsLoad { settings, status: SettingsLoadStatus::Loaded },
+                Err(e) => SettingsLoad { settings: Settings::default(), status: SettingsLoadStatus::Corrupt(e) },
+            }
+        }
     }
 }
 
 pub fn parse_settings(text: &str) -> Result<Settings, String> {
+    // Tolerate a UTF-8 BOM written by Windows editors/PowerShell; schema/fields still validate.
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    if text.len() > MAX_SETTINGS_FILE_BYTES {
+        return Err(settings_too_large(text.len()));
+    }
     let v: Value = serde_json::from_str(text).map_err(|e| format!("settings JSON parse failed: {e}"))?;
     let obj = v.as_object().ok_or_else(|| "settings JSON must be an object".to_string())?;
     let schema = obj
@@ -249,7 +303,7 @@ pub fn parse_settings(text: &str) -> Result<Settings, String> {
     if let Some(speech) = obj.get("speech") {
         let s = speech.as_object().ok_or_else(|| "settings field 'speech' must be an object".to_string())?;
         if let Some(v) = s.get("model_id") {
-            settings.speech.model_id = v.as_str().ok_or_else(|| "speech.model_id must be a string".to_string())?.trim().to_string();
+            settings.speech.model_id = capped_string(v, "speech.model_id", MAX_SETTING_FIELD_CHARS)?.trim().to_string();
         }
         if let Some(v) = s.get("language") {
             let raw = v.as_str().ok_or_else(|| "speech.language must be a string".to_string())?;
@@ -262,7 +316,11 @@ pub fn parse_settings(text: &str) -> Result<Settings, String> {
                 .ok_or_else(|| format!("speech.cleanup_style has unknown value '{raw}' (expected polished, casual, notes or verbatim)"))?;
         }
         if let Some(v) = s.get("vocabulary_note") {
-            settings.speech.vocabulary_note = v.as_str().ok_or_else(|| "speech.vocabulary_note must be a string".to_string())?.to_string();
+            let note = v.as_str().ok_or_else(|| "speech.vocabulary_note must be a string".to_string())?;
+            if let Some(problem) = vocabulary_note_problem(note) {
+                return Err(format!("speech.{problem}"));
+            }
+            settings.speech.vocabulary_note = note.to_string();
         }
     }
     if let Some(voice) = obj.get("voice") {
@@ -271,16 +329,22 @@ pub fn parse_settings(text: &str) -> Result<Settings, String> {
             settings.voice.enabled = v.as_bool().ok_or_else(|| "voice.enabled must be a boolean".to_string())?;
         }
         if let Some(v) = s.get("engine") {
-            settings.voice.engine = v.as_str().ok_or_else(|| "voice.engine must be a string".to_string())?.to_string();
+            settings.voice.engine = capped_string(v, "voice.engine", MAX_SETTING_FIELD_CHARS)?;
         }
         if let Some(v) = s.get("voice_id") {
-            settings.voice.voice_id = v.as_str().ok_or_else(|| "voice.voice_id must be a string".to_string())?.to_string();
+            settings.voice.voice_id = capped_string(v, "voice.voice_id", MAX_SETTING_FIELD_CHARS)?;
         }
     }
     if let Some(v) = obj.get("models_dir") {
         match v {
             Value::Null => settings.models_dir = None,
             Value::String(s) => {
+                let n = s.chars().count();
+                if n > MAX_SETTING_FIELD_CHARS {
+                    return Err(format!(
+                        "settings field 'models_dir' is too long ({n} characters; limit {MAX_SETTING_FIELD_CHARS})"
+                    ));
+                }
                 let t = s.trim();
                 settings.models_dir = if t.is_empty() { None } else { Some(t.to_string()) };
             }
@@ -325,10 +389,16 @@ pub fn save_settings(path: &Path, settings: &Settings) -> Result<(), String> {
     if path.as_os_str().is_empty() {
         return Err("settings path is empty".into());
     }
+    if let Some(problem) = vocabulary_note_problem(&settings.speech.vocabulary_note) {
+        return Err(format!("cannot save settings: {problem}"));
+    }
+    let text = settings_to_json(settings);
+    if text.len() > MAX_SETTINGS_FILE_BYTES {
+        return Err(format!("cannot save settings: {}", settings_too_large(text.len())));
+    }
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent).map_err(|e| format!("cannot create settings folder {}: {e}", parent.display()))?;
     }
-    let text = settings_to_json(settings);
     atomic_write_bytes(path, text.as_bytes()).map_err(|e| format!("cannot save settings {}: {e}", path.display()))
 }
 
@@ -889,21 +959,44 @@ pub fn spawn_download(exe: &Path, models_dir: &Path, model_id: &str) -> Result<D
                 Err(_) => break,
             }
         }
-        if let Some(h) = stderr_handle {
-            let _ = h.join();
+        // Wait for the child WITHOUT holding its mutex across a blocking `wait()`: if stdout
+        // closes before the child exits (or cancel is racing it), the UI/cancel thread must
+        // still be able to inspect, take or kill the child. Poll `try_wait` with the lock held
+        // only for that non-blocking call.
+        enum Poll {
+            Done(Option<i32>, Option<String>),
+            Pending,
+            Err(String, Option<Child>),
         }
-        let (code, wait_err) = {
-            let mut guard = child_thread.lock().unwrap_or_else(|e| e.into_inner());
-            match guard.as_mut() {
-                Some(ch) => match ch.wait() {
-                    Ok(st) => (st.code(), None),
-                    Err(e) => (None, Some(e.to_string())),
-                },
-                None => (None, None),
+        let (code, wait_err) = loop {
+            let poll = {
+                let mut guard = child_thread.lock().unwrap_or_else(|e| e.into_inner());
+                match guard.as_mut() {
+                    None => Poll::Done(None, None),
+                    Some(ch) => match ch.try_wait() {
+                        Ok(Some(st)) => {
+                            let _ = guard.take();
+                            Poll::Done(st.code(), None)
+                        }
+                        Ok(None) => Poll::Pending,
+                        Err(e) => Poll::Err(e.to_string(), guard.take()),
+                    },
+                }
+            };
+            match poll {
+                Poll::Done(code, err) => break (code, err),
+                Poll::Pending => std::thread::sleep(std::time::Duration::from_millis(20)),
+                Poll::Err(err, taken) => {
+                    if let Some(mut ch) = taken {
+                        let _ = ch.kill();
+                        let _ = ch.wait();
+                    }
+                    break (None, Some(err));
+                }
             }
         };
-        if let Ok(mut g) = child_thread.lock() {
-            let _ = g.take();
+        if let Some(h) = stderr_handle {
+            let _ = h.join();
         }
         let stderr_text = stderr_shared.lock().map(|g| g.clone()).unwrap_or_default();
         let cancelled = cancel_thread.load(Ordering::Relaxed);
@@ -952,8 +1045,33 @@ pub fn wait_or_kill_download_child(child: &Arc<Mutex<Option<Child>>>, grace: std
     false
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct CancelOutcome {
+    /// Result of `scarpa-speech models cancel <id>` (writes the cancel marker).
+    pub cleanup: Result<(), String>,
+    /// True when the child exited during the grace period on its own; false when it was killed.
+    pub exited_on_own: bool,
+}
+
+/// Cooperative cancel for a background thread: call `models cancel <id>` first (so a live child
+/// can observe the marker and clean its `.part`), wait up to `grace` for it to exit, then kill
+/// and reap it. Never call this on the UI thread.
+pub fn cancel_download_blocking(
+    exe: &Path,
+    models_dir: &Path,
+    model_id: &str,
+    child: &Arc<Mutex<Option<Child>>>,
+    grace: std::time::Duration,
+) -> CancelOutcome {
+    let cleanup = cancel_model(exe, models_dir, model_id);
+    let exited_on_own = wait_or_kill_download_child(child, grace);
+    CancelOutcome { cleanup, exited_on_own }
+}
+
 /// Kill the download child and reap it. Safe to call from the UI thread; the reader thread sees
 /// the slot empty and reports a finished event with `cancelled` set when its flag was set.
+/// The child is taken under the lock and killed/waited outside it so a concurrent reader/cancel
+/// never blocks on a mutex held across a blocking wait.
 pub fn kill_download_child(child: &Arc<Mutex<Option<Child>>>) {
     let taken = {
         let mut guard = child.lock().unwrap_or_else(|e| e.into_inner());
@@ -988,8 +1106,138 @@ pub fn storage_summary(models: &[SpeechModel], status: &SpeechStatusInfo) -> Sto
     }
 }
 
+/// The model that is both installed and reported active by `scarpa-speech`. An active flag on a
+/// missing/uninstalled model never counts as active (no false ACTIVE state).
 pub fn active_model(models: &[SpeechModel]) -> Option<&SpeechModel> {
-    models.iter().find(|m| m.active && m.installed).or_else(|| models.iter().find(|m| m.active))
+    models.iter().find(|m| m.active && m.installed)
+}
+
+/// Reconcile list flags with `models status --json`: when status reports an active id it is
+/// authoritative, so stale list flags are cleared and only that catalog entry stays flagged.
+pub fn apply_status_active(models: &mut [SpeechModel], status: &SpeechStatusInfo) {
+    if let Some(active_id) = status
+        .active_model
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        for m in models.iter_mut() {
+            m.active = m.id == active_id;
+        }
+    }
+}
+
+/// The id `scarpa-speech` reports active: status's `active_model`/`active` first, else the list's
+/// active flags (even if that model is missing — callers must check installation for chips).
+pub fn cli_active_id(models: &[SpeechModel], status: &SpeechStatusInfo) -> Option<String> {
+    status
+        .active_model
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or_else(|| models.iter().find(|m| m.active).map(|m| m.id.clone()))
+}
+
+/// Truthful selected-vs-active state: `scarpa-speech` active means installed + selected + CLI
+/// agreement; mismatches and missing selections are explicit, never silently green.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ModelActiveState {
+    NoSelection { cli_active: Option<String> },
+    Active { id: String, name: String },
+    NotActiveInCli { id: String, name: String, cli_active: Option<String> },
+    SelectedUnavailable { id: String, message: String },
+}
+
+pub fn model_active_state(models: &[SpeechModel], selected_id: &str, status: &SpeechStatusInfo) -> ModelActiveState {
+    let sel = selected_id.trim();
+    let cli = cli_active_id(models, status);
+    if sel.is_empty() {
+        return ModelActiveState::NoSelection { cli_active: cli };
+    }
+    if let Some(message) = selected_model_problem(models, sel) {
+        return ModelActiveState::SelectedUnavailable { id: sel.to_string(), message };
+    }
+    let Some(m) = models.iter().find(|m| m.id == sel) else {
+        return ModelActiveState::SelectedUnavailable {
+            id: sel.to_string(),
+            message: selected_model_problem(models, sel).unwrap_or_else(|| format!("selected speech model '{sel}' is unavailable")),
+        };
+    };
+    if cli.as_deref() == Some(sel) {
+        ModelActiveState::Active { id: m.id.clone(), name: m.name.clone() }
+    } else {
+        ModelActiveState::NotActiveInCli { id: m.id.clone(), name: m.name.clone(), cli_active: cli }
+    }
+}
+
+/// True only for the row that is installed, selected in settings, and confirmed active by the
+/// CLI. Used for the green ACTIVE chip and to decide whether "Set active" is offered.
+pub fn row_is_active(m: &SpeechModel, selected_id: &str, cli_active: Option<&str>) -> bool {
+    let sel = selected_id.trim();
+    m.installed && !sel.is_empty() && sel == m.id && cli_active == Some(m.id.as_str())
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ActiveModelSummary {
+    pub text: String,
+    /// True only when installed + selected + CLI-active (the only success/green state).
+    pub ok: bool,
+    /// True when the user's selection/active state needs attention (warning tone).
+    pub warning: bool,
+    pub state: ModelActiveState,
+}
+
+pub fn active_model_summary(models: &[SpeechModel], selected_id: &str, status: &SpeechStatusInfo) -> ActiveModelSummary {
+    let state = model_active_state(models, selected_id, status);
+    let (text, ok, warning) = match &state {
+        ModelActiveState::NoSelection { cli_active: None } => (
+            "Selected model: none — speech recognition is unavailable until a model is installed and selected.".to_string(),
+            false,
+            false,
+        ),
+        ModelActiveState::NoSelection { cli_active: Some(cid) } => {
+            let detail = match models.iter().find(|m| m.id == *cid) {
+                Some(m) if !m.installed => format!(
+                    "scarpa-speech reports active '{cid}' (not installed), but no model is selected in Preferences — speech recognition is unavailable until you install and select one"
+                ),
+                Some(_) => format!(
+                    "scarpa-speech reports active '{cid}', but no model is selected in Preferences — click Set active on a model to select it"
+                ),
+                None => format!(
+                    "scarpa-speech reports active '{cid}', which is not in the catalog, and no model is selected in Preferences — speech recognition is unavailable until you select a model"
+                ),
+            };
+            (format!("Selected model: none — {detail}."), false, true)
+        }
+        ModelActiveState::Active { id, name } => (
+            format!("Active model: {name} ({id}) — installed and selected, and scarpa-speech agrees."),
+            true,
+            false,
+        ),
+        ModelActiveState::NotActiveInCli { id, name, cli_active: Some(cid) } => (
+            format!(
+                "Selected model: {name} ({id}) is installed, but scarpa-speech reports active '{cid}' — click Set active on {name} to align speech recognition with your selection."
+            ),
+            false,
+            true,
+        ),
+        ModelActiveState::NotActiveInCli { id, name, cli_active: None } => (
+            format!(
+                "Selected model: {name} ({id}) is installed, but scarpa-speech reports no active model — click Set active on {name} to activate it."
+            ),
+            false,
+            true,
+        ),
+        ModelActiveState::SelectedUnavailable { id, .. } => (
+            format!(
+                "Selected model unavailable: '{id}' — speech recognition is unavailable until the selected model is downloaded or restored (no fallback model is used)."
+            ),
+            false,
+            true,
+        ),
+    };
+    ActiveModelSummary { text, ok, warning, state }
 }
 
 /// If the user's selected model is not installed, speech recognition is unavailable; never
@@ -1044,6 +1292,8 @@ mod tests {
         assert!(v.get("api_key").is_none() && v.get("api_keys").is_none() && !text.to_ascii_lowercase().contains("secret"));
         let parsed = parse_settings(&text).unwrap();
         assert_eq!(parsed, s);
+        let bom_text = format!("\u{feff}{text}");
+        assert_eq!(parse_settings(&bom_text).unwrap(), s, "UTF-8 BOM is tolerated");
         // Default models_dir is omitted; null also loads as None.
         let mut d = Settings::default();
         d.models_dir = None;
@@ -1359,6 +1609,167 @@ mod tests {
         assert_eq!(events.len(), 2);
         assert_eq!((events[0].downloaded, events[0].total), (100, 400));
         assert!(events[1].done);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn active_model_state_requires_installed_selection_and_cli_agreement() {
+        let catalog = r#"[
+          {"id":"parakeet-unified-en-0.6b","name":"Parakeet","installed":true,"active":true},
+          {"id":"qwen3-asr-0.6b","name":"Qwen3","installed":false,"active":true},
+          {"id":"whisper-small","name":"Whisper","installed":true,"active":false}
+        ]"#;
+        let mut models = parse_models_json(catalog).unwrap();
+        // A missing model flagged active by the CLI never counts as the active model.
+        assert_eq!(active_model(&models).map(|m| m.id.as_str()), Some("parakeet-unified-en-0.6b"));
+        let mut only_missing = parse_models_json(r#"[{"id":"qwen3-asr-0.6b","name":"Qwen3","installed":false,"active":true}]"#).unwrap();
+        assert!(active_model(&only_missing).is_none());
+        assert!(active_model(&only_missing).is_none(), "missing active flag must not be returned");
+
+        // Status active is authoritative over stale list flags.
+        let status_whisper = SpeechStatusInfo { active_model: Some("whisper-small".into()), ..Default::default() };
+        apply_status_active(&mut models, &status_whisper);
+        assert_eq!(active_model(&models).map(|m| m.id.as_str()), Some("whisper-small"));
+        assert!(!models[0].active && models[2].active);
+
+        // Selected installed but CLI reports another active model: warning, not green.
+        let mismatch = active_model_summary(&models, "parakeet-unified-en-0.6b", &status_whisper);
+        assert!(!mismatch.ok && mismatch.warning, "{mismatch:?}");
+        assert_eq!(
+            mismatch.state,
+            ModelActiveState::NotActiveInCli {
+                id: "parakeet-unified-en-0.6b".into(),
+                name: "Parakeet".into(),
+                cli_active: Some("whisper-small".into()),
+            }
+        );
+        assert!(mismatch.text.contains("scarpa-speech reports active 'whisper-small'"), "{}", mismatch.text);
+        assert!(mismatch.text.contains("Set active"), "{}", mismatch.text);
+        assert!(!row_is_active(&models[0], "parakeet-unified-en-0.6b", Some("whisper-small")));
+        assert!(row_is_active(&models[2], "whisper-small", Some("whisper-small")));
+
+        // Selected missing model: explicit unavailable state even while another model is CLI-active.
+        let missing = active_model_summary(&models, "qwen3-asr-0.6b", &status_whisper);
+        assert!(!missing.ok && missing.warning, "{missing:?}");
+        assert!(matches!(missing.state, ModelActiveState::SelectedUnavailable { .. }));
+        assert!(missing.text.contains("Selected model unavailable") && missing.text.contains("qwen3-asr-0.6b"), "{}", missing.text);
+        assert!(!row_is_active(&models[2], "qwen3-asr-0.6b", Some("whisper-small")), "no false ACTIVE chip for another model");
+
+        // Installed + selected + CLI agrees is the only success state.
+        let ok = active_model_summary(&models, "whisper-small", &status_whisper);
+        assert!(ok.ok && !ok.warning, "{ok:?}");
+        assert_eq!(ok.state, ModelActiveState::Active { id: "whisper-small".into(), name: "Whisper".into() });
+        assert!(ok.text.starts_with("Active model: Whisper (whisper-small)"));
+
+        // No selection in settings: never green even if the CLI reports an active model.
+        let none = active_model_summary(&models, "", &status_whisper);
+        assert!(!none.ok && none.warning, "{none:?}");
+        assert_eq!(none.state, ModelActiveState::NoSelection { cli_active: Some("whisper-small".into()) });
+        assert!(none.text.contains("no model is selected"), "{}", none.text);
+        assert!(!row_is_active(&models[2], "", Some("whisper-small")));
+
+        // Status reports no active model while selected model is installed: honest not-active state.
+        let mut no_active_models = parse_models_json(catalog).unwrap();
+        for m in no_active_models.iter_mut() {
+            m.active = false;
+        }
+        let no_cli = active_model_summary(&no_active_models, "parakeet-unified-en-0.6b", &SpeechStatusInfo::default());
+        assert!(!no_cli.ok && no_cli.warning, "{no_cli:?}");
+        assert!(matches!(no_cli.state, ModelActiveState::NotActiveInCli { cli_active: None, .. }));
+        assert!(no_cli.text.contains("scarpa-speech reports no active model"), "{}", no_cli.text);
+
+        // Reconcile to a missing status-active id clears all installed flags.
+        let status_missing = SpeechStatusInfo { active_model: Some("qwen3-asr-0.6b".into()), ..Default::default() };
+        apply_status_active(&mut models, &status_missing);
+        assert!(active_model(&models).is_none());
+        assert!(models.iter().all(|m| !m.active || !m.installed));
+        assert_eq!(cli_active_id(&models, &status_missing).as_deref(), Some("qwen3-asr-0.6b"));
+    }
+
+    #[test]
+    fn settings_caps_reject_oversized_file_and_vocabulary_note() {
+        let dir = temp_dir("settings-caps");
+        let path = dir.join("settings.json");
+        let huge = " ".repeat(MAX_SETTINGS_FILE_BYTES + 1);
+        let err = parse_settings(&huge).unwrap_err();
+        assert!(err.contains("too large") && err.contains("limit"), "{err}");
+        std::fs::write(&path, huge.as_bytes()).unwrap();
+        let loaded = load_settings(&path);
+        assert!(matches!(loaded.status, SettingsLoadStatus::Corrupt(_)), "{:?}", loaded.status);
+        if let SettingsLoadStatus::Corrupt(msg) = loaded.status {
+            assert!(msg.contains("too large"), "{msg}");
+        }
+        assert_eq!(loaded.settings, Settings::default());
+
+        let long_note = "a".repeat(MAX_VOCABULARY_NOTE_CHARS + 1);
+        let problem = vocabulary_note_problem(&long_note).expect("oversized note must be refused");
+        assert!(problem.contains("too long") && problem.contains("limit"), "{problem}");
+        assert!(vocabulary_note_problem(&"a".repeat(MAX_VOCABULARY_NOTE_CHARS)).is_none());
+        let text = format!(r#"{{"schema":"scarpa.settings/1","speech":{{"vocabulary_note":"{long_note}"}}}}"#);
+        let err = parse_settings(&text).unwrap_err();
+        assert!(err.contains("vocabulary note is too long"), "{err}");
+        let long_field = format!(r#"{{"schema":"scarpa.settings/1","speech":{{"model_id":"{}"}}}}"#, "m".repeat(MAX_SETTING_FIELD_CHARS + 1));
+        let err = parse_settings(&long_field).unwrap_err();
+        assert!(err.contains("model_id is too long"), "{err}");
+        let mut s = Settings::default();
+        s.speech.vocabulary_note = long_note;
+        let err = save_settings(&path, &s).unwrap_err();
+        assert!(err.contains("too long"), "{err}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cancel_download_blocking_writes_marker_then_kills_slow_child_after_grace() {
+        let dir = temp_dir("speech-cancel");
+        let script = "@echo off\r\n\
+if \"%1\"==\"models\" if \"%2\"==\"download\" goto download\r\n\
+if \"%1\"==\"models\" if \"%2\"==\"cancel\" goto cancel\r\n\
+if \"%1\"==\"models\" if \"%2\"==\"list\" goto list\r\n\
+exit /b 2\r\n\
+:list\r\n\
+echo [{\"id\":\"qwen3-asr-0.6b\",\"name\":\"Qwen3\",\"installed\":false,\"active\":false}]\r\n\
+exit /b 0\r\n\
+:download\r\n\
+echo {\"downloaded_bytes\":10,\"total_bytes\":100,\"stage\":\"downloading\"}\r\n\
+ping -n 2 127.0.0.1 >nul\r\n\
+exit /b 0\r\n\
+:cancel\r\n\
+echo %3> \"%~dp0cancel.id\"\r\n\
+exit /b 0\r\n";
+        let exe = write_script(&dir, script);
+        let models_dir = dir.join("models");
+        let handle = spawn_download(&exe, &models_dir, "qwen3-asr-0.6b").unwrap();
+        // Wait until the script is actually running and emitted its progress line.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut saw_progress = false;
+        while Instant::now() < deadline && !saw_progress {
+            match handle.events.recv_timeout(Duration::from_millis(200)) {
+                Ok(DownloadMessage::Progress(p)) => saw_progress = p.downloaded == 10,
+                Ok(DownloadMessage::Finished { .. }) => break,
+                Err(_) => {}
+            }
+        }
+        assert!(saw_progress, "mock download should start and emit progress");
+        assert!(active_model(&list_models(&exe, &models_dir).unwrap()).is_none());
+        handle.cancel.store(true, Ordering::Relaxed);
+        let outcome = cancel_download_blocking(&exe, &models_dir, "qwen3-asr-0.6b", &handle.child, Duration::from_millis(200));
+        assert_eq!(outcome.cleanup, Ok(()));
+        assert!(!outcome.exited_on_own, "slow mock ignores the marker and is killed after the grace period");
+        assert_eq!(std::fs::read_to_string(dir.join("cancel.id")).unwrap().trim(), "qwen3-asr-0.6b");
+        // The reader thread reports a cancelled finish once the child handle is gone.
+        let mut cancelled_finish = false;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline && !cancelled_finish {
+            match handle.events.recv_timeout(Duration::from_millis(200)) {
+                Ok(DownloadMessage::Finished { success, cancelled, .. }) => {
+                    assert!(!success);
+                    cancelled_finish = cancelled;
+                }
+                Ok(DownloadMessage::Progress(_)) => {}
+                Err(_) => {}
+            }
+        }
+        assert!(cancelled_finish, "reader thread should report cancelled finish");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

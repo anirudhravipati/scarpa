@@ -68,9 +68,18 @@ fn polished_removes_standalone_fillers_and_closes_sentences() {
     assert_eq!(spaced.cleaned, "Hello world.");
     assert!(spaced.rules.contains(&CleanupRule::Whitespace));
 
+    // The filler list has six items; "er" is deliberately NOT a filler because "ER" is a
+    // real acronym/word (review 008a): it is kept, and "ER" survives as an acronym.
     let r = cleanup_default("uh um erm uhh umm hmm er hello");
-    assert_eq!(r.cleaned, "Hello.");
-    assert_eq!(r.removed_fillers, 7);
+    assert_eq!(r.cleaned, "Er hello.");
+    assert_eq!(r.removed_fillers, 6);
+    let r = cleanup_default("um the ER is full");
+    assert_eq!(r.cleaned, "The ER is full.");
+    assert_eq!(r.removed_fillers, 1);
+    assert_eq!(
+        scarpa_speech::cleanup::filler_words(Some("en")),
+        &["um", "uh", "erm", "uhh", "umm", "hmm"]
+    );
 
     // Fillers only inside words or hyphenated are kept.
     let r = cleanup_default("humid umbrella um-hm her");

@@ -320,7 +320,7 @@
   .notice-inline button { flex: none; min-height: 44px; padding: 0 12px; border: 1px solid currentColor; border-radius: 9px; background: transparent; color: inherit; font-size: 12px; font-weight: 700; }
   .ctx-chip { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; padding: 4px 4px 4px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); font-size: 12px; font-weight: 600; }
   .ctx-chip span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .ctx-chip button { flex: none; min-width: 44px; min-height: 40px; border: 0; background: transparent; color: var(--muted); display: flex; align-items: center; justify-content: center; }
+  .ctx-chip button { flex: none; min-width: 44px; min-height: 44px; border: 0; background: transparent; color: var(--muted); display: flex; align-items: center; justify-content: center; }
   .quick-row {
     display: flex;
     gap: 7px;
@@ -537,6 +537,9 @@
   .view-list li { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); font-size: 12.5px; font-weight: 600; color: var(--ink); }
   .view-list li .ico { color: var(--ghost); }
   .view-list li em { font-style: normal; font-weight: 550; color: var(--muted); margin-left: auto; font-size: 11px; }
+  .view-session { width: 100%; max-width: 360px; margin-top: 6px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 11px; background: var(--card); font-size: 11.5px; color: var(--muted); line-height: 1.5; overflow-wrap: anywhere; }
+  .view-session strong { display: block; font-size: 10px; font-weight: 750; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin-bottom: 2px; }
+  .view-session code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 10.5px; color: var(--ink); }
 
   /* ---------- tab bar ---------- */
   .tabbar {
@@ -597,6 +600,8 @@
   .pair-or::before, .pair-or::after { content: ""; flex: 1; height: 1px; background: var(--line-soft); }
   .pair-err { margin: 10px 0 0; font-size: 12.5px; font-weight: 600; color: var(--error-text); line-height: 1.4; overflow-wrap: anywhere; }
   .pair-note { margin: 12px 0 0; font-size: 11.5px; color: var(--muted); line-height: 1.45; }
+  .pair-fp { margin: 10px 0 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 10.5px; line-height: 1.45; color: var(--ink); overflow-wrap: anywhere; }
+  .pair-fp strong { display: block; font-family: system-ui, sans-serif; font-size: 10px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); margin-bottom: 2px; }
 
   @media (hover: hover) and (pointer: fine) {
     .btn:hover:not(:disabled) { background: var(--raised); }
@@ -688,7 +693,8 @@
       <button id="pairConnect" class="btn primary full" type="submit" style="min-height:48px">Connect</button>
       <p id="pairErr" class="pair-err hidden" role="alert"></p>
     </form>
-    <p class="pair-note">TLS is self-signed and new every session; accept the browser certificate warning once and compare its fingerprint with the desktop log. Camera and microphone are only requested when you press Start.</p>
+    <p id="pairFp" class="pair-fp hidden"></p>
+    <p class="pair-note">TLS is self-signed and new every session; accept the browser certificate warning once and compare its SHA-256 fingerprint with the desktop log (`cert sha256:<hex>`) or the QR payload (`&amp;fp=<hex>`). The 6-digit code is single use. Camera and microphone are only requested when you press Start or hold the talk button.</p>
   </section>
 </div>
 
@@ -866,6 +872,7 @@
             <li><svg class="ico sm" aria-hidden="true"><use href="#i-sheet"></use></svg>Aligned plan overlay<em>Planned · phase 4</em></li>
             <li><svg class="ico sm" aria-hidden="true"><use href="#i-pencil"></use></svg>Proposals ghosted on paper<em>Planned · phase 4</em></li>
           </ul>
+          <div id="viewSession" class="view-session hidden" aria-label="Session details"></div>
         </div>
       </div>
     </section>
@@ -914,18 +921,46 @@
   }
 
   var qs = new URLSearchParams(location.search);
+  var fpParam = (qs.get('fp') || '').toLowerCase();
   var S = {
     token: qs.get('token') || '',
     code: qs.get('code') || '',
     device: qs.get('device') || 'phone',
     demo: qs.get('demo') === 'state',
+    debug: qs.get('debug') === '1',
+    fp: /^[0-9a-f]{64}$/.test(fpParam) ? fpParam : '',
     tab: 'talk',
     state: null,
     stateSeq: -1,
     stateAt: 0,
-    proposalAck: {},        // proposal id -> { ok, reason, kind }
+    proposalAck: new Map(), // proposal id -> { ok, reason, kind } (Map: safe for __proto__/constructor ids)
     fatal: null             // token_revoked / device_revoked / server_shutdown
   };
+  function fpColon(hex) { return (hex.match(/.{2}/g) || []).join(':'); }
+  function renderCertFp() {
+    var pairFp = $('pairFp');
+    if (S.fp) {
+      clear(pairFp);
+      pairFp.appendChild(el('strong', '', 'Certificate fingerprint from QR / URL (SHA-256)'));
+      pairFp.appendChild(el('span', '', 'sha256:' + S.fp + '\n' + fpColon(S.fp)));
+      show(pairFp, true);
+    } else { show(pairFp, false); }
+    var view = $('viewSession');
+    clear(view);
+    view.appendChild(el('strong', '', 'Session'));
+    var hostLine = el('div', '', 'Relay ' + location.host + (location.protocol === 'https:' ? ' · HTTPS (ephemeral self-signed certificate)' : ' · HTTP (no TLS — dev/localhost only)'));
+    view.appendChild(hostLine);
+    if (S.fp) {
+      var fpLine = el('div', '', 'Certificate SHA-256: ');
+      var code = el('code', '', 'sha256:' + S.fp);
+      fpLine.appendChild(code);
+      view.appendChild(fpLine);
+      view.appendChild(el('div', '', 'Compare with the browser certificate details and the desktop `cert sha256:` log line.'));
+    } else {
+      view.appendChild(el('div', '', 'No certificate fingerprint in the URL — compare the browser certificate details with the desktop log, or rescan the QR (the QR payload carries &fp=<sha256 hex>).'));
+    }
+    show(view, true);
+  }
 
   // ------------------------------------------------------------------
   // Connection
@@ -1023,6 +1058,10 @@
       if (conn.ws !== ws) { return; }
       conn.ws = null;
       stopPing();
+      // Privacy: a lost relay connection must never leave the microphone or camera
+      // capturing locally. Stop tracks, recorders, PCM processors, timers and TTS.
+      haltLocalCapture('relay connection lost', false);
+      stopTtsLocal('connection lost');
       if (S.fatal) { setConn('stopped', S.fatal); return; }
       if (!opened && !conn.everOpened) {
         conn.everOpened = false;
@@ -1032,7 +1071,10 @@
       }
       scheduleReconnect();
     };
-    ws.onerror = function () {};
+    ws.onerror = function () {
+      if (conn.ws !== ws) { return; }
+      haltLocalCapture('relay connection error', false);
+    };
   }
 
   function handleConnPillClick() {
@@ -1070,6 +1112,7 @@
     $('pairToken').value = S.token || '';
     $('pairCode').value = S.code || '';
     $('pairDevice').value = S.device || 'phone';
+    renderCertFp();
     if (errorText) {
       $('pairErr').textContent = errorText;
       show($('pairErr'), true);
@@ -1132,7 +1175,8 @@
       case 'ack': handleAck(msg); break;
       case 'error': handleServerError(msg); break;
       case 'pong': break;
-      case 'tts_stop': stopTtsLocal(typeof msg.reason === 'string' ? msg.reason : 'stop'); break;
+      case 'tts_begin': openTtsEpoch(msg.epoch); break;
+      case 'tts_stop': applyTtsStop(msg.epoch, typeof msg.reason === 'string' ? msg.reason : 'stop'); break;
       case 'negotiate':
       case 'status': break;
       default: break;
@@ -1144,6 +1188,7 @@
     var message = msg.message || 'desktop error';
     if (code === 'token_revoked' || code === 'device_revoked' || code === 'server_shutdown') {
       S.fatal = code;
+      haltLocalCapture('disconnected by the desktop', false);
       stopTtsLocal('stop');
       if (code === 'server_shutdown') {
         showAppNotice('The desktop relay is shutting down. Waiting to pair again is not possible until it restarts.', 'error');
@@ -1159,8 +1204,9 @@
 
   function handleAck(msg) {
     var kind = String(msg.kind || '');
-    if (kind.indexOf('proposal_') === 0 && msg.id) {
-      S.proposalAck[msg.id] = { ok: !!msg.ok, reason: msg.reason || '', kind: kind };
+    if (kind.indexOf('proposal_') === 0 && typeof msg.id === 'string' && msg.id) {
+      S.proposalAck.set(msg.id, { ok: !!msg.ok, reason: msg.reason || '', kind: kind });
+      sig.proposals = '';
       renderReview();
       return;
     }
@@ -1175,29 +1221,35 @@
     var seq = Number(msg.seq);
     if (!isFinite(seq) || Math.floor(seq) !== seq || seq < 0) { return; }
     if (S.state && seq < S.stateSeq) { return; } // snapshot is idempotent; older seq ignored
-    var prev = S.state;
     S.state = msg;
     S.stateSeq = seq;
     S.stateAt = Date.now();
-    if (prev && prev.tts && prev.tts.speaking && !(msg.tts && msg.tts.speaking)) {
-      // state is authoritative; make sure local playback stops even if tts_stop was missed
-      if (ttsLocalActive()) { stopTtsLocal('state'); }
-    }
+    // State is authoritative: any snapshot with tts.speaking === false closes the TTS
+    // stop gate immediately (even false -> false) and discards queued/in-flight audio.
+    if (msg.tts && msg.tts.speaking === false) { stopTtsLocal('state'); }
     hidePairView();
     renderAll();
   }
 
   function applyProposalUpdate(msg) {
-    if (!S.state || !Array.isArray(S.state.proposals) || !msg.id) { return; }
+    if (!S.state || !Array.isArray(S.state.proposals) || typeof msg.id !== 'string' || !msg.id) { return; }
+    var seq = Number(msg.seq);
+    if (!isFinite(seq) || Math.floor(seq) !== seq) { return; }
+    // proposal_update is only valid for the snapshot currently applied: an update for
+    // an older seq must never overwrite newer state; an update for a future seq waits
+    // for its authoritative state snapshot (which carries the same proposal states).
+    if (seq < S.stateSeq || seq > S.stateSeq) { return; }
     var found = false;
     for (var i = 0; i < S.state.proposals.length; i++) {
       if (S.state.proposals[i] && S.state.proposals[i].id === msg.id) {
-        if (typeof msg.state === 'string') { S.state.proposals[i].state = msg.state; }
+        if (msg.state === 'pending' || msg.state === 'accepted' || msg.state === 'rejected') {
+          S.state.proposals[i].state = msg.state;
+        }
         found = true;
         break;
       }
     }
-    if (found) { renderReview(); }
+    if (found) { sig.proposals = ''; renderReview(); }
   }
 
   function trySend(obj) {
@@ -1229,6 +1281,7 @@
     renderInbox();
     renderCameraFromState();
     renderTabBadges();
+    renderCertFp();
     renderConn();
   }
 
@@ -1443,7 +1496,8 @@
       var id = editCtx.id;
       var ok = sendIntent({ type: 'proposal_edit', id: id, text: text });
       if (ok) {
-        S.proposalAck[id] = { ok: true, reason: '', kind: 'proposal_edit' };
+        S.proposalAck.set(id, { ok: true, reason: '', kind: 'proposal_edit' });
+        sig.proposals = '';
         input.value = '';
         clearEditCtx();
         renderReview();
@@ -1480,9 +1534,39 @@
   // ------------------------------------------------------------------
   // TTS playback (SCV1 PCM16 via WebAudio; Opus is honestly unsupported)
   // ------------------------------------------------------------------
-  S.tts = { ctx: null, queued: [], playing: false, source: null, blocked: false, notice: '', opusIgnored: 0, dropped: 0 };
+  var MAX_TTS_QUEUE_CHUNKS = 32;
+  var MAX_TTS_QUEUE_BYTES = 8 * 1024 * 1024; // decoded Float32 bytes queued on the phone
+  S.tts = {
+    ctx: null, queued: [], queuedBytes: 0, playing: false, source: null, blocked: false,
+    notice: '', opusIgnored: 0, dropped: 0, lateIgnored: 0, accepted: 0,
+    // Playback stop gate: opened only by tts_begin {epoch}, closed immediately by
+    // tts_stop {epoch, reason}, state.tts.speaking=false, interrupt/cancel, or loss of
+    // connection. SCV1 frames received while the gate is closed are discarded.
+    gateOpen: false, activeEpoch: 0, closedEpoch: 0
+  };
 
   function ttsLocalActive() { return !!(S.tts.playing || S.tts.queued.length || S.tts.blocked); }
+  function closeTtsGate() {
+    S.tts.gateOpen = false;
+    S.tts.closedEpoch = Math.max(S.tts.closedEpoch, S.tts.activeEpoch || 0);
+    S.tts.activeEpoch = 0;
+  }
+  function openTtsEpoch(epoch) {
+    var e = Number(epoch);
+    if (!isFinite(e) || Math.floor(e) !== e || e <= 0) { return; }
+    if (e <= S.tts.closedEpoch) { return; } // stale begin for an already stopped epoch
+    if (S.tts.gateOpen && S.tts.activeEpoch && S.tts.activeEpoch !== e) { silencePlayback(); }
+    if (S.tts.notice && S.tts.notice.indexOf('Opus') >= 0) { S.tts.notice = ''; }
+    S.tts.activeEpoch = e;
+    S.tts.gateOpen = true;
+    renderTtsNotice();
+    renderTalkBanner();
+  }
+  function applyTtsStop(epoch, reason) {
+    var e = Number(epoch);
+    if (isFinite(e) && e > 0) { S.tts.closedEpoch = Math.max(S.tts.closedEpoch, e); }
+    stopTtsLocal(reason || 'stop');
+  }
   function ensureAudioCtx() {
     if (S.tts.ctx) { return S.tts.ctx; }
     var AC = window.AudioContext || window.webkitAudioContext;
@@ -1517,6 +1601,9 @@
   }, { passive: true });
 
   function handleServerBinary(buf) {
+    // Stop gate: after tts_stop / interrupt / state speaking=false / disconnect, any
+    // late or in-flight SCV1 frame is discarded until a newer tts_begin opens the gate.
+    if (!S.tts.gateOpen || !S.tts.activeEpoch) { S.tts.lateIgnored += 1; return; }
     var u8 = new Uint8Array(buf);
     if (u8.length < 25) { setTtsNotice('Ignored a short audio frame.', false); return; }
     if (u8[0] !== 0x53 || u8[1] !== 0x43 || u8[2] !== 0x56 || u8[3] !== 0x31) { setTtsNotice('Ignored a non-SCV1 binary frame.', false); return; }
@@ -1533,6 +1620,7 @@
       var n = len / 2;
       var samples = new Float32Array(n);
       for (var i = 0; i < n; i++) { samples[i] = dv.getInt16(25 + i * 2, true) / 32768; }
+      S.tts.accepted += 1;
       enqueueTts({ seq: seq, samples: samples, sampleRate: rate });
     } else if (codec === 1) {
       S.tts.opusIgnored += 1;
@@ -1544,15 +1632,21 @@
   }
 
   function enqueueTts(chunk) {
-    if (S.tts.queued.length >= 64) { S.tts.queued.shift(); S.tts.dropped += 1; }
-    S.tts.queued.push(chunk);
+    var bytes = chunk.samples.length * 4;
+    S.tts.queued.push({ seq: chunk.seq, samples: chunk.samples, sampleRate: chunk.sampleRate, bytes: bytes });
+    S.tts.queuedBytes += bytes;
+    while (S.tts.queued.length > MAX_TTS_QUEUE_CHUNKS || S.tts.queuedBytes > MAX_TTS_QUEUE_BYTES) {
+      var old = S.tts.queued.shift();
+      S.tts.queuedBytes = Math.max(0, S.tts.queuedBytes - (old.bytes || 0));
+      S.tts.dropped += 1;
+    }
     if (S.tts.notice && S.tts.notice.indexOf('Opus') < 0) { S.tts.notice = ''; }
     pumpTts();
     renderTalkBanner();
   }
 
   function pumpTts() {
-    if (S.tts.playing || !S.tts.queued.length) { return; }
+    if (S.tts.playing || !S.tts.queued.length || !S.tts.gateOpen) { return; }
     var ctx = ensureAudioCtx();
     if (!ctx) { setTtsNotice('This browser has no WebAudio support for reply playback.', false); return; }
     if (ctx.state === 'suspended') {
@@ -1562,6 +1656,7 @@
       return;
     }
     var chunk = S.tts.queued.shift();
+    S.tts.queuedBytes = Math.max(0, S.tts.queuedBytes - (chunk.bytes || 0));
     var buffer;
     try {
       buffer = ctx.createBuffer(1, chunk.samples.length, chunk.sampleRate);
@@ -1584,18 +1679,26 @@
     renderTtsNotice();
   }
 
-  function stopTtsLocal(reason) {
+  // Immediately silence WebAudio and discard every queued chunk (does not touch the gate).
+  function silencePlayback() {
     S.tts.queued = [];
+    S.tts.queuedBytes = 0;
     if (S.tts.source) {
       var src = S.tts.source;
       S.tts.source = null;
       src.onended = null;
-      try { src.stop(); } catch (e) {}
+      try { src.stop(0); } catch (e) { try { src.stop(); } catch (e2) {} }
+      try { src.disconnect(); } catch (e) {}
     }
     S.tts.playing = false;
     S.tts.blocked = false;
-    if (reason !== 'state' || S.tts.notice.indexOf('Opus') < 0) { S.tts.notice = ''; }
-    if (reason === 'state') { S.tts.opusIgnored = 0; S.tts.notice = ''; }
+  }
+
+  function stopTtsLocal(reason) {
+    closeTtsGate();
+    silencePlayback();
+    S.tts.notice = '';
+    if (reason === 'state') { S.tts.opusIgnored = 0; }
     renderTtsNotice();
     renderTalkBanner();
   }
@@ -1694,6 +1797,10 @@
       showAppNotice('Microphone needs HTTPS and a browser with getUserMedia. Type instead.', 'error', 4200);
       return;
     }
+    // Never leak a previous microphone stream/recorder/processor if a stop was missed.
+    if (S.voice.stream || S.voice.recorder || S.voice.proc || S.voice.audioCtx || S.voice.srcNode) {
+      stopVoiceAudio();
+    }
     S.voice.want = true;
     S.voice.starting = true;
     S.voice.busy = true;
@@ -1704,13 +1811,15 @@
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: false });
     } catch (e) {
-      S.voice.want = false; S.voice.starting = false; S.voice.busy = false;
-      renderVoiceUi(); renderTalkBanner();
-      showAppNotice('Microphone unavailable: ' + (e && e.message ? e.message : e) + '. Type instead.', 'error', 5000);
+      if (S.voice.want) {
+        S.voice.want = false; S.voice.starting = false; S.voice.busy = false;
+        renderVoiceUi(); renderTalkBanner();
+        showAppNotice('Microphone unavailable: ' + (e && e.message ? e.message : e) + '. Type instead.', 'error', 5000);
+      }
       return;
     }
     S.voice.busy = false;
-    if (!S.voice.want || !wsOpen()) {
+    if (!S.voice.want || !wsOpen() || S.fatal) {
       stream.getTracks().forEach(function (t) { t.stop(); });
       S.voice.starting = false;
       renderVoiceUi(); renderTalkBanner();
@@ -1737,19 +1846,37 @@
     renderTalkBanner();
   }
 
-  function stopVoice() {
+  function stopVoice(sendStop) {
     S.voice.want = false;
     var wasStarting = S.voice.starting;
+    var wasActive = S.voice.active;
     S.voice.starting = false;
-    if (!S.voice.active) {
-      if (wasStarting) { renderVoiceUi(); renderTalkBanner(); }
-      return;
-    }
     S.voice.active = false;
     stopVoiceAudio();
-    if (wsOpen()) { trySend({ type: 'voice_stop' }); }
-    renderVoiceUi();
-    renderTalkBanner();
+    // Best-effort voice_stop while the interface socket is still open; when the socket
+    // is already closed this is skipped and the capture has still been torn down locally.
+    if (wasActive && sendStop !== false && wsOpen()) { trySend({ type: 'voice_stop' }); }
+    if (wasActive || wasStarting) { renderVoiceUi(); renderTalkBanner(); }
+  }
+
+  // Privacy teardown shared by socket close/error, visibilitychange, pagehide,
+  // beforeunload and Stop: no camera/mic track, MediaRecorder, WebAudio processor or
+  // capture timer may survive these events.
+  function haltLocalCapture(reason, sendStops) {
+    if (S.voice.active || S.voice.starting || S.voice.stream || S.voice.recorder || S.voice.audioCtx || S.voice.proc) {
+      stopVoice(sendStops !== false);
+      S.voice.want = false;
+      S.voice.starting = false;
+      S.voice.busy = false;
+      renderVoiceUi();
+      renderTalkBanner();
+    }
+    if (cam.running || cam.starting || cam.stream || cam.ws || cam.recorder || cam.audioCtx || cam.proc || cam.frameTimer) {
+      var wasCamera = cam.running || cam.starting;
+      camStopInternal();
+      if (wasCamera) { camSetState('Camera stopped — ' + reason + '. Press Start sensing to retry.'); }
+      renderCamUi();
+    }
   }
 
   function renderVoiceUi() {
@@ -1844,8 +1971,9 @@
 
   function proposalKey(st) {
     var props = (st && Array.isArray(st.proposals)) ? st.proposals : [];
-    var ack = S.proposalAck;
-    return JSON.stringify(props) + '|' + JSON.stringify(ack) + '|' + (S.demo ? 'demo' : '');
+    var ackEntries = [];
+    S.proposalAck.forEach(function (v, k) { ackEntries.push([k, v]); });
+    return JSON.stringify(props) + '|' + JSON.stringify(ackEntries) + '|' + (S.demo ? 'demo' : '');
   }
 
   function renderProposals() {
@@ -1910,7 +2038,7 @@
       delta.appendChild(el('span', '', p.register_delta));
       card.appendChild(delta);
     }
-    var ack = S.proposalAck[p.id];
+    var ack = S.proposalAck.get(p.id);
     if (ack) {
       var note = el('div', 'p-note ' + (ack.ok ? 'ok' : (ack.reason === 'already_decided' ? 'dup' : 'err')));
       note.setAttribute('role', 'status');
@@ -1941,12 +2069,16 @@
   }
 
   function proposalAction(kind, id) {
-    if (S.proposalAck[id]) { return; }
+    if (S.proposalAck.has(id)) { return; }
     if (!sendIntent({ type: kind, id: id })) {
-      if (S.demo) { S.proposalAck[id] = { ok: false, reason: 'demo', kind: kind }; renderReview(); }
+      if (S.demo) {
+        S.proposalAck.set(id, { ok: false, reason: 'demo', kind: kind });
+        sig.proposals = '';
+        renderReview();
+      }
       return;
     }
-    S.proposalAck[id] = { ok: true, reason: '', kind: kind };
+    S.proposalAck.set(id, { ok: true, reason: '', kind: kind });
     sig.proposals = '';
     renderReview();
   }
@@ -2294,7 +2426,9 @@
           camSetState('Relay: ' + (m.message || m.code || 'error'), true);
         }
       };
-      ws.onerror = function () {};
+      ws.onerror = function () {
+        if (cam.ws === ws && (cam.running || cam.starting)) { haltLocalCapture('camera connection error', true); }
+      };
       ws.onclose = function (ev) {
         if (cam.ws !== ws) { return; }
         cam.ws = null;
@@ -2303,8 +2437,10 @@
           reject(new Error('connection refused (' + ev.code + ')'));
           return;
         }
-        if (cam.running) {
-          camStopInternal();
+        var wasActive = cam.running || cam.starting;
+        // Camera socket loss also stops any push-to-talk microphone capture on this page.
+        haltLocalCapture('camera connection closed', true);
+        if (wasActive) {
           camSetState('Camera connection closed — press Start sensing to retry.', true);
         }
       };
@@ -2353,6 +2489,10 @@
       camSetState('Camera needs HTTPS and a browser with getUserMedia.', true);
       return;
     }
+    // Never leak previous camera tracks/recorders/timers/websocket before starting fresh.
+    if (cam.stream || cam.recorder || cam.audioCtx || cam.proc || cam.srcNode || cam.ws || cam.frameTimer) {
+      camStopInternal();
+    }
     cam.want = true;
     cam.starting = true;
     cam.sentF = 0; cam.sentA = 0; cam.bytesF = 0; cam.bytesA = 0; cam.skipped = 0; cam.ackOk = 0; cam.ackDrop = 0; cam.seqF = 0; cam.seqA = 0;
@@ -2368,9 +2508,12 @@
     try {
       stream = await navigator.mediaDevices.getUserMedia(constraints);
     } catch (e) {
+      var stillWanted = cam.want;
       cam.starting = false; cam.want = false;
       renderCamUi();
-      camSetState('Camera/microphone error: ' + (e && e.message ? e.message : e), true);
+      if (stillWanted) {
+        camSetState('Camera/microphone error: ' + (e && e.message ? e.message : e), true);
+      }
       return;
     }
     if (!cam.want) { stream.getTracks().forEach(function (t) { t.stop(); }); cam.starting = false; renderCamUi(); return; }
@@ -2523,10 +2666,27 @@
   // ------------------------------------------------------------------
   // Boot
   // ------------------------------------------------------------------
+  // Privacy: teardown for page exit (pagehide / beforeunload) releases all local capture,
+  // playback, sockets and timers; pageshow from bfcache reconnects cleanly.
+  function teardownForPageExit() {
+    haltLocalCapture('page closed', true);
+    stopTtsLocal('page closed');
+    clearTimeout(conn.timer);
+    conn.timer = null;
+    stopPing();
+    closeSocket();
+    if (S.tts.ctx) { try { S.tts.ctx.close(); } catch (e) {} S.tts.ctx = null; }
+  }
+
   $('pairForm').addEventListener('submit', pairSubmit);
   $('connPill').addEventListener('click', handleConnPillClick);
   document.addEventListener('visibilitychange', function () {
-    if (document.hidden || S.demo) { return; }
+    if (document.hidden) {
+      // Hidden tab / screen off: never keep microphone or camera capture alive locally.
+      haltLocalCapture('page hidden', true);
+      return;
+    }
+    if (S.demo) { return; }
     if (!wsOpen() && !S.fatal) {
       clearTimeout(conn.timer);
       conn.attempts = 0;
@@ -2535,8 +2695,52 @@
       trySend({ type: 'ping' });
     }
   });
+  window.addEventListener('pagehide', teardownForPageExit);
+  window.addEventListener('beforeunload', teardownForPageExit);
+  window.addEventListener('pageshow', function (e) {
+    if (e.persisted && !S.demo && S.token) {
+      S.fatal = null;
+      conn.everOpened = false;
+      conn.attempts = 0;
+      connectNow();
+    }
+  });
+
+  // Test-only hook (enabled with ?debug=1): lets the optional CDP script drive the real
+  // message handlers and inspect capture/TTS gate state without exposing anything unless
+  // the page was opened with the explicit debug query parameter.
+  if (S.debug) {
+    window.__scarpaDebug = {
+      handleServerText: function (obj) { handleServerText(typeof obj === 'string' ? obj : JSON.stringify(obj)); },
+      handleServerBinary: function (buf) { handleServerBinary(buf); },
+      ttsState: function () {
+        return {
+          gateOpen: S.tts.gateOpen, activeEpoch: S.tts.activeEpoch, closedEpoch: S.tts.closedEpoch,
+          queued: S.tts.queued.length, queuedBytes: S.tts.queuedBytes, playing: S.tts.playing,
+          blocked: S.tts.blocked, lateIgnored: S.tts.lateIgnored, dropped: S.tts.dropped, opusIgnored: S.tts.opusIgnored,
+          accepted: S.tts.accepted
+        };
+      },
+      captureState: function () {
+        return {
+          voiceActive: S.voice.active, voiceStarting: S.voice.starting,
+          voiceTracks: S.voice.stream ? S.voice.stream.getTracks().length : 0,
+          voiceRecorder: !!S.voice.recorder, voiceAudioCtx: !!S.voice.audioCtx, voiceProc: !!S.voice.proc,
+          camRunning: cam.running, camStarting: cam.starting,
+          camTracks: cam.stream ? cam.stream.getTracks().length : 0,
+          camRecorder: !!cam.recorder, camAudioCtx: !!cam.audioCtx, camProc: !!cam.proc,
+          camTimer: !!cam.frameTimer, camWs: !!cam.ws,
+          connStatus: conn.status, fatal: S.fatal
+        };
+      },
+      appState: function () {
+        return { stateSeq: S.stateSeq, ackKeys: Array.from(S.proposalAck.keys()), certFp: S.fp };
+      }
+    };
+  }
 
   (function boot() {
+    renderCertFp();
     if (S.demo) { startDemo(); return; }
     if (!S.token) { showPairView(''); return; }
     hidePairView();

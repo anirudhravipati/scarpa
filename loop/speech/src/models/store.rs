@@ -85,24 +85,30 @@ impl InstalledManifest {
         }
     }
 
-    /// Atomically write `<dir>/installed.json` (temp file in the same directory + rename).
+    /// Atomically write `<dir>/installed.json`: write a uniquely named temp sibling in the
+    /// same directory, then rename it over the destination (`rename(2)` on Unix,
+    /// `MoveFileExW(MOVEFILE_REPLACE_EXISTING)` on Windows via `std::fs::rename`). The old
+    /// manifest stays intact if writing or renaming fails; the temp sibling is removed on
+    /// failure. Single-writer assumption: callers must not save concurrently from two
+    /// processes (no cross-process lock).
     pub fn save(&self, dir: &Path) -> Result<(), SpeechError> {
         fs::create_dir_all(dir).map_err(|e| SpeechError::io(dir, &e))?;
         let path = dir.join(INSTALLED_FILE);
-        let tmp = dir.join(format!("{INSTALLED_FILE}.tmp"));
+        let tmp = dir.join(format!(
+            "{INSTALLED_FILE}.{}.tmp",
+            crate::util::random_suffix()
+        ));
         let mut doc = self.clone();
         doc.schema = MANIFEST_SCHEMA.to_string();
         let json = serde_json::to_string_pretty(&doc)
             .map_err(|e| SpeechError::Config(format!("cannot serialize installed manifest: {e}")))?;
-        fs::write(&tmp, json.as_bytes()).map_err(|e| SpeechError::io(&tmp, &e))?;
+        if let Err(e) = fs::write(&tmp, json.as_bytes()) {
+            let _ = fs::remove_file(&tmp);
+            return Err(SpeechError::io(&tmp, &e));
+        }
         if let Err(e) = fs::rename(&tmp, &path) {
-            // Windows fallback if the destination cannot be replaced directly.
-            let _ = fs::remove_file(&path);
-            fs::rename(&tmp, &path).map_err(|e2| {
-                let _ = fs::remove_file(&tmp);
-                SpeechError::io(&path, &e2)
-            })?;
-            let _ = e;
+            let _ = fs::remove_file(&tmp);
+            return Err(SpeechError::io(&path, &e));
         }
         Ok(())
     }
@@ -365,31 +371,43 @@ pub fn set_active(dir: &Path, id: &str) -> Result<InstalledModel, SpeechError> {
     Ok(entry)
 }
 
-/// Remove an installed model file and its manifest entry (also removes any `.part`/
-/// `.cancel` siblings). Clears `active` when the removed model was active.
+/// Remove an installed model and its manifest entry (also removes any `.part`/`.cancel`
+/// siblings). Clears `active` when the removed model was active.
+///
+/// Order: the manifest is saved atomically first (entry removed, active cleared), then the
+/// model file is deleted. If deleting the file fails, the manifest no longer references it
+/// and the leftover file is reported as an orphan by `models status` (the error names the
+/// path); the manifest is never left pointing at a file this function already deleted.
 pub fn remove_installed(dir: &Path, id: &str) -> Result<InstalledModel, SpeechError> {
     let mut manifest = InstalledManifest::load(dir)?;
     let entry = manifest.models.remove(id).ok_or_else(|| {
         SpeechError::Config(format!("model {id:?} is not installed in {}", dir.display()))
     })?;
     let path = installed_path(dir, &entry)?;
+    if manifest.active.as_deref() == Some(id) {
+        manifest.active = None;
+    }
+    if let Err(e) = manifest.save(dir) {
+        // Nothing on disk changed yet; restore the in-memory entry for the error path.
+        manifest.models.insert(id.to_string(), entry);
+        return Err(e);
+    }
     match fs::remove_file(&path) {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => {
-            // Put the entry back so the manifest still describes what is on disk.
-            manifest.models.insert(id.to_string(), entry);
-            return Err(SpeechError::io(&path, &e));
+            return Err(SpeechError::io_reason(
+                &path,
+                format!(
+                    "manifest entry removed, but the model file could not be deleted (left as an orphan): {e}"
+                ),
+            ));
         }
     }
     for suffix in ["part", "cancel"] {
         let sibling = dir.join(format!("{}.{suffix}", entry.file));
         let _ = fs::remove_file(sibling);
     }
-    if manifest.active.as_deref() == Some(id) {
-        manifest.active = None;
-    }
-    manifest.save(dir)?;
     Ok(entry)
 }
 

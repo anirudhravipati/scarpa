@@ -74,10 +74,28 @@ fn canonical_workspace(workspace: &Path) -> AgentResult<PathBuf> {
     })
 }
 
-/// Lexically resolve `p` against `root`, refusing any path whose `..` components escape the
-/// workspace (before touching the filesystem). Symlinks are still checked by canonicalization
-/// in the callers.
-fn lexical_confine(root: &Path, path_str: &str, label: &str) -> AgentResult<PathBuf> {
+/// True when metadata describes a symbolic link, junction, mount point or any other reparse
+/// point (Windows) — anything that could redirect a path outside the workspace. On Unix this is
+/// `FileType::is_symlink`; on Windows `FILE_ATTRIBUTE_REPARSE_POINT` catches junctions too.
+pub fn is_link_like(md: &fs::Metadata) -> bool {
+    if md.file_type().is_symlink() {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        (md.file_attributes() & 0x400) != 0
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+/// Lexically resolve `path_str` to path components relative to the workspace root, refusing
+/// any path whose `..` components escape the workspace or that names a different root. No
+/// filesystem access happens here.
+fn relative_parts(root: &Path, path_str: &str, label: &str) -> AgentResult<Vec<std::ffi::OsString>> {
     let p = Path::new(path_str);
     if p.is_absolute() {
         let mut normalized = PathBuf::new();
@@ -95,13 +113,26 @@ fn lexical_confine(root: &Path, path_str: &str, label: &str) -> AgentResult<Path
         // Compare without the Windows verbatim prefix, which canonicalize() adds.
         let root_n = crate::util::normalize_path(root);
         let norm_n = crate::util::normalize_path(&normalized);
-        if !norm_n.starts_with(&root_n) {
-            return Err(AgentError::new(
+        let rel = norm_n.strip_prefix(&root_n).map_err(|_| {
+            AgentError::new(
                 codes::PATH_OUTSIDE_WORKSPACE,
                 format!("sensor {label} '{path_str}' is outside the workspace '{}'", root.display()),
-            ));
+            )
+        })?;
+        let mut parts: Vec<std::ffi::OsString> = Vec::new();
+        for comp in rel.components() {
+            match comp {
+                std::path::Component::CurDir => {}
+                std::path::Component::Normal(c) => parts.push(c.to_os_string()),
+                _ => {
+                    return Err(AgentError::new(
+                        codes::PATH_OUTSIDE_WORKSPACE,
+                        format!("sensor {label} '{path_str}' is outside the workspace '{}'", root.display()),
+                    ))
+                }
+            }
         }
-        return Ok(normalized);
+        return Ok(parts);
     }
     let mut parts: Vec<std::ffi::OsString> = Vec::new();
     for comp in p.components() {
@@ -124,15 +155,19 @@ fn lexical_confine(root: &Path, path_str: &str, label: &str) -> AgentResult<Path
             }
         }
     }
-    let mut out = root.to_path_buf();
-    for part in parts {
-        out.push(part);
-    }
-    Ok(out)
+    Ok(parts)
 }
 
-/// Resolve an existing input path inside the workspace. Refuses absolute or relative paths that
-/// escape the workspace (lexically or through canonicalization/symlinks).
+fn rel_text(root: &Path, path: &Path) -> String {
+    path.strip_prefix(root)
+        .map(|p| p.to_string_lossy().replace('\\', "/"))
+        .unwrap_or_else(|_| path.to_string_lossy().replace('\\', "/"))
+}
+
+/// Resolve an existing input path inside the workspace. Walks the path component by component
+/// without following links: every component must be a plain file/directory, so a symlink,
+/// junction or reparse point anywhere on the path is refused (`PathOutsideWorkspace`) before
+/// the target is touched. Canonicalization is re-checked at the end as defense in depth.
 pub fn confined_input(workspace: &Path, path_str: &str) -> AgentResult<PathBuf> {
     if path_str.is_empty() || path_str.contains('\0') {
         return Err(AgentError::new(
@@ -141,8 +176,48 @@ pub fn confined_input(workspace: &Path, path_str: &str) -> AgentResult<PathBuf> 
         ));
     }
     let root = canonical_workspace(workspace)?;
-    let candidate = lexical_confine(&root, path_str, "input")?;
-    let resolved = crate::util::normalize_path(&fs::canonicalize(&candidate).map_err(|e| {
+    let parts = relative_parts(&root, path_str, "input")?;
+    if parts.is_empty() {
+        return Err(AgentError::new(
+            codes::IO,
+            format!("sensor input '{path_str}' is not a file"),
+        ));
+    }
+    let mut current = root.clone();
+    for (i, part) in parts.iter().enumerate() {
+        let next = current.join(part);
+        let md = fs::symlink_metadata(&next).map_err(|e| {
+            AgentError::new(
+                codes::IO,
+                format!("sensor input '{path_str}' cannot be resolved: {e}"),
+            )
+        })?;
+        if is_link_like(&md) {
+            return Err(AgentError::new(
+                codes::PATH_OUTSIDE_WORKSPACE,
+                format!(
+                    "sensor input '{path_str}' traverses a symbolic link, junction or reparse point at '{}'; paths must be plain files inside the workspace",
+                    rel_text(&root, &next)
+                ),
+            ));
+        }
+        let last = i + 1 == parts.len();
+        if last {
+            if !md.is_file() {
+                return Err(AgentError::new(
+                    codes::IO,
+                    format!("sensor input '{path_str}' is not a file"),
+                ));
+            }
+        } else if !md.is_dir() {
+            return Err(AgentError::new(
+                codes::IO,
+                format!("sensor input '{path_str}' has a parent that is not a directory"),
+            ));
+        }
+        current = next;
+    }
+    let resolved = crate::util::normalize_path(&fs::canonicalize(&current).map_err(|e| {
         AgentError::new(
             codes::IO,
             format!("sensor input '{path_str}' cannot be resolved: {e}"),
@@ -157,18 +232,21 @@ pub fn confined_input(workspace: &Path, path_str: &str) -> AgentResult<PathBuf> 
             ),
         ));
     }
-    if !resolved.is_file() {
-        return Err(AgentError::new(
-            codes::IO,
-            format!("sensor input '{path_str}' is not a file"),
-        ));
-    }
     Ok(resolved)
 }
 
-/// Resolve an output file/directory path inside the workspace, creating parent directories as
-/// needed (still refusing any path whose parent resolves outside the workspace).
-pub fn confined_output(workspace: &Path, path_str: &str) -> AgentResult<PathBuf> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OutputKind {
+    File,
+    Dir,
+}
+
+/// Symlink-safe output resolution. Every existing parent component is inspected with
+/// `symlink_metadata` and must be a plain directory (links/junctions/reparse points are refused
+/// before anything is created or written). Missing parent directories are created one level at a
+/// time under an already-verified plain parent; the final component is refused if it already
+/// exists as a link/junction, and for `Dir` outputs it is created as a plain directory.
+fn confined_output_impl(workspace: &Path, path_str: &str, kind: OutputKind) -> AgentResult<PathBuf> {
     if path_str.is_empty() || path_str.contains('\0') {
         return Err(AgentError::new(
             codes::PATH_OUTSIDE_WORKSPACE,
@@ -176,47 +254,139 @@ pub fn confined_output(workspace: &Path, path_str: &str) -> AgentResult<PathBuf>
         ));
     }
     let root = canonical_workspace(workspace)?;
-    let candidate = lexical_confine(&root, path_str, "output")?;
-    let file_name = candidate
-        .file_name()
-        .ok_or_else(|| AgentError::new(codes::IO, "sensor output path has no file name"))?
-        .to_os_string();
-    let parent = candidate
-        .parent()
-        .ok_or_else(|| AgentError::new(codes::IO, "sensor output path has no parent"))?;
-    fs::create_dir_all(parent).map_err(|e| {
-        AgentError::new(
-            codes::IO,
-            format!("cannot create output directory '{}': {e}", parent.display()),
-        )
-    })?;
-    let parent_c = crate::util::normalize_path(&fs::canonicalize(parent).map_err(|e| {
-        AgentError::new(
-            codes::IO,
-            format!("cannot resolve output directory '{}': {e}", parent.display()),
-        )
-    })?);
-    if !parent_c.starts_with(&root) {
+    let parts = relative_parts(&root, path_str, "output")?;
+    if parts.is_empty() {
         return Err(AgentError::new(
-            codes::PATH_OUTSIDE_WORKSPACE,
-            format!(
-                "sensor output '{path_str}' resolves outside the workspace '{}'",
-                root.display()
-            ),
+            codes::IO,
+            format!("sensor output '{path_str}' names the workspace itself, not a file or directory"),
         ));
     }
-    Ok(parent_c.join(file_name))
+    let (last, dirs) = parts.split_last().expect("non-empty parts");
+    let mut current = root.clone();
+    for part in dirs {
+        let next = current.join(part);
+        match fs::symlink_metadata(&next) {
+            Ok(md) => {
+                if is_link_like(&md) {
+                    return Err(AgentError::new(
+                        codes::PATH_OUTSIDE_WORKSPACE,
+                        format!(
+                            "sensor output '{path_str}' would traverse a symbolic link, junction or reparse point at '{}'; refusing without creating anything",
+                            rel_text(&root, &next)
+                        ),
+                    ));
+                }
+                if !md.is_dir() {
+                    return Err(AgentError::new(
+                        codes::IO,
+                        format!("sensor output '{path_str}': '{}' is not a directory", rel_text(&root, &next)),
+                    ));
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                fs::create_dir(&next).map_err(|e| {
+                    AgentError::new(
+                        codes::IO,
+                        format!("cannot create output directory '{}': {e}", next.display()),
+                    )
+                })?;
+                let md = fs::symlink_metadata(&next).map_err(|e| {
+                    AgentError::new(
+                        codes::IO,
+                        format!("cannot inspect created directory '{}': {e}", next.display()),
+                    )
+                })?;
+                if is_link_like(&md) || !md.is_dir() {
+                    return Err(AgentError::new(
+                        codes::PATH_OUTSIDE_WORKSPACE,
+                        format!(
+                            "sensor output '{path_str}': '{}' is not a plain directory",
+                            rel_text(&root, &next)
+                        ),
+                    ));
+                }
+            }
+            Err(e) => {
+                return Err(AgentError::new(
+                    codes::IO,
+                    format!("cannot inspect output directory '{}': {e}", next.display()),
+                ))
+            }
+        }
+        current = next;
+    }
+    let target = current.join(last);
+    match fs::symlink_metadata(&target) {
+        Ok(md) => {
+            if is_link_like(&md) {
+                return Err(AgentError::new(
+                    codes::PATH_OUTSIDE_WORKSPACE,
+                    format!(
+                        "sensor output '{path_str}' is an existing symbolic link, junction or reparse point; refusing to write through it"
+                    ),
+                ));
+            }
+            match kind {
+                OutputKind::File => {
+                    if md.is_dir() {
+                        return Err(AgentError::new(
+                            codes::IO,
+                            format!("sensor output '{path_str}' is a directory"),
+                        ));
+                    }
+                }
+                OutputKind::Dir => {
+                    if !md.is_dir() {
+                        return Err(AgentError::new(
+                            codes::IO,
+                            format!("sensor output '{path_str}' exists and is not a directory"),
+                        ));
+                    }
+                }
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            if kind == OutputKind::Dir {
+                fs::create_dir(&target).map_err(|e| {
+                    AgentError::new(
+                        codes::IO,
+                        format!("cannot create output directory '{}': {e}", target.display()),
+                    )
+                })?;
+                let md = fs::symlink_metadata(&target).map_err(|e| {
+                    AgentError::new(
+                        codes::IO,
+                        format!("cannot inspect created directory '{}': {e}", target.display()),
+                    )
+                })?;
+                if is_link_like(&md) || !md.is_dir() {
+                    return Err(AgentError::new(
+                        codes::PATH_OUTSIDE_WORKSPACE,
+                        format!("sensor output '{path_str}' could not be created as a plain directory"),
+                    ));
+                }
+            }
+        }
+        Err(e) => {
+            return Err(AgentError::new(
+                codes::IO,
+                format!("cannot inspect output path '{}': {e}", target.display()),
+            ))
+        }
+    }
+    Ok(target)
 }
 
-fn work_path(workspace: &Path, prefix: &str, suffix: &str) -> AgentResult<PathBuf> {
-    let dir = workspace.join(".scarpa-agent").join("work");
-    fs::create_dir_all(&dir).map_err(|e| {
-        AgentError::new(
-            codes::IO,
-            format!("cannot create '{}': {e}", dir.display()),
-        )
-    })?;
-    Ok(dir.join(format!("{prefix}-{}{suffix}", unique_suffix())))
+/// Resolve an output **file** path inside the workspace, symlink-safe (see
+/// [`confined_output_impl`]). Parent directories are created only after each existing component
+/// has been verified to be a plain directory inside the workspace.
+pub fn confined_output(workspace: &Path, path_str: &str) -> AgentResult<PathBuf> {
+    confined_output_impl(workspace, path_str, OutputKind::File)
+}
+
+/// Resolve (and create if needed) an output **directory** path inside the workspace.
+pub fn confined_output_dir(workspace: &Path, path_str: &str) -> AgentResult<PathBuf> {
+    confined_output_impl(workspace, path_str, OutputKind::Dir)
 }
 
 fn rel(workspace: &Path, path: &Path) -> String {
@@ -358,10 +528,10 @@ pub fn execute_sensor(ctx: &crate::tools::ToolContext, sensor: &str, args: &Valu
             let input_path = confined_input(&ctx.workspace, input)?;
             let output_path = match obj.get("output").and_then(Value::as_str) {
                 Some(o) => confined_output(&ctx.workspace, o)?,
-                None => confined_output(
-                    &ctx.workspace,
-                    &rel(&ctx.workspace, &work_path(&ctx.workspace, "dxf", ".sensed.json")?),
-                )?,
+                None => {
+                    let default_rel = format!(".scarpa-agent/work/dxf-{}.sensed.json", unique_suffix());
+                    confined_output(&ctx.workspace, &default_rel)?
+                }
             };
             let exe = discover_sensor_exe("sense", &ctx.loop_cli).ok_or_else(|| {
                 AgentError::new(
@@ -417,10 +587,10 @@ pub fn execute_sensor(ctx: &crate::tools::ToolContext, sensor: &str, args: &Valu
             let input_path = confined_input(&ctx.workspace, input)?;
             let output_path = match obj.get("output").and_then(Value::as_str) {
                 Some(o) => confined_output(&ctx.workspace, o)?,
-                None => confined_output(
-                    &ctx.workspace,
-                    &rel(&ctx.workspace, &work_path(&ctx.workspace, "image", ".sensed.json")?),
-                )?,
+                None => {
+                    let default_rel = format!(".scarpa-agent/work/image-{}.sensed.json", unique_suffix());
+                    confined_output(&ctx.workspace, &default_rel)?
+                }
             };
             let mut cli = vec![
                 "image".to_string(),
@@ -466,12 +636,23 @@ pub fn execute_sensor(ctx: &crate::tools::ToolContext, sensor: &str, args: &Valu
                 .ok_or_else(|| AgentError::new(codes::INVALID_ARGS, "sensor_trace: missing string arg 'spec' (workspace-relative scarpa.trace/1 JSON)"))?;
             let spec_path = confined_input(&ctx.workspace, spec_s)?;
             let out_dir = match obj.get("out").and_then(Value::as_str) {
-                Some(o) => confined_output(&ctx.workspace, o)?,
-                None => confined_output(
-                    &ctx.workspace,
-                    &rel(&ctx.workspace, &work_path(&ctx.workspace, "trace", "")?),
-                )?,
+                Some(o) => confined_output_dir(&ctx.workspace, o)?,
+                None => {
+                    let default_rel = format!(".scarpa-agent/work/trace-{}", unique_suffix());
+                    confined_output_dir(&ctx.workspace, &default_rel)?
+                }
             };
+            // Refuse to let scarpa-trace write its known outputs through a pre-existing link.
+            for name in ["result.json", "overlay.png"] {
+                if let Ok(md) = fs::symlink_metadata(out_dir.join(name)) {
+                    if is_link_like(&md) {
+                        return Err(AgentError::new(
+                            codes::PATH_OUTSIDE_WORKSPACE,
+                            format!("sensor_trace: output '{name}' in '{}' is a symbolic link, junction or reparse point; refusing to write through it", out_dir.display()),
+                        ));
+                    }
+                }
+            }
             let exe = discover_sensor_exe("trace", &ctx.loop_cli).ok_or_else(|| {
                 AgentError::new(
                     codes::SENSOR_UNAVAILABLE,

@@ -12,11 +12,14 @@
 //! Non-Windows builds compile the same API and return [`SpeechError::Unsupported`] until a
 //! cross-platform provider (Piper / Kokoro via sherpa-onnx) is added.
 
+use crate::models::CancelToken;
 use crate::{AudioPcm, SpeechError, TtsProvider};
 
 /// Maximum input text length accepted by a TTS provider (Unicode scalar values).
-/// `prepare_tts_text` defaults to 2000 characters, leaving headroom.
+/// `prepare_tts_text` clamps its chunk and total limits to this value.
 pub const MAX_TTS_TEXT_CHARS: usize = 4000;
+/// Default wall-clock timeout for one synthesis operation (WinRT async waits).
+pub const DEFAULT_TTS_TIMEOUT_MS: u64 = 30_000;
 
 /// One installed system voice.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -96,15 +99,25 @@ pub fn select_voice(
 #[derive(Debug, Clone)]
 pub struct WindowsTts {
     voice: Option<VoiceInfo>,
+    timeout_ms: u64,
+    cancel: CancelToken,
 }
 
 impl WindowsTts {
+    fn base(voice: Option<VoiceInfo>) -> Self {
+        WindowsTts {
+            voice,
+            timeout_ms: DEFAULT_TTS_TIMEOUT_MS,
+            cancel: CancelToken::new(),
+        }
+    }
+
     /// Provider using the system default voice (validates that Windows TTS is available).
     pub fn new() -> Result<Self, SpeechError> {
         #[cfg(windows)]
         {
             let voice = imp::default_voice()?;
-            Ok(WindowsTts { voice: Some(voice) })
+            Ok(Self::base(Some(voice)))
         }
         #[cfg(not(windows))]
         {
@@ -118,7 +131,7 @@ impl WindowsTts {
         {
             let voices = imp::voices()?;
             let voice = select_voice(&voices, selector)?;
-            Ok(WindowsTts { voice: Some(voice) })
+            Ok(Self::base(Some(voice)))
         }
         #[cfg(not(windows))]
         {
@@ -130,7 +143,30 @@ impl WindowsTts {
     /// Provider with an explicit voice id and no selection check up front (the voice is
     /// looked up at synthesis time and a missing voice is a typed error).
     pub fn from_voice_info(voice: VoiceInfo) -> Self {
-        WindowsTts { voice: Some(voice) }
+        Self::base(Some(voice))
+    }
+
+    /// Wall-clock timeout for one synthesis operation in milliseconds. `0` resets the
+    /// default ([`DEFAULT_TTS_TIMEOUT_MS`]); the wait is never unbounded.
+    pub fn with_timeout_ms(mut self, timeout_ms: u64) -> Self {
+        self.timeout_ms = if timeout_ms == 0 {
+            DEFAULT_TTS_TIMEOUT_MS
+        } else {
+            timeout_ms
+        };
+        self
+    }
+
+    /// Share a cancellation token; a pending WinRT operation is cancelled when the token
+    /// is set and synthesis returns [`SpeechError::Cancelled`].
+    pub fn with_cancel_token(mut self, token: CancelToken) -> Self {
+        self.cancel = token;
+        self
+    }
+
+    /// Configured synthesis timeout in milliseconds.
+    pub fn timeout_ms(&self) -> u64 {
+        self.timeout_ms
     }
 
     /// All installed voices. On Windows this calls WinRT; elsewhere `Unsupported`.
@@ -173,9 +209,14 @@ fn unsupported() -> SpeechError {
 impl TtsProvider for WindowsTts {
     fn synthesize(&self, text: &str) -> Result<AudioPcm, SpeechError> {
         validate_tts_text(text)?;
+        if self.cancel.is_cancelled() {
+            return Err(SpeechError::Cancelled(
+                "synthesis cancelled before it started".to_string(),
+            ));
+        }
         #[cfg(windows)]
         {
-            imp::synthesize(text, self.voice.as_ref())
+            imp::synthesize(text, self.voice.as_ref(), self.timeout_ms, &self.cancel)
         }
         #[cfg(not(windows))]
         {
@@ -202,16 +243,71 @@ pub(crate) fn validate_tts_text(text: &str) -> Result<(), SpeechError> {
 
 #[cfg(windows)]
 mod imp {
+    use std::time::{Duration, Instant};
+
     use windows::core::{Error as WinError, HSTRING};
     use windows::Media::SpeechSynthesis::{SpeechSynthesizer, VoiceInformation};
     use windows::Storage::Streams::{DataReader, InputStreamOptions};
     use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
+    use windows_future::{AsyncStatus, IAsyncOperation};
 
     use super::VoiceInfo;
+    use crate::models::CancelToken;
     use crate::{AudioPcm, SpeechError, MAX_REPLY_SAMPLES_16K, MAX_WAV_BYTES};
 
     fn syn(context: &str, err: WinError) -> SpeechError {
         SpeechError::Synthesis(format!("{context}: {err}"))
+    }
+
+    /// Wait for a WinRT async operation with a wall-clock timeout and cooperative cancel.
+    /// Polls `Status()` every 10 ms instead of an unbounded `join()`; on timeout or cancel
+    /// the operation is cancelled via `IAsyncInfo::Cancel` and a typed error is returned.
+    /// Once the operation reports `Completed` the caller's `join()` returns immediately.
+    fn wait_bounded<T: windows::core::RuntimeType + 'static>(
+        operation: &IAsyncOperation<T>,
+        timeout_ms: u64,
+        cancel: &CancelToken,
+        what: &str,
+    ) -> Result<(), SpeechError> {
+        let started = Instant::now();
+        let deadline = started + Duration::from_millis(timeout_ms);
+        loop {
+            let status = operation
+                .Status()
+                .map_err(|e| syn(&format!("polling status while {what}"), e))?;
+            if status == AsyncStatus::Completed {
+                return Ok(());
+            }
+            if status == AsyncStatus::Canceled {
+                return Err(SpeechError::Cancelled(format!(
+                    "{what} was canceled by the system"
+                )));
+            }
+            if status == AsyncStatus::Error {
+                let code = operation
+                    .ErrorCode()
+                    .map(|h| format!("{}", h.0))
+                    .unwrap_or_else(|_| "unknown".to_string());
+                return Err(SpeechError::Synthesis(format!(
+                    "{what} failed with an error status (HRESULT {code})"
+                )));
+            }
+            // Started (or any non-terminal state): check cancel and deadline.
+            if cancel.is_cancelled() {
+                let _ = operation.Cancel();
+                return Err(SpeechError::Cancelled(format!(
+                    "{what} cancelled after {} ms",
+                    started.elapsed().as_millis()
+                )));
+            }
+            if Instant::now() >= deadline {
+                let _ = operation.Cancel();
+                return Err(SpeechError::Timeout(format!(
+                    "{what} did not finish within {timeout_ms} ms and was canceled"
+                )));
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 
     /// Initialise the WinRT apartment for this thread (MTA). `S_FALSE` (already initialised)
@@ -302,7 +398,12 @@ mod imp {
         )))
     }
 
-    pub fn synthesize(text: &str, voice: Option<&VoiceInfo>) -> Result<AudioPcm, SpeechError> {
+    pub fn synthesize(
+        text: &str,
+        voice: Option<&VoiceInfo>,
+        timeout_ms: u64,
+        cancel: &CancelToken,
+    ) -> Result<AudioPcm, SpeechError> {
         init_winrt()?;
         let synth = SpeechSynthesizer::new().map_err(|e| syn("creating the speech synthesizer", e))?;
         if let Some(wanted) = voice {
@@ -311,6 +412,7 @@ mod imp {
         let operation = synth
             .SynthesizeTextToStreamAsync(&HSTRING::from(text))
             .map_err(|e| syn("starting synthesis", e))?;
+        wait_bounded(&operation, timeout_ms, cancel, "synthesising the text")?;
         let stream = operation.join().map_err(|e| syn("synthesizing text", e))?;
         let size = stream.Size().map_err(|e| syn("reading stream size", e))? as usize;
         if size == 0 {
@@ -333,9 +435,16 @@ mod imp {
         let mut offset = 0usize;
         while offset < size {
             let want = (size - offset) as u32;
-            let loaded = reader
+            let load_operation = reader
                 .LoadAsync(want)
-                .map_err(|e| syn("reading synthesis stream", e))?
+                .map_err(|e| syn("reading synthesis stream", e))?;
+            wait_bounded(
+                &load_operation,
+                timeout_ms,
+                cancel,
+                "reading the synthesis stream",
+            )?;
+            let loaded = load_operation
                 .join()
                 .map_err(|e| syn("reading synthesis stream", e))? as usize;
             if loaded == 0 {

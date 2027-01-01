@@ -51,7 +51,7 @@ pub use provider::{
     ModelProvider, OpenAiCompatibleProvider, TokenUsage, ToolCall,
 };
 pub use registry::{AgentDir, AgentRegistry, RegistryOptions};
-pub use session::{AgentEvent, AgentSession, RunReport, RunSummary, SessionConfig};
+pub use session::{AgentEvent, AgentSession, RunAcceptance, RunReport, RunSummary, SessionConfig};
 pub use spec::{AgentSpec, CommitMode, Permissions};
 pub use tools::{build_tool_surface, AgentPolicy, ToolContext, ToolOutcome, ToolSpec};
 

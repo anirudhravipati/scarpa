@@ -1,5 +1,12 @@
 //! Streaming model download manager: `.part` file, progress callbacks, cancellation,
 //! HTTP Range resume, SHA-256 / ETag verification, atomic rename, bounded cleanup.
+//!
+//! Bounded network waits: connect, response-header and per-read transport timeouts are
+//! always set ([`DownloadOptions`]); the body is read in a loop with a short per-read poll
+//! interval so cancellation (token, `.cancel` marker, Ctrl+C) is noticed promptly even when
+//! a server stalls after sending headers. A stalled body fails typed
+//! ([`SpeechError::Timeout`]) after `idle_timeout` without new data, and an optional total
+//! body budget bounds trickling servers.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
@@ -14,6 +21,58 @@ use super::{confine_join, validate_filename};
 use crate::SpeechError;
 
 const READ_CHUNK_BYTES: usize = 64 * 1024;
+
+/// Default TCP/TLS connect timeout for a download request.
+pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+/// Default timeout for receiving response headers.
+pub const DEFAULT_RESPONSE_TIMEOUT: Duration = Duration::from_secs(30);
+/// Default idle timeout: maximum time without body bytes before a download is declared
+/// stalled ([`SpeechError::Timeout`]).
+pub const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
+/// Default per-read transport poll interval (also the worst-case cancel latency while a
+/// read is blocked in a stalled body).
+pub const DEFAULT_POLL_INTERVAL: Duration = Duration::from_millis(200);
+/// Default total body budget (30 minutes) for one download; guards against servers that
+/// trickle a byte at a time forever.
+pub const DEFAULT_MAX_TOTAL_DURATION: Duration = Duration::from_secs(30 * 60);
+
+/// Timeout and polling configuration for [`download_entry_with_options`] /
+/// [`download_with_options`].
+#[derive(Debug, Clone)]
+pub struct DownloadOptions {
+    pub connect_timeout: Duration,
+    pub response_timeout: Duration,
+    /// Fail typed [`SpeechError::Timeout`] when no body bytes arrive for this long.
+    pub idle_timeout: Duration,
+    /// Per-read socket poll interval; cancel token / marker are checked at least this often
+    /// while a read is blocked.
+    pub poll_interval: Duration,
+    /// Optional total body budget from response headers to last byte (`None` disables the
+    /// total budget; idle timeout still applies).
+    pub max_total_duration: Option<Duration>,
+}
+
+impl Default for DownloadOptions {
+    fn default() -> Self {
+        DownloadOptions {
+            connect_timeout: DEFAULT_CONNECT_TIMEOUT,
+            response_timeout: DEFAULT_RESPONSE_TIMEOUT,
+            idle_timeout: DEFAULT_IDLE_TIMEOUT,
+            poll_interval: DEFAULT_POLL_INTERVAL,
+            max_total_duration: Some(DEFAULT_MAX_TOTAL_DURATION),
+        }
+    }
+}
+
+impl DownloadOptions {
+    fn effective_poll(&self) -> Duration {
+        self.poll_interval.max(Duration::from_millis(5))
+    }
+
+    fn effective_idle(&self) -> Duration {
+        self.idle_timeout.max(Duration::from_millis(1))
+    }
+}
 
 /// Cooperative cancellation flag shared with a running download.
 #[derive(Debug, Clone, Default)]
@@ -108,7 +167,7 @@ fn emit(
     });
 }
 
-fn build_agent() -> ureq::Agent {
+fn build_agent(opts: &DownloadOptions) -> ureq::Agent {
     // ureq's default TLS provider is Rustls; this build enables only the `native-tls`
     // feature (Windows SChannel, no C toolchain) so the provider must be selected
     // explicitly. Platform verification uses the OS trust store.
@@ -119,13 +178,31 @@ fn build_agent() -> ureq::Agent {
     let config = ureq::Agent::config_builder()
         .http_status_as_error(false)
         .timeout_global(None)
-        .timeout_connect(Some(Duration::from_secs(20)))
-        .timeout_recv_response(Some(Duration::from_secs(30)))
+        .timeout_connect(Some(opts.connect_timeout))
+        .timeout_recv_response(Some(opts.response_timeout))
+        // Per-read transport poll timeout: a stalled read returns a timeout error so the
+        // read loop can check cancellation / idle deadline, then retry reading.
+        .timeout_per_read(Some(opts.effective_poll()))
         .timeout_recv_body(None)
         .max_redirects(10)
         .tls_config(tls)
         .build();
     ureq::Agent::new_with_config(config)
+}
+
+/// True when a body-read error is a transport timeout (poll tick) rather than a broken
+/// connection.
+fn is_read_timeout(err: &std::io::Error) -> bool {
+    if matches!(
+        err.kind(),
+        std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+    ) {
+        return true;
+    }
+    err.get_ref()
+        .and_then(|inner| inner.downcast_ref::<ureq::Error>())
+        .map(|e| matches!(e, ureq::Error::Timeout(_)))
+        .unwrap_or(false)
 }
 
 fn normalize_etag(etag: &str) -> String {
@@ -138,11 +215,21 @@ fn etag_matches(server: &str, pinned: &str) -> bool {
     normalize_etag(server) == normalize_etag(pinned)
 }
 
-/// Download a catalog model by id into `dir`. See [`download_entry`] for the full
-/// behaviour.
+/// Download a catalog model by id into `dir` with default [`DownloadOptions`].
 pub fn download(
     id: &str,
     dir: &Path,
+    progress_cb: &mut dyn FnMut(&DownloadProgress),
+    cancel: &CancelToken,
+) -> Result<InstalledModel, SpeechError> {
+    download_with_options(id, dir, &DownloadOptions::default(), progress_cb, cancel)
+}
+
+/// Download a catalog model by id into `dir` with explicit timeout options.
+pub fn download_with_options(
+    id: &str,
+    dir: &Path,
+    options: &DownloadOptions,
     progress_cb: &mut dyn FnMut(&DownloadProgress),
     cancel: &CancelToken,
 ) -> Result<InstalledModel, SpeechError> {
@@ -152,16 +239,21 @@ pub fn download(
             "unknown model id {id:?}; run `scarpa-speech models list` to see the catalog"
         ))
     })?;
-    download_entry(entry, dir, progress_cb, cancel)
+    download_entry_with_options(entry, dir, options, progress_cb, cancel)
 }
 
-/// Verify that an already-installed file matches `entry` (size + pinned SHA-256 when
-/// pinned). Returns the manifest entry when valid.
+/// Verify that an already-installed file matches `entry` (size + pinned SHA-256).
+/// Entries pinned only by ETag (no SHA-256) never take this shortcut: they are always
+/// downloaded again so the ETag and byte count are verified against the server and the
+/// actual SHA-256 is recomputed and recorded.
 fn already_installed(
     entry: &ModelEntry,
     manifest: &InstalledManifest,
     dir: &Path,
 ) -> Result<Option<InstalledModel>, SpeechError> {
+    let Some(expected) = entry.sha256.as_deref() else {
+        return Ok(None);
+    };
     let Some(existing) = manifest.models.get(&entry.id) else {
         return Ok(None);
     };
@@ -176,34 +268,54 @@ fn already_installed(
     if !meta.is_file() || meta.len() != entry.size_bytes {
         return Ok(None);
     }
-    if let Some(expected) = &entry.sha256 {
-        let (actual, _) = sha256_file(&path)?;
-        if &actual != expected {
-            return Ok(None);
-        }
+    let (actual, _) = sha256_file(&path)?;
+    if actual != expected {
+        return Ok(None);
     }
     Ok(Some(existing.clone()))
 }
 
-/// Download one catalog entry into `dir`:
-///
-/// 1. Validate the entry (safe filename, https/localhost URL, pinned sha256 or etag).
-/// 2. If the model is already installed and verified, return the existing manifest entry
-///    without touching the network.
-/// 3. Stream to `<filename>.part` (resuming with `Range` when a leftover `.part` exists;
-///    servers that ignore `Range` restart from zero). Emit [`DownloadPhase::Started`], then
-///    [`DownloadPhase::Downloading`] after every chunk written, then
-///    [`DownloadPhase::Verifying`] before hashing.
-/// 4. Verify the byte count, the SHA-256 (or the pinned ETag when no hash is pinned), then
-///    atomically rename `.part` to `<filename>` and record it in `installed.json`.
-/// 5. On any failure or cancellation, remove `.part` and the cancel marker; no partial
-///    files remain.
-///
-/// The model is **not** made active automatically; call [`super::set_active`] afterwards
-/// (or select it in Preferences).
+/// Download one catalog entry into `dir` with default [`DownloadOptions`].
 pub fn download_entry(
     entry: &ModelEntry,
     dir: &Path,
+    progress_cb: &mut dyn FnMut(&DownloadProgress),
+    cancel: &CancelToken,
+) -> Result<InstalledModel, SpeechError> {
+    download_entry_with_options(entry, dir, &DownloadOptions::default(), progress_cb, cancel)
+}
+
+/// Download one catalog entry into `dir`:
+///
+/// 1. Validate the entry (safe filename, URL https or exact loopback http, SHA-256 or ETag
+///    pinned; unpinned refused). Load manifest (corrupt fails before any network call).
+/// 2. If already installed with the same file/size and matching pinned SHA-256 → return the
+///    existing manifest entry without touching the network (progress: one `Started` event at
+///    100 %). ETag-only entries do not take this shortcut (they re-download and verify).
+/// 3. Stream to `<filename>.part` with a 64 KiB read loop using `ureq` (bounded connect,
+///    response-header and per-read timeouts; see [`DownloadOptions`]). Leftover `.part`
+///    from a killed process → `Range: bytes=<n>-` (SHA-256-pinned entries only); 206
+///    appends, 200 restarts from zero, 416 accepted only when the part is already the full
+///    pinned size; a part larger than the pinned size is discarded. Content-Length must
+///    equal remaining pinned bytes; more bytes than pinned aborts. Each blocking read waits
+///    at most `poll_interval`, so cancel token / cancel marker are checked promptly even on
+///    a stalled body; no body data for `idle_timeout` → typed [`SpeechError::Timeout`]; an
+///    optional total body budget bounds trickling servers.
+/// 4. Progress events: `Started` (with resume offset), `Downloading` after every 64 KiB
+///    written (`downloaded_bytes`, `total_bytes`, `percent`, `bytes_per_sec`, `elapsed_ms`),
+///    `Verifying` before hashing.
+/// 5. Verify byte count and SHA-256; if no SHA-256 is pinned, the server ETag must match the
+///    pinned ETag (quotes/weak prefix/case normalised) before streaming, and the actual
+///    SHA-256 is still computed and recorded. Mismatch → typed `Http` error.
+/// 6. Atomic rename `.part` → `<file>` (replaces a stale file), update manifest with actual
+///    SHA-256/size/UTC timestamp, remove marker. Downloads **do not** auto-activate a model;
+///    `set-active <id>` (requires installed + file present with recorded size).
+/// 7. Any failure/cancel/timeout removes `.part` and the cancel marker (no partial files
+///    left).
+pub fn download_entry_with_options(
+    entry: &ModelEntry,
+    dir: &Path,
+    options: &DownloadOptions,
     progress_cb: &mut dyn FnMut(&DownloadProgress),
     cancel: &CancelToken,
 ) -> Result<InstalledModel, SpeechError> {
@@ -241,6 +353,8 @@ pub fn download_entry(
     }
 
     let started = Instant::now();
+    let idle_timeout = options.effective_idle();
+    let total_budget = options.max_total_duration;
     let result = (|| -> Result<InstalledModel, SpeechError> {
         let mut offset = match fs::metadata(&part_path) {
             Ok(meta) if meta.is_file() => meta.len(),
@@ -253,8 +367,10 @@ pub fn download_entry(
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => 0,
             Err(e) => return Err(SpeechError::io(&part_path, &e)),
         };
-        if offset > entry.size_bytes {
-            // A leftover part larger than the pinned file cannot be resumed.
+        // A leftover part larger than the pinned file cannot be resumed. ETag-only entries
+        // (no pinned SHA-256) never resume: a fresh request is needed so the ETag is
+        // verified against the server.
+        if offset > entry.size_bytes || (entry.sha256.is_none() && offset > 0) {
             let _ = fs::remove_file(&part_path);
             offset = 0;
         }
@@ -268,15 +384,20 @@ pub fn download_entry(
         );
 
         if offset < entry.size_bytes {
-            let agent = build_agent();
+            let agent = build_agent(options);
             let mut request = agent
                 .get(&entry.url)
                 .header("User-Agent", "scarpa-speech/0.1");
             if offset > 0 {
                 request = request.header("Range", &format!("bytes={offset}-"));
             }
-            let mut resp = request.call().map_err(|e| {
-                SpeechError::http(&entry.url, format!("download request failed: {e}"))
+            let mut resp = request.call().map_err(|e| match &e {
+                ureq::Error::Timeout(_) => SpeechError::Timeout(format!(
+                    "download request timed out (connect {} ms / response {} ms): {e}",
+                    options.connect_timeout.as_millis(),
+                    options.response_timeout.as_millis()
+                )),
+                _ => SpeechError::http(&entry.url, format!("download request failed: {e}")),
             })?;
             let status = resp.status().as_u16();
             let content_length = resp
@@ -362,7 +483,12 @@ pub fn download_entry(
                 let mut reader = resp.body_mut().as_reader();
                 let mut buf = [0u8; READ_CHUNK_BYTES];
                 let mut downloaded = offset;
+                let body_started = Instant::now();
+                let total_deadline = total_budget.map(|d| body_started + d);
+                let mut last_data = Instant::now();
                 loop {
+                    // Checked at least every poll_interval even while a read is blocked in
+                    // a stalled body (per-read timeout returns control here).
                     if cancel.is_cancelled() {
                         return Err(SpeechError::Cancelled(format!(
                             "download of {:?} cancelled at {downloaded} of {} bytes",
@@ -375,35 +501,59 @@ pub fn download_entry(
                             entry.id, entry.size_bytes
                         )));
                     }
-                    let n = reader.read(&mut buf).map_err(|e| {
-                        SpeechError::http(
-                            &entry.url,
-                            format!("download interrupted at {downloaded} bytes: {e}"),
-                        )
-                    })?;
-                    if n == 0 {
-                        break;
+                    if last_data.elapsed() >= idle_timeout {
+                        return Err(SpeechError::Timeout(format!(
+                            "download stalled: no data for {} ms at {downloaded} of {} bytes",
+                            last_data.elapsed().as_millis(),
+                            entry.size_bytes
+                        )));
                     }
-                    if downloaded + n as u64 > entry.size_bytes {
-                        return Err(SpeechError::http(
-                            &entry.url,
-                            format!(
-                                "server sent more than the pinned {} bytes",
+                    if let Some(deadline) = total_deadline {
+                        if Instant::now() >= deadline {
+                            return Err(SpeechError::Timeout(format!(
+                                "download exceeded the total body budget of {} ms at {downloaded} of {} bytes",
+                                total_budget.map(|d| d.as_millis()).unwrap_or(0),
                                 entry.size_bytes
-                            ),
-                        ));
+                            )));
+                        }
                     }
-                    file.write_all(&buf[..n])
-                        .map_err(|e| SpeechError::io(&part_path, &e))?;
-                    downloaded += n as u64;
-                    emit(
-                        progress_cb,
-                        &entry.id,
-                        DownloadPhase::Downloading,
-                        downloaded,
-                        entry.size_bytes,
-                        started,
-                    );
+                    match reader.read(&mut buf) {
+                        Ok(0) => break,
+                        Ok(n) => {
+                            last_data = Instant::now();
+                            if downloaded + n as u64 > entry.size_bytes {
+                                return Err(SpeechError::http(
+                                    &entry.url,
+                                    format!(
+                                        "server sent more than the pinned {} bytes",
+                                        entry.size_bytes
+                                    ),
+                                ));
+                            }
+                            file.write_all(&buf[..n])
+                                .map_err(|e| SpeechError::io(&part_path, &e))?;
+                            downloaded += n as u64;
+                            emit(
+                                progress_cb,
+                                &entry.id,
+                                DownloadPhase::Downloading,
+                                downloaded,
+                                entry.size_bytes,
+                                started,
+                            );
+                        }
+                        Err(e) if is_read_timeout(&e) => {
+                            // Poll tick: loop checks cancel, marker, idle and total budgets.
+                            continue;
+                        }
+                        Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                        Err(e) => {
+                            return Err(SpeechError::http(
+                                &entry.url,
+                                format!("download interrupted at {downloaded} bytes: {e}"),
+                            ))
+                        }
+                    }
                 }
                 file.flush().map_err(|e| SpeechError::io(&part_path, &e))?;
                 drop(file);
@@ -446,16 +596,9 @@ pub fn download_entry(
             }
         }
 
-        // Atomic rename into place (replace a stale file if one exists).
-        if let Err(first_err) = fs::rename(&part_path, &final_path) {
-            if final_path.exists() {
-                fs::remove_file(&final_path).map_err(|e| SpeechError::io(&final_path, &e))?;
-                fs::rename(&part_path, &final_path)
-                    .map_err(|e| SpeechError::io(&final_path, &e))?;
-            } else {
-                return Err(SpeechError::io(&final_path, &first_err));
-            }
-        }
+        // Atomic rename into place (std::fs::rename replaces an existing file on Windows
+        // via MoveFileEx with MOVEFILE_REPLACE_EXISTING, and on Unix via rename(2)).
+        fs::rename(&part_path, &final_path).map_err(|e| SpeechError::io(&final_path, &e))?;
 
         let installed = InstalledModel {
             id: entry.id.clone(),

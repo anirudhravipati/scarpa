@@ -1,7 +1,9 @@
 # Agent SDK build report — `loop/agent` (`scarpa-agent`)
 
 Status: implemented in `loop/agent/` (new crate `scarpa-agent`, library + `scarpa-agent` CLI)
-with built-in agent data, examples, README and 88 passing tests. Normative design:
+with built-in agent data, examples, README and **114 passing tests** (32 unit + 82 integration,
+including 6 property tests) after the Review 008a follow-up (see that section below; it was 88
+tests at the initial review). Normative design:
 [`docs/paper-loop/agent-sdk.md`](../paper-loop/agent-sdk.md); task brief: declarative agent SDK
 with one runtime, proposals, audit, bounded Rhai code mode and optional OpenAI-compatible
 provider. Everything runs against the real Blood authority (`build/scarpa-loop.exe`) and real
@@ -166,7 +168,9 @@ cargo build --release
 Pop-Location
 ```
 
-Result on 2027-01-01 (debug, Windows, Rust 1.101.0): **88 passed, 0 failed**:
+Result on 2027-01-01 at the initial review (debug, Windows, Rust 1.101.0): **88 passed, 0
+failed** (pre-Review-008a baseline; the follow-up section below lists the 26 added tests and the
+current **114 passed, 0 failed**):
 
 | Suite | Tests | Covers |
 |---|---:|---|
@@ -193,6 +197,155 @@ The test oracle for this slice is only the new `loop/agent` tests; no existing t
 golden, script or budget was modified. `scripts/oracle-guard.py` therefore has no existing-oracle
 changes from this work.
 
+## Review 008a follow-up (2027-01-01)
+
+All agent P2 findings from `docs/paper-loop/reviews/review-008a-agent-speech.md` were addressed
+inside `loop/agent/` (+ README and this report); `loop/speech` and everything else were not
+touched.
+
+**P2-A — `--allow-commit` never accepts proposals from failed runs.** `RunReport::accept_eligible()`
+is `ok && stop_reason == "completed"`. `AgentSession::accept_run_proposals()` checks it and
+returns typed `RunFailed` without calling accept for a failed, budget-exceeded, timed-out or
+cancelled run; the CLI checks the same predicate before accepting and prints
+`[allow-commit] skipped: run did not complete successfully (stop=…)` (JSONL:
+`{"type":"allow_commit_skipped","stop_reason":…,"pending_proposals":[…],"plan_changed":false}`);
+a failed run still exits 1 and its pending proposals can only be accepted explicitly.
+Regression tests: `session_safety_tests` budget/timeout/cancel/completed (each failed run has a
+pending proposal from turn 1 and proves the plan is untouched, the proposal stays pending and an
+explicit accept still works), plus CLI test `cli_allow_commit_never_accepts_proposals_from_a_failed_run`
+(human output and JSONL, BudgetExceeded with a pending proposal, no accept attempt audited).
+
+**P2-B — `read: false` leaks no plan data.** `build_context` returns early with
+`{"read_permission": false, "note": …}` when `permissions.read` is false: no `plan`, `report`,
+`selection`, `active_space`, `nearby` or `recent_proposals` keys (only caller-supplied conventions
+and a "notes not read" placeholder when `context.conventions` is on). `AgentSession` skips
+`export-json`, `report` and proposal listing entirely for such a spec; `load_context_texts` skips
+the automatic plan-adjacent conventions file and `memory.project_notes` (explicit
+`--conventions-file` still passes through); the tool surface can only contain `commands`.
+Tests: `session_safety_tests::read_false_*` (capturing provider with **garbage plan bytes** so any
+plan read would fail, plus user-message leak checks, plan-query tool unavailable, unit context
+shape) and property `context_is_always_bounded_valid_json_and_plan_free_when_read_false`.
+
+**P2-C — provider and path robustness.**
+- Provider responses are read through ureq's `Body::with_config().limit(…)`: successful bodies
+  cap at 2 MiB (`MAX_PROVIDER_RESPONSE_BYTES`), error bodies at 64 KiB
+  (`MAX_PROVIDER_ERROR_BODY_BYTES`), both stopping with typed `ProviderError` (`BodyExceedsLimit`)
+  instead of unbounded `read_to_string`. `timeout_recv_body` is set alongside `timeout_global`.
+  Redirects are disabled (`max_redirects(0)`); any 3xx is a typed `ProviderError` so the bearer
+  key is never forwarded. `parse_openai_response` bounds tool-call count (≤ 64), ids (≤ 256
+  bytes, no control chars), names (≤ 128 bytes, `[A-Za-z0-9_.-]`, never echoed in full on
+  violation) and argument JSON (≤ 256 KiB). Tests: unit
+  `openai_response_bounds_tool_calls_names_ids_and_arguments`; integration
+  `huge_response_bodies_are_capped_and_redirects_are_not_followed` (2 MiB+ body, 302 with
+  Location proving only one request is made, 64 KiB+ 401 body).
+- Mock scenario path from `model.model`: spec validation refuses any `.json` model that is not a
+  confined workspace-relative path (`..`, drive prefix, leading `/` or backslash) for the mock
+  provider; the CLI additionally canonicalizes the candidate and requires it to stay inside the
+  canonical workspace (so a symlink/junction resolving outside is not read). Explicit
+  `--scenario`/`SCARPA_MOCK_SCENARIO` remain human-supplied paths. Tests: spec unit property/
+  `mock_scenario_model_path_is_confined_to_the_workspace`; CLI
+  `cli_mock_scenario_paths_from_model_config_are_confined_to_the_workspace` (traversal rejected at
+  `list` and `run` as `InvalidSpec`, a valid `scenarios/demo.json` inside the workspace still
+  works, outside-resolving file symlink skipped when the host cannot create file symlinks).
+
+**P2-D — proposal accept atomicity, locking and tamper checks.**
+- Store operations (`add`/`accept`/`reject`) take the process-local mutex **plus** an exclusively
+  created sibling lock file (`<proposals>.lock`, 120 s stale-lock break, `Drop` removes it);
+  contention returns typed `ProposalBusy`. A held fresh lock refuses `add`, `accept` and `reject`
+  without touching the plan, store or foreign lock.
+- `accept` re-fetches the proposal under the lock, validates it against the live catalog
+  (`actor_kind` ∈ {agent, script}, token `agent_id`, `actor == "<kind>:<id>"`, lowercase hex
+  `base_sha256`, non-empty commands ≤ 10 000, each command exists/envelope-executable/catalog
+  version/known arg names/required args, `preview.ok == true`, matching preview hashes and
+  affected-id arrays) → `ProposalInvalid`; checks the current base hash → `StaleBase`; runs a
+  **fresh zero-side-effect `exec-batch --preview`** and requires its `after_sha256` and
+  `affected_ids` to equal the stored preview fingerprint → `ProposalInvalid`; then executes the
+  batch to a temp output, compares `after_sha256`, re-checks the plan hash, keeps the original
+  plan bytes, renames over the plan, verifies the hash, marks accepted and saves the store.
+- Post-commit failure handling: rename failure touches nothing; hash mismatch after rename or
+  store-save failure restores the original plan bytes (so the plan and pending proposal stay
+  consistent) and audits `proposal_accept_failed`; only an audit-append failure after plan+store
+  commit returns an error that explicitly says the proposal was accepted and the plan updated but
+  the audit record is missing (the acceptance stands). Store `add` is lock-guarded too.
+- Tests (`proposals_tests`, 11): ten tampering cases (commands substituted with stale preview,
+  forged actor kind/label/id, unknown arg, unknown command, CLI-only command, bad version,
+  preview after/before hash tampering) all refused `ProposalInvalid` with the plan untouched and
+  `proposal_accept_failed` audited, then the pristine store still accepts; Windows share-mode
+  lock on the plan forces rename failure mid-accept → typed `Io`, plan/hash unchanged, proposal
+  pending, no temp files, audit failure, later retry succeeds; concurrent accepts in 3 rounds →
+  exactly one winner, loser `ProposalState`/`ProposalBusy`, plan changed once, one audit record;
+  held lock refuses add/accept/reject `ProposalBusy`; audit-path failure after commit returns the
+  honest "was accepted and the plan was updated" error; lock cleaned up. The old handcrafted
+  fake-preview "failing batch" test was replaced because such a record is now refused before
+  execution.
+
+**P2-E — code-mode semantics made explicit and fixed.**
+- Confirm-mode `commit()` and `commit_batch()` now preview the **cumulative pending batch prefix**
+  (pending commands + new ones) with one `exec-batch --preview`, so sequential dependencies
+  inside one script work (`layer.create` then `drawing.line.create` on the new layer); a prefix
+  conflict (duplicate layer) is refused typed with the queue unchanged. The returned `preview`
+  for `commit()` is the compact last-command slice of the prefix preview (with cumulative
+  `affected_ids`/`batch_size`); `preview()` itself remains a single-command preview of the
+  current plan. `auto` mode is unchanged (each commit updates the plan). The final script-end
+  `exec-batch --preview` is kept as a defensive re-check; a batch conflict now fails at the
+  conflicting call rather than at the end, and the queue-discard path remains for runtime errors
+  and external races.
+- **Audit ids are no longer provisional lies.** Confirm-mode queued commits are buffered in
+  script state and flushed at script end: when the proposal is created, each `script_commit`
+  record carries the real `proposal_id`, `ok:true`, `detail.queued:true`, `detail.discarded:false`
+  (with its compact per-call preview); if the script fails, budget-stops or its final preview
+  fails, the records are written with **no** top-level `proposal_id`, `ok:false`,
+  `detail.discarded:true` and a reason. Refused commits are audited immediately without a
+  proposal id. The `proposal` record and `script_end` carry the real id. A failure writing the
+  proposal or end audit record now keeps the already-created proposal in the outcome instead of
+  dropping it. The `proposal_id` returned to the script remains a provisional handle documented
+  as realized only on completion.
+- `catalog()` is documented (tool description + README) as the full catalog for information
+  only; `tools.commands` and the gate stay authoritative (tested with `drawing.erase` visible in
+  `catalog()` but refused by `preview`).
+- Tests (`codemode_tests`, 17): prefix dependency + conflicts + audit record counts/ids;
+  runtime-error discarded records (no `proposal_id`, `discarded:true`); 50-line single-proposal
+  loop; auto/never policies; agent tool allowlist vs catalog; run_script tool loop.
+
+**P2-F — property tests and missing regressions.** Added `proptest = "=1.12.0"` (dev) and
+`tests/property_tests.rs` with 6 properties: glob definition/validation, accepted-spec
+permission invariants + JSON round-trip over random raw specs, well-formed spec parse/round-trip,
+auto allowlist vs the live catalog (this property exposed that `drawing.trim` is
+`requires_confirm` in the catalog but not name-destructive: spec validation/gate refuse it via
+`CommandInfo::is_destructive()`, while the pure `is_destructive_name`/`Permissions::auto_allows`
+name rule cannot see catalog flags — documented and tested at both layers),
+`auto_allows`/`AgentPolicy::command_allowed` predicates, and context bound + valid JSON +
+`read:false` plan-freedom. Missing tests from the review were added for read=false context,
+`--allow-commit` on failed runs, tampered/concurrent accept, the prefix-conflict queue case, and
+OpenAI huge body/redirect/malformed content. Still left to the independent test/property pod:
+adversarial Rhai corpus/fuzzing (FnPtr/method-call tricks, nested eval, near-limit containers,
+10 000-command `commit_batch`), a full proposal state-machine property loop, and external-process
+concurrency stress.
+
+**Exact verification after the follow-up** (debug, Windows, Rust 1.101.0):
+
+- `cargo test --no-fail-fast` → **114 passed, 0 failed**: lib unit 32; `cli_tests` 9;
+  `codemode_tests` 17; `context_tests` 3; `env_dir_tests` 1; `mock_loop_tests` 11;
+  `openai_provider_tests` 5; `property_tests` 6; `proposals_tests` 11; `registry_tests` 5;
+  `sensor_tools_tests` 6; `session_safety_tests` 8; main unit 0. No compiler warnings.
+- `cargo build --release` → `Finished release profile` (18.8 s).
+- Environment notes: directory junctions could be created on this host, so the junction
+  confinement tests (sensors, context notes, `.scarpa-agent/work`) ran for real; creating file
+  symlinks failed (no Developer Mode/elevation), so the final-component file-symlink branches in
+  `sensor_tools_tests`, `session_safety_tests` and `cli_tests` implemented but skip with an
+  explicit message here (the Windows reparse-point check is the same `is_link_like` code path
+  exercised by junctions).
+
+**Remaining limits after the follow-up** (also listed in README): the audit log has no
+cross-process lock and grows without rotation; an audit write failure after commit is reported
+but cannot be rolled back (the plan/store are already committed); `proposals.json` remains
+trusted local state in that a deliberately forged, fully consistent proposal (valid catalog
+commands + matching preview) can be accepted by a human; symlink checks have a residual TOCTOU
+window against a hostile concurrent process; file-symlink branches were not executed on this
+host; the script-end final-preview failure path is only reachable through external changes/races
+because prefix previews catch batch conflicts earlier; real-LLM behaviour, streaming and
+mid-flight HTTP cancellation remain unverified/unimplemented.
+
 ## Honest limits / deferred
 
 - Real-LLM evaluation is not claimed; no key was used. The provider is real HTTP code tested
@@ -205,13 +358,21 @@ changes from this work.
   is CLI-only in the envelope; `paper-reader` proposes declared geometry from measured values.
 - No issue objects for `checker`; no named/reusable scripts; no exports from an agent run other
   than audit/proposals JSON; no UI picker or spec authoring (future slices).
-- No proptest/property suite in this crate (unit + integration only); the independent test pod
-  may add property tests and adversarial scenarios.
+- Property tests exist as a baseline (6 properties in `tests/property_tests.rs`, added by the
+  Review 008a follow-up); the independent test/property pod may extend them with adversarial Rhai
+  corpora, a proposal state-machine loop and external-process stress.
 - The CLI `--provider openai` path uses the spec's `base_url`/`api_key_env`; there are no
   overrides for base URL/model/key on the command line (so switching providers means editing or
   adding a spec, except the built-ins which already declare the fields).
 - One subprocess call may exceed the remaining run deadline by up to the call's own
   `timeout_ms`; correctness never depends on it (every timeout/cancel is typed).
+- Audit log: append-only, no cross-process lock (concurrent writers of one session can interleave
+  `seq`), no rotation; a failed audit append after an accepted commit is reported as a typed
+  error stating that the acceptance stands.
+- `proposals.json` is local trusted state; accept-time integrity checks + fresh preview stop
+  partial/accidental tampering, not a deliberately forged complete proposal. Store locking uses
+  a sibling `.lock` file (120 s stale break); a lock left by a crashed process blocks for at most
+  that window.
 
 ## North star
 

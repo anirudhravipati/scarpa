@@ -37,7 +37,7 @@ loop/agent/
     session.rs               AgentSession, events, budgets, timeout, cancel
     codemode.rs              sandboxed Rhai engine and host API
     main.rs                  scarpa-agent CLI
-  tests/                     unit tests (in src/) + 9 integration suites (59 tests)
+  tests/                     unit tests (in src/) + 11 integration suites (82 tests, incl. 6 property tests)
 ```
 
 ## Build and test
@@ -50,8 +50,8 @@ sensor tests):
 . .\scripts\env.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\loop-build.ps1 -SkipCargo   # builds build\scarpa-loop.exe
 Push-Location loop\agent
-cargo fetch            # first time only: rhai 1.28.0, ureq 3.6.1 (native-tls), tempfile (dev)
-cargo test             # 88 tests: 29 unit + 59 integration, all against the real build\scarpa-loop.exe
+cargo fetch            # first time only: rhai 1.28.0, ureq 3.6.1 (native-tls), tempfile + proptest (dev)
+cargo test             # 114 tests: 32 unit + 82 integration (incl. 6 proptest properties), all against the real build\scarpa-loop.exe
 cargo build --release  # binary in $env:CARGO_TARGET_DIR\release\scarpa-agent.exe
 Pop-Location
 ```
@@ -119,12 +119,19 @@ $loop  = "build\scarpa-loop.exe"
 & build\scarpa-loop.exe report "$ws\plan.scarpa"
 ```
 
-`--allow-commit` is the invoking human's standing approval for proposals created by that run:
-under `commit: "confirm"` the CLI accepts the run's proposals afterwards through the same
+`--allow-commit` is the invoking human's standing approval for proposals created by a
+**successfully completed** run: under `commit: "confirm"` and only when `report.ok` (stop reason
+`completed`), the CLI accepts the run's proposals afterwards through the same
 `ProposalStore::accept` path (actor provenance + approver `--approver`, default `human:cli`).
-It never widens a spec: `commit: "never"` and `commit: "auto"` are unaffected. Because proposals
-from one run share the same base plan hash, only the first of several proposals can be accepted
-on that base; later ones are refused as stale (nothing is written) and must be re-run.
+A run that failed, hit a budget, timed out or was cancelled **never** auto-accepts: the plan is
+not changed, its proposals stay `pending` for an explicit `proposals accept` decision, and the
+CLI prints `[allow-commit] skipped: run did not complete successfully (stop=…)` (JSONL:
+`{"type":"allow_commit_skipped",…}`). `RunReport::accept_eligible()` and
+`AgentSession::accept_run_proposals()` implement the same rule for SDK callers (`RunFailed`
+otherwise). The flag never widens a spec: `commit: "never"` and `commit: "auto"` are unaffected.
+Because proposals from one run share the same base plan hash, only the first of several
+proposals can be accepted on that base; later ones are refused as stale (nothing is written)
+and must be re-run.
 
 ### Code-mode examples
 
@@ -208,6 +215,10 @@ Validation is strict and typed (`InvalidSpec`); **unknown keys are refused at ev
   (`http://`/`https://`, no credentials/query/fragment) and `api_key_env` (an env-var NAME
   matching `[A-Za-z_][A-Za-z0-9_]*`, never a literal secret) are required for
   `openai-compatible`; `temperature` ∈ [0, 2]; `max_output_tokens` default 4096 (1..=131072).
+  For the mock provider, a `model` ending in `.json` names a workspace-relative scenario file and
+  must be a confined relative path (no `..`, drive prefix, leading slash or backslash); the CLI
+  additionally canonicalizes it and refuses it if a symlink/junction resolves outside the
+  workspace. Non-mock `model` values are plain identifiers and are never read as files.
 - **tools**: `commands` patterns are `"*"`, `"prefix.*"`, `"prefix*"` or exact names (one trailing
   `*` only; no duplicates); every pattern must match at least one envelope-executable command in
   the live catalog. `queries` ⊆ {`report`, `export-json`, `commands`, `sensors`}; `sensors` ⊆
@@ -226,6 +237,14 @@ Validation is strict and typed (`InvalidSpec`); **unknown keys are refused at ev
     (default 200 000), `timeout_ms` 100..=3 600 000 (default 60 000), `max_tool_calls` 1..=10000
     (default 64), `max_tokens_per_run` 1..=100 000 000 (default 200 000).
   - `report`/`export-json`/`sensors` queries, sensor tools and `code_mode` require `read: true`.
+    When `read: false`, only the `commands` query (catalog metadata, no plan data) can be
+    exposed; `preview`/`commit` are necessarily off. The context builder then sends **no
+    plan-derived data at all** (no plan summary, selection, active space, nearby briefs,
+    report/register or recent proposals) and the session does not invoke `export-json` or
+    `report`; the model receives `{"read_permission": false, "note": "…"}` plus caller-supplied
+    conventions if configured. Workspace reads for `memory.project_notes` and the automatic
+    plan-adjacent conventions file are skipped with `read: false` (an explicit
+    `--conventions-file` from the human is still passed as instructions).
 - **context**: flags default to `report: true`, others false. `nearby` means the selected
   entities' geometry briefs from `export-json` — a file-based session has no cursor, and pixels
   are never a source of coordinates.
@@ -265,21 +284,47 @@ Every model-facing tool call is audited and returned as JSON; refusals are typed
   (`{ok, result, change, affected_ids, register, before_sha256, after_sha256}`; for batches
   `result.results[]` carries per-command results), `base_sha256`, `state`
   (`pending` | `accepted` | `rejected`), optional `accepted` / `rejected`.
-- **Accept** (`scarpa-agent proposals accept ID`, or `ProposalStore::accept`): checks the plan's
-  current SHA-256 against `base_sha256` (mismatch → `StaleBase`, nothing written), builds a
-  `scarpa.command.batch/1` batch whose commands carry actor `{kind:"agent", id:"<id>"}` (or
-  `{kind:"script", id:"<name>"}` for standalone scripts — the plan's token rule forbids `:` in
-  `actor.id`, so the envelope's typed actor is the plan-level encoding of `agent:<id>`), runs
-  `scarpa-loop exec-batch PLAN BATCH --out <temp>`, checks `after_sha256`, renames the output over
-  the plan atomically, and marks the proposal accepted with `accepted = {approver, accepted_at,
-  before_sha256, after_sha256, affected_ids, register, result}`. The audit record carries actor
-  `agent:<id>` (or `script:<name>`), `approver`, `proposal_id` and the batch result. Because
-  schema-10 plans have no change-log section, approver provenance lives in the proposal record
-  and audit log, not in the plan bytes; the plan bytes are exactly the accepted command batch.
-  Failures (stale base, failing batch, missing plan) leave the plan byte-identical and the
-  proposal pending; a failed accept is audited as `proposal_accept_failed`.
+- **Accept** (`scarpa-agent proposals accept ID`, or `ProposalStore::accept`) is serialized
+  within the process (store mutex) and across processes by an exclusively created sibling lock
+  file (`proposals.lock`; a fresh lock held by another operation → typed `ProposalBusy`; a lock
+  older than 120 s is assumed crashed and broken once). Steps, each refused typed with no change
+  on failure:
+  1. the proposal exists and is `pending` (duplicate accept/reject → `ProposalState` /
+     `ProposalBusy`);
+  2. **integrity check against the live catalog**: `actor_kind` is `agent` or `script`,
+     `agent_id` is a token, `actor == "<kind>:<agent_id>"`, `base_sha256` is a lowercase hex
+     SHA-256, commands are non-empty (≤ 10 000), every command exists, is envelope-executable,
+     matches the catalog version, and has only known arg names with required args present;
+     the stored preview carries `ok:true` and consistent `before/after_sha256` and
+     `affected_ids` (`ProposalInvalid` otherwise);
+  3. the plan's current SHA-256 equals `base_sha256` (`StaleBase`);
+  4. a **fresh zero-side-effect `exec-batch --preview`** of the stored commands must match the
+     stored preview's `after_sha256` and `affected_ids` (`ProposalInvalid` otherwise — this
+     catches a tampered `proposals.json` that keeps a stale preview);
+  5. the batch executes to a temp output in the plan directory (`exec-batch --out`), with
+     `after_sha256` checked against the preview;
+  6. the plan hash is re-checked and the original plan bytes are kept for rollback; the temp
+     output is renamed over the plan atomically and the resulting hash verified;
+  7. the proposal is marked accepted with `accepted = {approver, accepted_at, before_sha256,
+     after_sha256, affected_ids, register, result}` and the store saved — if saving fails the
+     original plan bytes are restored and the proposal stays pending;
+  8. the `proposal_accepted` audit record is appended.
+  The batch commands carry actor `{kind:"agent", id:"<id>"}` (or `{kind:"script", id:"<name>"}`
+  for standalone scripts — the plan's token rule forbids `:` in `actor.id`, so the envelope's
+  typed actor is the plan-level encoding of `agent:<id>`). Because schema-10 plans have no
+  change-log section, approver provenance lives in the proposal record and audit log, not in the
+  plan bytes; the plan bytes are exactly the accepted command batch. Failures (stale base,
+  integrity mismatch, failing batch, rename failure, store save failure) leave the plan
+  byte-identical (or restored) and the proposal pending, and are audited as
+  `proposal_accept_failed`. The only window after the commit point is an audit write failure:
+  the plan and proposal are already accepted, so the error says exactly that instead of
+  pretending nothing happened. `proposals.json` remains trusted local state; the integrity
+  check + fresh preview ensure a tampered record cannot silently execute a different batch or
+  forge its actor, but a human who crafts a complete valid proposal (matching preview included)
+  is equivalent to a human deliberately approving that command batch.
 - **Reject** marks the proposal rejected with `{rejected_at, approver, reason}` and audits it; the
-  plan is untouched. Terminal states refuse further decisions (`ProposalState`).
+  plan is untouched. It takes the same lock as accept. Terminal states refuse further decisions
+  (`ProposalState`).
 
 ## Tool surface
 
@@ -287,16 +332,28 @@ Every model-facing tool call is audited and returned as JSON; refusals are typed
   `report` (deterministic report text + register, ≤ 24 KB), `export-json` (plan JSON,
   `scarpa.plan/1`, truncated with a marker above 24 KB), `commands` (full catalog),
   `sensors` (which sensor executables are available).
-- **Sensors** (`tools.sensors`), subprocesses with all paths confined to the workspace
-  (`PathOutsideWorkspace` on `..` escapes, absolute paths outside, or symlink escapes):
+- **Sensors** (`tools.sensors`), subprocesses with all paths confined to the workspace by a
+  symlink-safe resolver: paths are normalized lexically (`..` escapes and outside absolute paths
+  → `PathOutsideWorkspace`), then **every component is inspected with `symlink_metadata` before
+  anything is created or written**. A symbolic link, junction or any Windows reparse point
+  anywhere on the path (input components, output parent directories, `.scarpa-agent/work`, or an
+  existing final output file) is refused (`PathOutsideWorkspace`) without creating directories or
+  files on the other side; missing parent directories are created one level at a time under an
+  already-verified plain directory. The final target's type is validated (file for
+  `sensor_dxf`/`sensor_image`, directory for `sensor_trace` `out`). A residual
+  time-of-check/time-of-use window against a hostile process mutating the workspace mid-call
+  remains (single-user local tool).
   - `sensor_dxf {input, output?, paper?, units?}` → `scarpa-sense dxf IN OUT [--paper WxH] [--units mm|cm|m]`.
   - `sensor_image {input, output?, paper?, max_res?}` → `scarpa-sense image IN --out OUT [--paper WxH] [--max-res 200..4000]`.
   - `sensor_trace {op: "fit"|"check", spec, out?}` → `scarpa-trace fit|check --spec SPEC --out DIR`;
-    returns the bounded `result.json`, `fit_ok`, `within_tolerance`, and output paths.
-  Inputs must be existing files inside the workspace; outputs default to
+    returns the bounded `result.json`, `fit_ok`, `within_tolerance`, and output paths. `out` is
+    resolved as a symlink-safe output directory and pre-existing `result.json`/`overlay.png`
+    links are refused.
+  Inputs must be existing plain files inside the workspace; outputs default to
   `.scarpa-agent/work/<kind>-<unique>…` inside the workspace. Sensor numbers come only from the
   deterministic sensor binaries; a sensed file keeps `PROPOSED` primitives and never modifies
-  the plan. Missing binaries are typed `SensorUnavailable`.
+  the plan. Missing binaries are typed `SensorUnavailable`. (`--loop-exe` scratch files use the
+  same safe work-directory resolution.)
 - **Code mode**: `run_script {script, description?}` when `tools.code_mode` is true.
 
 ## Code mode (sandboxed Rhai)
@@ -334,17 +391,44 @@ output is captured into the script result (never printed by the library; the CLI
 
 Semantics worth knowing:
 
-- A script is atomic with respect to proposals: queued commits exist only in memory until the
-  script returns successfully. At script end the whole pending batch is validated again with
-  `exec-batch --preview` (one subprocess call); only then is ONE proposal created. A runtime error,
-  budget stop or failed final preview discards the queued commands and creates no proposal.
-  A script that completes but whose queued batch fails preview returns `ok:false`.
-- Every `preview`, `commit`, `commit_batch`, final batch preview and proposal is audited with
-  `actor` (`agent:<id>` or `script:<name>`), `script` id (`<name>#<n>`) and `proposal_id`.
+- **Confirm-mode commits validate the cumulative pending batch prefix.** `preview()` is always
+  a single-command preview against the current plan (unchanged base). In `confirm` mode,
+  `commit()` / `commit_batch()` preview the **pending batch prefix plus the new commands** with
+  one atomic `exec-batch --preview`, so a command may depend on earlier queued commands (create
+  a layer, then draw on it). A prefix preview failure leaves the queue unchanged and returns a
+  typed error map; the script's returned `preview` for `commit()` is the compact last-command
+  slice of that prefix preview (`result` = this command's preview entry, `affected_ids` = the
+  cumulative batch's ids, plus `batch_size`/`before_sha256`/`after_sha256`); `commit_batch`
+  returns the prefix preview. `auto` mode still previews and commits each call against the
+  updated plan.
+- **A script is atomic with respect to proposals.** Queued commits exist only in memory until the
+  script returns successfully; at script end the whole pending batch is validated once more with
+  `exec-batch --preview` (a defensive re-check) and only then is ONE proposal created. A runtime
+  error, budget stop, cancelled script or failed final preview discards the queued commands and
+  creates no proposal (a script that completes but whose queued batch fails the final preview
+  returns `ok:false`). With prefix validation a batch conflict is normally refused at the
+  conflicting `commit`/`commit_batch` call (queue keeps the earlier valid commands), so the
+  final-preview failure path is only reachable through external plan changes or races.
+- **`proposal_id` returned by `commit()` is provisional until the script completes.** It is the
+  id the proposal receives if the script finishes successfully; if the script fails, no
+  proposal with that id exists. Audit records for queued commits are therefore **buffered** and
+  written when the script ends: on success each `script_commit` record carries the real
+  `proposal_id`, `ok:true`, `detail.queued:true`, `detail.discarded:false`; on failure they are
+  written with **no** top-level `proposal_id`, `ok:false`, `detail.queued:true`,
+  `detail.discarded:true` and a reason — never a pointer to a nonexistent proposal. Refused
+  commits are audited immediately with `ok:false` and no proposal id. The `proposal` record and
+  `script_end` carry the irreversible id.
+- **Audit events**: every `preview`/`script_preview`, queued/refused/auto `script_commit`,
+  proposal, auto `commit`, `script_start` and `script_end` is audited with `actor`
+  (`agent:<id>` or `script:<name>`) and `script` id (`<name>#<n>`), plus `proposal_id` where a
+  proposal exists.
 - `preview()`/`commit()`/`commit_batch()` respect the actor's `tools.commands` patterns
   (`CommandNotAllowed` otherwise) and only accept envelope-executable catalog commands.
+  `catalog()` returns the **full** catalog for information only — it grants nothing; the tool
+  allowlist and permission gate are enforced on every preview/commit.
 - The script's final expression value and `print` output are returned; `query(key)` values come
-  from the session context passed to `run` (standalone scripts have an empty context).
+  from the session context passed to `run` (standalone scripts have an empty context; with
+  `read:false` only conventions/notes placeholders and `read_permission:false` are present).
 
 ## Context builder
 
@@ -373,6 +457,15 @@ Semantics worth knowing:
 When the bound is exceeded, long text is cut, viewports/selection/nearby/layers/sheets are
 trimmed with `*_omitted` counters, and `context_truncated: true` is set; a last-resort valid JSON
 envelope carries a compact excerpt — the serialized context never exceeds the bound.
+
+With `permissions.read == false` the context is **not built from the plan at all**: the session
+skips `export-json`/`report`/proposal listing, and the context is
+`{"read_permission": false, "note": "…plan-derived data omitted…"}` plus `conventions` (if
+`context.conventions` is set: caller-supplied text only) and a `project_notes` placeholder
+saying workspace notes were not read. `load_context_texts` also skips the automatic plan-adjacent
+conventions file and `memory.project_notes` when `read` is false. Both reads refuse symlinks /
+junctions: a link-like plan-adjacent conventions file is a typed `PathOutsideWorkspace` error, and
+project notes are resolved through the same symlink-safe workspace confinement as sensors.
 
 CLI flags: `--selection e1,e2,...`, `--active-space ID`, `--conventions-file PATH`.
 
@@ -411,11 +504,24 @@ pub trait ModelProvider {
   `tool_calls`/tool with `tool_call_id`), `tools` (function definitions with JSON-schema
   parameters), `tool_choice: "auto"`, `temperature`, `max_tokens`; parses `choices[0].message`
   (`content` string/null/text parts, `tool_calls[].function.arguments` as JSON text) and `usage`.
-  No streaming; the whole request is bounded by `timeout_ms` (`ureq` 3.6 with `native-tls`).
+  No streaming; the request (headers and body) is bounded by `timeout_ms`
+  (`timeout_global` + `timeout_recv_body`, `ureq` 3.6 with `native-tls`).
+  - **Response body cap**: successful bodies are read through `limit(2 MiB)`
+    (`MAX_PROVIDER_RESPONSE_BYTES`); a larger body stops with a typed `ProviderError` naming the
+    cap instead of being buffered. Error bodies are capped at 64 KiB
+    (`MAX_PROVIDER_ERROR_BODY_BYTES`).
+  - **Redirects are never followed** (`max_redirects(0)`): a 3xx response is a typed
+    `ProviderError` (`redirect; redirects are not followed`), so the API key is never forwarded
+    to another location.
+  - **Tool-call bounds**: at most 64 tool calls per response, ids ≤ 256 bytes without control
+    characters, names non-empty ≤ 128 bytes from `[A-Za-z0-9_.-]` (names are echoed in
+    unknown-tool errors, so they are bounded and charset-limited), arguments JSON ≤ 256 KiB.
+    Violations are typed `ProviderError`.
   HTTP ≥ 400, non-JSON bodies, malformed tool-call arguments, missing env var and timeouts are
   typed (`ProviderConfig`, `ProviderError`, `Timeout`). The key is never stored in a spec, logged
   or shown in `Debug` output. Real-LLM behaviour is untested here; the provider is exercised
-  against a local fake HTTP server, including a full two-request tool-call loop through the CLI.
+  against a local fake HTTP server, including a full two-request tool-call loop through the CLI,
+  a 2 MiB+ body, a 3xx redirect and a huge error body.
 
 ## Audit log
 
@@ -463,6 +569,11 @@ let report = session.run_streaming("prompt", &context, &mut |event| { /* text, t
 let id = report.summary.proposal_ids[0].clone();
 let audit = AuditLog::open(&default_audit_path(workspace))?;
 let outcome = session.ctx.proposals.accept(&id, Some(&plan), "human:cli", &session.ctx.loop_cli, &audit)?;
+// --allow-commit equivalent: only a completed run is eligible; RunFailed otherwise.
+if report.accept_eligible() {
+    let acceptance = session.accept_run_proposals(&report, Some(&plan), "human:cli")?;
+    // acceptance.accepted: Vec<AcceptOutcome>, acceptance.failures: Vec<(id, AgentError)>
+}
 ```
 
 Events (`AgentEvent`, serialized with `type` and optional `seq` in JSONL): `session`, `context`
@@ -487,7 +598,26 @@ label) -> ScriptOutcome`.
   (schema 10 has no change-log section — provenance is in the proposal record and audit log).
 - Named/reusable scripts, script output as a plan command, and a UI picker/authoring flow are
   future slices.
-- Property-based tests are not included (the independent test pod may add them).
+- Property-based tests cover the baseline invariants (glob semantics, spec validation/round-trip,
+  permission invariants, auto-allowlist against the live catalog, `auto_allows`/command
+  authorization predicates, context bound and `read:false` plan-freedom); the independent
+  test/property pod may extend them (e.g. adversarial Rhai corpus, proposal state machine loops,
+  `commit_batch` near the 10 000-command limit).
+- Proposal store concurrency uses a sibling `.lock` file (exclusive create, 120 s stale-lock
+  break). The audit log still has no cross-process lock (two processes writing the same session
+  concurrently could interleave `seq`), grows unbounded (no rotation), and an audit append
+  failure after a commit is reported as a typed error stating the acceptance already stands.
+- `proposals.json` is trusted local state in the sense that a human who crafts a complete,
+  internally valid proposal (matching preview, valid commands/catalog args) can have it executed
+  by accepting it; the accept-time integrity checks + fresh preview stop accidental or partial
+  tampering, not a deliberate forged batch.
+- The symlink/junction sensor tests exercise real directory junctions on Windows; file symlinks
+  could not be created on the review host (no Developer Mode/elevation), so the file-symlink
+  branches are implemented and unit-guarded but skip with a message there.
+- Confirm-mode code mode validates every queued call against the pending batch prefix, so the
+  "individually valid but batch-conflicting" case is refused at the conflicting call and the
+  earlier valid queue is kept; the script-end final preview is a defensive re-check whose failure
+  path (discarding the queue) is reachable only through external plan changes or races.
 - `scripts/loop-build.ps1` does not yet build `loop/agent` or copy `scarpa-agent.exe` into
   `build/`.
 

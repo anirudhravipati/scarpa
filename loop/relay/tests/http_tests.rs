@@ -109,6 +109,33 @@ async fn phone_page_is_embedded_served_at_root_and_join_and_is_self_contained() 
             "hover: hover) and (pointer: fine)",
             "Opus TTS chunk",
             "PCM16",
+            // Review 008b additions: TTS stop gate/epochs, capture cleanup, Map acks, QR fp.
+            "tts_begin",
+            "tts_stop",
+            "gateOpen",
+            "activeEpoch",
+            "closedEpoch",
+            "lateIgnored",
+            "MAX_TTS_QUEUE_BYTES",
+            "MAX_TTS_QUEUE_CHUNKS",
+            "silencePlayback",
+            "closeTtsGate",
+            "openTtsEpoch",
+            "applyTtsStop",
+            "haltLocalCapture",
+            "teardownForPageExit",
+            "visibilitychange",
+            "pagehide",
+            "beforeunload",
+            "pageshow",
+            "voice_stop",
+            "camStopInternal",
+            "proposalAck: new Map()",
+            "pairFp",
+            "viewSession",
+            "Certificate fingerprint from QR",
+            "fpColon",
+            "window.__scarpaDebug",
         ] {
             assert!(html.contains(needle), "page missing {needle:?}");
         }
@@ -315,7 +342,69 @@ async fn pair_endpoint_returns_the_session_token_for_the_current_code() {
     let j = r.json();
     assert_eq!(j["ok"], true);
     assert_eq!(j["token"], TEST_TOKEN);
+    // The pairing code is single use: reusing it is refused typed code_used, while the
+    // token itself keeps working.
+    let r = http_post_json(addr, "/api/pair", &format!(r#"{{"code":"{code}"}}"#)).await;
+    assert_eq!(r.status, 401, "{}", r.text());
+    let j = r.json();
+    assert_eq!(j["error"], "code_used");
+    assert!(j["message"].as_str().unwrap().contains("already been used"));
+    let st = status_json(addr).await;
+    assert_eq!(st["pairing"]["code_used"], true);
+    assert_eq!(server.state().validate_token(TEST_TOKEN), Ok(()));
     server.shutdown().await.unwrap();
+}
+
+#[test]
+fn pairing_code_lockout_is_per_source_and_redemption_is_single_use() {
+    use std::net::{IpAddr, Ipv4Addr};
+    use std::time::{Duration, Instant};
+    use scarpa_relay::state::{RelayState, TokenSpec};
+    use scarpa_relay::token::SessionAuth;
+    let now = Instant::now();
+    let mut cfg = test_config();
+    cfg.token = TokenSpec::Fixed(TEST_TOKEN.to_string());
+    let state = RelayState::new(
+        cfg,
+        SessionAuth::from_parts(TEST_TOKEN, "123456", now + Duration::from_secs(300), Duration::from_secs(300)),
+        None,
+    )
+    .unwrap();
+    let ip = |last: u8| IpAddr::V4(Ipv4Addr::new(192, 168, 1, last));
+    let attacker = ip(10);
+    let neighbour = ip(20);
+    let other = ip(30);
+    // Five wrong guesses lock only the attacker's source bucket.
+    for i in 0..4 {
+        assert_eq!(state.exchange_code_from(attacker, "000000"), Err(RelayError::InvalidCode), "attempt {i}");
+    }
+    assert_eq!(
+        state.exchange_code_from(attacker, "000000"),
+        Err(RelayError::TooManyAttempts { retry_after_secs: 60 })
+    );
+    // The attacker is locked even with the correct code; the neighbour is not.
+    assert!(matches!(
+        state.exchange_code_from(attacker, "123456"),
+        Err(RelayError::TooManyAttempts { .. })
+    ));
+    let st = state.build_status(true);
+    assert_eq!(st.pairing.code_locked, true, "some source is locked");
+    assert_eq!(st.pairing.code_used, false);
+    assert_eq!(state.exchange_code_from(neighbour, "123456"), Ok(TEST_TOKEN.to_string()));
+    let st = state.build_status(true);
+    assert_eq!(st.pairing.code_used, true);
+    // Any other source now gets code_used (the code was consumed by the neighbour).
+    assert_eq!(state.exchange_code_from(other, "123456"), Err(RelayError::CodeUsed));
+    assert_eq!(state.exchange_code_from(neighbour, "123456"), Err(RelayError::CodeUsed));
+    assert_eq!(state.exchange_code_from(other, "000000"), Err(RelayError::InvalidCode));
+    // Token joins keep working regardless of code lockout/usage.
+    assert_eq!(state.validate_token(TEST_TOKEN), Ok(()));
+    // Rotation issues a fresh unused code; another (unlocked) source can redeem it.
+    let new_token = state.rotate_token().unwrap();
+    let new_code = state.build_status(true).pairing.code.as_ref().unwrap().clone();
+    assert_eq!(state.build_status(true).pairing.code_used, false);
+    assert_eq!(state.exchange_code_from(other, &new_code), Ok(new_token));
+    assert_eq!(state.exchange_code_from(other, &new_code), Err(RelayError::CodeUsed));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

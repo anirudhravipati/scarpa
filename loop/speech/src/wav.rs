@@ -1,18 +1,19 @@
 //! WAV read/write for 16-bit PCM audio.
 //!
 //! Writing emits a canonical 44-byte RIFF/WAVE header. Reading accepts 16-bit PCM
-//! (`format tag 1`) at any sample rate with 1–8 channels, walks RIFF chunks (skipping
-//! unknown chunks with word alignment), and refuses everything else with a typed
+//! (`format tag 1`) at 8–192 kHz with 1–8 channels, walks RIFF chunks (skipping unknown
+//! chunks with word alignment), and refuses everything else with a typed
 //! [`SpeechError::Audio`] or [`SpeechError::Limit`]. No file larger than
-//! [`crate::MAX_WAV_BYTES`] is read.
+//! [`crate::MAX_WAV_BYTES`] is read, and implausible sample rates (e.g. 1 Hz) are refused
+//! from the header before any PCM buffer is allocated.
 
 use std::fs;
 use std::path::Path;
 
+use crate::dsp::{MAX_AUDIO_SAMPLE_RATE, MIN_AUDIO_SAMPLE_RATE};
 use crate::{AudioPcm, SpeechError, MAX_WAV_BYTES, TARGET_SAMPLE_RATE};
 
 const MAX_CHANNELS: u16 = 8;
-const MAX_SAMPLE_RATE: u32 = 384_000;
 
 fn check_format(sample_rate: u32, channels: u8) -> Result<(), SpeechError> {
     if !(1..=MAX_CHANNELS as u8).contains(&channels) {
@@ -20,9 +21,9 @@ fn check_format(sample_rate: u32, channels: u8) -> Result<(), SpeechError> {
             "unsupported channel count {channels} (1..={MAX_CHANNELS} supported)"
         )));
     }
-    if sample_rate == 0 || sample_rate > MAX_SAMPLE_RATE {
+    if !(MIN_AUDIO_SAMPLE_RATE..=MAX_AUDIO_SAMPLE_RATE).contains(&sample_rate) {
         return Err(SpeechError::Audio(format!(
-            "unsupported sample rate {sample_rate} (1..={MAX_SAMPLE_RATE} supported)"
+            "unsupported sample rate {sample_rate} ({MIN_AUDIO_SAMPLE_RATE}..={MAX_AUDIO_SAMPLE_RATE} supported)"
         )));
     }
     Ok(())
@@ -172,9 +173,11 @@ pub fn decode_wav(bytes: &[u8]) -> Result<AudioPcm, SpeechError> {
             fmt.channels
         )));
     }
-    if fmt.sample_rate == 0 || fmt.sample_rate > MAX_SAMPLE_RATE {
+    // Refuse implausible rates (e.g. 1 Hz) before allocating the PCM buffer: a tiny header
+    // claiming 1 Hz must never be turned into gigabytes of resampled audio later.
+    if !(MIN_AUDIO_SAMPLE_RATE..=MAX_AUDIO_SAMPLE_RATE).contains(&fmt.sample_rate) {
         return Err(SpeechError::Audio(format!(
-            "unsupported sample rate {} (1..={MAX_SAMPLE_RATE} supported)",
+            "unsupported sample rate {} ({MIN_AUDIO_SAMPLE_RATE}..={MAX_AUDIO_SAMPLE_RATE} supported)",
             fmt.sample_rate
         )));
     }

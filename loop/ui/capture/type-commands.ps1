@@ -16,6 +16,8 @@ public static class Win32Type {
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y);
+    [DllImport("user32.dll")] public static extern void mouse_event(uint dwFlags, int dx, int dy, int dwData, UIntPtr dwExtraInfo);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
 }
@@ -50,6 +52,19 @@ if ($hwnd -eq [IntPtr]::Zero) { Write-Output "NO_WINDOW_HANDLE"; if (-not $p.Has
 [void][Win32Type]::SetForegroundWindow($hwnd)
 Start-Sleep -Milliseconds $WaitBeforeType
 foreach ($cmd in $Commands) {
+    if ($cmd -match '^<(WHEELUP|WHEELDOWN)>$') {
+        # Wheel over the right-hand Preferences panel (80% width, 50% height of the window).
+        $wr = New-Object Win32Type+RECT
+        [void][Win32Type]::GetWindowRect($hwnd, [ref]$wr)
+        $sx = $wr.Left + [int](($wr.Right - $wr.Left) * 0.8)
+        $sy = $wr.Top + [int](($wr.Bottom - $wr.Top) * 0.5)
+        [void][Win32Type]::SetCursorPos($sx, $sy)
+        Start-Sleep -Milliseconds 60
+        $delta = if ($Matches[1] -eq 'WHEELDOWN') { -120 } else { 120 }
+        [Win32Type]::mouse_event(0x0800, 0, 0, $delta, [UIntPtr]::Zero)
+        Start-Sleep -Milliseconds 350
+        continue
+    }
     if ($cmd -match '^<(TAB|ESC|F7|F8|F9|F10|F11|F12|F2|ENTER)>$') {
         $name = $Matches[1]
         $vk = switch ($name) { 'TAB' { 0x09 } 'ESC' { 0x1B } 'ENTER' { 0x0D } 'F2' { 0x71 } 'F7' { 0x76 } 'F8' { 0x77 } 'F9' { 0x78 } 'F10' { 0x79 } 'F11' { 0x7A } 'F12' { 0x7B } }

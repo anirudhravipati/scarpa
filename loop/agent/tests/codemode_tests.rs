@@ -238,8 +238,20 @@ fn script_runtime_error_discards_queued_commits_atomically() {
     assert_eq!(before, plan_sha(&ws.plan));
     assert!(ProposalStore::open(&proposals_path(&ws.ws)).unwrap().list().unwrap().is_empty());
     let records = audit_records(&audit_path(&ws.ws));
-    // The queued commit was audited, but no proposal record exists and script_end says discarded.
-    assert!(records.iter().any(|r| r["event"] == "script_commit" && r["ok"] == true));
+    // The queued commit is audited, but with NO proposal_id (no proposal exists), marked
+    // discarded, and script_end says discarded. No proposal record exists.
+    let discarded = records
+        .iter()
+        .find(|r| r["event"] == "script_commit")
+        .expect("queued commit audit record");
+    assert_eq!(discarded["ok"], false);
+    assert!(discarded.get("proposal_id").is_none(), "no proposal id when the proposal does not exist: {discarded}");
+    assert_eq!(discarded["detail"]["discarded"], true);
+    assert_eq!(discarded["detail"]["queued"], true);
+    assert_eq!(discarded["script"], records[0]["script"]);
+    assert_eq!(discarded["actor"], "script:failing");
+    assert_eq!(discarded["tool"], "drawing.line.create");
+    assert!(discarded["preview"].is_object());
     assert!(!records.iter().any(|r| r["event"] == "proposal"));
     let end = records.last().unwrap();
     assert_eq!(end["event"], "script_end");
@@ -584,8 +596,13 @@ fn agent_code_mode_respects_tools_commands_and_uses_agent_actor() {
     let src = r#"
         let allowed = preview("layer.set", #{ name: "curves", visible: true });
         let refused = preview("layer.create", #{ name: "sneaky" });
+        let erase_preview = preview("drawing.erase", #{ id: "e1" });
+        let cat = catalog();
+        let erase_in_catalog = cat.filter(|c| c.name == "drawing.erase").len();
         let queued = commit("drawing.line.create", #{ layer: "curves", a_um: [0, 0], b_um: [1000, 0] });
         #{ allowed_ok: allowed.ok, refused_ok: refused.ok, refused_code: refused.error.code,
+           erase_preview_ok: erase_preview.ok, erase_preview_code: erase_preview.error.code,
+           erase_in_catalog: erase_in_catalog,
            queued_ok: queued.ok, pid: queued.proposal_id }
     "#;
     let out = run_script(&ctx, src, "code-agent-script");
@@ -594,6 +611,11 @@ fn agent_code_mode_respects_tools_commands_and_uses_agent_actor() {
     assert_eq!(v["allowed_ok"], true);
     assert_eq!(v["refused_ok"], false);
     assert_eq!(v["refused_code"], "CommandNotAllowed");
+    // catalog() returns the full catalog for information only; tools.commands and the gate are
+    // still authoritative for preview/commit.
+    assert_eq!(v["erase_in_catalog"], 1);
+    assert_eq!(v["erase_preview_ok"], false);
+    assert_eq!(v["erase_preview_code"], "CommandNotAllowed");
     assert_eq!(v["queued_ok"], true);
     let p = out.proposal.expect("proposal");
     assert_eq!(p.actor, "agent:code-agent");
@@ -657,6 +679,95 @@ fn run_script_as_agent_tool_queues_one_proposal_event_in_mock_loop() {
     assert!(records.iter().any(|r| r["event"] == "tool_call" && r["tool"] == "run_script" && r["proposal_id"] == "p-s-script-agent-1"));
     assert!(records.iter().any(|r| r["event"] == "proposal" && r["proposal_id"] == "p-s-script-agent-1" && r["script"].is_string()));
     assert_ne!(records.iter().filter(|r| r["event"] == "script_commit").count(), 0);
+}
+
+#[test]
+fn confirm_commits_preview_the_cumulative_batch_prefix_and_resolve_dependencies() {
+    let ws = temp_ws();
+    let before = plan_sha(&ws.plan);
+    let ctx = standalone_ctx(
+        &ws.ws,
+        &ws.plan,
+        "prefix",
+        standalone_permissions(CommitMode::Confirm, &[]),
+        "s-prefix",
+    );
+    let src = r##"
+        let a = commit("layer.create", #{ name: "batchlayer", color: "#112233" });
+        // Depends on the layer queued by `a`: only valid when previewed against the pending batch prefix.
+        let b = commit("drawing.line.create", #{ layer: "batchlayer", a_um: [0, 0], b_um: [5000, 0] });
+        // Conflicts with the queued prefix (duplicate layer): refused, queue unchanged.
+        let c = commit("layer.create", #{ name: "batchlayer" });
+        let d = commit_batch([#{ name: "layer.create", args: #{ name: "batchlayer" } }]);
+        // A second valid batch extending the prefix (new layer + line on it).
+        let e = commit_batch([
+            #{ name: "layer.create", args: #{ name: "otherlayer" } },
+            #{ name: "drawing.line.create", args: #{ layer: "otherlayer", a_um: [0, 9000], b_um: [5000, 9000] } }
+        ]);
+        #{ a_ok: a.ok, a_index: a.queued_index, b_ok: b.ok, b_index: b.queued_index, b_batch: b.batch_size,
+           b_own_id: b.preview.result.affected_ids[0],
+           c_ok: c.ok, c_code: c.error.code, d_ok: d.ok, d_code: d.error.code,
+           e_ok: e.ok, e_total: e.queued_total, pid: b.proposal_id, pid_e: e.proposal_id }
+    "##;
+    let out = run_script(&ctx, src, "prefix");
+    assert!(out.ok, "{:?}", out.error);
+    let v = out.value.clone().unwrap();
+    assert_eq!(v["a_ok"], true);
+    assert_eq!(v["a_index"], 1);
+    assert_eq!(v["b_ok"], true, "sequential dependency must resolve against the queued prefix: {v}");
+    assert_eq!(v["b_index"], 2);
+    assert_eq!(v["b_batch"], 2);
+    assert_eq!(v["b_own_id"], "e13");
+    assert_eq!(v["c_ok"], false);
+    assert_eq!(v["d_ok"], false);
+    assert!(v["c_code"].is_string() && v["d_code"].is_string());
+    assert_eq!(v["e_ok"], true);
+    assert_eq!(v["e_total"], 4);
+    assert_eq!(v["pid"], "p-s-prefix-1");
+    assert_eq!(v["pid_e"], "p-s-prefix-1");
+    assert_eq!(before, plan_sha(&ws.plan), "confirm mode never writes");
+
+    let p = out.proposal.expect("one proposal");
+    assert_eq!(p.commands.len(), 4, "only the valid prefix extensions were queued");
+    let names: Vec<&str> = p.commands.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, vec!["layer.create", "drawing.line.create", "layer.create", "drawing.line.create"]);
+    assert_eq!(p.preview["affected_ids"], json!(["e13", "e14"]));
+    assert_eq!(p.preview["result"]["results"].as_array().unwrap().len(), 4);
+
+    // Audit: queued records carry the real proposal id (buffered until creation); refused
+    // prefix previews are recorded with ok:false and no proposal id; the two dropped conflicts
+    // never appear as queued records.
+    let records = audit_records(&audit_path(&ws.ws));
+    let commits: Vec<&Value> = records.iter().filter(|r| r["event"] == "script_commit").collect();
+    let queued: Vec<&&Value> = commits.iter().filter(|r| r["detail"]["queued"] == true).collect();
+    assert_eq!(queued.len(), 3, "a, b and e queued");
+    for r in &queued {
+        assert_eq!(r["ok"], true);
+        assert_eq!(r["proposal_id"], "p-s-prefix-1");
+        assert_eq!(r["detail"]["discarded"], false);
+        assert_eq!(r["script"], records[0]["script"]);
+    }
+    let refused: Vec<&&Value> = commits.iter().filter(|r| r["ok"] == false).collect();
+    assert_eq!(refused.len(), 2, "c and d refused");
+    for r in &refused {
+        assert!(r.get("proposal_id").is_none(), "no proposal id on a refused commit: {r}");
+        assert_eq!(r["detail"]["queued"], false);
+    }
+    // 5 prefix previews (a, b, c, d, e) + 1 final batch preview.
+    let previews = records.iter().filter(|r| r["event"] == "script_preview").count();
+    assert_eq!(previews, 6);
+
+    // Accepting applies layer.create + line on batchlayer + layer.create + line on otherlayer.
+    let audit = scarpa_agent::audit::AuditLog::open(&audit_path(&ws.ws)).unwrap();
+    let loop_cli = LoopCli::new(loop_exe(), Duration::from_secs(30), None);
+    let store = ProposalStore::open(&proposals_path(&ws.ws)).unwrap();
+    let accepted = store.accept("p-s-prefix-1", None, "human:cli", &loop_cli, &audit).unwrap();
+    assert_eq!(accepted.batch_result["results"].as_array().unwrap().len(), 4);
+    let report = loop_cli.report(&ws.plan).unwrap();
+    assert!(report.contains("entities total=14 confirmed=14 proposed=0"), "{report}");
+    assert!(report.contains("lines=2"), "{report}");
+    assert!(report.contains("layer batchlayer entities=1 visible=true locked=false"), "{report}");
+    assert!(report.contains("layer otherlayer entities=1 visible=true locked=false"), "{report}");
 }
 
 #[test]

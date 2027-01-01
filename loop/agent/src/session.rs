@@ -127,6 +127,13 @@ pub struct RunSummary {
     pub stop_message: Option<String>,
 }
 
+/// Outcome of accepting a completed run's proposals (`--allow-commit`).
+#[derive(Debug, Clone)]
+pub struct RunAcceptance {
+    pub accepted: Vec<crate::proposals::AcceptOutcome>,
+    pub failures: Vec<(String, AgentError)>,
+}
+
 /// What `run` / `run_streaming` returns.
 #[derive(Debug, Clone)]
 pub struct RunReport {
@@ -136,6 +143,14 @@ pub struct RunReport {
 }
 
 impl RunReport {
+    /// Whether proposals created by this run are eligible for the human's standing
+    /// `--allow-commit` approval. Only a run that completed successfully (`ok` and stop reason
+    /// `completed`) qualifies; a failed, budget-exceeded, timed-out or cancelled run never
+    /// auto-accepts anything — its proposals (if any) stay pending for explicit human decision.
+    pub fn accept_eligible(&self) -> bool {
+        self.ok && self.summary.stop_reason == "completed"
+    }
+
     pub fn texts(&self) -> Vec<String> {
         self.events
             .iter()
@@ -321,6 +336,53 @@ impl AgentSession {
         self.cancel.clone()
     }
 
+    /// Accept the proposals created by a completed run on behalf of the invoking human
+    /// (`--allow-commit`). Only runs where [`RunReport::accept_eligible`] is true are eligible:
+    /// a failed, budget-exceeded, timed-out or cancelled run returns `RunFailed` and changes
+    /// nothing (no accept calls are made; proposals stay pending and the plan is untouched).
+    /// Proposals are accepted in creation order through the normal accept path; per-proposal
+    /// failures (for example a later proposal that became stale because an earlier one changed
+    /// the plan) are reported in [`RunAcceptance::failures`].
+    pub fn accept_run_proposals(
+        &self,
+        report: &RunReport,
+        plan_override: Option<&Path>,
+        approver: &str,
+    ) -> AgentResult<RunAcceptance> {
+        if !report.accept_eligible() {
+            return Err(AgentError::new(
+                codes::RUN_FAILED,
+                format!(
+                    "the run did not complete successfully (stop={}); --allow-commit is skipped, nothing was accepted and the plan was not changed{}",
+                    report.summary.stop_reason,
+                    if report.summary.proposal_ids.is_empty() {
+                        String::new()
+                    } else {
+                        format!(
+                            "; pending proposal(s) stay pending: {}",
+                            report.summary.proposal_ids.join(", ")
+                        )
+                    }
+                ),
+            ));
+        }
+        let mut accepted = Vec::new();
+        let mut failures = Vec::new();
+        for id in &report.summary.proposal_ids {
+            match self.ctx.proposals.accept(
+                id,
+                plan_override,
+                approver,
+                &self.ctx.loop_cli,
+                &self.ctx.audit,
+            ) {
+                Ok(out) => accepted.push(out),
+                Err(e) => failures.push((id.clone(), e)),
+            }
+        }
+        Ok(RunAcceptance { accepted, failures })
+    }
+
     /// Fill `context.notes` from the spec's `memory.project_notes` and the plan-adjacent
     /// conventions file if the context does not already carry them (host-side file reads).
     pub fn load_context_texts(&self, ctx: &mut SessionContext, conventions_file: Option<&Path>) -> AgentResult<()> {
@@ -376,25 +438,37 @@ impl AgentSession {
             },
         );
 
-        // Build the bounded context (one export-json + one report at session start).
+        // Build the bounded context. With permissions.read=false no plan-derived data is read
+        // at all: export-json/report are not invoked, no proposal summary is listed, and the
+        // context carries an honest read_permission:false note instead.
         let context_result: AgentResult<(String, bool)> = (|| {
-            let plan_json = self
-                .ctx
-                .loop_cli
-                .export_json(&self.config.workspace, &self.config.plan)?;
-            let report = if self.spec.context.report {
-                Some(self.ctx.loop_cli.report(&self.config.plan)?)
+            let value = if self.spec.permissions.read {
+                let plan_json = self
+                    .ctx
+                    .loop_cli
+                    .export_json(&self.config.workspace, &self.config.plan)?;
+                let report = if self.spec.context.report {
+                    Some(self.ctx.loop_cli.report(&self.config.plan)?)
+                } else {
+                    None
+                };
+                let recent: Vec<crate::proposals::ProposalSummary> = self
+                    .ctx
+                    .proposals
+                    .list()?
+                    .iter()
+                    .map(|p| p.summary())
+                    .collect();
+                build_context(&self.spec, &plan_json, report.as_deref(), context, &recent)
             } else {
-                None
+                build_context(
+                    &self.spec,
+                    &Value::Null,
+                    None,
+                    context,
+                    &[],
+                )
             };
-            let recent: Vec<crate::proposals::ProposalSummary> = self
-                .ctx
-                .proposals
-                .list()?
-                .iter()
-                .map(|p| p.summary())
-                .collect();
-            let value = build_context(&self.spec, &plan_json, report.as_deref(), context, &recent);
             let text = render_context_bounded(&value, MAX_CONTEXT_BYTES);
             let truncated = serde_json::from_str::<Value>(&text)
                 .ok()

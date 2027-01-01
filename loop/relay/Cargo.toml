@@ -26,6 +26,11 @@ tokio-rustls = { version = "=0.26.6", default-features = false, features = ["rin
 rcgen = { version = "=0.14.12", default-features = false, features = ["crypto", "pem", "ring"] }
 qrcode = { version = "=0.15.0", default-features = false, features = ["std", "svg"] }
 
+[target.'cfg(windows)'.dependencies]
+# MoveFileExW(MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) for atomic snapshot
+# replacement on Windows (std::fs::rename fails when the destination exists there).
+windows-sys = { version = "=0.61.2", features = ["Win32_Storage_FileSystem", "Win32_Foundation"] }
+
 [dev-dependencies]
 tokio-tungstenite = { version = "=0.29.0", features = ["connect", "rustls-tls-webpki-roots"] }
 futures-util = "=0.3.34"

@@ -6,9 +6,12 @@
 //! 16 kHz mono PCM result. If a host has no TTS voices at all, the voice tests fail with a
 //! clear message (no fake pass); synthesis itself needs no audio output device.
 
+use std::time::{Duration, Instant};
+
+use scarpa_speech::models::CancelToken;
 use scarpa_speech::{
     check_reply_pcm, select_voice, SpeechError, TtsProvider, VoiceInfo, WindowsTts,
-    MAX_REPLY_SAMPLES_16K,
+    DEFAULT_TTS_TIMEOUT_MS, MAX_REPLY_SAMPLES_16K,
 };
 
 fn fake_voices() -> Vec<VoiceInfo> {
@@ -188,6 +191,79 @@ fn windows_tts_handles_chinese_text_if_a_chinese_voice_exists() {
     let audio = tts.synthesize("展示 檐口").expect("Chinese synthesis with a zh voice");
     assert_eq!(audio.sample_rate, 16_000);
     assert!(!audio.pcm16.is_empty());
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_tts_timeout_and_cancel_are_typed_and_prompt() {
+    assert_eq!(WindowsTts::new().unwrap().timeout_ms(), DEFAULT_TTS_TIMEOUT_MS);
+    // timeout_ms(0) resets to the default; a small timeout is kept.
+    let provider = WindowsTts::new()
+        .unwrap()
+        .with_timeout_ms(0)
+        .with_timeout_ms(1);
+    assert_eq!(provider.timeout_ms(), 1);
+
+    // A real synthesis that cannot finish within 1 ms returns typed Timeout promptly
+    // (the pending WinRT operation is cancelled via IAsyncInfo::Cancel).
+    let long_text = "The quick brown fox jumps over the lazy dog. ".repeat(30);
+    let start = Instant::now();
+    let err = provider.synthesize(&long_text).expect_err("1 ms timeout must expire");
+    let elapsed = start.elapsed();
+    match err {
+        SpeechError::Timeout(reason) => {
+            assert!(reason.contains("did not finish within 1 ms"), "{reason}");
+            assert!(reason.contains("synthesising") || reason.contains("reading"), "{reason}");
+        }
+        other => panic!("expected Timeout error, got {other:?}"),
+    }
+    assert!(elapsed < Duration::from_secs(2), "timeout wait took {elapsed:?}");
+
+    // The WinRT synthesizer is not left broken: a fresh default provider still synthesises.
+    let fresh = WindowsTts::new().unwrap();
+    let audio = fresh.synthesize("Yes.").expect("synthesis after a timed-out call works");
+    assert_eq!(audio.sample_rate, 16_000);
+    assert!(!audio.pcm16.is_empty());
+
+    // Pre-cancelled token: typed Cancelled before any synthesis work.
+    let pre = CancelToken::new();
+    pre.cancel();
+    let cancelled_provider = WindowsTts::new().unwrap().with_cancel_token(pre);
+    let start = Instant::now();
+    match cancelled_provider.synthesize("Hello architect.") {
+        Err(SpeechError::Cancelled(reason)) => assert!(reason.contains("cancelled before"), "{reason}"),
+        other => panic!("expected Cancelled error, got {other:?}"),
+    }
+    assert!(start.elapsed() < Duration::from_millis(500));
+
+    // Cancel while a long synthesis is in flight: returns Cancelled promptly.
+    let cancel = CancelToken::new();
+    let worker_provider = WindowsTts::new().unwrap().with_cancel_token(cancel.clone());
+    let worker_text = "The quick brown fox jumps over the lazy dog. ".repeat(40);
+    let handle = std::thread::spawn(move || {
+        let start = Instant::now();
+        let result = worker_provider.synthesize(&worker_text);
+        (result, start.elapsed())
+    });
+    std::thread::sleep(Duration::from_millis(25));
+    let cancel_at = Instant::now();
+    cancel.cancel();
+    let (result, total) = handle.join().unwrap();
+    let cancel_latency = cancel_at.elapsed();
+    match result {
+        Err(SpeechError::Cancelled(reason)) => assert!(reason.contains("cancelled after"), "{reason}"),
+        Err(SpeechError::Timeout(r)) => panic!("unexpected timeout while testing cancel: {r}"),
+        Err(other) => panic!("expected Cancelled error, got {other:?}"),
+        Ok(audio) => panic!(
+            "synthesis of 1800 chars finished before cancel could be observed ({} samples in {:?})",
+            audio.pcm16.len(),
+            total
+        ),
+    }
+    assert!(
+        cancel_latency < Duration::from_secs(2),
+        "cancel took {cancel_latency:?} (total {total:?})"
+    );
 }
 
 #[cfg(not(windows))]

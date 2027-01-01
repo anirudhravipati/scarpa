@@ -120,10 +120,21 @@ impl ScriptOutcome {
     }
 }
 
+/// Audit record for one confirm-mode queue operation, buffered until the script finishes so the
+/// record can carry the real `proposal_id` only when the proposal was actually created.
+#[derive(Clone)]
+struct QueuedAudit {
+    tool: String,
+    args: Value,
+    preview: Option<Value>,
+    detail: Value,
+}
+
 struct ScriptState {
     script_name: String,
     pending: Vec<ProposedCommand>,
     proposal_seq: Option<u64>,
+    queued_audits: Vec<QueuedAudit>,
     committed: Vec<Value>,
     last_auto_preview: Option<Value>,
     plan_cache: Option<Value>,
@@ -131,6 +142,49 @@ struct ScriptState {
     output: String,
     output_truncated: bool,
     value: Option<Value>,
+}
+
+/// Flush buffered audit records for queued confirm-mode commits. With `proposal_id = Some(id)`
+/// the script completed and the proposal exists; with `None` and `discarded = true` the script
+/// failed (or its final batch preview failed), so no proposal exists: the records are written
+/// without a top-level `proposal_id` and marked `discarded: true` in `detail`. Each record keeps
+/// the actor, tool/command, args, per-call preview and script id.
+fn flush_queued_audits(
+    ctx: &ToolContext,
+    state: &Arc<Mutex<ScriptState>>,
+    script_id: &str,
+    proposal_id: Option<&str>,
+    discarded: bool,
+) -> AgentResult<()> {
+    let audits = match state.lock() {
+        Ok(s) => s.queued_audits.clone(),
+        Err(_) => return Err(AgentError::new(codes::IO, "script state lock poisoned")),
+    };
+    for a in audits {
+        let mut draft = AuditDraft::new(&ctx.session, &ctx.policy.actor_label, "script_commit")
+            .tool(&a.tool)
+            .args(a.args)
+            .script(script_id)
+            .ok(!discarded);
+        if let Some(p) = &a.preview {
+            draft = draft.preview(p.clone());
+        }
+        if let Some(id) = proposal_id {
+            draft = draft.proposal_id(id);
+        }
+        let mut detail = a.detail.as_object().cloned().unwrap_or_default();
+        detail.insert("queued".into(), json!(true));
+        detail.insert("discarded".into(), json!(discarded));
+        if discarded {
+            detail.insert(
+                "reason".into(),
+                json!("the script did not complete; no proposal was created for this queued commit"),
+            );
+        }
+        draft = draft.detail(Value::Object(detail));
+        ctx.audit.log(draft)?;
+    }
+    Ok(())
 }
 
 struct ScriptHost {
@@ -355,36 +409,10 @@ impl ScriptHost {
                 to_dyn(&err_map(&e))
             }
             crate::spec::CommitMode::Confirm => {
-                let preview = match self
-                    .ctx
-                    .preview_single(name, &argv, Some(&script_id), true, "script_preview")
-                {
-                    Ok(p) => p,
-                    Err(e) => return Err(runtime_err(format!("preview audit failed: {e}"))),
-                };
-                if !preview.ok {
-                    let e = preview
-                        .error
-                        .clone()
-                        .unwrap_or_else(|| AgentError::new(codes::LOOP_FAILED, "preview failed"));
-                    let mut extra = Map::new();
-                    extra.insert("preview".into(), preview.to_tool_json());
-                    let value = err_map_extra(&e, extra);
-                    self.audit_script(
-                        "script_commit",
-                        name,
-                        argv,
-                        Some(preview.to_tool_json()),
-                        None,
-                        false,
-                        Some(&e),
-                        Some(json!({"queued": false})),
-                    )
-                    .map_err(|e| runtime_err(format!("audit failed: {e}")))?;
-                    return to_dyn(&value);
-                }
+                // Budget first (nothing is previewed or queued if it cannot fit).
                 let used = self.budget_used()?;
-                let pending_len = self.lock()?.pending.len();
+                let pending = self.lock()?.pending.clone();
+                let pending_len = pending.len();
                 let budget = self.ctx.policy.permissions.max_commands_per_run;
                 if used + pending_len + 1 > budget {
                     let e = AgentError::new(
@@ -396,35 +424,87 @@ impl ScriptHost {
                     self.audit_failure("script_commit", name, argv, &e)?;
                     return to_dyn(&err_map(&e));
                 }
+                // Preview the cumulative pending batch prefix: confirm-mode commits are validated
+                // as the batch they will become, so a command may depend on earlier queued
+                // commands (e.g. create a layer, then draw on it). The plan is never modified.
+                let mut candidate = pending;
+                candidate.push(proposed.clone());
+                let prefix_preview = match self
+                    .ctx
+                    .preview_batch(&candidate, Some(&script_id), true, "script_preview")
+                {
+                    Ok(p) => p,
+                    Err(e) => {
+                        self.audit_failure("script_commit", name, argv, &e)?;
+                        return to_dyn(&err_map(&e));
+                    }
+                };
+                if prefix_preview.get("ok").and_then(Value::as_bool) != Some(true) {
+                    let e = prefix_preview
+                        .get("error")
+                        .cloned()
+                        .and_then(|v| serde_json::from_value::<AgentError>(v).ok())
+                        .unwrap_or_else(|| {
+                            AgentError::new(codes::LOOP_FAILED, "commit preview failed; nothing was queued")
+                        });
+                    self.audit_script(
+                        "script_commit",
+                        name,
+                        argv,
+                        Some(prefix_preview.clone()),
+                        None,
+                        false,
+                        Some(&e),
+                        Some(json!({"queued": false, "previewed_batch_prefix": prefix_preview.get("result").and_then(|r| r.get("results")).and_then(Value::as_array).map(|a| a.len()).unwrap_or(0)})),
+                    )
+                    .map_err(|er| runtime_err(format!("audit failed: {er}")))?;
+                    let mut extra = Map::new();
+                    extra.insert("preview".into(), prefix_preview);
+                    return to_dyn(&err_map_extra(&e, extra));
+                }
+                let last_result = prefix_preview
+                    .get("result")
+                    .and_then(|r| r.get("results"))
+                    .and_then(Value::as_array)
+                    .and_then(|a| a.last())
+                    .cloned()
+                    .unwrap_or(Value::Null);
+                let compact = json!({
+                    "ok": true,
+                    "result": last_result,
+                    "affected_ids": prefix_preview.get("affected_ids").cloned().unwrap_or_else(|| json!([])),
+                    "batch_affected_ids": prefix_preview.get("affected_ids").cloned().unwrap_or_else(|| json!([])),
+                    "register": prefix_preview.get("register").cloned().unwrap_or(Value::Null),
+                    "before_sha256": prefix_preview.get("before_sha256").cloned().unwrap_or(Value::Null),
+                    "after_sha256": prefix_preview.get("after_sha256").cloned().unwrap_or(Value::Null),
+                    "note": "preview of the cumulative pending batch prefix (includes previously queued commands)",
+                });
                 let mut state = self.lock()?;
                 let proposal_id = self.proposal_id_for_state(&mut state)?;
                 state.pending.push(proposed);
                 let queued_total = state.pending.len();
-                drop(state);
-                self.audit_script(
-                    "script_commit",
-                    name,
-                    argv,
-                    Some(preview.to_tool_json()),
-                    Some(&proposal_id),
-                    true,
-                    None,
-                    Some(json!({
+                state.queued_audits.push(QueuedAudit {
+                    tool: name.to_string(),
+                    args: argv.clone(),
+                    preview: Some(compact.clone()),
+                    detail: json!({
                         "mode": "confirm",
-                        "queued": true,
                         "queued_index": queued_total,
-                        "note": "queued for this script's single proposal; created only if the script completes",
-                    })),
-                )
-                .map_err(|e| runtime_err(format!("audit failed: {e}")))?;
+                        "command_count": 1,
+                        "previewed_batch_prefix": queued_total,
+                        "note": "validated against the cumulative pending batch prefix; audited with the real proposal id only if the script completes",
+                    }),
+                });
+                drop(state);
                 let value = json!({
                     "ok": true,
                     "mode": "proposal",
                     "state": "pending",
                     "proposal_id": proposal_id,
                     "queued_index": queued_total,
-                    "preview": preview.to_tool_json(),
-                    "note": "queued in this script's pending proposal batch; the plan file is not changed",
+                    "batch_size": queued_total,
+                    "preview": compact,
+                    "note": "queued in this script's pending proposal batch (validated against the pending batch prefix); the plan file is not changed. The proposal id becomes real only if the script completes.",
                 });
                 to_dyn(&value)
             }
@@ -538,7 +618,8 @@ impl ScriptHost {
         }
         if mode == crate::spec::CommitMode::Confirm {
             let used = self.budget_used()?;
-            let pending_len = self.lock()?.pending.len();
+            let pending = self.lock()?.pending.clone();
+            let pending_len = pending.len();
             let budget = self.ctx.policy.permissions.max_commands_per_run;
             if used + pending_len + n > budget {
                 let e = AgentError::new(
@@ -550,7 +631,12 @@ impl ScriptHost {
                 self.audit_failure("script_commit", "exec-batch", args_for_audit, &e)?;
                 return to_dyn(&err_map(&e));
             }
-            let preview = match self.ctx.preview_batch(&parsed, Some(&script_id), true, "script_preview") {
+            // Preview the cumulative pending batch prefix (previously queued commands + this
+            // batch) as one atomic exec-batch preview, so sequential dependencies inside the
+            // script resolve and a conflicting batch is refused without changing the queue.
+            let mut candidate = pending;
+            candidate.extend(parsed.iter().cloned());
+            let preview = match self.ctx.preview_batch(&candidate, Some(&script_id), true, "script_preview") {
                 Ok(p) => p,
                 Err(e) => {
                     self.audit_failure("script_commit", "exec-batch", args_for_audit, &e)?;
@@ -575,7 +661,7 @@ impl ScriptHost {
                     None,
                     false,
                     Some(&e),
-                    Some(json!({"queued": false})),
+                    Some(json!({"queued": false, "previewed_batch_prefix": candidate.len()})),
                 )
                 .map_err(|er| runtime_err(format!("audit failed: {er}")))?;
                 return to_dyn(&err_map_extra(&e, extra));
@@ -584,24 +670,19 @@ impl ScriptHost {
             let proposal_id = self.proposal_id_for_state(&mut state)?;
             state.pending.extend(parsed);
             let queued_total = state.pending.len();
-            drop(state);
-            self.audit_script(
-                "script_commit",
-                "exec-batch",
-                args_for_audit,
-                Some(preview.clone()),
-                Some(&proposal_id),
-                true,
-                None,
-                Some(json!({
+            state.queued_audits.push(QueuedAudit {
+                tool: "exec-batch".to_string(),
+                args: args_for_audit.clone(),
+                preview: Some(preview.clone()),
+                detail: json!({
                     "mode": "confirm",
-                    "queued": true,
                     "queued_count": n,
                     "queued_total": queued_total,
-                    "note": "queued for this script's single proposal; created only if the script completes",
-                })),
-            )
-            .map_err(|e| runtime_err(format!("audit failed: {e}")))?;
+                    "previewed_batch_prefix": queued_total,
+                    "note": "validated against the cumulative pending batch prefix; audited with the real proposal id only if the script completes",
+                }),
+            });
+            drop(state);
             let value = json!({
                 "ok": true,
                 "mode": "proposal",
@@ -610,7 +691,7 @@ impl ScriptHost {
                 "queued": n,
                 "queued_total": queued_total,
                 "preview": preview,
-                "note": "queued in this script's pending proposal batch; the plan file is not changed",
+                "note": "queued in this script's pending proposal batch (validated against the pending batch prefix); the plan file is not changed. The proposal id becomes real only if the script completes.",
             });
             return to_dyn(&value);
         }
@@ -901,6 +982,7 @@ pub fn run_script(ctx: &ToolContext, source: &str, label: &str) -> ScriptOutcome
         script_name: label.to_string(),
         pending: Vec::new(),
         proposal_seq: None,
+        queued_audits: Vec::new(),
         committed: Vec::new(),
         last_auto_preview: None,
         plan_cache: None,
@@ -923,6 +1005,9 @@ pub fn run_script(ctx: &ToolContext, source: &str, label: &str) -> ScriptOutcome
                 Err(_) => (Vec::new(), None),
             }
         };
+        // Queued confirm-mode commits never became a proposal: flush their buffered audit
+        // records without a proposal id and marked discarded, then record the failed end.
+        let _ = flush_queued_audits(ctx, state, script_id, None, true);
         let tool_label = label_of(state, script_id);
         let _ = ctx.audit.log(
             AuditDraft::new(&ctx.session, &ctx.policy.actor_label, "script_end")
@@ -1246,30 +1331,67 @@ pub fn run_script(ctx: &ToolContext, source: &str, label: &str) -> ScriptOutcome
                 }
             }
         }
-        // Audit the proposal (mirrors the gate's proposal record, with script provenance).
-        let audit_res = ctx.audit.log(
-            AuditDraft::new(&ctx.session, &ctx.policy.actor_label, "proposal")
-                .tool("proposals")
-                .args(args_json(&pending))
-                .preview(batch_preview.clone())
-                .proposal_id(&id)
-                .script(&script_id)
-                .ok(true)
-                .detail(json!({
-                    "state": "pending",
-                    "source": "script",
-                    "command_count": pending.len(),
-                    "base_sha256": base_sha,
-                    "note": "one proposal queued by a code-mode script; plan file not changed",
-                })),
-        );
-        if let Err(e) = audit_res {
-            // The proposal already exists; report the audit failure honestly.
-            let err = AgentError::new(codes::IO, format!("proposal '{}' was recorded but auditing it failed: {}", id, e.message));
-            return finish_error(ctx, &state, &script_id, err, operations, false);
-        }
-        preview = Some(batch_preview);
+        // The proposal now exists: flush the buffered queued-commit audit records with the real
+        // proposal id, then audit the proposal itself (mirrors the gate's proposal record).
+        preview = Some(batch_preview.clone());
         proposal = Some(record);
+        let mut audit_err: Option<AgentError> = None;
+        if let Err(e) = flush_queued_audits(ctx, &state, &script_id, Some(&id), false) {
+            audit_err = Some(AgentError::new(
+                codes::IO,
+                format!("proposal '{}' was recorded but auditing its queued commits failed: {}", id, e.message),
+            ));
+        }
+        if audit_err.is_none() {
+            let audit_res = ctx.audit.log(
+                AuditDraft::new(&ctx.session, &ctx.policy.actor_label, "proposal")
+                    .tool("proposals")
+                    .args(args_json(&pending))
+                    .preview(batch_preview.clone())
+                    .proposal_id(&id)
+                    .script(&script_id)
+                    .ok(true)
+                    .detail(json!({
+                        "state": "pending",
+                        "source": "script",
+                        "command_count": pending.len(),
+                        "base_sha256": base_sha,
+                        "note": "one proposal queued by a code-mode script; plan file not changed",
+                    })),
+            );
+            if let Err(e) = audit_res {
+                audit_err = Some(AgentError::new(
+                    codes::IO,
+                    format!("proposal '{}' was recorded but auditing it failed: {}", id, e.message),
+                ));
+            }
+        }
+        if let Some(err) = audit_err {
+            // The proposal already exists; report the audit failure honestly and keep the
+            // proposal in the outcome so the caller/event stream still sees it.
+            let _ = ctx.audit.log(
+                AuditDraft::new(&ctx.session, &ctx.policy.actor_label, "script_end")
+                    .tool(label)
+                    .args(json!({}))
+                    .script(&script_id)
+                    .proposal_id(&id)
+                    .ok(false)
+                    .error(&err)
+                    .detail(json!({"operations": operations, "queued_commands": pending.len()})),
+            );
+            return ScriptOutcome {
+                ok: false,
+                output,
+                output_truncated,
+                value: None,
+                error: Some(err),
+                proposal,
+                committed,
+                preview,
+                operations,
+                script_id: script_id.clone(),
+            };
+        }
     }
 
     let queued_commands = pending.len();
@@ -1293,12 +1415,24 @@ pub fn run_script(ctx: &ToolContext, source: &str, label: &str) -> ScriptOutcome
         ctx.audit.log(draft)
     };
     if let Err(e) = end_audit {
+        // Report the audit failure; the proposal (if any) already exists and stays pending, so
+        // keep it in the outcome instead of dropping it.
         let err = AgentError::new(
             codes::IO,
             format!("script finished but its audit record could not be written: {}", e.message),
         );
-        // Report the audit failure; the proposal (if any) exists and stays pending.
-        return finish_error(ctx, &state, &script_id, err, operations, false);
+        return ScriptOutcome {
+            ok: false,
+            output,
+            output_truncated,
+            value: None,
+            error: Some(err),
+            proposal,
+            committed,
+            preview,
+            operations,
+            script_id: script_id.clone(),
+        };
     }
 
     ScriptOutcome {

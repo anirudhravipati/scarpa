@@ -1,7 +1,8 @@
 //! WhisperAsr tests: model-missing typed error, feature gate behaviour, optional real-model
 //! transcription when `--features whisper` is compiled and env is configured.
 
-use scarpa_speech::whisper::{WhisperAsr, WHISPER_MODEL_ENV};
+use scarpa_speech::models::CancelToken;
+use scarpa_speech::whisper::{WhisperAsr, DEFAULT_WHISPER_TIMEOUT_MS, WHISPER_MODEL_ENV};
 use scarpa_speech::{AsrLanguage, AsrProvider, SpeechError};
 use tempfile::tempdir;
 
@@ -95,4 +96,43 @@ fn real_whisper_model_if_configured() {
         transcript.text,
         elapsed_ms
     );
+
+    // Default timeout and builder behaviour.
+    let base = WhisperAsr::from_model_path(&model, AsrLanguage::English).unwrap();
+    assert_eq!(base.timeout_ms(), DEFAULT_WHISPER_TIMEOUT_MS);
+    let base = base.with_timeout_ms(500);
+    assert_eq!(base.timeout_ms(), 500);
+    assert_eq!(base.with_timeout_ms(0).timeout_ms(), DEFAULT_WHISPER_TIMEOUT_MS);
+
+    // Bounded wait: with a 1 ms timeout the call returns typed Timeout promptly even though
+    // whisper.cpp cannot be interrupted (the detached worker finishes in the background).
+    let impatient = WhisperAsr::from_model_path(&model, AsrLanguage::English)
+        .unwrap()
+        .with_timeout_ms(1);
+    let start = std::time::Instant::now();
+    let err = impatient.transcribe(&pcm).expect_err("1 ms timeout must expire");
+    let waited = start.elapsed();
+    match err {
+        SpeechError::Timeout(reason) => {
+            assert!(reason.contains("did not finish within 1 ms"), "{reason}");
+            assert!(reason.contains("cannot be interrupted"), "{reason}");
+        }
+        other => panic!("expected Timeout error, got {other:?}"),
+    }
+    assert!(waited < std::time::Duration::from_secs(1), "timeout wait took {waited:?}");
+
+    // Pre-cancelled token returns Cancelled before any worker is spawned.
+    let cancel = CancelToken::new();
+    cancel.cancel();
+    let pre = WhisperAsr::from_model_path(&model, AsrLanguage::English)
+        .unwrap()
+        .with_cancel_token(cancel);
+    let start = std::time::Instant::now();
+    match pre.transcribe(&pcm) {
+        Err(SpeechError::Cancelled(reason)) => {
+            assert!(reason.contains("before it started"), "{reason}")
+        }
+        other => panic!("expected Cancelled error, got {other:?}"),
+    }
+    assert!(start.elapsed() < std::time::Duration::from_millis(100));
 }

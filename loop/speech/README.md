@@ -49,8 +49,8 @@ cargo test --features whisper
 
 | provider | engine | how to enable | notes |
 |---|---|---|---|
-| `transcribe` (preferred) | transcribe.cpp CLI subprocess, GGUF models | `SCARPA_TRANSCRIBE_BIN` + `SCARPA_TRANSCRIBE_MODEL` (or `--model`) | MIT engine; Parakeet TDT v3 / Ultra / Unified English, Qwen3-ASR 0.6B, Cohere Transcribe, Nemotron 3.5, Whisper GGUF, Moonshine. Optional `SCARPA_TRANSCRIBE_VOCABULARY` (comma-separated terms → `--vocabulary`). |
-| `whisper` (fallback) | whisper.cpp via `whisper-rs` 0.16 | build with `--features whisper`; `SCARPA_WHISPER_MODEL` (GGML, e.g. `ggml-base.bin`) | no model bundled; without the feature the provider validates the model path then returns `Unsupported`. |
+| `transcribe` (preferred) | transcribe.cpp CLI subprocess, GGUF models | `SCARPA_TRANSCRIBE_BIN` + `SCARPA_TRANSCRIBE_MODEL` (or `--model`) | MIT engine; Parakeet TDT v3 / Ultra / Unified English, Qwen3-ASR 0.6B, Cohere Transcribe, Nemotron 3.5, Whisper GGUF, Moonshine. Optional `SCARPA_TRANSCRIBE_VOCABULARY` (comma-separated terms → `--vocabulary`; a term must not contain a comma). Default timeout 120 s (`--timeout-ms N` / `SCARPA_TRANSCRIBE_TIMEOUT_MS`), Ctrl+C cancels: the child is killed and reaped, stdout/stderr are drained and capped at 64 KiB each, typed `Timeout` / `Cancelled`. |
+| `whisper` (fallback) | whisper.cpp via `whisper-rs` 0.16 | build with `--features whisper`; `SCARPA_WHISPER_MODEL` (GGML, e.g. `ggml-base.bin`) | no model bundled; without the feature the provider validates the model path then returns `Unsupported`. Default timeout 120 s (`--timeout-ms N` / `SCARPA_WHISPER_TIMEOUT_MS`); timeout/cancel returns typed promptly while the detachable worker finishes whisper.cpp's non-interruptible C call in the background. |
 | `mock` | in-process | `--provider mock` | tests/dev only. |
 
 `--provider auto` (default) picks transcribe.cpp when both `SCARPA_TRANSCRIBE_BIN` and
@@ -58,22 +58,37 @@ cargo test --features whisper
 set, else a typed error (`scarpa-speech for asr: no ASR engine configured…`), never a silent
 fallback to a different model. `--language auto|en|zh`; `auto` returns
 `Transcript.language = None` because the transcribe CLI does not report the detected
-language. Input is any 16-bit PCM WAV (resampled to 16 kHz mono, capped at 60 s); output on
-stdout is the transcript text only. The transcribe.cpp provider writes a transient temp WAV
-(removed as soon as `transcribe-cli` exits) because the CLI reads a file.
+language. Input is any 16-bit PCM WAV at 8–192 kHz with 1–8 channels (implausible rates such
+as 1 Hz are refused from the header before any resampling/allocation; the 60 s cap is
+checked before downmix/resample); output on stdout is the **raw** transcript text only (run
+`cleanup` or call `cleanup()` to clean it). The transcribe.cpp provider writes the PCM to a
+private transient WAV (`<temp>/scarpa-speech-asr-<32 random hex>.wav`, exclusive
+`create_new`, 0600 on Unix) because the CLI reads a file; it is removed on success, failure,
+timeout and cancel (a hard crash can leave one random-named `.wav` in the OS temp dir).
 
 ## TTS (text → speech)
 
 `WindowsTts` uses `Windows.Media.SpeechSynthesis` (SAPI / OneCore voices): enumerates voices
 and the default voice, synthesises text to **PCM16 16 kHz mono** (converted from the WinRT
-WAV stream if the voice uses another rate/channels), typed errors. Non-Windows builds return
-`Unsupported` (Piper/Kokoro not implemented). `MockTts` is the deterministic test/dev
-provider (sine or silence). Cap: 4000 input characters, 2 MiB / ≈65.5 s output.
+WAV stream if the voice uses another rate/channels), typed errors. WinRT async operations
+are awaited by bounded 10 ms status polling with a 30 s default timeout
+(`with_timeout_ms`) and cooperative cancel (`with_cancel_token` → `IAsyncInfo::Cancel()`);
+timeout/cancel return typed `Timeout`/`Cancelled`. Non-Windows builds return `Unsupported`
+(Piper/Kokoro not implemented). `MockTts` is the deterministic test/dev provider (sine or
+silence). Cap: 4000 input characters per provider call, 2 MiB / ≈65.5 s output.
+
+**TTS text preparation is wired into the shipped CLI path:** `scarpa-speech tts` runs
+`synthesize_reply` (prepare_tts_text → markdown/code strip, unit/abbrev expansion, sentence
+chunking → synthesise each chunk → concatenate under the 2 MiB cap) by default;
+`--raw-text` bypasses preparation and sends `--text` to the provider as-is. Direct library
+callers of `WindowsTts::synthesize` get plain text (call `prepare_tts_text` or
+`synthesize_reply` first).
 
 ```powershell
-scarpa-speech tts --text "Hello architect." --out reply.wav       # WAV 16-bit PCM 16 kHz mono
+scarpa-speech tts --text "Hello architect." --out reply.wav       # prepared reply, WAV 16-bit PCM 16 kHz mono
 scarpa-speech tts --text "Hello architect." --out reply.pcm --pcm # raw PCM16 LE
 scarpa-speech tts --voice "George" --text "Yes." --out yes.wav
+scarpa-speech tts --raw-text --text "**as-is**" --out raw.wav     # skip text preparation
 ```
 
 ## Transcript cleanup (`cleanup.rs`, no LLM)
@@ -103,7 +118,8 @@ Opt-in rules (all **off** by default):
   `the`); off by default because it can delete real words (`that that`).
 
 Filler list (English only; other languages have none): `um`, `uh`, `erm`, `uhh`, `umm`,
-`hmm`, `er` as standalone tokens. Question repair is conservative and English-only (`Can
+`hmm` as standalone tokens. `er` is deliberately **not** in the list (review 008a: "ER" is a
+real acronym/word, so it is kept). Question repair is conservative and English-only (`Can
 you …?`, `Is it …?`; `Do it now.` and `Have it checked.` stay statements). Abbreviations
 (`p.m.`, `e.g.`, `etc.`, …) are not sentence terminators.
 
@@ -113,9 +129,13 @@ you …?`, `Is it …?`; `Do it now.` and `Have it checked.` stay statements). A
 blocks are not read aloud, links keep their label, bare URLs are dropped), expands common
 units/abbreviations without touching numbers (`3.5m` → `3.5 metres`, `50%` → `50 percent`,
 `e.g.` → `for example`), splits into sentence chunks (default ≤220 chars, `max_total_chars`
-2000), and emits a plain chunk plus escaped SSML. Numbers stay numeric; SSML is for
-SAPI/Piper-style providers (v0 `WindowsTts` uses plain text). Never runs on the raw ASR
-transcript.
+2000; both limits clamped to 4000 = provider cap), and emits a plain chunk plus escaped
+SSML. Inline markers are replaced by spaces, never deleted: `2*3` → `2 3` (never `23`),
+`4.5*2` → `4.5 2`, `1~2` → `1 2`; other operators (`+ - / ^ ×`) pass through untouched.
+Numbers stay numeric; SSML is for SAPI/Piper-style providers (v0 `WindowsTts` uses plain
+text). `synthesize_reply(provider, text, &options)` is the shipped synthesis helper (used by
+the CLI `tts` command): it prepares text, synthesises each chunk and concatenates the PCM
+under the 2 MiB reply cap. Never runs on the raw ASR transcript.
 
 ## Models catalog and downloads
 
@@ -129,7 +149,7 @@ GGUF), Moonshine Tiny.
 ```powershell
 scarpa-speech models list [--json]                     # catalog + installed/active/licence
 scarpa-speech models status [--json]                   # installed, active, disk usage, .part files
-scarpa-speech models download moonshine-tiny [--json-progress]
+scarpa-speech models download moonshine-tiny [--json-progress] [--idle-timeout-ms N]
 scarpa-speech models cancel moonshine-tiny             # marker file for a running download
 scarpa-speech models remove moonshine-tiny
 scarpa-speech models set-active moonshine-tiny
@@ -137,21 +157,33 @@ scarpa-speech models set-active moonshine-tiny
 
 Storage: `%LOCALAPPDATA%\Scarpa\models` (override `SCARPA_MODEL_DIR`, or `--models-dir DIR`),
 `installed.json` (schema `scarpa.models/1`: id, file, sha256, size, date, engine, name,
-source_url, active id). Downloads stream to `<file>.part` with progress (`--json-progress`
-prints `start`, `started`, `progress`, `verifying`, `done` JSON lines), resume with HTTP
-Range when a leftover `.part` exists, verify SHA-256 (or pinned ETag for catalog entries
-without a hash; unpinned entries are refused), rename atomically, and remove `.part`/marker
-on any failure or cancel (Ctrl+C sets the cooperative cancel token). Downloading does **not**
-auto-activate a model; run `models set-active <id>`. Library API:
-`ModelCatalog::load()`, `download(id, dir, progress_cb, cancel)`, `download_entry`,
-`verify_installed`, `remove_installed`, `set_active`, `resolve_model`,
-`resolve_active_model`, `list_installed`, `disk_usage`.
+source_url, active id), saved atomically via a uniquely named temp sibling + rename (old
+manifest stays intact if save fails; single-writer assumption). Downloads stream to
+`<file>.part` with progress (`--json-progress` prints `start`, `started`, `progress`,
+`verifying`, `done` JSON lines), resume with HTTP Range when a leftover `.part` exists
+(SHA-256-pinned entries only), verify SHA-256, rename atomically, and remove `.part`/marker
+on any failure, cancel or timeout. **Bounded network waits** (`DownloadOptions`): connect
+20 s, response 30 s, idle 30 s, per-read poll 200 ms, total body budget 30 min. A server
+that sends headers then stalls fails typed `Timeout` after the idle timeout; cancel
+(Ctrl+C / `CancelToken` / `models cancel <id>` marker) is noticed within ~one poll interval
+even while a body read is stalled. ETag-only catalog entries (no pinned SHA-256) are never
+shortcut as already-installed and never resumed: they re-download, verify the pinned ETag
++ byte count and recompute/record the SHA-256. Model URLs must be `https://` (host, no
+userinfo); plain `http://` is allowed only for the exact loopback hosts `127.0.0.1`,
+`localhost`, `[::1]` (optional port) — lookalikes like `http://localhost.evil.com/` are
+refused. `remove` saves the manifest first, then deletes the file; if deletion fails the
+error reports the file as an orphan while the manifest stays consistent. Downloading does
+**not** auto-activate a model; run `models set-active <id>`. Library API:
+`ModelCatalog::load()`, `download(id, dir, progress_cb, cancel)`, `download_with_options`,
+`download_entry`, `download_entry_with_options`, `DownloadOptions`, `verify_installed`,
+`remove_installed`, `set_active`, `resolve_model`, `resolve_active_model`,
+`list_installed`, `disk_usage`.
 
 ## CLI
 
 ```
-scarpa-speech tts --text "TEXT" --out FILE [--pcm] [--provider windows|mock] [--voice SELECTOR]
-scarpa-speech asr --file in.wav [--model PATH] [--language auto|en|zh] [--provider auto|transcribe|whisper|mock]
+scarpa-speech tts --text "TEXT" --out FILE [--pcm] [--provider windows|mock] [--voice SELECTOR] [--raw-text]
+scarpa-speech asr --file in.wav [--model PATH] [--language auto|en|zh] [--provider auto|transcribe|whisper|mock] [--timeout-ms N]
 scarpa-speech cleanup --text "TEXT" [--style polished|casual|notes|verbatim] [--json] ...
 scarpa-speech models list|status|download|cancel|remove|set-active ...
 scarpa-speech info [--json]
@@ -161,7 +193,7 @@ scarpa-speech --help
 Exit codes: `0` success; `1` typed failure (`scarpa-speech for <path>: <reason>` on stderr);
 `2` usage error (`scarpa-speech for usage: <reason>`). `info` reports providers, Windows
 voices/default voice, ASR engine and model status, models directory/installed/active/disk
-usage, and caps.
+usage, caps and timeouts.
 
 ## Environment variables
 
@@ -170,7 +202,9 @@ usage, and caps.
 | `SCARPA_TRANSCRIBE_BIN` | path to `transcribe-cli` (transcribe.cpp) |
 | `SCARPA_TRANSCRIBE_MODEL` | path to a transcribe.cpp `.gguf` model |
 | `SCARPA_TRANSCRIBE_VOCABULARY` | optional comma-separated custom terms (`--vocabulary`) |
+| `SCARPA_TRANSCRIBE_TIMEOUT_MS` | optional positive per-call timeout for transcribe.cpp (default 120000 ms) |
 | `SCARPA_WHISPER_MODEL` | path to a whisper.cpp GGML model (with `--features whisper`) |
+| `SCARPA_WHISPER_TIMEOUT_MS` | optional positive per-call timeout for whisper.cpp (default 120000 ms) |
 | `SCARPA_MODEL_DIR` | override models directory |
 | `SCARPA_TEST_ONLINE_DOWNLOAD=1` | opt-in real download test (moonshine-tiny, 35 MB) |
 | `SCARPA_TEST_AUDIO_WAV` | WAV used by optional real-model tests when engine env is set |
@@ -178,10 +212,18 @@ usage, and caps.
 ## Honest limits
 
 No model is bundled; no cloud provider; ASR is turn-based (no streaming in this crate);
-transcribe.cpp runs as a subprocess with a transient temp WAV; Whisper is feature-gated;
-Windows TTS is OS voices only; cleanup is deterministic (no punctuation model, no LLM
-rewrite, no optional delete-only tagger yet; filler list and sentence repair are English
-only); TTS text prep is heuristic (unit/abbreviation table limited to the documented list);
-hidden/unverified catalog entries would be marked `verified: false` (none in the current
-catalog — every URL/size/SHA-256 was checked against Hugging Face on 2027-01-01). See
-`docs/research/speech.md` for what was measured and what was deferred.
+transcribe.cpp runs as a subprocess on a private, randomly named transient temp WAV that is
+removed on success, failure, timeout and cancel (a hard process crash can leave one
+random-named `.wav` in the OS temp directory — this is a documented exception to the
+contract's "no temp files" rule, which the contract owner still needs to amend);
+transcribe timeout/cancel kills only the direct `transcribe-cli` child (a grandchild
+process it might spawn is not killed; the real CLI spawns none); Whisper is feature-gated
+and its timeout/cancel returns typed promptly while the non-interruptible whisper.cpp C
+call finishes in a detached worker thread; Windows TTS is OS voices only and waits are
+bounded by a 30 s timeout; cleanup is deterministic (no punctuation model, no LLM rewrite,
+no optional delete-only tagger yet; filler list and sentence repair are English only; `er`
+is not removed); TTS text prep is heuristic (unit/abbreviation table limited to the
+documented list; markdown markers become spaces); downloader is single-writer with no
+cross-process lock; hidden/unverified catalog entries would be marked `verified: false`
+(none in the current catalog — every URL/size/SHA-256 was checked against Hugging Face on
+2027-01-01). See `docs/research/speech.md` for what was measured and what was deferred.

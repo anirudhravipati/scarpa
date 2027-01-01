@@ -162,3 +162,143 @@ fn existing_symlink_target_is_refused() {
     assert_eq!(err.code(), "unsafe_out_path");
     assert!(err.to_string().contains("directory"));
 }
+
+#[tokio::test]
+async fn atomic_snapshot_write_persists_replaces_and_leaves_no_temp_files() {
+    fn names(dir: &std::path::Path) -> Vec<String> {
+        let mut v: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        v.sort();
+        v
+    }
+    let tmp = TestDir::new("atomic-ok");
+    let out = OutDir::new(&tmp.path).unwrap();
+    let p = out
+        .write_snapshot_atomic(1, FrameFormat::Jpeg, b"first-frame")
+        .await
+        .unwrap();
+    assert_eq!(p.file_name().unwrap().to_str().unwrap(), "frame-00000001.jpg");
+    assert_eq!(std::fs::read(&p).unwrap(), b"first-frame");
+    assert_eq!(names(out.path()), vec!["frame-00000001.jpg"]);
+
+    // Replacing an existing final file is atomic and leaves no temp sibling behind.
+    let p2 = out
+        .write_snapshot_atomic(1, FrameFormat::Jpeg, b"second-frame-longer")
+        .await
+        .unwrap();
+    assert_eq!(p2, p);
+    assert_eq!(std::fs::read(&p).unwrap(), b"second-frame-longer");
+    assert_eq!(names(out.path()), vec!["frame-00000001.jpg"]);
+
+    // PNG and RGB get their own extensions; no temp file ever remains.
+    let png = out.write_snapshot_atomic(2, FrameFormat::Png, b"png").await.unwrap();
+    let rgb = out.write_snapshot_atomic(3, FrameFormat::Rgb, b"rgb").await.unwrap();
+    assert_eq!(std::fs::read(&png).unwrap(), b"png");
+    assert_eq!(std::fs::read(&rgb).unwrap(), b"rgb");
+    assert_eq!(
+        names(out.path()),
+        vec!["frame-00000001.jpg", "frame-00000002.png", "frame-00000003.rgb"]
+    );
+}
+
+#[tokio::test]
+async fn atomic_write_refuses_a_directory_target_and_leaves_no_partial_or_temp_files() {
+    let tmp = TestDir::new("atomic-dir-target");
+    let out = OutDir::new(&tmp.path).unwrap();
+    let target = out.path().join("frame-00000001.jpg");
+    std::fs::create_dir_all(&target).unwrap();
+    std::fs::write(target.join("keep.txt"), b"keep").unwrap();
+    let err = out
+        .write_snapshot_atomic(1, FrameFormat::Jpeg, b"new-frame")
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), "unsafe_out_path");
+    // Existing directory and its content are preserved; no partial frame or temp dotfile.
+    assert!(target.is_dir());
+    assert_eq!(std::fs::read(target.join("keep.txt")).unwrap(), b"keep");
+    let names: Vec<String> = std::fs::read_dir(out.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(names, vec!["frame-00000001.jpg".to_string()]);
+}
+
+#[tokio::test]
+async fn atomic_write_failure_when_directory_is_missing_leaves_nothing_and_recovers() {
+    let tmp = TestDir::new("atomic-missing");
+    let sub = tmp.path.join("gone");
+    let out = OutDir::new(&sub).unwrap();
+    std::fs::remove_dir_all(&sub).unwrap();
+    let err = out
+        .write_snapshot_atomic(1, FrameFormat::Jpeg, b"payload")
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), "io_error");
+    assert!(!sub.exists(), "failed write must not create a partial frame file or directory");
+    std::fs::create_dir_all(&sub).unwrap();
+    let ok = out
+        .write_snapshot_atomic(1, FrameFormat::Jpeg, b"payload")
+        .await
+        .unwrap();
+    assert_eq!(std::fs::read(&ok).unwrap(), b"payload");
+    let names: Vec<String> = std::fs::read_dir(&sub)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(names, vec!["frame-00000001.jpg".to_string()]);
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn atomic_write_replace_failure_on_windows_preserves_target_and_removes_temp() {
+    let tmp = TestDir::new("atomic-ro");
+    let out = OutDir::new(&tmp.path).unwrap();
+    let final_path = out.path().join("frame-00000001.jpg");
+    std::fs::write(&final_path, b"original").unwrap();
+    let mut perms = std::fs::metadata(&final_path).unwrap().permissions();
+    perms.set_readonly(true);
+    std::fs::set_permissions(&final_path, perms).unwrap();
+    let res = out.write_snapshot_atomic(1, FrameFormat::Jpeg, b"replacement").await;
+    // Restore permissions so TestDir cleanup can delete the directory.
+    if let Ok(meta) = std::fs::metadata(&final_path) {
+        let mut p = meta.permissions();
+        p.set_readonly(false);
+        let _ = std::fs::set_permissions(&final_path, p);
+    }
+    match res {
+        Ok(path) => {
+            // If this Windows configuration allows replacing a read-only target, the
+            // final file is the complete new payload (never partial).
+            assert_eq!(std::fs::read(&path).unwrap(), b"replacement");
+        }
+        Err(e) => {
+            assert_eq!(e.code(), "io_error");
+            // Original file is preserved intact on failure.
+            assert_eq!(std::fs::read(&final_path).unwrap(), b"original");
+        }
+    }
+    let leftovers: Vec<String> = std::fs::read_dir(out.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.ends_with(".tmp"))
+        .collect();
+    assert!(leftovers.is_empty(), "temp leftovers after failure: {leftovers:?}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn atomic_write_failure_in_readonly_directory_leaves_no_partial_files() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = TestDir::new("atomic-ro-dir");
+    let out = OutDir::new(&tmp.path).unwrap();
+    let dir = out.path().to_path_buf();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let res = out.write_snapshot_atomic(1, FrameFormat::Jpeg, b"data").await;
+    let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755));
+    let err = res.unwrap_err();
+    assert_eq!(err.code(), "io_error");
+    let entries: Vec<_> = std::fs::read_dir(&dir).unwrap().collect();
+    assert!(entries.is_empty(), "no partial files or temp siblings in read-only dir");
+}
