@@ -137,7 +137,57 @@ pub async fn http_request(
     stream.write_all(body).await.unwrap();
     stream.flush().await.unwrap();
     let mut raw = Vec::new();
-    stream.read_to_end(&mut raw).await.unwrap();
+    let mut buf = [0u8; 4096];
+    let mut expected_total: Option<usize> = None;
+    loop {
+        match stream.read(&mut buf).await {
+            Ok(0) => break,
+            Ok(n) => {
+                raw.extend_from_slice(&buf[..n]);
+                if expected_total.is_none() {
+                    if let Some(split) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                        let head = String::from_utf8_lossy(&raw[..split]);
+                        let content_length = head
+                            .split("\r\n")
+                            .skip(1)
+                            .filter_map(|line| line.split_once(':'))
+                            .find(|(k, _)| k.trim().eq_ignore_ascii_case("content-length"))
+                            .and_then(|(_, v)| v.trim().parse::<usize>().ok());
+                        if let Some(cl) = content_length {
+                            expected_total = Some(split + 4 + cl);
+                        }
+                    }
+                }
+                if let Some(total) = expected_total {
+                    if raw.len() >= total {
+                        raw.truncate(total);
+                        break;
+                    }
+                }
+            }
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionAborted
+                ) && raw.windows(4).any(|w| w == b"\r\n\r\n") =>
+            {
+                // macOS/BSD reset a loopback connection when the server closes with unread
+                // request bytes (e.g. 405 before reading a POST body). If the response headers
+                // arrived and Content-Length (if any) is satisfied, treat it as EOF.
+                if let Some(total) = expected_total {
+                    assert!(
+                        raw.len() >= total,
+                        "connection reset before full response body ({} of {} bytes)",
+                        raw.len(),
+                        total
+                    );
+                    raw.truncate(total);
+                }
+                break;
+            }
+            Err(e) => panic!("read response: {e}"),
+        }
+    }
     let split = raw
         .windows(4)
         .position(|w| w == b"\r\n\r\n")
