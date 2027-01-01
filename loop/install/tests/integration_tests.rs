@@ -64,6 +64,17 @@ fn installed_payload_dir(root: &Path) -> PathBuf {
     }
 }
 
+fn installed_examples_dir(root: &Path) -> PathBuf {
+    match layout() {
+        Layout::FlatBin => root.join("bin").join("examples"),
+        Layout::MacApp => root
+            .join("Scarpa.app")
+            .join("Contents")
+            .join("Resources")
+            .join("examples"),
+    }
+}
+
 fn installed_uninstaller(root: &Path) -> PathBuf {
     root.join(format!(
         "scarpa-uninstall{}",
@@ -250,7 +261,18 @@ fn install_json_layout_and_version_gate() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().join("install-root");
     let payload = make_tiny_payload(tmp.path(), b"tiny ui 0.2.0");
-    let expected_bytes = payload_total_bytes(&payload);
+    // Payload archive entry count and byte total. The FlatBin archive contains
+    // the 4 staged payload files; the macOS bundle archive additionally
+    // contains the generated Contents/Info.plist and Contents/PkgInfo.
+    let (expected_files, expected_bytes) = match layout() {
+        Layout::FlatBin => (4, payload_total_bytes(&payload)),
+        Layout::MacApp => (
+            6,
+            payload_total_bytes(&payload)
+                + scarpa_install::payload::info_plist_bytes("0.2.0").len() as u64
+                + scarpa_install::payload::PKG_INFO_BYTES.len() as u64,
+        ),
+    };
     let setup_020 = build_setup(tmp.path(), &payload, "0.2.0", Compression::Zstd);
 
     // First install: --no-shell-integration, --yes, --json.
@@ -276,7 +298,7 @@ fn install_json_layout_and_version_gate() {
     assert_eq!(report["status"], "installed");
     assert_eq!(report["version"], "0.2.0");
     assert_eq!(report["target"], host());
-    assert_eq!(report["files"], 4);
+    assert_eq!(report["files"], expected_files);
     assert_eq!(report["bytes"], expected_bytes);
     assert!(report["elapsed_ms"].is_u64());
     assert_eq!(report["shell_integration"], false);
@@ -291,16 +313,10 @@ fn install_json_layout_and_version_gate() {
     // Payload contents and layout.
     assert_eq!(fs::read(installed_ui(&root)).unwrap(), b"tiny ui 0.2.0");
     assert_eq!(
-        fs::read(
-            installed_payload_dir(&root)
-                .join("examples")
-                .join("gallery.json")
-        )
-        .unwrap(),
+        fs::read(installed_examples_dir(&root).join("gallery.json")).unwrap(),
         b"{\"schema\":\"scarpa.gallery/1\",\"examples\":[]}\n"
     );
-    assert!(installed_payload_dir(&root)
-        .join("examples")
+    assert!(installed_examples_dir(&root)
         .join("starter.scarpa")
         .is_file());
     // No staging/backup leftovers.
@@ -337,11 +353,13 @@ fn install_json_layout_and_version_gate() {
         assert!(listed.contains(&"bin/examples/gallery.json"));
     } else {
         assert!(!root.join("install.json").exists());
-        assert!(root
-            .join("Scarpa.app")
-            .join("Contents")
-            .join("Info.plist")
-            .is_file());
+        let contents = root.join("Scarpa.app").join("Contents");
+        let plist = fs::read_to_string(contents.join("Info.plist")).unwrap();
+        assert!(plist.contains("<string>0.2.0</string>"), "plist: {plist}");
+        assert_eq!(
+            fs::read(contents.join("PkgInfo")).unwrap(),
+            scarpa_install::payload::PKG_INFO_BYTES
+        );
     }
 
     // Same version without --force is refused honestly (typed, exit 1, stdout empty).
@@ -793,6 +811,9 @@ fn installed_uninstaller_infers_root_from_its_location() {
     assert!(out.status.success(), "{}", stderr_text(&out));
     let uninstaller = installed_uninstaller(&root);
     assert!(uninstaller.is_file());
+    // Capture the canonical root before uninstall: on FlatBin hosts the
+    // uninstaller removes the now-empty root directory itself.
+    let expected_root = fs::canonicalize(&root).unwrap();
     // Run the installed copy with no --dir: it infers the root from its own path.
     let out = run(
         &uninstaller,
@@ -806,10 +827,18 @@ fn installed_uninstaller_infers_root_from_its_location() {
     );
     assert!(out.status.success(), "installed uninstaller failed: {}", stderr_text(&out));
     let report = json_stdout(&out);
-    assert_eq!(
-        fs::canonicalize(report["root"].as_str().unwrap()).unwrap(),
-        fs::canonicalize(&root).unwrap()
-    );
+    let reported_root = Path::new(report["root"].as_str().unwrap());
+    let reported_canon = match fs::canonicalize(reported_root) {
+        Ok(p) => p,
+        Err(_) => {
+            // The flat root is removed when empty; its parent still exists.
+            let parent = reported_root.parent().expect("reported root has a parent");
+            fs::canonicalize(parent)
+                .expect("reported root parent exists")
+                .join(reported_root.file_name().expect("reported root has a name"))
+        }
+    };
+    assert_eq!(reported_canon, expected_root);
     assert_eq!(report["payload_removed"], true);
     assert!(!installed_payload_dir(&root).exists());
     if cfg!(windows) {
