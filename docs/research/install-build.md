@@ -20,7 +20,11 @@ not yet exist.
   same `0.1.0` value so plain `blood check` / `blood build` still work). Its target triple
   is selected at compile time from `std.os.target()`: `.Windows` →
   `x86_64-pc-windows-msvc`, `.MacOs` → `aarch64-apple-darwin`, `.Linux` →
-  `x86_64-unknown-linux-gnu`.
+  `x86_64-unknown-linux-gnu`. On `linux-arm64` runners `cargo xtask build`/`ci` generates
+  `target_triple()` with the literal `aarch64-unknown-linux-gnu` (Blood's
+  `std.os.target()` distinguishes OS only, not CPU architecture), so
+  `scarpa-loop --version` and `verify_versions` agree on arm64; generation on the other
+  hosts is unchanged.
 - Every shipped binary accepts `--version` and prints `<bin-name> <version> (<target-triple>)`
   with exit code 0:
   `scarpa-ui`, `scarpa-loop`, `scarpa-speech`, `scarpa-bridge`, `scarpa-relay`,
@@ -46,6 +50,7 @@ Source: official GitHub release
 | Windows x64 | `blood-0.0.23-windows-x86_64.zip` | `5db3eb5c56217271f373b0000e5e6f8943a2eb22bf043af9d9da8aa95a2869dc` |
 | macOS arm64 | `blood-0.0.23-macos-arm64.tar.gz` | `f211878a859e2c230a952092a10b07979783afc18d68ab321f4ea927c3e34355` |
 | Linux x86-64 | `blood-0.0.23-linux-x86_64.tar.gz` | `22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a` |
+| Linux arm64 | `blood-0.0.23-linux-arm64.tar.gz` | `d91624e00ac7560d213b17b6e0e44bd147710971a15a4fbd6985bf6efb506d7e` |
 
 Download URL prefix: `https://github.com/anomalyco/blood/releases/download/v0.0.23/`.
 `SHA256SUMS.txt` from the release has SHA-256
@@ -53,25 +58,28 @@ Download URL prefix: `https://github.com/anomalyco/blood/releases/download/v0.0.
 digests above match it.
 
 Archive layout (checked against Blood `docs/releasing.md` at the tag and a range read of
-the Linux archive):
+the Linux archive; the arm64 Linux archive uses the same tar layout as x86-64):
 
 - Windows ZIP: `bin/blood.exe`, `bin/bdev.exe`, `share/blood/std-store-*`, root README,
   licenses, `uninstall.ps1`, `.blood-proof-mtimes`.
 - Linux/macOS tar.gz: `blood`, `blood-dev`, `std-store/`, `share/`, README and licenses at
   the archive root.
 
-`.github/actions/setup-scarpa/action.yml` downloads the pinned archive for the runner,
-verifies its SHA-256 fail-closed (PowerShell `Get-FileHash` on Windows,
-`sha256sum`/`shasum -a 256` elsewhere), extracts it under `$RUNNER_TEMP/blood`, adds
-`bin/` (Windows) or the root (macOS/Linux) to `GITHUB_PATH`, and smoke-runs
-`blood --version`.
+`.github/actions/setup-scarpa/action.yml` takes `target` plus the expected
+`blood_archive`/`blood_sha256`, first validates the target → archive/SHA-256 mapping
+(`windows-x64`, `macos-arm64`, `linux-x64`, `linux-arm64`) fail-closed, then downloads the
+pinned archive for the runner, verifies its SHA-256 fail-closed (PowerShell
+`Get-FileHash` on Windows, `sha256sum`/`shasum -a 256` elsewhere), extracts it under
+`$RUNNER_TEMP/blood`, adds `bin/` (Windows) or the root (macOS/Linux) to `GITHUB_PATH`,
+and smoke-runs `blood --version`. The upstream release notes describe the Linux arm64
+Blood archive as cross-built and QEMU-smoked upstream.
 
 ### Rust, LLVM/Clang and runner matrix
 
 - Rust `1.101.0` (validated locally: `rustc 1.101.0 (4fe83d837 2026-12-22)`), installed in
   workflows with `dtolnay/rust-toolchain@1.101.0`.
 - Matrix: `windows-latest` (`windows-x64`), `macos-15` (`macos-arm64`), `ubuntu-24.04`
-  (`linux-x64`).
+  (`linux-x64`), `ubuntu-24.04-arm` (`linux-arm64`).
 - LLVM/Clang is required at build time only (Blood links native binaries; `ring` builds C).
   Windows: ensure `C:\Program Files\LLVM\bin` (`choco install llvm` when absent) and check
   `clang.exe`/`lld-link.exe`. macOS: system/Xcode `clang` (Homebrew LLVM if missing).
@@ -83,12 +91,15 @@ verifies its SHA-256 fail-closed (PowerShell `Get-FileHash` on Windows,
   `libxkbcommon-dev`, `libxkbcommon-x11-dev`, `libxkbcommon-x11-0`, `libxkbcommon0`,
   `libwayland-dev`, `libwayland-client0`, `libwayland-cursor0`, `libwayland-egl1`,
   `libvulkan-dev`, `libgl1-mesa-dev`, `libegl1-mesa-dev`, `mesa-vulkan-drivers`,
-  `libvulkan1`, `libasound2-dev`, `xvfb`, `xauth`.
+  `libvulkan1`, `libasound2-dev`, `xvfb`, `xauth`. The same architecture-neutral apt list
+  runs on both `ubuntu-24.04` (x64) and `ubuntu-24.04-arm` (aarch64) and logs
+  `dpkg --print-architecture`/`uname -m`; all listed packages exist in the native Ubuntu
+  24.04 arm64 repositories.
 
 ### Linux runtime dependencies
 
-The tarball and `.deb` target x86-64 glibc ≥ 2.34 (Ubuntu 24.04+). gpui 0.3.0's Linux
-backend renders through wgpu, so the runtime needs:
+The tarball and `.deb` target x86-64 and aarch64 glibc ≥ 2.34 (Ubuntu 24.04+ on both
+architectures). gpui 0.3.0's Linux backend renders through wgpu, so the runtime needs:
 
 - a display server: Wayland (`libwayland-client0`, `libwayland-cursor0`) or X11/XWayland
   (`libx11-6`, `libxcb1`); keyboard handling needs `libxkbcommon0` /
@@ -114,8 +125,8 @@ Invoked from the repository root through `.cargo/config.toml`
 | --- | --- |
 | `ci` | Runs `version check` (SemVer + CHANGELOG check described below); regenerates Blood build info; `blood check --all-errors`; `blood test --engine native --timeout 180`; `cargo test` in each present `loop/<crate>` (`sense`, `eval`, `trace`, `ui`, `relay`, `agent`, `speech`, `bridge`, `update`; `ui` under `xvfb-run -a` on Linux when available); builds the Blood core + all Rust crates into `build/`; runs `build/scarpa-eval` (with `SCARPA_LOOP_EXE`/`SCARPA_SENSE_EXE` pointed at `build/`); checks `--version` of every built shipped binary equals `<name> <VERSION> (<target-triple>)`. |
 | `build` | Regenerates `loop/src/build_info.blood`, builds `build/scarpa-loop(.exe)` with Blood, builds each Rust crate with `cargo build --release`, and copies `scarpa-<crate>(.exe)` flat into `build/`. |
-| `package` | Runs `build` (unless `--skip-build`), stages `dist/payload/<target>/` with shipped binaries + the nine flattened examples + a generated normalized `gallery.json`, then invokes the platform script under `packaging/`. |
-| `manifest` | Reads packaged archives from `dist/` (override `--dist`), requires all three target archives, writes `dist/scarpa-update.json` (`scarpa.update/1`, targets `windows-x64`/`macos-arm64`/`linux-x64` with URL, SHA-256, size) and `dist/SHA256SUMS.txt`. Supports `--version`, `--channel`, `--published-at`, `--notes-url`, `--base-url`; `SOURCE_DATE_EPOCH` supplies the timestamp when set. |
+| `package` | Runs `build` (unless `--skip-build`), stages `dist/payload/<target>/` with shipped binaries + the nine flattened examples + a generated normalized `gallery.json`, then invokes the platform script under `packaging/`. Host detection covers `windows-x64`, `macos-arm64`, `linux-x64` and `linux-arm64` (`aarch64`); both Linux targets call `packaging/linux/package.sh <ver> <payload> <dist> <target>` and require `scarpa-<ver>-linux-{x64,arm64}.tar.gz` + `scarpa_<ver>_{amd64,arm64}.deb`. |
+| `manifest` | Reads packaged archives from `dist/` (override `--dist`), requires all four target archives, writes `dist/scarpa-update.json` (`scarpa.update/1`, targets `windows-x64`/`macos-arm64`/`linux-x64`/`linux-arm64` with URL, SHA-256, size) and `dist/SHA256SUMS.txt`. Supports `--version`, `--channel`, `--published-at`, `--notes-url`, `--base-url`; `SOURCE_DATE_EPOCH` supplies the timestamp when set. |
 | `sign-manifest` | Reads `SCARPA_UPDATE_SIGNING_KEY` from the environment only (32-byte Ed25519 seed or 64-byte keypair, hex or base64), signs the exact bytes of `dist/scarpa-update.json` with Ed25519 (`ring`), writes lowercase hex (128 chars, no trailing newline) to `dist/scarpa-update.json.sig`, and refreshes `dist/SHA256SUMS.txt`. Fails with a clear error naming `SCARPA_UPDATE_SIGNING_KEY` when the env secret/variable is missing, empty or malformed. |
 | `verify-manifest [--manifest FILE] [--sig FILE] [--pubkey KEY]` | Verifies `dist/scarpa-update.json` (or `--manifest`) against its detached signature (default `<manifest>.sig`) with the committed default update public key: `DEFAULT_PROJECT_PUBKEY` parsed from `loop/update/build.rs` (fixed fallback `2ce8823d9b7788f191c3054ea9d5298befe05ac955ee545ffa7be06b5735fa92` if the source file cannot be read); `--pubkey` overrides for tests/dev. Exits 1 naming the compared key when the signature does not verify (mismatched `SCARPA_UPDATE_SIGNING_KEY` or tampered manifest). |
 | `version` / `version show` | Prints `VERSION` plus the git short commit when available (`0.1.0 (cbcda8d)`), or just the version outside a git checkout. |
@@ -237,41 +248,53 @@ not a survey or the architect's drawing).
   `SCARPA_MACOS_CERT_P12_BASE64`/`SCARPA_MACOS_CERT_PASSWORD` secrets into a temporary
   keychain before packaging; with no secrets the build is unsigned.
 
-### Linux (`linux-x64`)
+### Linux (`linux-x64`, `linux-arm64`)
 
-- `scarpa-<ver>-linux-x64.tar.gz`: flat **update payload** — binaries + `examples/` at
-  the archive root (deterministic GNU tar flags when available). Manual install: extract
-  into `~/.local/share/scarpa/bin` (`mkdir -p ~/.local/share/scarpa/bin && tar -xzf
-  scarpa-<ver>-linux-x64.tar.gz -C ~/.local/share/scarpa/bin`), so `~/.local/share/scarpa`
-  is a valid updater `Layout::FlatBin` root with `bin/scarpa-ui` and `bin/examples/`. Put
+`packaging/linux/package.sh` takes an optional 4th target/arch argument (from xtask:
+`linux-x64` or `linux-arm64`; also accepts `x64`/`amd64`/`x86_64` and
+`arm64`/`aarch64`, default `$SCARPA_TARGET_ID`/`linux-x64`). `linux-x64` →
+target `linux-x64`, deb arch `amd64`; `linux-arm64` → target `linux-arm64`, deb arch
+`arm64`. Both use the same FlatBin install layout/paths described here.
+
+- `scarpa-<ver>-linux-x64.tar.gz` / `scarpa-<ver>-linux-arm64.tar.gz`: flat **update
+  payload** — binaries + `examples/` at the archive root (deterministic GNU tar flags when
+  available). Manual install: extract into `~/.local/share/scarpa/bin` (`mkdir -p
+  ~/.local/share/scarpa/bin && tar -xzf scarpa-<ver>-linux-<arch>.tar.gz -C
+  ~/.local/share/scarpa/bin`), so `~/.local/share/scarpa` is a valid updater
+  `Layout::FlatBin` root with `bin/scarpa-ui` and `bin/examples/`. Put
   `~/.local/share/scarpa/bin` on `PATH` (or symlink the binaries) yourself.
-- `scarpa_<ver>_amd64.deb`: built by `dpkg-deb --build --root-owner-group`; payload
-  (binaries + `examples/`) in `/usr/lib/scarpa/bin` so `/usr/lib/scarpa` matches updater
-  `Layout::FlatBin`. Symlinks in `/usr/bin/` (`scarpa-ui`, `scarpa-loop`, `scarpa-speech`,
-  `scarpa-bridge`, `scarpa-relay`, `scarpa-agent`, `scarpa-update`) point to
-  `../lib/scarpa/bin/<name>`; `usr/share/applications/scarpa.desktop` (MIME
-  `application/x-scarpa`, `Exec=/usr/lib/scarpa/bin/scarpa-ui %F`);
-  `usr/share/mime/packages/scarpa.xml` (`*.scarpa`, `SCMB` magic); doc copyright.
-  `package.sh` asserts the deb tree layout (binary path, examples, symlink target,
-  desktop Exec) before building. `postinst` recreates the `/usr/bin` links when the
-  package payload is present and refreshes mime/desktop databases; `postrm` removes
-  `/usr/bin` links that still point into `/usr/lib/scarpa/bin` and refreshes the
-  databases. `Depends` lists glibc ≥ 2.34, xkbcommon, Wayland/X11 libs, Vulkan or GL,
-  fontconfig/freetype.
+- `scarpa_<ver>_amd64.deb` / `scarpa_<ver>_arm64.deb`: built by `dpkg-deb --build
+  --root-owner-group`; payload (binaries + `examples/`) in `/usr/lib/scarpa/bin` so
+  `/usr/lib/scarpa` matches updater `Layout::FlatBin`. Symlinks in `/usr/bin/`
+  (`scarpa-ui`, `scarpa-loop`, `scarpa-speech`, `scarpa-bridge`, `scarpa-relay`,
+  `scarpa-agent`, `scarpa-update`) point to `../lib/scarpa/bin/<name>`;
+  `usr/share/applications/scarpa.desktop` (MIME `application/x-scarpa`,
+  `Exec=/usr/lib/scarpa/bin/scarpa-ui %F`); `usr/share/mime/packages/scarpa.xml`
+  (`*.scarpa`, `SCMB` magic); doc copyright. The control file's `Architecture` is
+  `amd64` or `arm64` matching the target. `package.sh` asserts the deb tree layout
+  (binary path, examples, symlink target, desktop Exec) before building. `postinst`
+  recreates the `/usr/bin` links when the package payload is present and refreshes
+  mime/desktop databases; `postrm` removes `/usr/bin` links that still point into
+  `/usr/lib/scarpa/bin` and refreshes the databases. `Depends` lists glibc ≥ 2.34,
+  xkbcommon, Wayland/X11 libs, Vulkan or GL, fontconfig/freetype (all available for both
+  architectures on Ubuntu 24.04).
   The `.deb` is package-manager-managed: `scarpa-update install --install-dir
   /usr/lib/scarpa` requires root and swaps `bin/` outside dpkg's tracking (dpkg would no
   longer own the updated files), so prefer dpkg/apt upgrades for a `.deb` install.
-- Best-effort AppImage recipe: `packaging/linux/appimage.sh` (run separately or with
-  `SCARPA_BUILD_APPIMAGE=1`); it uses the same `/usr/lib/scarpa/bin` payload and `AppRun`
-  path, builds an AppDir, and invokes `appimagetool` only when it and an icon
-  (`SCARPA_APPIMAGE_ICON`) are provided, otherwise it skips with a message. AppImage
-  self-update semantics remain out of scope.
+- Best-effort AppImage recipe: `packaging/linux/appimage.sh` accepts the same target/arch
+  argument (`ARCH=x86_64` or `aarch64`, default output
+  `Scarpa-<ver>-<linux-x64|linux-arm64>.AppImage`), uses the same `/usr/lib/scarpa/bin`
+  payload and `AppRun` path, builds an AppDir, and invokes `appimagetool` only when it and
+  an icon (`SCARPA_APPIMAGE_ICON`) are provided, otherwise it skips with a message.
+  AppImage self-update semantics remain out of scope.
 
 ## CI and release workflows
 
-- `.github/workflows/ci.yml`: matrix `windows-latest` / `macos-15` / `ubuntu-24.04`, each
-  runs the composite setup action (pinned Blood archive verified by SHA-256, Rust 1.101.0,
-  LLVM/Clang, NSIS on Windows, Linux gpui packages + xvfb), then `cargo xtask ci`, then
+- `.github/workflows/ci.yml`: matrix `windows-latest` / `macos-15` / `ubuntu-24.04` /
+  `ubuntu-24.04-arm` (targets `windows-x64`, `macos-arm64`, `linux-x64`, `linux-arm64`),
+  each runs the composite setup action (validates target → pinned Blood archive/SHA-256
+  mapping, verifies the archive, Rust 1.101.0, LLVM/Clang, NSIS on Windows, Linux gpui
+  packages + xvfb on x64 and arm64), then `cargo xtask ci`, then
   `cargo xtask package --skip-build`, and uploads the packaged artifacts per target.
 - `.github/workflows/ci.yml`: `cargo xtask ci` now runs `version check` first (untagged;
   current `VERSION` plus `## [Unreleased]` or `## [<version>]` in `CHANGELOG.md`).
@@ -279,7 +302,8 @@ not a survey or the architect's drawing).
   1. `gate`: sets up the pinned toolchain, runs
      `cargo xtask version check --tag "$GITHUB_REF_NAME"` before any build (SemVer shape,
      tag == `v<VERSION>`, exact `## [<version>]` CHANGELOG heading), then `cargo xtask ci`.
-  2. `package` (3-OS matrix): sets up, imports optional macOS certificate secret, runs
+  2. `package` (four-target matrix: `windows-latest`, `macos-15`, `ubuntu-24.04`,
+     `ubuntu-24.04-arm`): sets up, imports optional macOS certificate secret, runs
      `cargo xtask package` with `SCARPA_REQUIRE_ALL_SHIPPED=1` and
      `SCARPA_REQUIRE_NSIS=1`, with optional signing secrets passed only as environment
      variables, and uploads artifacts.
@@ -336,7 +360,8 @@ Rust `1.101.0` (`cargo 1.101.0`). Measured on the working tree:
   installs NSIS).
 - `cargo xtask manifest` / `sign-manifest` — exercised on a temporary `dist/` with dummy
   9.9.9 artifacts: `scarpa-update.json` written with `scarpa.update/1`, three target rows
-  (URL/SHA-256/size) and matching `SHA256SUMS.txt`; signing with a test 32-byte Ed25519
+  (now four after adding `linux-arm64`; URL/SHA-256/size) and matching `SHA256SUMS.txt`;
+  signing with a test 32-byte Ed25519
   seed wrote exactly 128 lowercase hex characters (no trailing newline) to
   `scarpa-update.json.sig` and refreshed `SHA256SUMS.txt` (including the `.sig` row);
   running without `SCARPA_UPDATE_SIGNING_KEY` exited 1 with
@@ -403,7 +428,8 @@ and workflow wiring:
 - Temp-dist manifest/sign/verify smoke with `VERSION 0.2.0-beta.1` and dummy archives:
   `cargo xtask manifest --dist <temp> --version 0.2.0-beta.1 --channel beta
   --published-at 2027-01-01T00:00:00Z` → exit 0, manifest written with
-  `"channel": "beta"` and three target rows; `cargo xtask sign-manifest` with a keygen'd
+  `"channel": "beta"` and three target rows (four after the linux-arm64 follow-up below);
+  `cargo xtask sign-manifest` with a keygen'd
   test seed → exit 0, 128-char lowercase hex signature; `cargo xtask verify-manifest
   --pubkey <test pubkey>` → exit 0 (`verified manifest signature ...`); default
   `cargo xtask verify-manifest` (committed `loop/update/build.rs` default
@@ -421,9 +447,59 @@ and workflow wiring:
   reached the deb layout check and was blocked only by Git Bash copying instead of
   symlinking.
 
+### Linux arm64 follow-up (2027-01-01)
+
+Target added per updated `docs/paper-loop/install-update.md`: `linux-arm64`, triple
+`aarch64-unknown-linux-gnu`, Blood archive `blood-0.0.23-linux-arm64.tar.gz` with pinned
+SHA-256 `d91624e00ac7560d213b17b6e0e44bd147710971a15a4fbd6985bf6efb506d7e`.
+
+- `tools/xtask`: `SUPPORTED_TARGETS` now has four entries; host detection maps
+  `("linux", "aarch64")` → `("linux-arm64", "aarch64-unknown-linux-gnu")`;
+  `package` calls `packaging/linux/package.sh ... linux-arm64` and requires
+  `scarpa-<ver>-linux-arm64.tar.gz` + `scarpa_<ver>_arm64.deb`; `manifest` writes four
+  targets (`windows-x64`, `macos-arm64`, `linux-x64`, `linux-arm64`); `artifact_name`
+  covers the arm64 tar.gz; `write_blood_build_info` bakes the literal
+  `aarch64-unknown-linux-gnu` triple on linux-arm64 hosts (unchanged content on other
+  hosts, so the checked-in `loop/src/build_info.blood` stays identical on Windows).
+- `packaging/linux/package.sh`: parameterized target/arch (linux-x64 → `amd64`,
+  linux-arm64 → `arm64`); artifact names include target/arch
+  (`scarpa-<ver>-linux-{x64,arm64}.tar.gz`, `scarpa_<ver>_{amd64,arm64}.deb`), control
+  `Architecture: ${DEB_ARCH}`; `linux-x64` output names unchanged. `appimage.sh` takes the
+  same target/arch, sets `ARCH=x86_64|aarch64`, and names its output per target.
+- `.github/actions/setup-scarpa`: added required `target` input and a fail-closed
+  target → `blood_archive`/`blood_sha256` mapping step with all four pinned entries;
+  ci.yml/release.yml pass `target`; Linux apt dependency step runs unchanged on
+  `ubuntu-24.04` and `ubuntu-24.04-arm` and logs the runner architecture. ci.yml and
+  release.yml matrices include `os: ubuntu-24.04-arm`, `target: linux-arm64`,
+  archive/SHA above.
+- Local results (Windows x64 host):
+  - `cargo test --manifest-path tools/xtask/Cargo.toml --offline` → **11 passed, 0 failed**
+    (added `supported_targets_and_artifacts_cover_linux_arm64`; packaging layout test now
+    asserts the linux target/arch parameterization and appimage arch/output);
+  - `bash -n packaging/linux/package.sh`, `bash -n packaging/linux/appimage.sh`,
+    `bash -n packaging/macos/package.sh` → exit 0 each; PowerShell parser check on
+    `packaging/windows/package.ps1` → OK;
+  - Windows package smoke (`cargo xtask package --skip-build --dist <temp>`) → **exit 0**;
+    `scarpa-0.1.0-windows-x64.zip` 17,606,207 B passed the zip layout self-check
+    (7 binaries at root + `examples/`); `makensis` absent so NSIS skipped;
+  - 4-target manifest smoke with dummy archives (`0.2.0-beta.1`, `--channel beta`,
+    `--published-at 2027-01-01T00:00:00Z`) → **exit 0**; `scarpa-update.json` contains
+    four target rows including `linux-arm64` with URL
+    `.../scarpa-0.2.0-beta.1-linux-arm64.tar.gz` and matching SHA-256/size; sign +
+    `verify-manifest --pubkey <test key>` → exit 0 (128-char signature verified);
+  - `cargo xtask ci --skip-blood --skip-cargo --skip-eval` → **exit 0, `xtask ci: OK`**
+    with version smoke on all seven built binaries (Windows `0.1.0` triple);
+    `loop/src/build_info.blood` had no working-tree diff after regeneration.
+- Honest arm64 status: **linux-arm64 was not built, packaged or executed on this Windows
+  host** (no aarch64 cross-toolchain/QEMU run). The actual arm64 build/test/package run is
+  the GitHub Actions `ubuntu-24.04-arm` matrix entry (native arm64 runner); the pinned
+  Blood linux-arm64 archive is documented upstream as cross-built and QEMU-smoked. The
+  Linux packaging scripts were syntax-checked and covered by unit assertions only here.
+
 Known limits: Windows Authenticode and macOS Developer ID/notarization are hooks only until
-certificates exist; Linux arm64, Windows arm64, macOS x64, musl and 32-bit are not built;
-the AppImage recipe is best effort; NSIS is optional on developer machines without
-`makensis`; package-manager `.deb` installs are not a supported target for the in-app
-updater (use dpkg/apt upgrades there; updater installs use `<install_root>/bin` for
-tarball/ZIP installs and `~/Applications/Scarpa.app` on macOS).
+certificates exist; `linux-arm64` is built/tested on CI `ubuntu-24.04-arm` (not on the
+Windows host), Windows arm64, macOS x64, musl and 32-bit are not built; the AppImage
+recipe is best effort; NSIS is optional on developer machines without `makensis`;
+package-manager `.deb` installs are not a supported target for the in-app updater (use
+dpkg/apt upgrades there; updater installs use `<install_root>/bin` for tarball/ZIP
+installs and `~/Applications/Scarpa.app` on macOS).

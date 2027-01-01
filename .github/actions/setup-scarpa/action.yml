@@ -2,6 +2,9 @@ name: Setup Scarpa toolchain
 description: Install pinned Blood 0.0.23 (SHA-256 verified), Rust 1.101.0, LLVM/Clang and Linux gpui/xvfb runtime packages.
 
 inputs:
+  target:
+    description: Release target id (windows-x64, macos-arm64, linux-x64, linux-arm64)
+    required: true
   blood_archive:
     description: Blood 0.0.23 release archive asset name for this runner
     required: true
@@ -12,6 +15,44 @@ inputs:
 runs:
   using: composite
   steps:
+    # Pinned Blood 0.0.23 mapping from docs/paper-loop/install-update.md: fail closed if a
+    # workflow passes a target/archive/SHA-256 combination that is not the pinned one.
+    - name: Validate pinned Blood archive mapping
+      shell: bash
+      env:
+        SCARPA_TARGET: ${{ inputs.target }}
+        BLOOD_ARCHIVE: ${{ inputs.blood_archive }}
+        BLOOD_SHA256: ${{ inputs.blood_sha256 }}
+      run: |
+        set -euo pipefail
+        case "$SCARPA_TARGET" in
+          windows-x64)
+            expected_archive=blood-0.0.23-windows-x86_64.zip
+            expected_sha=5db3eb5c56217271f373b0000e5e6f8943a2eb22bf043af9d9da8aa95a2869dc
+            ;;
+          macos-arm64)
+            expected_archive=blood-0.0.23-macos-arm64.tar.gz
+            expected_sha=f211878a859e2c230a952092a10b07979783afc18d68ab321f4ea927c3e34355
+            ;;
+          linux-x64)
+            expected_archive=blood-0.0.23-linux-x86_64.tar.gz
+            expected_sha=22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a
+            ;;
+          linux-arm64)
+            expected_archive=blood-0.0.23-linux-arm64.tar.gz
+            expected_sha=d91624e00ac7560d213b17b6e0e44bd147710971a15a4fbd6985bf6efb506d7e
+            ;;
+          *)
+            echo "setup-scarpa: unknown target '$SCARPA_TARGET' (expected windows-x64, macos-arm64, linux-x64 or linux-arm64)" >&2
+            exit 1
+            ;;
+        esac
+        if [ "$BLOOD_ARCHIVE" != "$expected_archive" ] || [ "$BLOOD_SHA256" != "$expected_sha" ]; then
+          echo "setup-scarpa: Blood archive/SHA-256 mismatch for $SCARPA_TARGET: got $BLOOD_ARCHIVE $BLOOD_SHA256, expected $expected_archive $expected_sha" >&2
+          exit 1
+        fi
+        echo "setup-scarpa: pinned Blood 0.0.23 mapping ok for $SCARPA_TARGET ($BLOOD_ARCHIVE)"
+
     - name: Install LLVM/Clang (Windows)
       if: runner.os == 'Windows'
       shell: pwsh
@@ -54,10 +95,14 @@ runs:
         clang --version
         xcode-select -p
 
-    - name: Install Linux gpui dependencies + xvfb
+    - name: Install Linux gpui dependencies + xvfb (x64 and arm64 runners)
       if: runner.os == 'Linux'
       shell: bash
       run: |
+        set -euo pipefail
+        # Works on ubuntu-24.04 (x64) and ubuntu-24.04-arm (aarch64): every package below
+        # is available from the native Ubuntu 24.04 architecture repositories.
+        echo "runner arch: $(dpkg --print-architecture) / $(uname -m)"
         sudo apt-get update
         sudo apt-get install -y --no-install-recommends \
           build-essential pkg-config curl ca-certificates file unzip \

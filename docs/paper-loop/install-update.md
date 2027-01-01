@@ -1,7 +1,7 @@
 # Installation, packaging and update pipeline
 
 Status: normative contract (2027-01-01). Decisions confirmed by the owner:
-- Supported targets this phase: **Windows x64, macOS 15+ arm64, Linux x64**.
+- Supported targets this phase: **Windows x64, macOS 15+ arm64, Linux x64, Linux arm64**.
 - CI/releases: **GitHub Actions** on `github.com/anirudhravipati/scarpa`.
 - Default update behaviour: **on-demand only** — no network at launch; updates are
   checked/installed only when the user asks (Preferences or `scarpa-update` CLI).
@@ -16,7 +16,7 @@ Status: normative contract (2027-01-01). Decisions confirmed by the owner:
 | `windows-x64` | Windows 10/11 x64 | Supported | Dev platform; all components build/test. Blood `windows-x64` is upstream-experimental but release + CI tested; LLVM/Clang needed at build time only. gpui 0.3.0 → DirectX 11. TTS: WinRT SAPI/OneCore. transcribe.cpp Windows x64 prebuilt. |
 | `macos-arm64` | macOS 15+ Apple Silicon | Supported | Blood `macos-arm64` CI-tested release. gpui → Metal. transcribe.cpp `macos-arm64-metal` prebuilt. Requires portability pass (TTS, paths, binary discovery, rustls) and Apple Developer Program for notarization later. |
 | `linux-x64` | x86-64, glibc ≥ 2.34 (Ubuntu 24.04+) | Supported | Blood `linux-x64` CI-tested release. gpui (wgpu) needs Vulkan or OpenGL and Wayland/X11 system libraries; test on oldest supported distro. transcribe.cpp `linux-x86_64` prebuilt. |
-| `linux-arm64` | Linux aarch64 | Deferred | Blood release CI cross-builds; transcribe.cpp has aarch64; gpui arm64 Linux untested here. |
+| `linux-arm64` | Linux aarch64, glibc ≥ 2.34 (Ubuntu 24.04 arm64+) | Supported | Blood `linux-arm64` release binary (`blood-0.0.23-linux-arm64.tar.gz`, cross-built + QEMU-smoked upstream). gpui (wgpu) arm64 Linux builds/tests on GitHub `ubuntu-24.04-arm` runners. transcribe.cpp ships linux-aarch64 CPU/Vulkan. Same FlatBin layout/paths as linux-x64. |
 | — | Windows arm64, macOS x64, musl, 32-bit | Not supported | Blood `windows-arm64` is ABI-check cross-compile only; `macos-x64` cross-compile only; musl cross-compile only (and gpui stack assumes glibc). |
 | — | Phone | OS-independent | The phone is a browser page served by the relay: iOS Safari / Android Chrome. No native mobile app. |
 
@@ -97,7 +97,8 @@ End users install self-contained binaries (no Blood/LLVM/Rust required).
 - Artifact per target (uploaded to the GitHub Release):
   - `windows-x64`: `scarpa-<ver>-windows-x64.zip` (flat binaries directory).
   - `macos-arm64`: `scarpa-<ver>-macos-arm64.tar.gz` containing `Scarpa.app/`.
-  - `linux-x64`: `scarpa-<ver>-linux-x64.tar.gz` (flat binaries directory).
+  - `linux-x64`: `scarpa-<ver>-linux-x64.tar.gz` (flat binaries directory) + `scarpa_<ver>_amd64.deb`.
+  - `linux-arm64`: `scarpa-<ver>-linux-arm64.tar.gz` (flat binaries directory) + `scarpa_<ver>_arm64.deb`.
 - Manifest `scarpa-update.json` (also written as release asset):
 
 ```json
@@ -110,7 +111,8 @@ End users install self-contained binaries (no Blood/LLVM/Rust required).
   "targets": {
     "windows-x64": {"url": "https://...zip", "sha256": "<64 hex>", "size": 123},
     "macos-arm64": {"url": "https://...tar.gz", "sha256": "<64 hex>", "size": 123},
-    "linux-x64": {"url": "https://...tar.gz", "sha256": "<64 hex>", "size": 123}
+    "linux-x64": {"url": "https://...tar.gz", "sha256": "<64 hex>", "size": 123},
+    "linux-arm64": {"url": "https://...tar.gz", "sha256": "<64 hex>", "size": 123}
   }
 }
 ```
@@ -169,9 +171,12 @@ available after a successful swap.
 
 ## Packaging and CI
 
+- **End-user installer:** native single-file self-extracting Rust installer
+  (`scarpa-install`) per target — fast, no PowerShell/NSIS/bash at install time; see
+  `docs/paper-loop/installer.md`.
 - `tools/xtask` (Rust): `cargo xtask ci`, `cargo xtask build`, `cargo xtask package`,
-  `cargo xtask manifest`, `cargo xtask sign-manifest`. Packaging scripts under
-  `packaging/` invoked by xtask:
+  `cargo xtask manifest`, `cargo xtask sign-manifest`, `cargo xtask setup`. Packaging
+  scripts under `packaging/` invoked by xtask:
   - Windows: portable zip + per-user installer (`Scarpa-<ver>-windows-x64-setup.exe`,
     NSIS via `makensis` when available; unsigned until cert exists). Start Menu shortcut,
     optional `.scarpa` file association.
@@ -180,12 +185,12 @@ available after a successful swap.
     optional codesign/notarytool hooks activated by env secrets only.
   - Linux: tarball + `.deb` (dpkg-deb) + best-effort AppImage recipe; `.desktop` file and
     MIME type; document Vulkan/OpenGL + Wayland/X11 runtime deps.
-- `.github/workflows/ci.yml`: matrix `windows-latest`, `macos-15` (arm64), `ubuntu-24.04`;
-  pinned Blood `0.0.23` release archive per OS with pinned SHA-256 from the official
-  release notes (linux-x86_64 `22bc7b48…`, macos-arm64 `f211878a…`, windows-x86_64
-  `5db3eb5c…`), pinned Rust, LLVM/Clang, Linux gpui system deps + xvfb; runs
-  `cargo xtask ci`; builds packages on PRs as artifacts.
-- `.github/workflows/release.yml` on tag `v*`: gate → build → package all three targets →
+- `.github/workflows/ci.yml`: matrix `windows-latest`, `macos-15` (arm64), `ubuntu-24.04`,
+  `ubuntu-24.04-arm`; pinned Blood `0.0.23` release archive per OS with pinned SHA-256
+  from the official release notes (linux-x86_64 `22bc7b48…`, linux-arm64 `d91624e0…`,
+  macos-arm64 `f211878a…`, windows-x86_64 `5db3eb5c…`), pinned Rust, LLVM/Clang, Linux
+  gpui system deps + xvfb; runs `cargo xtask ci`; builds packages on PRs as artifacts.
+- `.github/workflows/release.yml` on tag `v*`: gate → build → package all four targets →
   sign manifest with `SCARPA_UPDATE_SIGNING_KEY` (fail clearly if secret missing) →
   `SHA256SUMS.txt` → GitHub Release with manifest, sig, archives, installers.
 
@@ -205,7 +210,7 @@ available after a successful swap.
 
 - Windows Authenticode and macOS Developer ID/notarization (hooks only until certificates).
 - Auto-check at launch / background auto-download (explicitly chosen off; on-demand only).
-- Linux arm64, Windows arm64, macOS x64, musl builds.
+- Windows arm64, macOS x64, musl builds.
 - AppImage self-update semantics (tarball/deb installs use the updater directory layout).
 - Neural cross-platform TTS (Piper/Kokoro); current cross-platform TTS is system voices.
 - transcribe-cli engine catalog/download in Preferences (env var remains; bridge accepts

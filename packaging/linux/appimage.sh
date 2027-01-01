@@ -1,21 +1,40 @@
 #!/usr/bin/env bash
-# Best-effort AppImage recipe for Scarpa on Linux x64.
+# Best-effort AppImage recipe for Scarpa on Linux x64 and Linux arm64.
 #
 # AppImage self-update semantics are explicitly out of scope (see
 # docs/paper-loop/install-update.md); tarball and .deb installs use the updater
 # directory layout. This recipe is a convenience wrapper for the staged payload.
 #
+# Usage: appimage.sh <version> <payload_dir> <dist_dir> [target|arch]
+#   defaults to $SCARPA_TARGET_ID or linux-x64; accepts the same values as package.sh.
+#
 # Requirements:
 #   appimagetool on PATH (or APPIMAGETOOL=/path/to/appimagetool)
 #   an icon: SCARPA_APPIMAGE_ICON=/path/to/scarpa.png (or set SCARPA_APPIMAGE_ICON_SKIP=1)
 # Optional:
-#   SCARPA_APPIMAGE_OUT  output path (default <dist>/Scarpa-<ver>-linux-x64.AppImage)
+#   SCARPA_APPIMAGE_OUT  output path (default <dist>/Scarpa-<ver>-<target>.AppImage)
 set -euo pipefail
 
 VERSION="${1:-${SCARPA_VERSION:?missing version}}"
 PAYLOAD="${2:-${SCARPA_PAYLOAD_DIR:?missing payload dir}}"
 DIST="${3:-${SCARPA_DIST_DIR:?missing dist dir}}"
+TARGET_ARG="${4:-${SCARPA_TARGET_ID:-linux-x64}}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+case "$TARGET_ARG" in
+  linux-x64|x64|amd64|x86_64)
+    TARGET_ID="linux-x64"
+    APPIMAGE_ARCH="x86_64"
+    ;;
+  linux-arm64|arm64|aarch64)
+    TARGET_ID="linux-arm64"
+    APPIMAGE_ARCH="aarch64"
+    ;;
+  *)
+    echo "appimage: unknown target/arch '$TARGET_ARG' (expected linux-x64|amd64|x86_64 or linux-arm64|arm64|aarch64)" >&2
+    exit 1
+    ;;
+esac
 
 TOOL="${APPIMAGETOOL:-appimagetool}"
 if ! command -v "$TOOL" >/dev/null 2>&1; then
@@ -53,8 +72,8 @@ exec "$HERE/usr/lib/scarpa/bin/scarpa-ui" "$@"
 EOF
 chmod 755 "$APPDIR/AppRun"
 
-OUT="${SCARPA_APPIMAGE_OUT:-$DIST/Scarpa-${VERSION}-linux-x64.AppImage}"
-ARCH=x86_64 "$TOOL" "$APPDIR" "$OUT"
+OUT="${SCARPA_APPIMAGE_OUT:-$DIST/Scarpa-${VERSION}-${TARGET_ID}.AppImage}"
+ARCH="${APPIMAGE_ARCH}" "$TOOL" "$APPDIR" "$OUT"
 echo "wrote $OUT"
 rm -rf "$STAGE"
 exit 0

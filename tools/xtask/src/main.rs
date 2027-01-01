@@ -60,6 +60,12 @@ const SUPPORTED_TARGETS: &[(&str, &str, &str, &str)] = &[
         "blood-0.0.23-linux-x86_64.tar.gz",
         "22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a",
     ),
+    (
+        "linux-arm64",
+        "aarch64-unknown-linux-gnu",
+        "blood-0.0.23-linux-arm64.tar.gz",
+        "d91624e00ac7560d213b17b6e0e44bd147710971a15a4fbd6985bf6efb506d7e",
+    ),
 ];
 
 struct ExampleSpec {
@@ -718,11 +724,12 @@ fn host_target() -> Result<(&'static str, &'static str), String> {
         ("windows", "x86_64") => Some(("windows-x64", "x86_64-pc-windows-msvc")),
         ("macos", "aarch64") => Some(("macos-arm64", "aarch64-apple-darwin")),
         ("linux", "x86_64") => Some(("linux-x64", "x86_64-unknown-linux-gnu")),
+        ("linux", "aarch64") => Some(("linux-arm64", "aarch64-unknown-linux-gnu")),
         _ => None,
     };
     found.ok_or_else(|| {
         format!(
-            "unsupported host {}-{}; supported targets are windows-x64, macos-arm64, linux-x64",
+            "unsupported host {}-{}; supported targets are windows-x64, macos-arm64, linux-x64, linux-arm64",
             env::consts::OS,
             env::consts::ARCH
         )
@@ -900,6 +907,15 @@ fn reject_unknown(args: &[String], allowed_flags: &[&str], valued: &[&str]) -> R
 
 fn write_blood_build_info(root: &Path) -> Result<(), String> {
     let version = read_version(root)?;
+    // Blood's std.os.target() distinguishes OS only (not CPU arch). On linux-arm64 the
+    // generated module bakes the aarch64 triple literally so `scarpa-loop --version`
+    // matches `cargo xtask verify_versions`; on the other supported hosts the generated
+    // content is unchanged (keeps the checked-in Windows/Linux-x64/macOS copy stable).
+    let triple_fn = if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
+        "pub fn target_triple() -> str {\n    \"aarch64-unknown-linux-gnu\"\n}\n"
+    } else {
+        "pub fn target_triple() -> str {\n    match std.os.target() {\n        .Windows => \"x86_64-pc-windows-msvc\",\n        .MacOs => \"aarch64-apple-darwin\",\n        .Linux => \"x86_64-unknown-linux-gnu\",\n        .Wasm => \"wasm32-unknown-unknown\",\n    }\n}\n"
+    };
     let content = format!(
         "/// Build metadata for the shipped `scarpa-loop` binary.\n\
          ///\n\
@@ -911,14 +927,7 @@ fn write_blood_build_info(root: &Path) -> Result<(), String> {
          pub const VERSION: str = \"{version}\"\n\
          \n\
          /// Target triple of the supported release matrix.\n\
-         pub fn target_triple() -> str {{\n\
-         \x20   match std.os.target() {{\n\
-         \x20       .Windows => \"x86_64-pc-windows-msvc\",\n\
-         \x20       .MacOs => \"aarch64-apple-darwin\",\n\
-         \x20       .Linux => \"x86_64-unknown-linux-gnu\",\n\
-         \x20       .Wasm => \"wasm32-unknown-unknown\",\n\
-         \x20   }}\n\
-         }}\n"
+         {triple_fn}"
     );
     let path = root.join("loop/src/build_info.blood");
     let existing = fs::read_to_string(&path).unwrap_or_default();
@@ -1230,7 +1239,7 @@ fn cmd_package(args: &[String]) -> Result<(), String> {
             env_set(&mut cmd);
             run_checked(cmd, "package macos-arm64")?;
         }
-        "linux-x64" => {
+        "linux-x64" | "linux-arm64" => {
             let script = root.join("packaging/linux/package.sh");
             if !script.is_file() {
                 return Err(format!("missing packaging script {}", script.display()));
@@ -1239,9 +1248,10 @@ fn cmd_package(args: &[String]) -> Result<(), String> {
             cmd.arg(&script)
                 .arg(&version)
                 .arg(&payload_dir)
-                .arg(&dist_dir);
+                .arg(&dist_dir)
+                .arg(target_id);
             env_set(&mut cmd);
-            run_checked(cmd, "package linux-x64")?;
+            run_checked(cmd, &format!("package {target_id}"))?;
         }
         other => return Err(format!("unsupported target id {other}")),
     }
@@ -1257,6 +1267,10 @@ fn cmd_package(args: &[String]) -> Result<(), String> {
         "linux-x64" => vec![
             format!("scarpa-{version}-linux-x64.tar.gz"),
             format!("scarpa_{version}_amd64.deb"),
+        ],
+        "linux-arm64" => vec![
+            format!("scarpa-{version}-linux-arm64.tar.gz"),
+            format!("scarpa_{version}_arm64.deb"),
         ],
         other => return Err(format!("unsupported target id {other}")),
     };
@@ -1427,6 +1441,7 @@ fn artifact_name(target_id: &str, version: &str) -> Result<String, String> {
         "windows-x64" => Ok(format!("scarpa-{version}-windows-x64.zip")),
         "macos-arm64" => Ok(format!("scarpa-{version}-macos-arm64.tar.gz")),
         "linux-x64" => Ok(format!("scarpa-{version}-linux-x64.tar.gz")),
+        "linux-arm64" => Ok(format!("scarpa-{version}-linux-arm64.tar.gz")),
         other => Err(format!("unknown target id {other}")),
     }
 }
@@ -2113,6 +2128,18 @@ Intro text.
         assert!(linux_pkg.contains("\"$DEBROOT/usr/lib/scarpa/bin\""), "{linux_pkg}");
         assert!(linux_pkg.contains("../lib/scarpa/bin/$bin"), "{linux_pkg}");
         assert!(linux_pkg.contains("Exec=/usr/lib/scarpa/bin/scarpa-ui %F"), "{linux_pkg}");
+        // linux-x64 (amd64) and linux-arm64 (arm64) parameterization.
+        assert!(linux_pkg.contains("linux-x64|x64|amd64|x86_64)"), "{linux_pkg}");
+        assert!(linux_pkg.contains("linux-arm64|arm64|aarch64)"), "{linux_pkg}");
+        assert!(linux_pkg.contains("DEB_ARCH=\"amd64\""), "{linux_pkg}");
+        assert!(linux_pkg.contains("DEB_ARCH=\"arm64\""), "{linux_pkg}");
+        assert!(linux_pkg.contains("Architecture: ${DEB_ARCH}"), "{linux_pkg}");
+        assert!(linux_pkg.contains("scarpa_${VERSION}_${DEB_ARCH}.deb"), "{linux_pkg}");
+        assert!(linux_pkg.contains("scarpa-${VERSION}-${TARGET_ID}.tar.gz"), "{linux_pkg}");
+        let appimage = fs::read_to_string(repo.join("packaging/linux/appimage.sh")).unwrap();
+        assert!(appimage.contains("linux-arm64|arm64|aarch64)"), "{appimage}");
+        assert!(appimage.contains("ARCH=\"${APPIMAGE_ARCH}\""), "{appimage}");
+        assert!(appimage.contains("Scarpa-${VERSION}-${TARGET_ID}.AppImage"), "{appimage}");
 
         let mac_pkg = fs::read_to_string(repo.join("packaging/macos/package.sh")).unwrap();
         assert!(
@@ -2122,6 +2149,38 @@ Intro text.
         assert!(
             mac_pkg.contains("Scarpa.app/Contents/MacOS/scarpa-ui"),
             "{mac_pkg}"
+        );
+    }
+
+    #[test]
+    fn supported_targets_and_artifacts_cover_linux_arm64() {
+        let ids: Vec<&str> = SUPPORTED_TARGETS.iter().map(|t| t.0).collect();
+        assert_eq!(
+            ids,
+            vec!["windows-x64", "macos-arm64", "linux-x64", "linux-arm64"]
+        );
+        let arm = SUPPORTED_TARGETS
+            .iter()
+            .find(|t| t.0 == "linux-arm64")
+            .expect("linux-arm64 in SUPPORTED_TARGETS");
+        assert_eq!(arm.1, "aarch64-unknown-linux-gnu");
+        assert_eq!(arm.2, "blood-0.0.23-linux-arm64.tar.gz");
+        assert_eq!(
+            arm.3,
+            "d91624e00ac7560d213b17b6e0e44bd147710971a15a4fbd6985bf6efb506d7e"
+        );
+        assert_eq!(
+            artifact_name("linux-arm64", "1.2.3").unwrap(),
+            "scarpa-1.2.3-linux-arm64.tar.gz"
+        );
+        assert_eq!(
+            artifact_name("linux-x64", "1.2.3").unwrap(),
+            "scarpa-1.2.3-linux-x64.tar.gz"
+        );
+        assert_eq!(artifact_name("linux-arm64", "0.1.0").unwrap(), "scarpa-0.1.0-linux-arm64.tar.gz");
+        assert_eq!(
+            artifact_name("macos-arm64", "0.1.0").unwrap(),
+            "scarpa-0.1.0-macos-arm64.tar.gz"
         );
     }
 }
