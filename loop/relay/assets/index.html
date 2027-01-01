@@ -1752,11 +1752,19 @@
   function startVoicePcm(stream) {
     var AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) { return false; }
+    var ctx = null;
     try {
-      var ctx = new AC({ sampleRate: 16000 });
+      ctx = new AC({ sampleRate: 16000 });
+    } catch (e) {
+      try { ctx = new AC(); } catch (e2) { return false; }
+    }
+    try {
       var src = ctx.createMediaStreamSource(stream);
       var proc = ctx.createScriptProcessor(4096, 1, 1);
-      var ratio = ctx.sampleRate / 16000;
+      // The page always sends codec 0 (PCM16 mono 16 kHz): downsample from the
+      // AudioContext rate when the browser did not honour the 16 kHz request.
+      var ratio = ctx.sampleRate > 0 ? ctx.sampleRate / 16000 : 1;
+      if (!(ratio > 0)) { ratio = 1; }
       proc.onaudioprocess = function (e) {
         if (!S.voice.active) { return; }
         var inp = e.inputBuffer.getChannelData(0);
@@ -1774,7 +1782,10 @@
       S.voice.audioCtx = ctx; S.voice.proc = proc; S.voice.srcNode = src;
       S.voice.mode = 'pcm16 16 kHz';
       return true;
-    } catch (e) { return false; }
+    } catch (e) {
+      try { ctx.close(); } catch (e3) {}
+      return false;
+    }
   }
 
   function stopVoiceAudio() {
@@ -1838,9 +1849,12 @@
     S.voice.seq = 0;
     S.voice.active = true;
     S.voice.starting = false;
-    if (!startVoiceRecorder(stream) && !startVoicePcm(stream)) {
+    // Push-to-talk prefers PCM16 mono 16 kHz (codec 0), the format the desktop
+    // bridge transcribes; WebM/Opus (codec 1) is only a fallback and is reported
+    // unsupported by the bridge rather than decoded.
+    if (!startVoicePcm(stream) && !startVoiceRecorder(stream)) {
       S.voice.mode = 'unavailable';
-      showAppNotice('Microphone captured, but this browser cannot encode audio chunks (no MediaRecorder or WebAudio). Type instead.', 'error', 5200);
+      showAppNotice('Microphone captured, but this browser cannot encode audio chunks (no WebAudio or MediaRecorder). Type instead.', 'error', 5200);
     }
     renderVoiceUi();
     renderTalkBanner();
@@ -2729,6 +2743,7 @@
           voiceActive: S.voice.active, voiceStarting: S.voice.starting,
           voiceTracks: S.voice.stream ? S.voice.stream.getTracks().length : 0,
           voiceRecorder: !!S.voice.recorder, voiceAudioCtx: !!S.voice.audioCtx, voiceProc: !!S.voice.proc,
+          voiceMode: S.voice.mode,
           camRunning: cam.running, camStarting: cam.starting,
           camTracks: cam.stream ? cam.stream.getTracks().length : 0,
           camRecorder: !!cam.recorder, camAudioCtx: !!cam.audioCtx, camProc: !!cam.proc,

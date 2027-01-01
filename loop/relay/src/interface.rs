@@ -22,13 +22,14 @@ use tokio::sync::mpsc;
 
 use crate::error::RelayError;
 use crate::protocol::{
-    encode_scv1, ClientControl, Scv1Header, TtsCodec, MAX_CONTROL_TEXT_BYTES, MAX_TTS_BYTES,
-    MAX_TTS_SAMPLE_RATE, MIN_TTS_SAMPLE_RATE,
+    encode_scv1, AudioCodec, ClientControl, Scv1Header, TtsCodec, MAX_CONTROL_TEXT_BYTES,
+    MAX_TTS_BYTES, MAX_TTS_SAMPLE_RATE, MIN_TTS_SAMPLE_RATE,
 };
 use crate::registry::Role;
 use crate::state::RelayState;
 
 pub const PHONE_SCHEMA: &str = "scarpa.phone/1";
+pub const PHONE_AUDIO_SCHEMA: &str = "scarpa.phone.audio/1";
 pub const INTERFACE_STATUS_SCHEMA: &str = "scarpa.relay.interface-status/1";
 
 /// Request-body and queue bounds for the interface bridge.
@@ -43,6 +44,26 @@ pub const INTERFACE_OUT_CHANNEL: usize = 64;
 /// (state, proposal_update, tts_stop/tts_begin, acks) do not travel through this queue.
 pub const MAX_TTS_QUEUED_BYTES_PER_PHONE: usize = 2 * 1024 * 1024;
 pub const MAX_TTS_QUEUED_BYTES_TOTAL: usize = 8 * 1024 * 1024;
+
+/// Phone push-to-talk utterance delivery bounds (Phase 2 relay addition).
+/// Codec 0 is PCM16 mono at 16 kHz (32 000 bytes/s); one utterance is capped at
+/// 60 s (= 1 920 000 bytes, which is below the 2 MiB byte cap) and 2 MiB absolute.
+pub const PCM16_SAMPLE_RATE: u32 = 16_000;
+pub const MAX_UTTERANCE_DURATION_MS: u64 = 60_000;
+pub const MAX_UTTERANCE_BYTES: usize = 2 * 1024 * 1024;
+pub const MAX_UTTERANCE_PCM_BYTES: usize = 60 * PCM16_SAMPLE_RATE as usize * 2;
+/// Effective retained PCM cap: the stricter of the 60 s duration cap and 2 MiB.
+const MAX_UTTERANCE_CAPTURE_BYTES: usize = if MAX_UTTERANCE_PCM_BYTES < MAX_UTTERANCE_BYTES {
+    MAX_UTTERANCE_PCM_BYTES
+} else {
+    MAX_UTTERANCE_BYTES
+};
+/// Bounded utterance ring: at most 8 finalized utterances and 16 MiB of retained
+/// PCM16 bytes; the oldest is evicted (and counted as dropped) when either cap is hit.
+pub const MAX_AUDIO_UTTERANCES: usize = 8;
+pub const MAX_AUDIO_RING_BYTES: usize = 16 * 1024 * 1024;
+/// Largest `limit` accepted by `GET /api/interface/audio` (mirrors events).
+pub const MAX_AUDIO_QUERY_LIMIT: usize = 256;
 
 pub const MAX_PROMPT_TEXT_CHARS: usize = 4000;
 pub const MAX_INTENT_ID_CHARS: usize = 128;
@@ -651,6 +672,95 @@ pub enum Decision {
     DesktopRejected,
 }
 
+/// One finalized push-to-talk utterance from an interface phone.
+/// `codec` is the `SCA1` audio codec (0 = PCM16 mono 16 kHz, 1 = WebM/Opus unsupported:
+/// retained as metadata only, `pcm16` empty and never decoded).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Utterance {
+    pub id: u64,
+    pub device: String,
+    pub codec: u8,
+    pub sample_rate: u32,
+    pub duration_ms: u64,
+    pub pcm16: Vec<u8>,
+    /// Interface event seq of the `voice_start` intent that opened this utterance.
+    pub created_seq: u64,
+}
+
+/// In-progress push-to-talk utterance for one interface connection. Opened by
+/// `voice_start`, appended by `SCA1` chunks, finalized by `voice_stop`, and discarded
+/// (counted) on disconnect/error or a restarting `voice_start`.
+#[derive(Debug, Clone)]
+struct PartialUtterance {
+    device: String,
+    codec: Option<u8>,
+    pcm16: Vec<u8>,
+    created_seq: u64,
+}
+
+impl PartialUtterance {
+    fn effective_codec(&self) -> Option<u8> {
+        self.codec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AudioUtteranceJson {
+    pub id: u64,
+    pub device: String,
+    pub codec: u8,
+    pub sample_rate: u32,
+    pub duration_ms: u64,
+    pub pcm16_base64: String,
+}
+
+impl From<&Utterance> for AudioUtteranceJson {
+    fn from(u: &Utterance) -> Self {
+        Self {
+            id: u.id,
+            device: u.device.clone(),
+            codec: u.codec,
+            sample_rate: u.sample_rate,
+            duration_ms: u.duration_ms,
+            pcm16_base64: base64::engine::general_purpose::STANDARD.encode(&u.pcm16),
+        }
+    }
+}
+
+/// Non-consuming `GET /api/interface/audio` response (`scarpa.phone.audio/1`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AudioResponse {
+    pub schema: &'static str,
+    pub utterances: Vec<AudioUtteranceJson>,
+    pub dropped: u64,
+    pub next_after: u64,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct InterfaceAudioStatus {
+    pub utterances: usize,
+    pub retained_bytes: usize,
+    pub max_utterances: usize,
+    pub max_bytes: usize,
+    pub max_utterance_bytes: usize,
+    pub max_utterance_duration_ms: u64,
+    pub max_utterance_pcm_bytes: usize,
+    pub last_id: u64,
+    pub next_id: u64,
+    pub finalized: u64,
+    pub dropped: u64,
+    pub evicted: u64,
+    pub partial_discarded: u64,
+    pub dropped_no_start: u64,
+    pub dropped_overflow: u64,
+    pub dropped_codec_mismatch: u64,
+    pub dropped_empty: u64,
+    pub overflow_bytes: u64,
+    pub unsupported_codec_chunks: u64,
+    pub codec1_utterances: u64,
+    pub active_partials: usize,
+}
+
 #[derive(Debug, Clone)]
 pub struct InterfaceBridge {
     pub latest: Option<Arc<InterfaceState>>,
@@ -671,6 +781,23 @@ pub struct InterfaceBridge {
     pub tts_dropped: u64,
     pub states_published: u64,
     pub duplicates_rejected: u64,
+    /// Active push-to-talk partial utterances keyed by interface device id.
+    active_utterances: HashMap<String, PartialUtterance>,
+    /// Bounded finalized utterance ring (codec 0 PCM retained; codec 1 metadata only).
+    utterances: VecDeque<Utterance>,
+    next_utterance_id: u64,
+    audio_bytes: usize,
+    audio_finalized: u64,
+    audio_dropped: u64,
+    audio_evicted: u64,
+    audio_partial_discarded: u64,
+    audio_dropped_no_start: u64,
+    audio_dropped_overflow: u64,
+    audio_dropped_codec_mismatch: u64,
+    audio_dropped_empty: u64,
+    audio_overflow_bytes: u64,
+    audio_unsupported_chunks: u64,
+    audio_codec1_utterances: u64,
 }
 
 impl Default for InterfaceBridge {
@@ -696,6 +823,220 @@ impl InterfaceBridge {
             tts_dropped: 0,
             states_published: 0,
             duplicates_rejected: 0,
+            active_utterances: HashMap::new(),
+            utterances: VecDeque::new(),
+            next_utterance_id: 1,
+            audio_bytes: 0,
+            audio_finalized: 0,
+            audio_dropped: 0,
+            audio_evicted: 0,
+            audio_partial_discarded: 0,
+            audio_dropped_no_start: 0,
+            audio_dropped_overflow: 0,
+            audio_dropped_codec_mismatch: 0,
+            audio_dropped_empty: 0,
+            audio_overflow_bytes: 0,
+            audio_unsupported_chunks: 0,
+            audio_codec1_utterances: 0,
+        }
+    }
+
+    /// Open a push-to-talk utterance for an interface device (`voice_start`), discarding
+    /// and counting any previous partial that was never stopped.
+    pub fn audio_voice_start(&mut self, device_id: &str, device_name: &str, created_seq: u64) {
+        if self.active_utterances.remove(device_id).is_some() {
+            self.audio_dropped += 1;
+            self.audio_partial_discarded += 1;
+        }
+        self.active_utterances.insert(
+            device_id.to_string(),
+            PartialUtterance {
+                device: device_name.to_string(),
+                codec: None,
+                pcm16: Vec::new(),
+                created_seq,
+            },
+        );
+    }
+
+    /// Append one `SCA1` chunk to the device's open utterance. Codec 0 PCM16 is capped
+    /// (60 s / 2 MiB per utterance; excess bytes are dropped and counted); codec 1
+    /// WebM/Opus is retained as unsupported metadata only (never decoded or stored);
+    /// chunks with no open `voice_start` are ignored and counted.
+    pub fn audio_chunk(&mut self, device_id: &str, codec: AudioCodec, payload: &[u8]) {
+        let Some(active) = self.active_utterances.get_mut(device_id) else {
+            self.audio_dropped += 1;
+            self.audio_dropped_no_start += 1;
+            return;
+        };
+        let codec_u8 = codec.as_u8();
+        match active.codec {
+            None => active.codec = Some(codec_u8),
+            Some(existing) if existing != codec_u8 => {
+                self.audio_dropped += 1;
+                self.audio_dropped_codec_mismatch += 1;
+                return;
+            }
+            Some(_) => {}
+        }
+        match codec {
+            AudioCodec::Pcm16Mono16k => {
+                let remaining = MAX_UTTERANCE_CAPTURE_BYTES.saturating_sub(active.pcm16.len());
+                if payload.len() <= remaining {
+                    active.pcm16.extend_from_slice(payload);
+                } else {
+                    if remaining > 0 {
+                        active.pcm16.extend_from_slice(&payload[..remaining]);
+                    }
+                    let overflow = payload.len() - remaining;
+                    self.audio_overflow_bytes += overflow as u64;
+                    self.audio_dropped_overflow += 1;
+                    self.audio_dropped += 1;
+                }
+            }
+            AudioCodec::WebmOpus => {
+                // Typed unsupported for the bridge: keep metadata only, never the bytes.
+                self.audio_unsupported_chunks += 1;
+            }
+        }
+    }
+
+    /// Finalize the device's open utterance (`voice_stop`) into the bounded ring.
+    /// Returns the finalized utterance when one was retained. An empty utterance is
+    /// dropped and counted; the oldest finalized utterance is evicted (counted) when the
+    /// ring exceeds 8 utterances or 16 MiB of retained PCM16 bytes.
+    pub fn audio_voice_stop(&mut self, device_id: &str) -> Option<Utterance> {
+        let Some(active) = self.active_utterances.remove(device_id) else {
+            return None;
+        };
+        let (codec, sample_rate, duration_ms, pcm16) = match active.effective_codec() {
+            Some(0) => {
+                if active.pcm16.is_empty() {
+                    self.audio_dropped += 1;
+                    self.audio_dropped_empty += 1;
+                    return None;
+                }
+                let duration_ms = ((active.pcm16.len() as u64) * 1000)
+                    / ((PCM16_SAMPLE_RATE as u64) * 2);
+                (0u8, PCM16_SAMPLE_RATE, duration_ms, active.pcm16)
+            }
+            Some(1) => {
+                self.audio_codec1_utterances += 1;
+                (1u8, 0u32, 0u64, Vec::new())
+            }
+            _ => {
+                // voice_start without any audio chunk: nothing to deliver.
+                self.audio_dropped += 1;
+                self.audio_dropped_empty += 1;
+                return None;
+            }
+        };
+        let id = self.next_utterance_id;
+        self.next_utterance_id = self.next_utterance_id.saturating_add(1);
+        let utterance = Utterance {
+            id,
+            device: active.device,
+            codec,
+            sample_rate,
+            duration_ms,
+            pcm16,
+            created_seq: active.created_seq,
+        };
+        self.audio_bytes += utterance.pcm16.len();
+        self.utterances.push_back(utterance.clone());
+        self.audio_finalized += 1;
+        while self.utterances.len() > MAX_AUDIO_UTTERANCES
+            || self.audio_bytes > MAX_AUDIO_RING_BYTES
+        {
+            let Some(old) = self.utterances.pop_front() else {
+                break;
+            };
+            if old.id == utterance.id {
+                // A single utterance larger than the whole ring is never retained.
+                self.audio_bytes = self.audio_bytes.saturating_sub(old.pcm16.len());
+                self.audio_dropped += 1;
+                self.audio_evicted += 1;
+                return None;
+            }
+            self.audio_bytes = self.audio_bytes.saturating_sub(old.pcm16.len());
+            self.audio_dropped += 1;
+            self.audio_evicted += 1;
+        }
+        Some(utterance)
+    }
+
+    /// Discard an open partial utterance (socket disconnect, error, revoke) and count it.
+    /// Returns true when a partial was discarded.
+    pub fn audio_discard_partial(&mut self, device_id: &str) -> bool {
+        if self.active_utterances.remove(device_id).is_some() {
+            self.audio_dropped += 1;
+            self.audio_partial_discarded += 1;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Non-consuming query of finalized utterances with `id > after`, oldest first, up
+    /// to `limit`. `next_after` is the last returned id (or `after` when none matched).
+    pub fn audio_query_after(&self, after: u64, limit: usize) -> AudioResponse {
+        let selected: Vec<&Utterance> = self
+            .utterances
+            .iter()
+            .filter(|u| u.id > after)
+            .take(limit)
+            .collect();
+        let next_after = selected.last().map(|u| u.id).unwrap_or(after);
+        AudioResponse {
+            schema: PHONE_AUDIO_SCHEMA,
+            utterances: selected.into_iter().map(AudioUtteranceJson::from).collect(),
+            dropped: self.audio_dropped,
+            next_after,
+        }
+    }
+
+    /// Non-consuming latest utterance (`GET /api/interface/audio/latest`), in the same
+    /// `scarpa.phone.audio/1` envelope with at most one utterance.
+    pub fn audio_query_latest(&self) -> AudioResponse {
+        match self.utterances.back() {
+            Some(u) => AudioResponse {
+                schema: PHONE_AUDIO_SCHEMA,
+                utterances: vec![AudioUtteranceJson::from(u)],
+                dropped: self.audio_dropped,
+                next_after: u.id,
+            },
+            None => AudioResponse {
+                schema: PHONE_AUDIO_SCHEMA,
+                utterances: Vec::new(),
+                dropped: self.audio_dropped,
+                next_after: 0,
+            },
+        }
+    }
+
+    pub fn audio_status(&self) -> InterfaceAudioStatus {
+        InterfaceAudioStatus {
+            utterances: self.utterances.len(),
+            retained_bytes: self.audio_bytes,
+            max_utterances: MAX_AUDIO_UTTERANCES,
+            max_bytes: MAX_AUDIO_RING_BYTES,
+            max_utterance_bytes: MAX_UTTERANCE_BYTES,
+            max_utterance_duration_ms: MAX_UTTERANCE_DURATION_MS,
+            max_utterance_pcm_bytes: MAX_UTTERANCE_PCM_BYTES,
+            last_id: self.next_utterance_id.saturating_sub(1),
+            next_id: self.next_utterance_id,
+            finalized: self.audio_finalized,
+            dropped: self.audio_dropped,
+            evicted: self.audio_evicted,
+            partial_discarded: self.audio_partial_discarded,
+            dropped_no_start: self.audio_dropped_no_start,
+            dropped_overflow: self.audio_dropped_overflow,
+            dropped_codec_mismatch: self.audio_dropped_codec_mismatch,
+            dropped_empty: self.audio_dropped_empty,
+            overflow_bytes: self.audio_overflow_bytes,
+            unsupported_codec_chunks: self.audio_unsupported_chunks,
+            codec1_utterances: self.audio_codec1_utterances,
+            active_partials: self.active_utterances.len(),
         }
     }
 
@@ -1117,6 +1458,65 @@ impl RelayState {
         }
     }
 
+    // ---- Phone push-to-talk audio utterance queue ----
+
+    pub fn interface_audio_voice_start(
+        &self,
+        device_id: &str,
+        device_name: &str,
+        created_seq: u64,
+    ) {
+        if let Ok(mut bridge) = bridge_lock(self) {
+            bridge.audio_voice_start(device_id, device_name, created_seq);
+        }
+    }
+
+    pub fn interface_audio_chunk(&self, device_id: &str, codec: AudioCodec, payload: &[u8]) {
+        if let Ok(mut bridge) = bridge_lock(self) {
+            bridge.audio_chunk(device_id, codec, payload);
+        }
+    }
+
+    pub fn interface_audio_voice_stop(&self, device_id: &str) -> Option<Utterance> {
+        match bridge_lock(self) {
+            Ok(mut bridge) => bridge.audio_voice_stop(device_id),
+            Err(_) => None,
+        }
+    }
+
+    pub fn interface_audio_discard_partial(&self, device_id: &str) -> bool {
+        match bridge_lock(self) {
+            Ok(mut bridge) => bridge.audio_discard_partial(device_id),
+            Err(_) => false,
+        }
+    }
+
+    /// `GET /api/interface/audio?after=<id>&limit=<n>` — non-consuming.
+    pub fn interface_audio_after(&self, after: u64, limit: usize) -> AudioResponse {
+        match bridge_lock(self) {
+            Ok(bridge) => bridge.audio_query_after(after, limit),
+            Err(_) => AudioResponse {
+                schema: PHONE_AUDIO_SCHEMA,
+                utterances: Vec::new(),
+                dropped: 0,
+                next_after: after,
+            },
+        }
+    }
+
+    /// `GET /api/interface/audio/latest` — non-consuming.
+    pub fn interface_audio_latest(&self) -> AudioResponse {
+        match bridge_lock(self) {
+            Ok(bridge) => bridge.audio_query_latest(),
+            Err(_) => AudioResponse {
+                schema: PHONE_AUDIO_SCHEMA,
+                utterances: Vec::new(),
+                dropped: 0,
+                next_after: 0,
+            },
+        }
+    }
+
     // ---- TTS ----
 
     /// Forward one or more validated TTS chunks as `SCV1` frames to every connected
@@ -1322,6 +1722,7 @@ impl RelayState {
                         max_queued_bytes_per_phone: MAX_TTS_QUEUED_BYTES_PER_PHONE,
                         max_queued_bytes_total: MAX_TTS_QUEUED_BYTES_TOTAL,
                     },
+                    audio: bridge.audio_status(),
                 }
             }
             Err(_) => InterfaceStatusReport {
@@ -1344,6 +1745,15 @@ impl RelayState {
                     queued_bytes_total: 0,
                     max_queued_bytes_per_phone: MAX_TTS_QUEUED_BYTES_PER_PHONE,
                     max_queued_bytes_total: MAX_TTS_QUEUED_BYTES_TOTAL,
+                },
+                audio: InterfaceAudioStatus {
+                    max_utterances: MAX_AUDIO_UTTERANCES,
+                    max_bytes: MAX_AUDIO_RING_BYTES,
+                    max_utterance_bytes: MAX_UTTERANCE_BYTES,
+                    max_utterance_duration_ms: MAX_UTTERANCE_DURATION_MS,
+                    max_utterance_pcm_bytes: MAX_UTTERANCE_PCM_BYTES,
+                    next_id: 1,
+                    ..InterfaceAudioStatus::default()
                 },
             },
         }
@@ -1390,6 +1800,7 @@ pub struct InterfaceStatusReport {
     pub decided_proposals: usize,
     pub duplicates_rejected: u64,
     pub tts: InterfaceTtsStatus,
+    pub audio: InterfaceAudioStatus,
 }
 
 // ---------------------------------------------------------------------------

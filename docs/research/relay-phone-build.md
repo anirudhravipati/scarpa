@@ -687,3 +687,83 @@ remains out of scope; earlier Phase 0/1 limits (loopback control API trust, toke
 URL/QR, unbounded `--out` growth, unbounded TLS/HTTP tasks, open WS until revoke/expiry,
 loopback status client trusting any local cert, interface mic audio not gated by
 `voice_start`, decision map 512/session, no long-poll/desktop WS).
+
+## Phase 2 relay addition — deliver phone push-to-talk audio to the desktop (2027-01-01)
+
+Scope: `loop/relay/` plus this report and `loop/relay/README.md` only. Contract:
+[phase2-bridge.md](../paper-loop/phase2-bridge.md) section "Relay addition — deliver phone
+push-to-talk audio to the desktop". No other crate was touched.
+
+### Implemented
+
+- **Utterance queue (`src/interface.rs`)**: `InterfaceBridge` now holds per-interface-device
+  active partial utterances (`voice_start` opens, keyed by device id, `created_seq` = the
+  queued `voice_start` event seq), a bounded ring of finalized
+  `Utterance { id (monotonic u64 from 1), device (name), codec, sample_rate, duration_ms,
+  pcm16, created_seq }`, and audio drop/codec counters. `SCA1` codec 0 (PCM16 mono 16 kHz)
+  chunks append to the open utterance; caps are 60 s (= 1 920 000 bytes) and 2 MiB per
+  utterance — excess bytes are truncated and counted (`dropped_overflow`, `overflow_bytes`,
+  included in `dropped`); `duration_ms = pcm16_bytes * 1000 / 32000`. Codec 1 (WebM/Opus)
+  is retained as metadata only (`codec:1, sample_rate:0, duration_ms:0`, empty PCM) and
+  counted (`unsupported_codec_chunks`, `codec1_utterances`); its bytes are never stored or
+  decoded, and mixing codecs in one utterance is dropped/counted (`dropped_codec_mismatch`).
+  Audio arriving with no open `voice_start` is ignored/counted (`dropped_no_start`);
+  `voice_start` without chunks or `voice_stop` with no audio drops/counts as empty
+  (`dropped_empty`, no id consumed); disconnect, socket error, revoke or a malformed `SCA1`
+  error discards the partial and counts it (`partial_discarded`, in `dropped`). Ring bounds:
+  8 utterances / 16 MiB retained PCM; the oldest is evicted and counted (`evicted`, in
+  `dropped`). Only `role=interface` sockets feed the queue (`handle_binary` gate); camera/mic
+  audio ingest is unchanged and never queued, view audio remains `role_not_allowed`.
+- **Control API (`src/server.rs`)**: `GET /api/interface/audio?after=<id>&limit=<n>` (same
+  `control_auth` loopback-or-token rule) returns non-consuming
+  `{schema:"scarpa.phone.audio/1", utterances:[{id, device, codec, sample_rate, duration_ms,
+  pcm16_base64}], dropped, next_after}`; `next_after` is the last returned id (or echoes
+  `after`); `limit` 1..=256 (default 256); bad `after`/`limit` → 400 `bad_request`.
+  `GET /api/interface/audio/latest` returns the same envelope with at most the newest
+  utterance. `GET /api/interface/status` adds `audio:{utterances, retained_bytes,
+  max_utterances, max_bytes, max_utterance_bytes, max_utterance_duration_ms,
+  max_utterance_pcm_bytes, last_id, next_id, finalized, dropped, evicted, partial_discarded,
+  dropped_no_start, dropped_overflow, dropped_codec_mismatch, dropped_empty, overflow_bytes,
+  unsupported_codec_chunks, codec1_utterances, active_partials}`. `voice_start`/`voice_stop`
+  intents are still queued as before; `voice_stop` finalizes before queueing the intent and
+  `voice_start` opens after its ack seq is assigned.
+- **Phone page (`assets/index.html`)**: PTT previously tried `MediaRecorder`
+  (WebM/Opus, codec 1) first and used PCM16 only as a fallback. It now prefers
+  `startVoicePcm` (codec 0, PCM16 mono 16 kHz) and keeps WebM/Opus only as fallback; the PCM
+  path requests `AudioContext({sampleRate:16000})`, falls back to a default-rate context and
+  downsamples by `ctx.sampleRate / 16000` so every `SCA1` chunk is 16 kHz PCM16 even when the
+  browser ignores the rate hint. `?debug=1` `captureState()` now exposes `voiceMode`.
+
+### Tests and measured results
+
+- `tests/interface_tests.rs` grew from 26 to 35 (+9): utterance framing/created_seq/empty
+  drop; 60 s/2 MiB caps and overflow accounting; 8-utterance ring eviction plus non-consuming
+  `after`/`limit`/`latest`; codec 1 metadata unsupported + codec mismatch + no-start drops;
+  disconnect and malformed-audio error partial discard; non-interface roles never queued;
+  audio control auth (loopback/token/invalid); page PTT prefers PCM16; over-the-wire WS
+  framing + `/api/interface/audio`, `/latest`, status, invalid query params, and intent queue
+  unchanged.
+- `cargo test --offline`: **150 passed, 0 failed, 0 ignored, 0 warnings** (127 implementer +
+  23 independent pod; interface 35, cli 5, files 10, http 12, independent 23, invariant 6,
+  property 4, protocol 15, ring 8, tls 5, token 12, ws 15).
+- `cargo build --release --offline`: finished release profile in 17.95 s.
+- `node --check` on `scripts/phone_e2e.mjs` and the extracted page script: exit 0; page JS
+  81 576 bytes.
+- Browser E2E (`node scripts/phone_e2e.mjs <release exe>`, headless Chrome/CDP 390×844,
+  fake camera+mic, `?debug=1`): **59/59 checks passed**, including the three new checks:
+  page PTT mode is `pcm16 16 kHz` with `voiceProc` and no `voiceRecorder`; releasing PTT
+  (`voice_stop`) finalizes a `codec:0, sample_rate:16000` utterance for device `e2e-phone`
+  with non-empty `pcm16_base64` on `GET /api/interface/audio`; `/api/interface/status`
+  reports the audio utterance queue.
+
+### Honest limits
+
+- Only the newest 8 utterances are queryable; evicted ids appear as gaps via `next_after`
+  (desktop sees `dropped`). PTT audio lives in memory only (no disk persistence) until
+  eviction.
+- Codec 1 is metadata-only: `sample_rate`/`duration_ms` are 0 because the relay does not
+  decode WebM/Opus; the desktop bridge must report it unsupported.
+- `created_seq` is stored on the internal `Utterance` (voice_start event seq) and is not in
+  the `scarpa.phone.audio/1` JSON envelope, which carries exactly the contract fields.
+- Real-phone PTT audio, real ASR of delivered PCM, and the desktop bridge consumer remain
+  device/bridge-slice work.

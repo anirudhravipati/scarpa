@@ -41,7 +41,7 @@ reports: [docs/research/relay-build.md](../../docs/research/relay-build.md) (Pha
 ```powershell
 . .\scripts\env.ps1          # CARGO_TARGET_DIR etc. (worktree/caches on C:)
 cd loop\relay
-cargo test                   # 141 tests, 0 failed (debug; includes 23 independent-pod tests)
+cargo test                   # 150 tests, 0 failed (debug; includes 23 independent-pod tests)
 cargo build --release        # binary: $env:CARGO_TARGET_DIR\release\scarpa-relay.exe
 ```
 
@@ -109,9 +109,12 @@ The relay prints a live, bounded event log (`device_connected`, `device_disconne
    `Proposing` · `Speaking`) with a solid red Listening and solid primary Speaking banner;
    transcript bubbles are driven by `state.transcript`. **Hold** the big talk button to
    speak (release to stop) or **tap** it to toggle listening; while listening the phone
-   sends `voice_start`, streams `SCA1` microphone audio on the interface socket and sends
-   `voice_stop` on stop. Audio is streamed only; it is never stored in the transcript or
-   on disk. Typed input + Send is the fallback; quick actions ("What's selected?",
+   sends `voice_start`, streams `SCA1` microphone audio on the interface socket (codec 0,
+   PCM16 mono 16 kHz, downsampled in the page when the AudioContext rate differs) and sends
+   `voice_stop` on stop. The relay finalizes a bounded in-memory utterance for the desktop
+   (`GET /api/interface/audio`); audio is streamed only, never stored in the transcript or
+   on disk, and the WebM/Opus recorder is only a fallback (reported unsupported by the
+   bridge). Typed input + Send is the fallback; quick actions ("What's selected?",
    "Summarise the plan", "Explain last change") send prompts. **Interrupt** stops TTS
    playback and sends `interrupt`; **Cancel run** stops playback and sends `cancel_run`
    (the relay also stops TTS on every phone for both). Reply audio arrives as `SCV1` PCM16
@@ -356,7 +359,7 @@ not decoded by the page (honest notice).
 | intent | fields | notes |
 |---|---|---|
 | `prompt` | `text` (1..4000 chars after trim), optional `context:{selection?,proposal_id?}` (≤160 chars) | queued |
-| `voice_start` / `voice_stop` | — | queued; `SCA1` audio frames on the interface socket carry the mic while active |
+| `voice_start` / `voice_stop` | — | queued (and drive the relay's utterance queue); `SCA1` audio frames on the interface socket carry the mic while active (codec 0 PCM16 16 kHz) |
 | `interrupt` | — | relay clears TTS on every phone (`tts_stop reason:"interrupt"`), then queues intent |
 | `cancel_run` | — | relay clears TTS (`tts_stop reason:"cancel_run"`), then queues intent |
 | `proposal_accept` | `id` (1..128 chars, no control chars) | first proposal action per id wins; duplicate → `already_decided`, not queued |
@@ -380,9 +383,11 @@ decision. The desktop remains the authority.
 |---|---|
 | `POST /api/interface/state` | body = `scarpa.phone/1` snapshot (≤256 KiB). `seq` strictly increases: `seq > last` → 200 `{ok:true,seq,duplicate:false,broadcast,proposal_updates,last_state_seq}`; identical retransmit → 200 `{ok:true,duplicate:true,broadcast:0}`; older or equal-different → **409 `stale_seq`** (`got_seq`, `last_state_seq`). Invalid → 400 `invalid_state`; over cap → 413 `state_too_large`. latest kept for late joiners. |
 | `GET /api/interface/events?after=<seq>&limit=<n>` | JSON array of events with `seq > after`, oldest first (`after=0`, `limit=256` default/max). Event: `{seq, at_ms, device_id, device, type, text?, context?, id?, name?}`. Non-consuming; 256-entry ring (oldest evicted; gaps show as seq jumps); invalid args → 400 `bad_request`. Immediate (poll; no long-poll). |
+| `GET /api/interface/audio?after=<id>&limit=<n>` | non-consuming push-to-talk utterance queue (`after=0`, `limit=256` default/max): `{schema:"scarpa.phone.audio/1", utterances:[{id, device, codec, sample_rate, duration_ms, pcm16_base64}], dropped, next_after}`. Finalized utterances with `id > after`, oldest first, up to `limit`; `next_after` is the last returned id (or echoes `after` when empty). Codec 0 (PCM16 mono 16 kHz) carries base64 PCM16; codec 1 (WebM/Opus) is reported unsupported with `sample_rate:0`, `duration_ms:0`, `pcm16_base64:""` (never decoded/stored). Invalid args → 400 `bad_request`. |
+| `GET /api/interface/audio/latest` | same `scarpa.phone.audio/1` envelope with at most the newest utterance (empty `utterances` before the first); non-consuming. |
 | `POST /api/interface/say` | forward TTS chunks as `SCV1` to every connected interface phone. JSON: `{"audio_base64","codec":"pcm16"|"opus"|0|1,"sample_rate":16000,"timestamp_us"?}` or `{"chunks":[…],"codec"?,"sample_rate"?}`; raw binary: one chunk with query `codec`, `sample_rate`, optional `timestamp_us`. Caps ≤8 chunks/request, ≤1 MiB/chunk, ≤2 MiB decoded total/request, 4 MiB body, rate 8000–48000, PCM16 even, non-empty. 200 `{ok:true,chunks,seqs,epoch,phones,queued,dropped,speaking:true}`; per-phone enqueue failures counted in `dropped`; live only (no phones → dropped, never queued). Errors 400 `invalid_tts`/`unsupported_codec`/`invalid_sample_rate`, 413 `tts_too_large`. |
 | `DELETE /api/interface/say` | stop TTS via the stop watch → 200 `{ok:true,stopped:true,phones,speaking:false}`; every phone gets `tts_stop {reason:"stopped",epoch}` even if its audio queue is full. |
-| `GET /api/interface/status` | `{schema:"scarpa.relay.interface-status/1", connected_phones, phones:[{device_id,name,remote,connected_at_ms,last_audio_ms,audio_chunks,audio_bytes,streaming,tts_queued_bytes}], last_state_seq, state_published, last_intent_seq, queued_events, oldest_event_seq, decided_proposals, duplicates_rejected, tts:{speaking,epoch,last_seq,chunks_sent,dropped,queued_bytes_total,max_queued_bytes_per_phone,max_queued_bytes_total}}` |
+| `GET /api/interface/status` | `{schema:"scarpa.relay.interface-status/1", connected_phones, phones:[{device_id,name,remote,connected_at_ms,last_audio_ms,audio_chunks,audio_bytes,streaming,tts_queued_bytes}], last_state_seq, state_published, last_intent_seq, queued_events, oldest_event_seq, decided_proposals, duplicates_rejected, tts:{speaking,epoch,last_seq,chunks_sent,dropped,queued_bytes_total,max_queued_bytes_per_phone,max_queued_bytes_total}, audio:{utterances,retained_bytes,max_utterances,max_bytes,max_utterance_bytes,max_utterance_duration_ms,max_utterance_pcm_bytes,last_id,next_id,finalized,dropped,evicted,partial_discarded,dropped_no_start,dropped_overflow,dropped_codec_mismatch,dropped_empty,overflow_bytes,unsupported_codec_chunks,codec1_utterances,active_partials}}` |
 
 ### Validation bounds for state snapshots
 
@@ -397,6 +402,8 @@ decision. The desktop remains the authority.
 | `errors.error/warn/info` | ≤1 000 000 |
 | TTS request/chunk | ≤8 chunks/request, ≤1 MiB/chunk, ≤2 MiB/request, rate 8000–48000 |
 | TTS delivery | ≤2 MiB queued/phone, ≤8 MiB queued total, 64-slot audio queue/phone |
+| PTT utterance | ≤60 s (1 920 000 bytes PCM16) and ≤2 MiB per utterance; ring ≤8 utterances / ≤16 MiB retained PCM; oldest evicted and counted (`dropped`, `evicted`); excess bytes truncated and counted |
+| PTT audio gating | `voice_start` opens, `voice_stop` finalizes; audio without an open `voice_start` dropped/counted (`dropped_no_start`); disconnect/error/restart discards partial (`partial_discarded`); codec 1 metadata retained unsupported (`codec1_utterances`), never decoded |
 | page TTS queue | ≤32 chunks, ≤8 MiB decoded Float32 |
 | intent text | prompt/edit text ≤4000 chars, context strings ≤160 chars, proposal id ≤128 chars |
 | events queue / decisions | 256 events ring; 512 proposal ids FIFO; 256 code-attempt source buckets |
@@ -523,15 +530,19 @@ stops/lock-protected byte budgets, interface status); embedded four-tab phone in
 summary, gated PCM16 playback, honest Opus notice, camera tab, View placeholder, pairing
 view, theme tokens, safe areas, capture teardown, hidden-page TTS stop, demo bootstrap);
 atomic `--out` snapshots; QR fingerprint payload; single-use code + per-source lockout;
-`--no-tls` loopback policy; **141 Rust tests** (118 implementer tests including 4 seeded
-property loops and the TTS-accounting concurrency stress test, plus **23 independent-pod
-tests** in `tests/independent_tests.rs`; the Review 008b P1-4 independent test pod is
-complete and passed review 009b) and **56 browser E2E checks**.
+`--no-tls` loopback policy; Phase 2 relay addition — push-to-talk utterance queue and
+`/api/interface/audio` delivery, page PTT prefers codec 0 PCM16 16 kHz; **150 Rust tests**
+(127 implementer tests including 4 seeded property loops, the TTS-accounting concurrency
+stress test and 9 audio-delivery tests, plus **23 independent-pod tests** in
+`tests/independent_tests.rs`; the Review 008b P1-4 independent test pod is complete and
+passed review 009b) and **59 browser E2E checks**.
 
 Deferred / not done (honest list):
 
-- **Desktop agent/UI wiring (Phase 2)**: nothing outside this crate publishes state or
-  consumes `/api/interface/events` yet; accepting on the phone only queues a request.
+- **Desktop agent/UI wiring (Phase 2)**: the relay now delivers push-to-talk utterances on
+  `/api/interface/audio`; the desktop bridge consuming them (and consuming
+  `/api/interface/events`) is a separate slice. Accepting on the phone still only queues a
+  request.
 - **ASR/TTS engines (Phase 3)**: no speech recognition or synthesis; the page streams
   push-to-talk audio and plays supplied PCM16 `SCV1`; Opus TTS is forwarded but not decoded.
 - **View overlay (Phase 4)**: placeholder + Session box only.
@@ -542,7 +553,11 @@ Deferred / not done (honest list):
 - **No long-poll / `/ws/desktop`**; polling `after=<seq>` only. **TTS live-only** (no queue
   for later phones; drops counted). **Decision map** 512/session and pending snapshots
   never clear decisions (use a new proposal id to re-decide from the phone). **Interface
-  mic audio** is not gated by `voice_start` on the relay. **Code limit** is per-source only
+  mic audio** transport (`SCA1` ACK/counts) is still accepted at any time on audio-capable
+  roles; only `role=interface` audio opens/appends utterances and audio without
+  `voice_start` is dropped/counted, never queued. **PTT audio** is retained in memory in
+  the bounded utterance ring (not on disk) until evicted; codec 1 is reported unsupported
+  and never decoded. **Code limit** is per-source only
   (many source IPs can still guess; code is single-use so a second phone needs the token or
   a rotate). **mDNS**, QR PNG, native app, WebRTC, push notifications, offline cache,
   multiple desktops, IPv6 LAN advertisement: not built.
@@ -557,7 +572,7 @@ Deferred / not done (honest list):
 | File | Contents |
 |---|---|
 | `src/protocol.rs` | `SCF1`/`SCA1`/`SCV1` headers encode/strict decode, caps, JSON control messages (`ack.saved`) |
-| `src/interface.rs` | `scarpa.phone/1` state types + validation, intents, event queue, proposal decisions, TTS epochs/locked budgets/stop watch, `InterfaceStatusReport` |
+| `src/interface.rs` | `scarpa.phone/1` state types + validation, intents, event queue, proposal decisions, TTS epochs/locked budgets/stop watch, PTT utterance ring/caps/`scarpa.phone.audio/1`, `InterfaceStatusReport` |
 | `src/token.rs` | CSPRNG token/code, constant-time compare, single-use `redeem_code`, expiry, revoke, rotate, per-source `CodeLimiter`, pairing/QR-fingerprint URLs |
 | `src/tls.rs` | ephemeral rcgen certificate, SHA-256 fingerprint, rustls server config, loopback status client config |
 | `src/net.rs` | bind parsing, LAN IPv4 route probe, advertised/loopback hosts, certificate SANs |
@@ -574,7 +589,7 @@ Deferred / not done (honest list):
 | `examples/frame_probe.rs` | manual loopback load probe used for camera measurements |
 | `scripts/phone_shot.mjs`, `scripts/phone_e2e.mjs` | optional Node 22+ headless Chrome screenshot / browser E2E helpers (no npm) |
 | `screenshots/` | 390×844 headless captures (light + dark, Talk/Review/Camera/View, speaking demo) |
-| `tests/` | 141 tests: protocol, token, ring, files, http, ws, tls, cli, interface, property, invariants, independent pod (`independent_tests.rs`, 23) |
+| `tests/` | 150 tests: protocol, token, ring, files, http, ws, tls, cli, interface (incl. PTT audio delivery), property, invariants, independent pod (`independent_tests.rs`, 23) |
 
 North-star: consulted — the interface and bridge claim only what is measured:
 `streaming`/`sensing`/measured `fps`, remote status hides pairing secrets, `view` is a

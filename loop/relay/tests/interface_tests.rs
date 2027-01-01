@@ -6,6 +6,7 @@ mod common;
 
 use std::time::Duration;
 
+use axum::http::HeaderMap;
 use base64::Engine as _;
 use common::*;
 use futures_util::{SinkExt, StreamExt};
@@ -19,7 +20,7 @@ use scarpa_relay::protocol::{
     decode_scv1, encode_scv1, AudioCodec, Scv1Header, TtsCodec, MAX_TTS_BYTES, SCV1_HEADER_LEN,
 };
 use scarpa_relay::registry::Role;
-use scarpa_relay::server::RelayServer;
+use scarpa_relay::server::{authorize_control, ControlAuth, RelayServer};
 use scarpa_relay::state::{RelayState, ServerConfig, TokenSpec};
 use scarpa_relay::token::SessionAuth;
 use serde_json::{json, Value};
@@ -1949,5 +1950,465 @@ async fn state_proposal_ids_with_control_characters_are_refused() {
     let mut ok = state_at(1, "idle");
     ok["proposals"][0]["id"] = json!("__proto__");
     assert_eq!(publish(addr, &ok).await.status, 200);
+    server.shutdown().await.unwrap();
+}
+
+// ---------------------------------------------------------------------------
+// Phase 2 relay addition: push-to-talk utterance delivery (/api/interface/audio)
+// ---------------------------------------------------------------------------
+
+use scarpa_relay::interface::{
+    MAX_AUDIO_RING_BYTES, MAX_AUDIO_UTTERANCES, MAX_UTTERANCE_BYTES, MAX_UTTERANCE_DURATION_MS,
+    MAX_UTTERANCE_PCM_BYTES, PHONE_AUDIO_SCHEMA,
+};
+
+#[test]
+fn audio_utterance_framing_created_seq_and_empty_drop() {
+    let state = bare_state();
+    state.interface_audio_voice_start("dev-1", "phone-a", 7);
+    state.interface_audio_chunk("dev-1", AudioCodec::Pcm16Mono16k, &pcm_pattern(320, 1));
+    state.interface_audio_chunk("dev-1", AudioCodec::Pcm16Mono16k, &pcm_pattern(640, 2));
+    let u = state.interface_audio_voice_stop("dev-1").expect("finalized");
+    assert_eq!(u.id, 1);
+    assert_eq!(u.device, "phone-a");
+    assert_eq!(u.codec, 0);
+    assert_eq!(u.sample_rate, 16_000);
+    assert_eq!(u.duration_ms, 30);
+    assert_eq!(u.created_seq, 7);
+    let mut expected = pcm_pattern(320, 1);
+    expected.extend_from_slice(&pcm_pattern(640, 2));
+    assert_eq!(u.pcm16, expected);
+
+    // An open utterance with no audio chunks is dropped (counted), consuming no id.
+    state.interface_audio_voice_start("dev-1", "phone-a", 9);
+    assert!(state.interface_audio_voice_stop("dev-1").is_none());
+    assert_eq!(state.interface_status().audio.dropped_empty, 1);
+    // voice_stop without voice_start is a no-op (not counted as a drop).
+    assert!(state.interface_audio_voice_stop("dev-1").is_none());
+    assert_eq!(state.interface_status().audio.dropped, 1);
+
+    state.interface_audio_voice_start("dev-1", "phone-a", 10);
+    state.interface_audio_chunk("dev-1", AudioCodec::Pcm16Mono16k, &pcm_pattern(2, 3));
+    let u2 = state.interface_audio_voice_stop("dev-1").expect("finalized");
+    assert_eq!(u2.id, 2);
+    assert_eq!(u2.duration_ms, 0); // 2 bytes = 0 ms (floor)
+    assert_eq!(u2.created_seq, 10);
+}
+
+#[test]
+fn audio_utterance_caps_60s_and_2mib_with_overflow_counted() {
+    let state = bare_state();
+    state.interface_audio_voice_start("dev-1", "phone-a", 1);
+    state.interface_audio_chunk("dev-1", AudioCodec::Pcm16Mono16k, &vec![1u8; 1_000_000]);
+    state.interface_audio_chunk("dev-1", AudioCodec::Pcm16Mono16k, &vec![2u8; 1_000_000]);
+    state.interface_audio_chunk("dev-1", AudioCodec::Pcm16Mono16k, &vec![3u8; 200_000]);
+    let u = state.interface_audio_voice_stop("dev-1").expect("finalized");
+    assert_eq!(MAX_UTTERANCE_PCM_BYTES, 60 * 16_000 * 2);
+    assert_eq!(MAX_UTTERANCE_BYTES, 2 * 1024 * 1024);
+    assert_eq!(u.pcm16.len(), MAX_UTTERANCE_PCM_BYTES);
+    assert!(u.pcm16.len() <= MAX_UTTERANCE_BYTES);
+    assert_eq!(u.duration_ms, MAX_UTTERANCE_DURATION_MS);
+    assert_eq!(u.pcm16[0], 1);
+    assert_eq!(u.pcm16[999_999], 1);
+    assert_eq!(u.pcm16[1_000_000], 2);
+    assert_eq!(u.pcm16[1_919_999], 2);
+    let audio = state.interface_status().audio;
+    assert_eq!(audio.dropped_overflow, 2);
+    assert_eq!(audio.overflow_bytes, 280_000);
+    assert_eq!(audio.dropped, 2);
+    assert_eq!(audio.retained_bytes, MAX_UTTERANCE_PCM_BYTES);
+}
+
+#[test]
+fn audio_ring_evicts_oldest_and_after_limit_latest_are_non_consuming() {
+    let state = bare_state();
+    for seq in 1..=10u64 {
+        state.interface_audio_voice_start("dev-1", "phone-a", seq);
+        state.interface_audio_chunk(
+            "dev-1",
+            AudioCodec::Pcm16Mono16k,
+            &pcm_pattern(320, seq as u8),
+        );
+        state.interface_audio_voice_stop("dev-1").expect("finalized");
+    }
+    let st = state.interface_status().audio;
+    assert_eq!(st.utterances, MAX_AUDIO_UTTERANCES);
+    assert_eq!(st.finalized, 10);
+    assert_eq!(st.dropped, 2);
+    assert_eq!(st.evicted, 2);
+    assert_eq!(st.retained_bytes, 8 * 320);
+    assert_eq!(st.last_id, 10);
+    assert_eq!(st.next_id, 11);
+    assert_eq!(st.max_bytes, MAX_AUDIO_RING_BYTES);
+    let all = state.interface_audio_after(0, 256);
+    assert_eq!(all.schema, PHONE_AUDIO_SCHEMA);
+    assert_eq!(
+        all.utterances.iter().map(|u| u.id).collect::<Vec<_>>(),
+        vec![3, 4, 5, 6, 7, 8, 9, 10]
+    );
+    assert_eq!(all.dropped, 2);
+    assert_eq!(all.next_after, 10);
+    let again = state.interface_audio_after(0, 256);
+    assert_eq!(all, again, "query is non-consuming");
+
+    let page1 = state.interface_audio_after(2, 2);
+    assert_eq!(
+        page1.utterances.iter().map(|u| u.id).collect::<Vec<_>>(),
+        vec![3, 4]
+    );
+    assert_eq!(page1.next_after, 4);
+    assert_eq!(
+        page1.utterances[0].pcm16_base64,
+        base64::engine::general_purpose::STANDARD.encode(pcm_pattern(320, 3))
+    );
+    let page2 = state.interface_audio_after(page1.next_after, 2);
+    assert_eq!(
+        page2.utterances.iter().map(|u| u.id).collect::<Vec<_>>(),
+        vec![5, 6]
+    );
+    assert_eq!(page2.next_after, 6);
+
+    let empty = state.interface_audio_after(10, 8);
+    assert!(empty.utterances.is_empty());
+    assert_eq!(empty.next_after, 10);
+    let latest = state.interface_audio_latest();
+    assert_eq!(latest.utterances.len(), 1);
+    assert_eq!(latest.utterances[0].id, 10);
+    assert_eq!(latest.next_after, 10);
+    assert_eq!(latest.dropped, 2);
+}
+
+#[test]
+fn audio_control_auth_requires_loopback_or_session_token() {
+    let state = bare_state();
+    let remote: std::net::SocketAddr = "192.168.1.20:5555".parse().unwrap();
+    let loopback: std::net::SocketAddr = "127.0.0.1:5555".parse().unwrap();
+    let empty = HeaderMap::new();
+    assert_eq!(
+        authorize_control(&state, loopback, &empty, None),
+        Ok(ControlAuth::Loopback)
+    );
+    assert!(matches!(
+        authorize_control(&state, remote, &empty, None),
+        Err(RelayError::Unauthorized(_))
+    ));
+    assert_eq!(
+        authorize_control(&state, remote, &empty, Some(TEST_TOKEN)),
+        Ok(ControlAuth::Token)
+    );
+    let mut h = HeaderMap::new();
+    h.insert("authorization", format!("Bearer {TEST_TOKEN}").parse().unwrap());
+    assert_eq!(
+        authorize_control(&state, remote, &h, None),
+        Ok(ControlAuth::Token)
+    );
+    assert!(matches!(
+        authorize_control(&state, remote, &empty, Some("wrong-token")),
+        Err(RelayError::InvalidToken)
+    ));
+}
+
+#[test]
+fn phone_page_ptt_prefers_pcm16_codec0_16khz() {
+    let html = scarpa_relay::page::PAGE_HTML;
+    assert!(
+        html.contains("if (!startVoicePcm(stream) && !startVoiceRecorder(stream))"),
+        "PCM16 (codec 0) must be attempted before the WebM/Opus fallback"
+    );
+    assert!(html.contains("sendVoiceChunk(0, pcm.buffer)"));
+    assert!(html.contains("sampleRate: 16000"));
+    assert!(html.contains("var ratio = ctx.sampleRate > 0 ? ctx.sampleRate / 16000 : 1;"));
+    // The codec 0 chunk header comment and the 16 kHz PCM16 downsample stay in place.
+    assert!(html.contains("0 = PCM16 mono 16k, 1 = WebM/Opus chunk"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn interface_audio_api_frames_utterances_after_limit_latest_and_status() {
+    let server = start_with(|_| {}).await;
+    let addr = server.addr();
+    let mut ws = open_phone(addr, "phone-a").await;
+
+    let ack = send_intent(&mut ws, json!({"type":"voice_start"})).await;
+    assert_eq!(ack["ok"], true);
+    assert_eq!(ack["kind"], "voice_start");
+    let voice_start_seq = ack["seq"].as_u64().unwrap();
+    let p1 = pcm_pattern(320, 1);
+    let p2 = pcm_pattern(640, 2);
+    ws_send_binary(&mut ws, audio_msg(1, AudioCodec::Pcm16Mono16k, &p1)).await;
+    let a = ws_recv_ack(&mut ws, "audio", 1).await;
+    assert_eq!(a["accepted"], true);
+    ws_send_binary(&mut ws, audio_msg(2, AudioCodec::Pcm16Mono16k, &p2)).await;
+    let a = ws_recv_ack(&mut ws, "audio", 2).await;
+    assert_eq!(a["accepted"], true);
+    let ack = send_intent(&mut ws, json!({"type":"voice_stop"})).await;
+    assert_eq!(ack["ok"], true);
+
+    let r = http_get(addr, "/api/interface/audio?after=0&limit=10").await;
+    assert_eq!(r.status, 200);
+    let j = r.json();
+    assert_eq!(j["schema"], "scarpa.phone.audio/1");
+    assert_eq!(j["dropped"], 0);
+    assert_eq!(j["next_after"], 1);
+    let utts = j["utterances"].as_array().unwrap();
+    assert_eq!(utts.len(), 1);
+    let u = &utts[0];
+    assert_eq!(u["id"], 1);
+    assert_eq!(u["device"], "phone-a");
+    assert_eq!(u["codec"], 0);
+    assert_eq!(u["sample_rate"], 16000);
+    assert_eq!(u["duration_ms"], 30);
+    assert!(u.get("created_seq").is_none());
+    let pcm = base64::engine::general_purpose::STANDARD
+        .decode(u["pcm16_base64"].as_str().unwrap())
+        .unwrap();
+    let mut expected = p1.clone();
+    expected.extend_from_slice(&p2);
+    assert_eq!(pcm, expected);
+
+    // Non-consuming repeat; after the last id yields an empty page echoing after.
+    assert_eq!(
+        http_get(addr, "/api/interface/audio?after=0&limit=10").await.json(),
+        j
+    );
+    let after1 = http_get(addr, "/api/interface/audio?after=1&limit=10").await.json();
+    assert_eq!(after1["utterances"], json!([]));
+    assert_eq!(after1["next_after"], 1);
+
+    // Second utterance: 2 s of PCM16.
+    let ack = send_intent(&mut ws, json!({"type":"voice_start"})).await;
+    assert!(ack["seq"].as_u64().unwrap() > voice_start_seq);
+    let p3 = pcm_pattern(64_000, 7);
+    ws_send_binary(&mut ws, audio_msg(3, AudioCodec::Pcm16Mono16k, &p3)).await;
+    let _ = ws_recv_ack(&mut ws, "audio", 3).await;
+    let _ = send_intent(&mut ws, json!({"type":"voice_stop"})).await;
+
+    let page1 = http_get(addr, "/api/interface/audio?after=0&limit=1").await.json();
+    assert_eq!(page1["utterances"].as_array().unwrap().len(), 1);
+    assert_eq!(page1["utterances"][0]["id"], 1);
+    assert_eq!(page1["next_after"], 1);
+    let page2 = http_get(
+        addr,
+        &format!(
+            "/api/interface/audio?after={}&limit=1",
+            page1["next_after"]
+        ),
+    )
+    .await
+    .json();
+    assert_eq!(page2["utterances"][0]["id"], 2);
+    assert_eq!(page2["utterances"][0]["duration_ms"], 2000);
+    assert_eq!(page2["next_after"], 2);
+
+    let latest = http_get(addr, "/api/interface/audio/latest").await.json();
+    assert_eq!(latest["schema"], "scarpa.phone.audio/1");
+    assert_eq!(latest["utterances"].as_array().unwrap().len(), 1);
+    assert_eq!(latest["utterances"][0]["id"], 2);
+    assert_eq!(latest["utterances"][0]["duration_ms"], 2000);
+
+    // Bad query parameters are typed 400s.
+    for path in [
+        "/api/interface/audio?after=abc",
+        "/api/interface/audio?after=-1",
+        "/api/interface/audio?limit=0",
+        "/api/interface/audio?limit=999",
+        "/api/interface/audio?limit=x",
+    ] {
+        let r = http_get(addr, path).await;
+        assert_eq!(r.status, 400, "{path}");
+        assert_eq!(r.json()["error"], "bad_request");
+    }
+
+    let st = http_get(addr, "/api/interface/status").await.json();
+    assert_eq!(st["audio"]["utterances"], 2);
+    assert_eq!(st["audio"]["finalized"], 2);
+    assert_eq!(st["audio"]["retained_bytes"], 960 + 64_000);
+    assert_eq!(st["audio"]["active_partials"], 0);
+    assert_eq!(st["audio"]["dropped"], 0);
+    assert_eq!(st["audio"]["max_utterances"], 8);
+    assert_eq!(st["audio"]["max_bytes"], 16 * 1024 * 1024);
+    assert_eq!(st["audio"]["max_utterance_duration_ms"], 60_000);
+    assert_eq!(st["audio"]["max_utterance_bytes"], 2 * 1024 * 1024);
+
+    // voice_start / voice_stop intents are still queued for the desktop.
+    let ev = http_get(addr, "/api/interface/events?after=0").await.json();
+    let kinds: Vec<&str> = ev
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["type"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        kinds,
+        vec!["voice_start", "voice_stop", "voice_start", "voice_stop"]
+    );
+    drop(ws);
+    server.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn interface_audio_codec1_reported_unsupported_and_audio_without_start_dropped() {
+    let server = start_with(|_| {}).await;
+    let addr = server.addr();
+    let mut ws = open_phone(addr, "phone-a").await;
+
+    // Audio without an open voice_start: transport ACK accepts the SCA1 chunk, but the
+    // utterance queue ignores and counts it.
+    ws_send_binary(&mut ws, audio_msg(1, AudioCodec::Pcm16Mono16k, &pcm_pattern(64, 1))).await;
+    let ack = ws_recv_ack(&mut ws, "audio", 1).await;
+    assert_eq!(ack["accepted"], true);
+    let st = http_get(addr, "/api/interface/status").await.json();
+    assert_eq!(st["audio"]["dropped"], 1);
+    assert_eq!(st["audio"]["dropped_no_start"], 1);
+    assert_eq!(st["audio"]["utterances"], 0);
+
+    // Codec 1 (WebM/Opus): retained as metadata only, reported unsupported, never decoded.
+    let _ = send_intent(&mut ws, json!({"type":"voice_start"})).await;
+    ws_send_binary(&mut ws, audio_msg(2, AudioCodec::WebmOpus, &[1, 2, 3, 4, 5])).await;
+    let _ = ws_recv_ack(&mut ws, "audio", 2).await;
+    ws_send_binary(&mut ws, audio_msg(3, AudioCodec::WebmOpus, &[6, 7, 8])).await;
+    let _ = ws_recv_ack(&mut ws, "audio", 3).await;
+    // Mixing codec 0 into a codec 1 utterance is dropped and counted.
+    ws_send_binary(&mut ws, audio_msg(4, AudioCodec::Pcm16Mono16k, &[0u8; 64])).await;
+    let _ = ws_recv_ack(&mut ws, "audio", 4).await;
+    let _ = send_intent(&mut ws, json!({"type":"voice_stop"})).await;
+
+    let j = http_get(addr, "/api/interface/audio?after=0").await.json();
+    let utts = j["utterances"].as_array().unwrap();
+    assert_eq!(utts.len(), 1);
+    assert_eq!(utts[0]["id"], 1);
+    assert_eq!(utts[0]["device"], "phone-a");
+    assert_eq!(utts[0]["codec"], 1);
+    assert_eq!(utts[0]["sample_rate"], 0);
+    assert_eq!(utts[0]["duration_ms"], 0);
+    assert_eq!(utts[0]["pcm16_base64"], "");
+    assert_eq!(j["dropped"], 2);
+
+    let st = http_get(addr, "/api/interface/status").await.json();
+    assert_eq!(st["audio"]["utterances"], 1);
+    assert_eq!(st["audio"]["codec1_utterances"], 1);
+    assert_eq!(st["audio"]["unsupported_codec_chunks"], 2);
+    assert_eq!(st["audio"]["dropped_codec_mismatch"], 1);
+    assert_eq!(st["audio"]["dropped_no_start"], 1);
+    assert_eq!(st["audio"]["retained_bytes"], 0);
+    drop(ws);
+    server.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn interface_disconnect_and_audio_error_discard_partial_counted() {
+    let server = start_with(|_| {}).await;
+    let addr = server.addr();
+
+    // Abrupt disconnect with an open utterance: partial discarded and counted.
+    let mut ws = open_phone(addr, "phone-a").await;
+    let _ = send_intent(&mut ws, json!({"type":"voice_start"})).await;
+    ws_send_binary(&mut ws, audio_msg(1, AudioCodec::Pcm16Mono16k, &pcm_pattern(320, 1))).await;
+    let _ = ws_recv_ack(&mut ws, "audio", 1).await;
+    drop(ws);
+    let mut saw = false;
+    for _ in 0..80 {
+        let st = http_get(addr, "/api/interface/status").await.json();
+        if st["audio"]["partial_discarded"] == 1 && st["connected_phones"] == 0 {
+            assert_eq!(st["audio"]["dropped"], 1);
+            assert_eq!(st["audio"]["utterances"], 0);
+            saw = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert!(saw, "disconnect should discard the open partial utterance");
+    let j = http_get(addr, "/api/interface/audio?after=0").await.json();
+    assert_eq!(j["utterances"], json!([]));
+    assert_eq!(j["dropped"], 1);
+
+    // Malformed SCA1 mid-utterance: protocol error discards the partial (counted).
+    let mut ws2 = open_phone(addr, "phone-b").await;
+    let _ = send_intent(&mut ws2, json!({"type":"voice_start"})).await;
+    ws_send_binary(&mut ws2, audio_msg(1, AudioCodec::Pcm16Mono16k, &pcm_pattern(320, 2))).await;
+    let _ = ws_recv_ack(&mut ws2, "audio", 1).await;
+    ws_send_binary(&mut ws2, b"SCA1short".to_vec()).await;
+    let err = recv_json_of_type(&mut ws2, "error").await;
+    assert_eq!(err["type"], "error");
+    let st = http_get(addr, "/api/interface/status").await.json();
+    assert_eq!(st["audio"]["partial_discarded"], 2);
+    assert_eq!(st["audio"]["dropped"], 2);
+    assert_eq!(st["audio"]["active_partials"], 0);
+    assert_eq!(st["audio"]["utterances"], 0);
+    // The socket survives the malformed chunk; a fresh utterance still works.
+    let _ = send_intent(&mut ws2, json!({"type":"voice_start"})).await;
+    ws_send_binary(&mut ws2, audio_msg(2, AudioCodec::Pcm16Mono16k, &pcm_pattern(160, 3))).await;
+    let _ = ws_recv_ack(&mut ws2, "audio", 2).await;
+    let _ = send_intent(&mut ws2, json!({"type":"voice_stop"})).await;
+    let j = http_get(addr, "/api/interface/audio?after=0").await.json();
+    assert_eq!(j["utterances"].as_array().unwrap().len(), 1);
+    assert_eq!(j["utterances"][0]["duration_ms"], 5);
+    drop(ws2);
+    server.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn audio_utterance_queue_is_interface_role_only() {
+    let server = start_with(|_| {}).await;
+    let addr = server.addr();
+
+    // Camera role audio keeps its existing transport ingest but never enters the
+    // utterance queue; a voice_start text is not accepted on a non-interface socket.
+    let mut cam = ws_path(
+        addr,
+        &format!("/ws?token={TEST_TOKEN}&device=cam-1&role=camera"),
+    )
+    .await
+    .expect("camera ws");
+    let _ = ws_recv_type(&mut cam, "negotiate").await;
+    let _ = ws_recv_type(&mut cam, "status").await;
+    ws_send_binary(&mut cam, audio_msg(1, AudioCodec::Pcm16Mono16k, &pcm_pattern(320, 1))).await;
+    let ack = ws_recv_ack(&mut cam, "audio", 1).await;
+    assert_eq!(ack["accepted"], true);
+    ws_send_text(&mut cam, &json!({"type":"voice_start"}).to_string()).await;
+    let err = recv_json_of_type(&mut cam, "error").await;
+    assert_eq!(err["type"], "error");
+
+    // Mic role audio is accepted by the transport, never queued as an utterance.
+    let mut mic = ws_path(
+        addr,
+        &format!("/ws?token={TEST_TOKEN}&device=mic-1&role=mic"),
+    )
+    .await
+    .expect("mic ws");
+    let _ = ws_recv_type(&mut mic, "negotiate").await;
+    let _ = ws_recv_type(&mut mic, "status").await;
+    ws_send_binary(&mut mic, audio_msg(1, AudioCodec::Pcm16Mono16k, &pcm_pattern(64, 2))).await;
+    let ack = ws_recv_ack(&mut mic, "audio", 1).await;
+    assert_eq!(ack["accepted"], true);
+
+    // View role audio is refused typed (role_not_allowed), as before.
+    let mut view = ws_path(
+        addr,
+        &format!("/ws?token={TEST_TOKEN}&device=view-1&role=view"),
+    )
+    .await
+    .expect("view ws");
+    let _ = ws_recv_type(&mut view, "negotiate").await;
+    let _ = ws_recv_type(&mut view, "status").await;
+    ws_send_binary(&mut view, audio_msg(1, AudioCodec::Pcm16Mono16k, &pcm_pattern(64, 3))).await;
+    let err = recv_json_of_type(&mut view, "error").await;
+    assert_eq!(err["code"], "role_not_allowed");
+
+    let st = http_get(addr, "/api/interface/status").await.json();
+    assert_eq!(st["audio"]["utterances"], 0);
+    assert_eq!(st["audio"]["finalized"], 0);
+    assert_eq!(st["audio"]["dropped"], 0);
+    assert_eq!(st["audio"]["active_partials"], 0);
+    assert_eq!(
+        http_get(addr, "/api/interface/audio?after=0").await.json()["utterances"],
+        json!([])
+    );
+    assert_eq!(
+        http_get(addr, "/api/interface/audio/latest").await.json()["utterances"],
+        json!([])
+    );
+    drop(cam);
+    drop(mic);
+    drop(view);
     server.shutdown().await.unwrap();
 }

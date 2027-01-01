@@ -24,8 +24,8 @@ use crate::error::RelayError;
 use crate::files::OutDir;
 use crate::interface::{
     now_unix_us, parse_interface_message, parse_say_request, InterfaceInbound, InterfaceOut,
-    InterfaceState, IntentAck, PhoneIntent, MAX_INTERFACE_EVENTS, MAX_STATE_BODY_BYTES,
-    MAX_TTS_BODY_BYTES,
+    InterfaceState, IntentAck, PhoneIntent, MAX_AUDIO_QUERY_LIMIT, MAX_INTERFACE_EVENTS,
+    MAX_STATE_BODY_BYTES, MAX_TTS_BODY_BYTES,
 };
 use crate::net::{cert_sans, detect_lan_ipv4};
 use crate::page::PAGE_HTML;
@@ -152,6 +152,11 @@ pub fn router(state: RelayState) -> Router {
             post(publish_state_handler).layer(DefaultBodyLimit::max(MAX_STATE_BODY_BYTES + 1024)),
         )
         .route("/api/interface/events", get(interface_events_handler))
+        .route("/api/interface/audio", get(interface_audio_handler))
+        .route(
+            "/api/interface/audio/latest",
+            get(interface_audio_latest_handler),
+        )
         .route(
             "/api/interface/say",
             post(say_handler)
@@ -679,6 +684,60 @@ async fn interface_events_handler(
     (StatusCode::OK, Json(events)).into_response()
 }
 
+/// `GET /api/interface/audio?after=<id>&limit=<n>` — non-consuming phone push-to-talk
+/// utterance queue (`scarpa.phone.audio/1`). Same control auth as the other interface
+/// routes; the desktop advances `after` to `next_after`.
+async fn interface_audio_handler(
+    State(state): State<RelayState>,
+    ConnectInfo(peer): ConnectInfo<PeerAddr>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    if let Err(resp) = control_auth(&state, peer.0, &headers, &query) {
+        return resp;
+    }
+    let after = match query.get("after") {
+        None => 0u64,
+        Some(v) => match v.parse::<u64>() {
+            Ok(n) => n,
+            Err(_) => {
+                return json_bad_request(
+                    "bad_request",
+                    format!("after must be a non-negative integer, got {v:?}"),
+                )
+            }
+        },
+    };
+    let limit = match query.get("limit") {
+        None => MAX_AUDIO_QUERY_LIMIT,
+        Some(v) => match v.parse::<usize>() {
+            Ok(n) if (1..=MAX_AUDIO_QUERY_LIMIT).contains(&n) => n,
+            _ => {
+                return json_bad_request(
+                    "bad_request",
+                    format!("limit must be 1..={MAX_AUDIO_QUERY_LIMIT}, got {v:?}"),
+                )
+            }
+        },
+    };
+    let response = state.interface_audio_after(after, limit);
+    (StatusCode::OK, Json(response)).into_response()
+}
+
+/// `GET /api/interface/audio/latest` — non-consuming latest finalized utterance in
+/// the same `scarpa.phone.audio/1` envelope (at most one utterance).
+async fn interface_audio_latest_handler(
+    State(state): State<RelayState>,
+    ConnectInfo(peer): ConnectInfo<PeerAddr>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    if let Err(resp) = control_auth(&state, peer.0, &headers, &query) {
+        return resp;
+    }
+    (StatusCode::OK, Json(state.interface_audio_latest())).into_response()
+}
+
 async fn interface_status_handler(
     State(state): State<RelayState>,
     ConnectInfo(peer): ConnectInfo<PeerAddr>,
@@ -1200,6 +1259,12 @@ async fn run_interface_device(
     }
 
     state.interface_out_unregister(&device_id);
+    if state.interface_audio_discard_partial(&device_id) {
+        state.emit(
+            "audio_partial_dropped",
+            format!("device {device_id} name=\"{name}\" disconnected with an open push-to-talk utterance; partial discarded"),
+        );
+    }
     if let Ok(mut map) = state.cancel_lock() {
         map.remove(&device_id);
     }
@@ -1265,8 +1330,16 @@ async fn handle_interface_intent(
         // Cancelling the run also stops any reply speech on every phone.
         state.interface_tts_stop("cancel_run");
     }
+    // voice_stop finalizes the open utterance before the intent is queued so the audio
+    // queue already holds it when the desktop observes the intent.
+    if matches!(intent, PhoneIntent::VoiceStop) {
+        state.interface_audio_voice_stop(device_id);
+    }
     let ack = match state.submit_interface_intent(device_id, device_name, intent, now_ms) {
         Ok(IntentAck::Queued { seq, kind }) => {
+            if matches!(intent, PhoneIntent::VoiceStart) {
+                state.interface_audio_voice_start(device_id, device_name, seq);
+            }
             let mut v = json!({
                 "type": "ack",
                 "ok": true,
@@ -1369,6 +1442,12 @@ async fn handle_binary(
                     "audio_rejected",
                     format!("device {device_id}: {} ({})", e.code(), e),
                 );
+                if role == Role::Interface && state.interface_audio_discard_partial(device_id) {
+                    state.emit(
+                        "audio_partial_dropped",
+                        format!("device {device_id}: audio error discarded the open push-to-talk utterance"),
+                    );
+                }
             } else {
                 if let Ok(mut reg) = state.registry_lock() {
                     reg.record_frame_rejected(device_id);
@@ -1604,6 +1683,12 @@ async fn handle_binary(
                     stats.audio_chunks += 1;
                     stats.audio_bytes += audio.payload.len() as u64;
                 }
+            }
+            // Phone push-to-talk utterances are fed only from `role=interface` sockets;
+            // other roles (camera/mic) keep their existing audio ingest and never enter
+            // the utterance queue.
+            if role == Role::Interface {
+                state.interface_audio_chunk(device_id, a.codec, audio.payload);
             }
             send_ack(socket, "audio", a.seq, true, None, None, None).await;
             if *first_audio {

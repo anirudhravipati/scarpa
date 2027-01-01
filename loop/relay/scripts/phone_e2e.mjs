@@ -240,6 +240,24 @@ try {
   await sleep(700);
   let cs = await captureState();
   check('PTT active while camera is also capturing', cs.voiceActive === true && cs.voiceTracks > 0 && cs.camRunning === true, JSON.stringify(cs));
+  check('phone page PTT streams PCM16 16 kHz (codec 0), not WebM/Opus', cs.voiceMode === 'pcm16 16 kHz' && cs.voiceProc === true && cs.voiceRecorder === false, JSON.stringify(cs));
+
+  // Release PTT: voice_stop finalizes the utterance and the desktop audio API serves
+  // codec 0 PCM16 16 kHz with base64 PCM for ASR.
+  await evaluate(`(function(){ var p = document.getElementById('ptt'); p.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true, pointerId: 7, button: 0, pointerType: 'touch' })); })()`);
+  await sleep(500);
+  const audioRes = await (await fetch(base + '/api/interface/audio?after=0')).json();
+  const pttUtt = (audioRes.utterances || []).find(u => u.codec === 0 && u.device === 'e2e-phone');
+  check('PTT voice_stop finalizes codec 0 PCM16 16 kHz utterance for the desktop',
+    audioRes.schema === 'scarpa.phone.audio/1' && !!pttUtt && pttUtt.sample_rate === 16000 &&
+    typeof pttUtt.pcm16_base64 === 'string' && pttUtt.pcm16_base64.length > 0 &&
+    pttUtt.duration_ms >= 0 && audioRes.next_after >= pttUtt.id,
+    JSON.stringify(audioRes).slice(0, 400));
+  check('relay status reports the audio utterance queue', (await (await fetch(base + '/api/interface/status')).json()).audio.utterances >= 1);
+
+  // Press PTT again for the hidden-page teardown check below.
+  await evaluate(`(function(){ var p = document.getElementById('ptt'); p.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 7, button: 0, pointerType: 'touch' })); })()`);
+  await sleep(450);
   // Open a speech epoch with a playable chunk so hidden-page TTS teardown is exercised.
   await sendJson({ type: 'tts_begin', epoch: 70 });
   const accHide = (await ttsState()).accepted;
