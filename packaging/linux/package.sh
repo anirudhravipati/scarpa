@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+# Package a staged Linux x64 payload into:
+#   - scarpa-<ver>-linux-x64.tar.gz  (flat binaries + examples/)
+#   - scarpa_<ver>_amd64.deb         (dpkg-deb; /usr/lib/scarpa, /usr/bin symlinks,
+#                                     .desktop entry + application/x-scarpa MIME type)
+# Best-effort AppImage recipe: packaging/linux/appimage.sh (run separately when appimagetool exists).
+#
+# Runtime deps documented in docs/research/install-build.md: Vulkan or OpenGL, Wayland or X11,
+# xkbcommon, fontconfig/freetype, glibc >= 2.34 (Ubuntu 24.04+).
+set -euo pipefail
+
+VERSION="${1:-${SCARPA_VERSION:?missing version}}"
+PAYLOAD="${2:-${SCARPA_PAYLOAD_DIR:?missing payload dir}}"
+DIST="${3:-${SCARPA_DIST_DIR:?missing dist dir}}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="${SCARPA_ROOT:-$(cd "$SCRIPT_DIR/../.." && pwd)}"
+
+[[ -f "$PAYLOAD/scarpa-ui" && -f "$PAYLOAD/scarpa-loop" ]] || {
+  echo "payload missing scarpa-ui or scarpa-loop: $PAYLOAD" >&2
+  exit 1
+}
+[[ -f "$PAYLOAD/examples/gallery.json" ]] || {
+  echo "payload missing examples/gallery.json: $PAYLOAD" >&2
+  exit 1
+}
+command -v tar >/dev/null 2>&1 || { echo "tar not found" >&2; exit 1; }
+
+mkdir -p "$DIST"
+
+# --- Tarball: flat binaries directory + examples/ ---
+TARBALL="$DIST/scarpa-${VERSION}-linux-x64.tar.gz"
+rm -f "$TARBALL"
+tar_version="$(tar --version 2>/dev/null || true)"
+if [[ "$tar_version" == *"GNU tar"* ]]; then
+  ( cd "$PAYLOAD" && tar --sort=name --mtime='UTC 1970-01-01' --owner=0 --group=0 --numeric-owner \
+      -czf "$TARBALL" $(ls -A) )
+else
+  ( cd "$PAYLOAD" && tar -czf "$TARBALL" $(ls -A) )
+fi
+echo "wrote $TARBALL"
+
+# --- Debian package via dpkg-deb ---
+command -v dpkg-deb >/dev/null 2>&1 || {
+  echo "dpkg-deb not found: cannot build .deb (install dpkg-dev)" >&2
+  exit 1
+}
+
+STAGE="$DIST/.package-linux"
+rm -rf "$STAGE"
+DEBROOT="$STAGE/deb"
+mkdir -p "$DEBROOT/DEBIAN" \
+  "$DEBROOT/usr/lib/scarpa" \
+  "$DEBROOT/usr/bin" \
+  "$DEBROOT/usr/share/applications" \
+  "$DEBROOT/usr/share/mime/packages" \
+  "$DEBROOT/usr/share/doc/scarpa"
+
+cp -a "$PAYLOAD/." "$DEBROOT/usr/lib/scarpa/"
+chmod 755 "$DEBROOT/usr/lib/scarpa"/scarpa-* 2>/dev/null || true
+
+for bin in scarpa-ui scarpa-loop scarpa-speech scarpa-bridge scarpa-relay scarpa-agent scarpa-update; do
+  if [[ -f "$DEBROOT/usr/lib/scarpa/$bin" ]]; then
+    ln -sf "../lib/scarpa/$bin" "$DEBROOT/usr/bin/$bin"
+  fi
+done
+
+install -m 644 "$SCRIPT_DIR/scarpa.desktop" "$DEBROOT/usr/share/applications/scarpa.desktop"
+install -m 644 "$SCRIPT_DIR/scarpa.xml" "$DEBROOT/usr/share/mime/packages/scarpa.xml"
+
+cat > "$DEBROOT/usr/share/doc/scarpa/copyright" <<'EOF'
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Scarpa
+Source: https://github.com/anirudhravipati/scarpa
+
+Files: *
+License: Apache-2.0
+EOF
+
+cat > "$DEBROOT/DEBIAN/postinst" <<'EOF'
+#!/bin/sh
+set -e
+if command -v update-mime-database >/dev/null 2>&1; then
+  update-mime-database /usr/share/mime || true
+fi
+if command -v update-desktop-database >/dev/null 2>&1; then
+  update-desktop-database /usr/share/applications || true
+fi
+exit 0
+EOF
+chmod 755 "$DEBROOT/DEBIAN/postinst"
+cat > "$DEBROOT/DEBIAN/postrm" <<'EOF'
+#!/bin/sh
+set -e
+if command -v update-mime-database >/dev/null 2>&1; then
+  update-mime-database /usr/share/mime || true
+fi
+if command -v update-desktop-database >/dev/null 2>&1; then
+  update-desktop-database /usr/share/applications || true
+fi
+exit 0
+EOF
+chmod 755 "$DEBROOT/DEBIAN/postrm"
+
+INSTALLED_SIZE="$(du -sk "$DEBROOT/usr" | cut -f1)"
+cat > "$DEBROOT/DEBIAN/control" <<EOF
+Package: scarpa
+Version: ${VERSION}
+Section: graphics
+Priority: optional
+Architecture: amd64
+Installed-Size: ${INSTALLED_SIZE}
+Depends: libc6 (>= 2.34), libgcc-s1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libwayland-cursor0, libx11-6, libxcb1, libvulkan1 | libgl1, libfontconfig1, libfreetype6
+Recommends: mesa-vulkan-drivers | libgl1-mesa-dri
+Maintainer: Scarpa maintainers <maintainers@scarpa.invalid>
+Description: Scarpa paper-loop drafting shell
+ Autonomous paper to computable 2D plan loop: exact plan core, drafting UI,
+ agent and phone relay. Ships scarpa-ui, scarpa-loop, scarpa-speech,
+ scarpa-bridge, scarpa-relay, scarpa-agent and the on-demand updater.
+EOF
+
+DEB="$DIST/scarpa_${VERSION}_amd64.deb"
+rm -f "$DEB"
+dpkg-deb --build --root-owner-group "$DEBROOT" "$DEB" >/dev/null
+echo "wrote $DEB"
+
+rm -rf "$STAGE"
+
+# Best-effort AppImage: only when explicitly requested and the tooling exists.
+if [[ "${SCARPA_BUILD_APPIMAGE:-0}" == "1" ]]; then
+  bash "$SCRIPT_DIR/appimage.sh" "$VERSION" "$PAYLOAD" "$DIST" || true
+fi
+exit 0

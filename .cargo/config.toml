@@ -1,0 +1,8 @@
+# Run the repository build/packaging task runner from the repo root:
+#   cargo xtask ci
+#   cargo xtask build
+#   cargo xtask package
+#   cargo xtask manifest
+#   cargo xtask sign-manifest
+[alias]
+xtask = "run --manifest-path tools/xtask/Cargo.toml --"

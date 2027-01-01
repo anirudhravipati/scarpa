@@ -1,0 +1,18 @@
+/// Build metadata for the shipped `scarpa-loop` binary.
+///
+/// Generated from the repository-root `VERSION` file by `cargo xtask build` /
+/// `cargo xtask ci` (matching the checked-in value so a plain `blood build`
+/// still works). The target triple comes from the compile-time target.
+namespace scarpa.loop.build_info
+
+pub const VERSION: str = "0.1.0"
+
+/// Target triple of the supported release matrix.
+pub fn target_triple() -> str {
+    match std.os.target() {
+        .Windows => "x86_64-pc-windows-msvc",
+        .MacOs => "aarch64-apple-darwin",
+        .Linux => "x86_64-unknown-linux-gnu",
+        .Wasm => "wasm32-unknown-unknown",
+    }
+}

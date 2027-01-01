@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: ci (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: windows-x64
+            blood_archive: blood-0.0.23-windows-x86_64.zip
+            blood_sha256: 5db3eb5c56217271f373b0000e5e6f8943a2eb22bf043af9d9da8aa95a2869dc
+          - os: macos-15
+            target: macos-arm64
+            blood_archive: blood-0.0.23-macos-arm64.tar.gz
+            blood_sha256: f211878a859e2c230a952092a10b07979783afc18d68ab321f4ea927c3e34355
+          - os: ubuntu-24.04
+            target: linux-x64
+            blood_archive: blood-0.0.23-linux-x86_64.tar.gz
+            blood_sha256: 22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup pinned Scarpa toolchain
+        uses: ./.github/actions/setup-scarpa
+        with:
+          blood_archive: ${{ matrix.blood_archive }}
+          blood_sha256: ${{ matrix.blood_sha256 }}
+
+      - name: Gate — Blood check/test/build + Rust crate tests + eval harness
+        run: cargo xtask ci
+
+      - name: Build packages
+        run: cargo xtask package --skip-build
+
+      - name: Upload package artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: scarpa-${{ matrix.target }}-packages
+          path: |
+            dist/scarpa-*.zip
+            dist/scarpa-*.tar.gz
+            dist/scarpa_*.deb
+            dist/Scarpa-*.exe
+            dist/Scarpa-*.dmg
+          if-no-files-found: error

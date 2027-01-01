@@ -586,10 +586,25 @@ pub fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     }
 }
 
+/// Shipped binary entry helper: prints the public
+/// `<name> <version> (<target-triple>)` line for `--version` / `-V` / `version`,
+/// and delegates every other invocation to the CLI dispatcher.
+fn run_binary(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    if args.len() == 1 && (args[0] == "--version" || args[0] == "-V" || args[0] == "version") {
+        let code: u8 = 0
+        let line = "scarpa-loop ${scarpa.loop.build_info.VERSION} (${scarpa.loop.build_info.target_triple()})\n"
+        std.sys.Stdio.write_out(line) catch {
+            std.sys.IoError { .. } => { code = 1u8 },
+        }
+        return code
+    }
+    scarpa.loop.cli.dispatch(args)
+}
+
 namespace scarpa.loop.main
 
 pub fn main() -> u8 {
     provide { std.sys.Host } {
-        scarpa.loop.cli.dispatch(std.os.args())
+        scarpa.loop.cli.run_binary(std.os.args())
     }
 }

@@ -1,0 +1,165 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    name: gate (tag == VERSION, cargo xtask ci)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check tag matches VERSION
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < VERSION)"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "release tag $GITHUB_REF_NAME does not match VERSION ($version): expected v$version" >&2
+            exit 1
+          fi
+          echo "releasing Scarpa $version"
+
+      - name: Setup pinned Scarpa toolchain
+        uses: ./.github/actions/setup-scarpa
+        with:
+          blood_archive: blood-0.0.23-linux-x86_64.tar.gz
+          blood_sha256: 22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a
+
+      - name: Gate
+        run: cargo xtask ci
+
+  package:
+    name: package (${{ matrix.target }})
+    needs: gate
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: windows-x64
+            blood_archive: blood-0.0.23-windows-x86_64.zip
+            blood_sha256: 5db3eb5c56217271f373b0000e5e6f8943a2eb22bf043af9d9da8aa95a2869dc
+          - os: macos-15
+            target: macos-arm64
+            blood_archive: blood-0.0.23-macos-arm64.tar.gz
+            blood_sha256: f211878a859e2c230a952092a10b07979783afc18d68ab321f4ea927c3e34355
+          - os: ubuntu-24.04
+            target: linux-x64
+            blood_archive: blood-0.0.23-linux-x86_64.tar.gz
+            blood_sha256: 22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup pinned Scarpa toolchain
+        uses: ./.github/actions/setup-scarpa
+        with:
+          blood_archive: ${{ matrix.blood_archive }}
+          blood_sha256: ${{ matrix.blood_sha256 }}
+
+      # Optional macOS Developer ID signing hook: imports a certificate only when its secret exists.
+      - name: Optional macOS signing certificate import
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          SCARPA_MACOS_CERT_P12_BASE64: ${{ secrets.SCARPA_MACOS_CERT_P12_BASE64 }}
+          SCARPA_MACOS_CERT_PASSWORD: ${{ secrets.SCARPA_MACOS_CERT_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SCARPA_MACOS_CERT_P12_BASE64:-}" ]; then
+            echo "macOS signing certificate secret not configured; using unsigned dev build"
+            exit 0
+          fi
+          keychain="$RUNNER_TEMP/scarpa-signing.keychain-db"
+          echo "$SCARPA_MACOS_CERT_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/scarpa-cert.p12"
+          security create-keychain -p "" "$keychain"
+          security set-keychain-settings -lutep 3600 "$keychain"
+          security unlock-keychain -p "" "$keychain"
+          security import "$RUNNER_TEMP/scarpa-cert.p12" -k "$keychain" -P "$SCARPA_MACOS_CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -k "" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/scarpa-cert.p12"
+
+      - name: Build packages (cargo xtask package)
+        shell: bash
+        env:
+          SCARPA_REQUIRE_ALL_SHIPPED: "1"
+          SCARPA_REQUIRE_NSIS: "1"
+          # Optional Windows Authenticode hook (empty secrets leave unsigned dev builds).
+          SCARPA_WINDOWS_CERT_PFX_BASE64: ${{ secrets.SCARPA_WINDOWS_CERT_PFX_BASE64 }}
+          SCARPA_WINDOWS_CERT_PASSWORD: ${{ secrets.SCARPA_WINDOWS_CERT_PASSWORD }}
+          SCARPA_WINDOWS_TIMESTAMP_URL: ${{ secrets.SCARPA_WINDOWS_TIMESTAMP_URL }}
+          # Optional macOS codesign / notarization hooks.
+          SCARPA_MACOS_SIGN_IDENTITY: ${{ secrets.SCARPA_MACOS_SIGN_IDENTITY }}
+          SCARPA_MACOS_NOTARY_PROFILE: ${{ secrets.SCARPA_MACOS_NOTARY_PROFILE }}
+          SCARPA_MACOS_NOTARY_APPLE_ID: ${{ secrets.SCARPA_MACOS_NOTARY_APPLE_ID }}
+          SCARPA_MACOS_NOTARY_TEAM_ID: ${{ secrets.SCARPA_MACOS_NOTARY_TEAM_ID }}
+          SCARPA_MACOS_NOTARY_PASSWORD: ${{ secrets.SCARPA_MACOS_NOTARY_PASSWORD }}
+        run: cargo xtask package
+
+      - name: Upload package artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: scarpa-${{ matrix.target }}-packages
+          path: |
+            dist/scarpa-*.zip
+            dist/scarpa-*.tar.gz
+            dist/scarpa_*.deb
+            dist/Scarpa-*.exe
+            dist/Scarpa-*.dmg
+          if-no-files-found: error
+
+  release:
+    name: manifest, sign, SHA256SUMS and GitHub Release
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust 1.101.0
+        uses: dtolnay/rust-toolchain@1.101.0
+
+      - name: Download packaged artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: scarpa-*-packages
+          path: dist
+          merge-multiple: true
+
+      - name: Write update manifest + SHA256SUMS
+        run: cargo xtask manifest
+
+      - name: Sign manifest (Ed25519; fails clearly if the secret is missing)
+        run: cargo xtask sign-manifest
+        env:
+          SCARPA_UPDATE_SIGNING_KEY: ${{ secrets.SCARPA_UPDATE_SIGNING_KEY }}
+
+      - name: Verify SHA256SUMS
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -l dist
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: anirudhravipati/scarpa
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < VERSION)"
+          mapfile -t files < <(find dist -maxdepth 1 -type f \
+            \( -name 'scarpa-*' -o -name 'scarpa_*' -o -name 'Scarpa-*' -o -name 'SHA256SUMS.txt' \) | sort)
+          printf 'release asset: %s\n' "${files[@]}"
+          gh release create "$GITHUB_REF_NAME" "${files[@]}" \
+            --title "Scarpa $version" --generate-notes
