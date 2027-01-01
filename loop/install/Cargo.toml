@@ -1,0 +1,49 @@
+[package]
+name = "scarpa-install"
+version = "0.1.0"
+edition = "2021"
+description = "Scarpa native self-extracting installer: single-file setup with appended payload, direct Win32/Unix shell integration, atomic layout swap and companion uninstaller"
+publish = false
+build = "build.rs"
+
+[lib]
+name = "scarpa_install"
+path = "src/lib.rs"
+
+[[bin]]
+name = "scarpa-install"
+path = "src/bin/scarpa-install.rs"
+
+[[bin]]
+name = "scarpa-uninstall"
+path = "src/bin/scarpa-uninstall.rs"
+
+[dependencies]
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+sha2 = "=0.10.9"
+getrandom = "=0.3.4"
+# Compression backends: both are measured by the crate's measurement test; the
+# footer records which one a given payload uses. Kept lean (default features off).
+flate2 = { version = "=1.1.11", default-features = false, features = ["rust_backend"] }
+zstd = { version = "=0.14.3", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Com",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+tempfile = "=3.27.0"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

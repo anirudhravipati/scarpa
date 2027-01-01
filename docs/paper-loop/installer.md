@@ -42,7 +42,7 @@ bundle, Linux desktop entries, fast extraction, so Rust is the right native tool
 ## CLI and behavior
 
 `scarpa-install [--dir DIR] [--yes] [--launch] [--no-shell-integration] [--force]
-[--json] [--quiet]`
+[--json] [--quiet] [--bin-link] [--uninstall]`
 - Default (no args): install to the platform default root; if already installed at the
   same or newer version, refuse honestly unless `--force` (points to `scarpa-update` for
   upgrades); existing `bin`/`Scarpa.app` is replaced atomically via a sibling staging
@@ -64,13 +64,13 @@ bundle, Linux desktop entries, fast extraction, so Rust is the right native tool
     `Software\Microsoft\Windows\CurrentVersion\Uninstall\Scarpa` (DisplayName,
     DisplayVersion, Publisher, InstallLocation, DisplayIcon, UninstallString calling the
     installed uninstaller, NoModify/NoRepair) so Apps & Features lists it per-user.
-  - `.scarra` association: HKCU `Software\Classes\Scarpa.Plan` (description, icon,
+  - `.scarpa` association: HKCU `Software\Classes\Scarpa.Plan` (description, icon,
     `shell\open\command` = `"<root>\bin\scarpa-ui.exe" "%1"`), and
-    `HKCU\Software\Classes\.scarra` = `Scarpa.Plan` (string value) — no admin.
+    `HKCU\Software\Classes\.scarpa` = `Scarpa.Plan` (string value) — no admin.
   - `--no-shell-integration` skips shortcut/registry writes (tests, portable use).
 - **Linux**: installs payload into `<root>/bin`; writes
   `$XDG_DATA_HOME/applications/scarpa.desktop` (Exec `<root>/bin/scarpa-ui %F`,
-  MimeType application/x-scarpa-plan, Icon), installs MIME XML into
+  MimeType application/x-scarpa, Icon), installs MIME XML into
   `$XDG_DATA_HOME/mime/packages/scarpa.xml`, creates `<root>/install.json` manifest
   (version, target, files, created_at); optional symlink `~/.local/bin/scarpa-ui` when
   `~/.local/bin` exists or `--bin-link`; runs `update-desktop-database`/`update-mime-database`
