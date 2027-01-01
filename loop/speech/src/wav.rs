@@ -4,8 +4,10 @@
 //! (`format tag 1`) at 8–192 kHz with 1–8 channels, walks RIFF chunks (skipping unknown
 //! chunks with word alignment), and refuses everything else with a typed
 //! [`SpeechError::Audio`] or [`SpeechError::Limit`]. No file larger than
-//! [`crate::MAX_WAV_BYTES`] is read, and implausible sample rates (e.g. 1 Hz) are refused
-//! from the header before any PCM buffer is allocated.
+//! [`crate::MAX_WAV_BYTES`] is read, implausible sample rates (e.g. 1 Hz) are refused
+//! from the header before any PCM buffer is allocated, and the data chunk must be a whole
+//! number of frames (`channels × 2` bytes) so decoded PCM always round-trips through
+//! [`encode_wav`] and converts through [`crate::dsp::to_16k_mono`].
 
 use std::fs;
 use std::path::Path;
@@ -185,6 +187,19 @@ pub fn decode_wav(bytes: &[u8]) -> Result<AudioPcm, SpeechError> {
         return Err(SpeechError::Audio(format!(
             "WAV data chunk length {} is odd (PCM16 needs whole samples)",
             data.len()
+        )));
+    }
+    // Interleaved PCM must contain whole frames: `channels * 2` bytes per frame. A header
+    // with channels=2 and a 2-byte data chunk is well-formed RIFF but not frame-aligned;
+    // accepting it would yield PCM that `encode_wav` and `to_16k_mono` reject later, so it
+    // is refused typed here instead.
+    let frame_bytes = fmt.channels as usize * 2;
+    if data.len() % frame_bytes != 0 {
+        return Err(SpeechError::Audio(format!(
+            "WAV data chunk length {} is not frame-aligned for {} channels ({} bytes per frame)",
+            data.len(),
+            fmt.channels,
+            frame_bytes
         )));
     }
     let pcm16: Vec<i16> = data

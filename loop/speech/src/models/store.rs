@@ -62,11 +62,18 @@ impl Default for InstalledManifest {
 impl InstalledManifest {
     /// Load `<dir>/installed.json`. A missing file is an empty manifest; corrupt JSON or an
     /// unknown schema is a typed error (never silently discarded).
+    ///
+    /// A single leading UTF-8 byte-order mark (`U+FEFF`, bytes `EF BB BF` — e.g. written by
+    /// Windows Notepad or a PowerShell `Out-File`/`Set-Content -Encoding UTF8` editor) is
+    /// tolerated and ignored before parsing. Nothing else is relaxed: a BOM elsewhere,
+    /// duplicate BOMs, trailing garbage, non-UTF-8 bytes, wrong schema or any other JSON
+    /// error stay typed errors. Files written by [`save`](Self::save) never contain a BOM.
     pub fn load(dir: &Path) -> Result<Self, SpeechError> {
         let path = dir.join(INSTALLED_FILE);
         match fs::read_to_string(&path) {
             Ok(text) => {
-                let manifest: InstalledManifest = serde_json::from_str(&text).map_err(|e| {
+                let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+                let manifest: InstalledManifest = serde_json::from_str(text).map_err(|e| {
                     SpeechError::model(&path, format!("installed manifest is corrupt: {e}"))
                 })?;
                 if manifest.schema != MANIFEST_SCHEMA {

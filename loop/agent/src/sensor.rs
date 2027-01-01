@@ -504,6 +504,18 @@ fn sensed_summary(sensed: &Value) -> Value {
 /// Execute one sensor tool (`dxf`, `image`, `trace`). Returns the tool result content or a typed
 /// error. Paths are confined to the workspace; sensor stderr is mapped to typed errors.
 pub fn execute_sensor(ctx: &crate::tools::ToolContext, sensor: &str, args: &Value) -> AgentResult<Value> {
+    // Sensor tools read workspace files and measure paper: they require permissions.read even
+    // when invoked directly on a ToolContext (spec validation already refuses sensors when
+    // read=false).
+    if !ctx.policy.permissions.read {
+        return Err(AgentError::new(
+            codes::PERMISSION_DENIED,
+            format!(
+                "{} has permissions.read=false: sensor tools are refused; nothing was read or sensed",
+                ctx.policy.actor_label
+            ),
+        ));
+    }
     let obj = require_obj(args, &format!("sensor_{sensor}"))?;
     match sensor {
         "dxf" => {

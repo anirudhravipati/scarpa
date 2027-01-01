@@ -37,7 +37,8 @@ loop/agent/
     session.rs               AgentSession, events, budgets, timeout, cancel
     codemode.rs              sandboxed Rhai engine and host API
     main.rs                  scarpa-agent CLI
-  tests/                     unit tests (in src/) + 11 integration suites (82 tests, incl. 6 property tests)
+  tests/                     unit tests (in src/) + authored integration suites (83 tests, incl. 6 property tests)
+                             + independent pod suites (independent_tests.rs 23, independent_property_tests.rs 9)
 ```
 
 ## Build and test
@@ -51,7 +52,9 @@ sensor tests):
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\loop-build.ps1 -SkipCargo   # builds build\scarpa-loop.exe
 Push-Location loop\agent
 cargo fetch            # first time only: rhai 1.28.0, ureq 3.6.1 (native-tls), tempfile + proptest (dev)
-cargo test             # 114 tests: 32 unit + 82 integration (incl. 6 proptest properties), all against the real build\scarpa-loop.exe
+cargo test             # 147 tests: 115 authored here (32 unit + 83 integration, incl. 6 proptest properties)
+                       #   + 32 independent pod tests (independent_tests 23, independent_property_tests 9);
+                       #   all run against the real build\scarpa-loop.exe
 cargo build --release  # binary in $env:CARGO_TARGET_DIR\release\scarpa-agent.exe
 Pop-Location
 ```
@@ -245,11 +248,24 @@ Validation is strict and typed (`InvalidSpec`); **unknown keys are refused at ev
     conventions if configured. Workspace reads for `memory.project_notes` and the automatic
     plan-adjacent conventions file are skipped with `read: false` (an explicit
     `--conventions-file` from the human is still passed as instructions).
+  - **Previews and command tools are gated on `read` AND `preview`.** `tools.commands` patterns
+    may still be listed on a `read:false`/`preview:false` spec (and the generated tool surface
+    may name those command tools), but every preview/commit call — command tool call in any
+    mode, `preview_single`/`preview_batch`, the permission gate, code-mode `preview()`/
+    `commit()`/`commit_batch()`, and `run_script` itself when `read:false` — is refused typed
+    `PermissionDenied` before any plan hash, cache lookup, plan read or subprocess call. The
+    refusal carries no plan-derived data (`affected_ids: []`, empty `register`, no
+    `result`/`change`/hashes). `read:true, preview:false` may still read context/report but can
+    never preview or commit. Sensor tools require `read` as well. This enforcement is in the
+    runtime (not only spec validation), so even a directly constructed `ToolContext`/policy
+    cannot preview without both flags.
 - **context**: flags default to `report: true`, others false. `nearby` means the selected
   entities' geometry briefs from `export-json` — a file-based session has no cursor, and pixels
   are never a source of coordinates.
-- **memory.project_notes**: optional workspace-relative confined path (no `..`, no drive/leading
-  slash); read as project notes for the context when the file exists.
+- **memory.project_notes**: optional workspace-relative confined **file** path (no `..`, no
+  drive/leading slash/backslash, and not directory-shaped: `"."`, `"./"`, `"notes/"`, `"a/."`
+  are refused; `"./notes.md"` and `"notes/a.md"` are accepted); read as project notes for the
+  context when the file exists.
 
 Built-in specs (all data, no code): `loop/agent/agents/drafter.json` (commit confirm, code mode,
 drawing/layer/sheet tools), `checker.json` (commit never, no command tools, code mode off),

@@ -2,7 +2,8 @@
 
 Date: 2027-01-01 (Review 003 follow-up in commit `4279029`; Review 004 follow-up in `d8c0935`;
 schema-10 model-space/sheets UI-0.1 follow-up; speech Preferences follow-up applied; Review 008b
-UI Preferences follow-up applied). Scope: UI-0 in `loop/ui/` wired to the Blood core through
+UI Preferences follow-up applied; independent relay/prefs contract-pod follow-up applied). Scope:
+UI-0 in `loop/ui/` wired to the Blood core through
 `build/scarpa-loop.exe`, following `docs/paper-loop/ui-plan.md`, `DESIGN.md`, `PRODUCT.md`,
 `docs/research/gpui.md`, `docs/paper-loop/schema10-modelspace-sheets.md`,
 `docs/paper-loop/speech.md` ("Model choice + download from Preferences") and the findings in
@@ -127,7 +128,7 @@ rows show raw licence/attribution/source text wrapped/clipped inside the panel).
 # dev
 cargo run --offline --manifest-path loop\ui\Cargo.toml -- examples\architects\scarpa-jointed-threshold.scarpa
 
-# release binary (built here: 15,098,368 bytes)
+# release binary (built here: 15,166,464 bytes)
 & "$env:CARGO_TARGET_DIR\release\scarpa-ui.exe" examples\architects\scarpa-jointed-threshold.scarpa
 
 # Preferences (settings / speech models / voice / storage)
@@ -173,7 +174,7 @@ root package added; builds run `--offline`. Capture helpers used for evidence li
 | `drafting.rs` | space-aware running object snaps (endpoint, midpoint, centre, intersection, perpendicular, nearest) on the active space's entities, Ortho, Polar presets, grid snap, simplified O-snap tracking, dynamic-input point parser/readout |
 | `commands.rs` | command table, AutoCAD aliases, autocomplete ranking, help text (SPLINE/TEXT wording corrected); `SHEET/SH` and `VPORT/VP` |
 | `core_link.rs` | process-per-action Blood transport: catalog, staged atomic `scarpa.command/1` exec chain, export-json, report parser (tolerates schema-10 `sheets`/`sheet` report lines; aggregate counts stay report-sourced), blank import, plain error/status/affected-id parsing, full register chip wording |
-| `prefs.rs` | `scarpa.settings/1` load/parse/atomic save (theme, speech model/language/cleanup/vocabulary note, voice enabled/engine/voice_id, optional models_dir; no secrets), `SCARPA_SETTINGS_PATH`/`%APPDATA%` resolution, `scarpa-speech` locator (`SCARPA_SPEECH_EXE`, `CARGO_TARGET_DIR/release`, target/build ancestors), `models list/status --json` parsing (contract labels + real CLI `installed_path`/`attribution`/`licence_url`/top-level active/`disk_used_bytes`), `info` text/JSON TTS parsing, JSON-line download progress parser, spawn/cancel/kill download child, active/selected model helpers, storage summary/byte formatting |
+| `prefs.rs` | `scarpa.settings/1` load/parse/atomic save (theme, speech model/language/cleanup/vocabulary note, voice enabled/engine/voice_id, optional models_dir; no secrets; BOM-tolerant; 64 KiB file/8,192-char note/1,024-char field caps), `SCARPA_SETTINGS_PATH`/`%APPDATA%` resolution, `scarpa-speech` locator (`SCARPA_SPEECH_EXE`, `CARGO_TARGET_DIR/release`, target/build ancestors), `models list/status --json` parsing (contract labels + real CLI `installed_path`/`attribution`/`licence_url`/top-level active/`disk_used_bytes`, `file_present`, status `active_path`/`active_problem`/`installed[].file_present`/recorded `size_bytes`), `info` text/JSON TTS parsing, JSON-line download progress parser, spawn/cancel/kill download child, active/selected model helpers (usable = installed + file_present; status-snapshot reconciliation; warnings), storage summary/byte formatting |
 | `command_line.rs` | fixed command-line entity: AccessKit TextInput wrapper, `EntityInputHandler` with UTF-16/IME ranges, prompt, suggestions + Tab, history Up/Down, F2, Enter/Space repeat, Esc, custom focus-step events |
 | `viewport.rs` | custom-painted viewport (`canvas` + `paint_path`/`paint_quad` + shaped text): layers, proposed ghosts, text, selection/hover, capped grips, guides, ghosts, marquee, snap markers, crosshair/pickbox, zoom-aware adaptive flattening; schema-10 sheet composition (paper page, each viewport's model entities transformed + culled + clipped with GPUI `ContentMask`, then paper entities on top; no viewport frames) |
 | `shell.rs` | root `Shell`: `active_space` (`Model`/`Sheet(i)`), real `[Model][sheet…][+]` tabs, `SHEET`/`VPORT` command handlers, `sheet_id` injection for sheet-tab drawing, per-space pick/hover/marquee/snap/preview, active-space View scale (1:N viewport / 1:1), command interpreter + tool state machines, atomic file helpers, candidate-validated OPEN, undo/redo snapshots (bytes/model/report/selection/current_layer), clean-bytes dirty baseline, unsaved-changes confirm strip + quit guard, Error Inbox, keyboard focus ring, rendering; Preferences overlay (status-bar Preferences button / `PREFERENCES`/`PREF` / Ctrl+, / `--preferences`), settings persistence wiring, speech catalog/download/cancel/remove/set-active actions, download job tokens/progress, voice/storage sections |
@@ -523,37 +524,74 @@ disabled/label reasons; stable contrast tokens; focus rings; no nested cards).
   SCARPA_SPEECH_EXE)` warning strip and renders **no** model rows or fake download controls;
   Refresh status re-probes. When present the panel runs `models list --json` (accepts a JSON array
   or `{models:[…]}`; parses the contract labels `id`, `name`, `engine`, `languages`,
-  `size_bytes`, `streaming`, `punctuation` (or `itn`), `licence`, `installed`, `active`, `path`
-  and also the real CLI's `installed_path`, `attribution`, `licence_url`, `recommended`,
-  `speed_note`, `url`, top-level `active`), optional `models status --json` (`models_dir`,
-  `installed_bytes` or real `disk_used_bytes`, `total_bytes`, `active`/`active_model`), and `info`
-  (plain text TTS provider/voice block or JSON `tts.windows` parsed into engine + voices). Refresh
-  status is a working control; catalog/status errors are shown inline in the panel. Each row shows
+  `size_bytes`, `streaming`, `punctuation` (or `itn`), `licence`, `installed`, `file_present`,
+  `active`, `path` and also the real CLI's `installed_path`, `attribution`, `licence_url`,
+  `recommended`, `speed_note`, `url`, top-level `active`), optional `models status --json`
+  (`models_dir`, `installed_bytes` or real `disk_used_bytes`, `total_bytes`,
+  `active`/`active_model`, `active_path`, `active_problem`, and `installed[]` entries with
+  `file_present`, recorded manifest `size_bytes`, `path`, `active`, `in_catalog`), and `info`
+  (plain text TTS provider/voice block or JSON `tts.windows` parsed into engine + voices).
+  `file_present` is honoured as the CLI's “file exists **and** its byte length equals the recorded
+  manifest size” flag, so `false` covers both a missing file and a size mismatch; missing
+  `file_present` in legacy/contract arrays defaults to `installed`. Refresh status is a working
+  control; catalog/status errors are shown inline in the panel. Each row shows
   name, id, engine, formatted size (`fmt_bytes`), languages, STREAMING/BATCH and
   PUNCTUATION/NO PUNCTUATION chips, licence/attribution plus separate licence URL/source URL
-  rows, installed path when installed, a RECOMMENDED chip when flagged, and status chips
-  ACTIVE / CLI ACTIVE / INSTALLED / DOWNLOADING / CANCELLING / MISSING (word + colour, never
-  colour alone). Text rows use `min_w(0)` + `overflow_hidden` so long names/URLs/paths cannot
-  force horizontal overflow; paths truncate with an ellipsis and the panel scrolls vertically.
-- **Truthful selected vs active model (Review 008b P2-2).** `models status --json` is
-  authoritative for the CLI active marker: `apply_status_active` clears stale list active flags
-  and flags only the status-reported id, and `active_model` returns a model only when it is
-  **installed and active** (an active flag on a missing model never counts). The status line above
-  the catalog is derived from `speech.model_id` + catalog installed state + CLI active:
-  `ModelActiveState::Active` (green) only when the selected model is installed, selected in
-  settings, and the CLI agrees; `SelectedUnavailable` (warning, with a warning strip and a
-  deduplicated `SPEECH` Inbox Warning) when the selected model is missing/uninstalled/not in the
-  catalog — no silent fallback; `NotActiveInCli` (warning) when the selected model is installed
-  but the CLI reports a different active id or none, with `Set active` offered to align them;
-  `NoSelection` when settings has no `model_id`, explicitly noting any CLI-active model without
-  claiming it is selected. Rows show the green ACTIVE chip only for installed+selected+CLI-active;
-  a different installed CLI-active model is labelled `CLI ACTIVE` (never green ACTIVE), and
-  `Set active` is offered on every installed row that is not currently the agreed active model.
-  Recognition language (Auto / English (en) / Chinese (zh)), cleanup style
-  (Polished/Casual/Notes/Verbatim with the selected style's deterministic description), and
-  Vocabulary note are live controls; the note is edited safely through the command line (`Edit
-  note in command line…` sets a dedicated prompt; Enter saves, Esc cancels; `Clear note` removes
-  it) and saved to `speech.vocabulary_note`.
+  rows, installed path when usable/present, a RECOMMENDED chip when flagged, and status chips
+  ACTIVE / CLI ACTIVE / INSTALLED / DOWNLOADING / CANCELLING / UNAVAILABLE / MISSING (word +
+  colour, never colour alone). Text rows use `min_w(0)` + `overflow_hidden` so long
+  names/URLs/paths cannot force horizontal overflow; paths truncate with an ellipsis and the
+  panel scrolls vertically.
+- **Truthful selected vs active model (Review 008b P2-2 + contract-pod `file_present` follow-up).**
+  Usable means `installed && file_present` (`SpeechModel::is_usable`); a model with
+  `installed:true, active:true, file_present:false` is never installed/active usable. A row with
+  a manifest entry but `file_present:false` renders a warning `UNAVAILABLE` chip, a warning line
+  (“file is missing or its size does not match the recorded size (file_present:false) — not
+  installed/usable until repaired with Download or removed”), `Recorded path: … (missing or size
+  mismatch)`, a **disabled `Set active`** with accessible reason (omitted from focus), a
+  `Repair download` action and `Remove`; `pref_set_active` also refuses it with a typed `SPEECH`
+  error mentioning `file_present:false` and never calls the CLI. `pref_download` allows
+  re-downloading it to repair (`Repair download` / echo “repair”); genuinely usable models still
+  refuse duplicate download. `models status --json` is authoritative for the active marker,
+  installed entries and file presence via `apply_status_snapshot` (stale list flags cleared;
+  models absent from status `installed[]` are no longer installed; explicit status
+  `active:null` clears active; legacy status shapes without those fields leave list data
+  untouched), `active_model` requires usable, and `cli_active_id` still reports a broken active
+  id honestly. `selected_model_problem` returns a typed problem for missing, uninstalled, or
+  `file_present:false` (missing/size mismatch) selections, triggering
+  `ModelActiveState::SelectedUnavailable` + warning strip + deduplicated `SPEECH` Inbox Warning.
+  The status line above the catalog is derived from `speech.model_id` + usable state + CLI
+  active: `Active` (green) only when the selected model is installed with file present, selected,
+  and the CLI agrees; `NotActiveInCli` (warning) when selected is usable but the CLI reports a
+  different active id or none, with `Set active` offered; `NoSelection` explicitly notes any
+  CLI-active model (wording distinguishes not-installed vs file-missing/size-mismatched) without
+  claiming it is selected. Rows show green ACTIVE only for usable+selected+CLI-active; a different
+  usable CLI-active model is `CLI ACTIVE`; `Set active` is offered only on usable installed rows.
+  Storage counts usable models (`Installed … (n of m usable models)`) and excludes broken
+  manifest entries from the catalog-size fallback. Recognition language (Auto / English (en) /
+  Chinese (zh)), cleanup style (Polished/Casual/Notes/Verbatim with the selected style's
+  deterministic description), and Vocabulary note are live controls; the note is edited safely
+  through the command line (`Edit note in command line…` sets a dedicated prompt; Enter saves,
+  Esc cancels; `Clear note` removes it) and saved to `speech.vocabulary_note`.
+- **`models status` failure + missing active file honesty (contract-pod follow-up).**
+  `refresh_speech` no longer calls `models_status(...).unwrap_or_default()`: a status failure
+  keeps the `models list --json` rows, stores `status_error: Some(err)` on
+  `SpeechState::Ready`, and surfaces a deduplicated typed `SPEECH` **Error** Inbox row
+  (`scarpa-speech models status --json failed: … — showing the catalog from models list only;
+  active and storage checks may be stale (press Refresh status to retry)`, status `failed`). The
+  panel shows the error strip (“scarpa-speech models status failed” + reason + note that rows
+  still come from `models list` and `file_present:false` rows are unavailable), a warning-coloured
+  “catalog only … models status failed” status line, storage marked “catalog estimate, models
+  status unavailable”, and never shows green active success while status is unverified (the
+  active line becomes warning text based on the list only). List `file_present:false` still
+  drives `SelectedUnavailable`, no Set active, repair Download and Inbox warning even while
+  status is failing. When status succeeds it parses `active_problem`/`active_path`/
+  `installed[]`; a non-empty `active_problem` (e.g. active file deleted or size-mismatched)
+  adds a warning strip “Active model is not usable — scarpa-speech reports: …” and a
+  deduplicated `SPEECH` Warning row, while `installed[].file_present:false` reconciles the row to
+  UNAVAILABLE. Recovery clears `status_error`, re-applies status disk usage/active_problem, and
+  unlocks actions. The Error row persists as a reviewed Inbox item (dedup prevents duplicates on
+  repeated failing refreshes).
 - **Download / Cancel / Remove / Set active (Review 008b P2-3 + busy locking).** Download runs
   `scarpa-speech models download <id> --json-progress` with `SCARPA_MODEL_DIR` set to the
   resolved models folder (settings `models_dir`, else `SCARPA_MODEL_DIR`, else
@@ -777,14 +815,14 @@ names, unsaved `UNSAVED` chip + message). No decorative motion.
 
 ## Measured (this machine, same rig as `docs/research/gpui.md`; release
 
-binary in `$env:CARGO_TARGET_DIR\release\scarpa-ui.exe`, 15,098,368 bytes)
+binary in `$env:CARGO_TARGET_DIR\release\scarpa-ui.exe`, 15,166,464 bytes)
 
 | Measure | Result |
 | --- | --- |
-| `cargo test --offline --manifest-path loop\ui\Cargo.toml` | **87 tests, all pass** in ~37 s (64 pure + 23 simulated-window `#[gpui::test]` suites; pure `prefs` tests exercise real mock CLI scripts) |
-| `cargo build --offline --release` | **89.8 s** final Review 008b UI-Preferences build (`lto = "thin"`, `codegen-units = 1`, shared target dir); earlier 94.1 s initial 008b UI build, 71.1 s speech-Preferences, 57.2 s Review 006 P2, 52.8–64.2 s schema-10, 50.7–55.7 s review-003/004 |
-| Release `--smoke 600`, 3 runs, 271-entity example | boot + catalog + validation/open + report **163–176 ms**; **first frame 350–392 ms** from process start; window-open callback **409–453 ms**; exit 0, no window left |
-| Release `--smoke 600`, 3 runs, `ui0-model-sheet.scarpa` (schema 10, 2 sheets) | boot + catalog + validation/open + report **150–154 ms**; **first frame 341–361 ms**; window-open callback **390–405 ms**; exit 0, no window left |
+| `cargo test --offline --manifest-path loop\ui\Cargo.toml` | **90 tests, all pass** in ~32 s (65 pure + 25 simulated-window `#[gpui::test]` suites; pure `prefs` tests exercise real mock CLI scripts) |
+| `cargo build --offline --release` | **71.4 s** final contract-pod `file_present`/status follow-up build (`lto = "thin"`, `codegen-units = 1`, shared target dir); earlier 89.8 s Review 008b UI, 94.1 s initial 008b UI, 71.1 s speech-Preferences, 57.2 s Review 006 P2, 52.8–64.2 s schema-10, 50.7–55.7 s review-003/004 |
+| Release `--smoke 600`, 3 runs, 271-entity example | boot + catalog + validation/open + report **165–176 ms**; **first frame 345–354 ms** from process start; window-open callback **400–407 ms**; exit 0, no window left |
+| Release `--smoke 600`, 3 runs, `ui0-model-sheet.scarpa` (schema 10, 2 sheets) | boot + catalog + validation/open + report **152–159 ms**; **first frame 330–342 ms**; window-open callback **363–383 ms**; exit 0, no window left |
 | Font registration | `IBM Plex Mono`, `IBM Plex Sans` reported by `all_font_names()` |
 | Curves fixture | 12 entities rendered, 4× zoom-in rendering frame cycle without errors |
 | Schema-10 fixture | 8 model entities + 9 paper entities across 2 sheets; Model tab and Layout1 1:100 sheet tab render/compose without errors; clip/transform unit tests |
@@ -794,10 +832,10 @@ run (deferred to UI-3), and no GPU timing hooks are claimed.
 
 ## Tests
 
-`cargo test --offline --manifest-path loop\ui\Cargo.toml` → **87 passed, 0 failed** (latest run
-37.0 s).
+`cargo test --offline --manifest-path loop\ui\Cargo.toml` → **90 passed, 0 failed** (latest run
+32.1 s).
 
-Pure logic (64 tests):
+Pure logic (65 tests):
 
 - `theme` (4): committed tokens + contrast floors (light/dark muted ≥4.5:1, focus ≥3:1 on
   canvas/chrome/panel/raised, model PROPOSED ghost ≥3:1 on canvas/panel/raised, **paper PROPOSED
@@ -820,7 +858,7 @@ Pure logic (64 tests):
   cursor pipeline precedence, tracking alignment, dynamic-input point forms, readout/highlight.
 - `core_link` (5): report parse, proposed/empty not-claimed report + full/compact register chips,
   error-prefix stripping + status words (incl. warning), affected-id extraction, core binary lookup.
-- `prefs` (13): `scarpa.settings/1` round-trip fields/schema/no-key guard (+ UTF-8 BOM tolerance),
+- `prefs` (14): `scarpa.settings/1` round-trip fields/schema/no-key guard (+ UTF-8 BOM tolerance),
   missing/corrupt/wrong-schema/invalid-field fallback + partial defaults, nested-dir atomic
   save/replace-corrupt/no temp siblings/typed error, `SCARPA_SETTINGS_PATH`/`APPDATA` +
   models-dir precedence, `SCARPA_SPEECH_EXE` / `CARGO_TARGET_DIR/release` resolution + honest
@@ -831,17 +869,22 @@ Pure logic (64 tests):
   list/status/info/download progress events/finish, **active-model truth helpers** (missing
   active flag never counts, `apply_status_active` overrides stale list flags, selected missing /
   CLI-different / no-selection / not-CLI-active summaries are warnings not success,
-  `row_is_active` requires installed+selected+CLI agreement), **settings caps** (64 KiB file,
-  8,192-char note, 1,024-char field; parse/load/save refusal), and **background
-  `cancel_download_blocking`** (writes the CLI marker, kills a slow mock child after grace,
-  reader thread reports cancelled finish without deadlock).
+  `row_is_active` requires installed+selected+CLI agreement), **file_present/size-mismatch
+  semantics** (`installed:true, active:true, file_present:false` → not usable/active,
+  SelectedUnavailable + warning wording, legacy missing `file_present` defaults to installed,
+  `installed:false + file_present:true` not usable, status `active_problem`/`active_path`/
+  `installed[].file_present`/recorded `size_bytes` parsing, `apply_status_snapshot` overriding
+  stale list flags/removing absent entries/clearing explicit active null, usable-only storage
+  count), **settings caps** (64 KiB file, 8,192-char note, 1,024-char field; parse/load/save
+  refusal), and **background `cancel_download_blocking`** (writes the CLI marker, kills a slow
+  mock child after grace, reader thread reports cancelled finish without deadlock).
 - `camera` (6), `commands` (4), `viewport` (2), `command_line` (2), plus shell units
   `atomic_write_replaces_whole_file_and_preserves_destination_on_failure` and
   `status_space_toggle_accessible_names_are_stable_and_tab_scroll_helpers_clamp` (2).
-- Total pure 64 (theme 4 + model 18 + drafting 8 + core_link 5 + camera 6 + commands 4 + viewport 2 +
-  command_line 2 + prefs 13 + shell 2).
+- Total pure 65 (theme 4 + model 18 + drafting 8 + core_link 5 + camera 6 + commands 4 + viewport 2 +
+  command_line 2 + prefs 14 + shell 2).
 
-Simulated-window `#[gpui::test]` suites (23 total, all in `shell::tests`, real `TestAppContext` +
+Simulated-window `#[gpui::test]` suites (25 total, all in `shell::tests`, real `TestAppContext` +
 `VisualTestContext`, no desktop window):
 
 1. `typed_commands_edit_through_blood_and_undo` — full typed-command regression (open 271-entity
@@ -943,6 +986,23 @@ Simulated-window `#[gpui::test]` suites (23 total, all in `shell::tests`, real `
     spawn-time exe/models dir), duplicate Cancel echoes already-in-progress, Remove stays
     blocked, cancelling hides `pref-model-*` from focus, background worker removes the job with
     marker + honest echo; restoring the catalog unlocks Download/Set active/Remove again.
+24. `preferences_file_present_false_model_unavailable_and_set_active_refused` — **contract pod
+    file_present/size mismatch**: list has parakeet `installed:true, active:true,
+    file_present:false`; real status has `active` id + `active_path:null` + `active_problem`
+    size-mismatch reason + `installed[].file_present:false`/recorded size; Ready has
+    status_error None, raw flags kept but `is_usable()` false, `active_model` None,
+    SelectedUnavailable warning, two Inbox warnings (selected missing/size + active not usable),
+    focus offers Repair download/Remove and `Set active` on usable whisper but not parakeet;
+    direct `PrefSetActive` refused typed with no CLI marker/settings change; `PrefDownload`
+    starts a repair job (echo “repair”) which cancels cleanly.
+25. `preferences_models_status_failure_is_typed_deduped_and_keeps_catalog` — **contract pod
+    status failure**: invalid `models status` JSON yields Ready with `status_error: Some`, list
+    rows retained (3 models, list active fallback), status defaults not faked, one typed
+    `SPEECH` Error Inbox row (`failed`, message names models status + catalog-only fallback),
+    repeated failing refresh deduplicates; list `file_present:false` still makes selected model
+    SelectedUnavailable, blocks Set active and offers Repair even while status fails; status
+    recovery clears `status_error`, applies `disk_used_bytes` (456) and `active_problem`, keeps
+    the historical Error row once and preserves `file_present:false` from status/list.
 
 Real-message evidence (scripts in `loop/ui/capture/`, plus a temporary quit script): posted
 `WM_CHAR`/`WM_KEYDOWN` sequences created 9 entities through Blood, selected by kind, produced Error
@@ -976,8 +1036,15 @@ kept the process alive with the `Discard edits & QUIT` strip; confirming with `Y
   the killed wrapper briefly; real `scarpa-speech.exe` is a single process. One download at a
   time; if a cancel marker is not observed within the 600 ms grace period the child is killed and
   a `.part` sibling may remain until a later cancel/status cleanup (surfaced honestly in the echo;
-  `models status --json` in-progress/orphan lists are parsed only for disk/active fields, not
-  displayed). `models_dir` has no UI editor (env/settings only), no orphan/partial file cleanup UI,
+  `models status --json` `in_progress`/`orphan_files` lists are still not displayed — only
+  `installed[]` file_present/recorded size, active/active_path/active_problem and disk usage are
+  consumed). `models status` failures are now surfaced as a deduplicated typed `SPEECH` Error row
+  and warning UI state (catalog stays usable; active line refuses green while unverified), and
+  `file_present:false` (missing file or size mismatch) is treated as unavailable everywhere
+  (`active_model`/row ACTIVE/Set active/storage count) with repaired Download allowed; the UI does
+  not separately compare catalog `size_bytes` against `installed[].size_bytes` (it relies on the
+  CLI's `file_present` + `active_problem`), and there is no explicit “verify SHA-256” UI action.
+  `models_dir` has no UI editor (env/settings only), no orphan/partial file cleanup UI,
   and the panel has no per-section collapse/tabs (single scrollable body with a sticky scroll
   hint). First run without a settings file intentionally adds a WARN `SETTINGS` Inbox row;
   unknown/forward JSON fields are ignored by design, schema other than `scarpa.settings/1` is

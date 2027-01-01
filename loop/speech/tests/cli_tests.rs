@@ -18,8 +18,22 @@ fn bin() -> &'static str {
     env!("CARGO_BIN_EXE_scarpa-speech")
 }
 
+/// Private temp directory for CLI subprocesses spawned by these tests: transient files the
+/// CLI creates (e.g. the transcribe.cpp temp WAV during the timeout test) stay in this
+/// subfolder instead of the shared OS temp directory scanned by other test binaries.
+fn cli_temp_dir() -> &'static std::path::PathBuf {
+    static DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        let dir = std::env::temp_dir().join(format!("scarpa-speech-cli-tests-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    })
+}
+
 fn run_env(args: &[&str], envs: &[(&str, &str)]) -> Output {
     let mut cmd = Command::new(bin());
+    let tmp = cli_temp_dir();
+    cmd.env("TMP", tmp).env("TEMP", tmp).env("TMPDIR", tmp);
     for key in [
         "SCARPA_TRANSCRIBE_BIN",
         "SCARPA_TRANSCRIBE_MODEL",
@@ -52,6 +66,8 @@ fn run_env_to_files(
     tag: &str,
 ) -> (i32, String, String, Duration) {
     let mut cmd = Command::new(bin());
+    let tmp = cli_temp_dir();
+    cmd.env("TMP", tmp).env("TEMP", tmp).env("TMPDIR", tmp);
     for key in [
         "SCARPA_TRANSCRIBE_BIN",
         "SCARPA_TRANSCRIBE_MODEL",
@@ -966,4 +982,230 @@ fn models_download_real_catalog_if_online_test_enabled() {
     assert_eq!(code(&o), 0, "stderr={}", err(&o));
     assert!(!path.exists());
     println!("MEASURED online download: moonshine-tiny ok ({} progress lines / {} bytes)", lines.len(), done["size_bytes"]);
+}
+
+#[test]
+fn models_status_reports_unusable_active_model_without_failing() {
+    let dir = tempdir().unwrap();
+    let dir_str = dir.path().to_str().unwrap().to_string();
+    let base = ["--models-dir", dir_str.as_str()];
+    let id = "moonshine-tiny";
+    let filename = "moonshine-tiny-Q8_0.gguf";
+    let model_path = dir.path().join(filename);
+    let manifest_doc = |active: &str, models: serde_json::Value| {
+        serde_json::json!({
+            "schema": "scarpa.models/1",
+            "active": active,
+            "models": models
+        })
+        .to_string()
+    };
+    let entry = |id: &str, file: &str, size: u64, sha: &str| {
+        serde_json::json!({
+            "id": id,
+            "file": file,
+            "sha256": sha,
+            "size_bytes": size,
+            "installed_at": "2027-01-01T00:00:00Z",
+            "engine": "transcribe.cpp",
+            "name": "Fixture",
+            "source_url": "https://huggingface.co/handy-computer/fixture"
+        })
+    };
+    let sha = "b".repeat(64);
+
+    // 1. Active model file missing: status exits 0, reports id + problem, file_present false.
+    fs::write(
+        dir.path().join(INSTALLED_FILE),
+        manifest_doc(id, serde_json::json!({ id: entry(id, filename, 7, &sha) })),
+    )
+    .unwrap();
+    let o = run(&["models", "status", "--json", base[0], base[1]]);
+    assert_eq!(code(&o), 0, "status must not abort on a missing active file; stderr={}", err(&o));
+    assert!(err(&o).is_empty(), "stderr={}", err(&o));
+    let j: serde_json::Value = serde_json::from_str(&out(&o)).unwrap();
+    assert_eq!(j["schema"], "scarpa.models.status/1");
+    assert_eq!(j["active"], id);
+    assert!(j["active_path"].is_null(), "unresolved active path must be null: {j}");
+    let problem = j["active_problem"].as_str().expect("active_problem string");
+    assert!(problem.contains("missing"), "active_problem={problem:?}");
+    let installed = j["installed"].as_array().unwrap();
+    assert_eq!(installed.len(), 1);
+    assert_eq!(installed[0]["id"], id);
+    assert_eq!(installed[0]["active"], true);
+    assert_eq!(installed[0]["file_present"], false);
+    // Human output is honest, not fatal.
+    let human = run(&["models", "status", base[0], base[1]]);
+    assert_eq!(code(&human), 0, "stderr={}", err(&human));
+    assert!(err(&human).is_empty());
+    let text = out(&human);
+    assert!(text.contains("MISSING/size mismatch"), "{text}");
+    assert!(text.contains("NOT usable"), "{text}");
+    assert!(text.contains("missing"), "{text}");
+    // Consistent with models list --json (same manifest state, exit 0).
+    let list_o = run(&["models", "list", "--json", base[0], base[1]]);
+    assert_eq!(code(&list_o), 0, "stderr={}", err(&list_o));
+    let lj: serde_json::Value = serde_json::from_str(&out(&list_o)).unwrap();
+    assert_eq!(lj["active"], id);
+    let list_entry = lj["models"].as_array().unwrap().iter().find(|m| m["id"] == id).unwrap();
+    assert_eq!(list_entry["active"], true);
+    assert_eq!(list_entry["installed"], true);
+    assert_eq!(list_entry["file_present"], false);
+
+    // 2. Active model file size mismatch: same non-fatal, honest reporting.
+    fs::write(&model_path, b"xy").unwrap(); // 2 bytes, manifest records 7
+    let o = run(&["models", "status", "--json", base[0], base[1]]);
+    assert_eq!(code(&o), 0, "stderr={}", err(&o));
+    let j: serde_json::Value = serde_json::from_str(&out(&o)).unwrap();
+    assert_eq!(j["active"], id);
+    assert!(j["active_path"].is_null());
+    let problem = j["active_problem"].as_str().expect("active_problem string");
+    assert!(problem.contains("size") && problem.contains('7'), "active_problem={problem:?}");
+    assert_eq!(j["installed"][0]["file_present"], false);
+    assert_eq!(j["installed"][0]["active"], true);
+    let human = run(&["models", "status", base[0], base[1]]);
+    assert_eq!(code(&human), 0, "stderr={}", err(&human));
+    assert!(out(&human).contains("MISSING/size mismatch"), "{}", out(&human));
+
+    // 3. File present with the recorded size: resolved active_path, null problem, present.
+    fs::write(&model_path, b"1234567").unwrap();
+    let o = run(&["models", "status", "--json", base[0], base[1]]);
+    assert_eq!(code(&o), 0, "stderr={}", err(&o));
+    let j: serde_json::Value = serde_json::from_str(&out(&o)).unwrap();
+    assert_eq!(j["active"], id);
+    assert_eq!(j["active_path"], model_path.display().to_string());
+    assert!(j["active_problem"].is_null(), "resolved active must have null problem: {j}");
+    assert_eq!(j["installed"][0]["file_present"], true);
+    let human = run(&["models", "status", base[0], base[1]]);
+    assert_eq!(code(&human), 0);
+    let text = out(&human);
+    assert!(text.contains(&format!("active: {id} ({})", model_path.display())), "{text}");
+    assert!(text.contains("file present"), "{text}");
+    assert!(!text.contains("NOT usable"), "{text}");
+
+    // 4. Manifest active id is not in the manifest at all: still status exit 0 + problem.
+    fs::write(
+        dir.path().join(INSTALLED_FILE),
+        manifest_doc("ghost-model", serde_json::json!({})),
+    )
+    .unwrap();
+    let o = run(&["models", "status", "--json", base[0], base[1]]);
+    assert_eq!(code(&o), 0, "stderr={}", err(&o));
+    let j: serde_json::Value = serde_json::from_str(&out(&o)).unwrap();
+    assert_eq!(j["active"], "ghost-model");
+    assert!(j["active_path"].is_null());
+    let problem = j["active_problem"].as_str().expect("active_problem string");
+    assert!(problem.contains("not installed"), "active_problem={problem:?}");
+    assert_eq!(j["installed"], serde_json::json!([]));
+    let human = run(&["models", "status", base[0], base[1]]);
+    assert_eq!(code(&human), 0, "stderr={}", err(&human));
+    let text = out(&human);
+    assert!(text.contains("NOT usable"), "{text}");
+    assert!(text.contains("not installed"), "{text}");
+
+    // 5. A corrupt manifest is still fatal for status (strictness kept).
+    fs::write(dir.path().join(INSTALLED_FILE), "{broken").unwrap();
+    let o = run(&["models", "status", "--json", base[0], base[1]]);
+    assert_eq!(code(&o), 1);
+    assert!(err(&o).contains("installed manifest is corrupt"), "stderr={}", err(&o));
+}
+
+#[test]
+fn models_manifest_with_utf8_bom_is_accepted_without_weakening_strictness() {
+    let dir = tempdir().unwrap();
+    let dir_str = dir.path().to_str().unwrap().to_string();
+    let base = ["--models-dir", dir_str.as_str()];
+    let id = "moonshine-tiny";
+    let filename = "moonshine-tiny-Q8_0.gguf";
+    let content = b"GGUF123"; // 7 bytes
+    fs::write(dir.path().join(filename), content).unwrap();
+    let doc = serde_json::json!({
+        "schema": "scarpa.models/1",
+        "active": id,
+        "models": {
+            id: {
+                "id": id,
+                "file": filename,
+                "sha256": "c".repeat(64),
+                "size_bytes": content.len() as u64,
+                "installed_at": "2027-01-01T00:00:00Z",
+                "engine": "transcribe.cpp",
+                "name": "Fixture",
+                "source_url": "https://huggingface.co/handy-computer/fixture"
+            }
+        }
+    })
+    .to_string();
+    let bom_bytes = [0xEFu8, 0xBB, 0xBF];
+
+    // Valid manifest written with a leading UTF-8 BOM (e.g. Notepad/PowerShell UTF8).
+    let mut with_bom = bom_bytes.to_vec();
+    with_bom.extend_from_slice(doc.as_bytes());
+    fs::write(dir.path().join(INSTALLED_FILE), &with_bom).unwrap();
+    let o = run(&["models", "status", "--json", base[0], base[1]]);
+    assert_eq!(code(&o), 0, "BOM manifest must be accepted; stderr={}", err(&o));
+    assert!(err(&o).is_empty());
+    let j: serde_json::Value = serde_json::from_str(&out(&o)).unwrap();
+    assert_eq!(j["active"], id);
+    assert_eq!(j["active_path"], dir.path().join(filename).display().to_string());
+    assert!(j["active_problem"].is_null());
+    assert_eq!(j["installed"].as_array().unwrap().len(), 1);
+    assert_eq!(j["installed"][0]["id"], id);
+    assert_eq!(j["installed"][0]["file_present"], true);
+    let o = run(&["models", "list", "--json", base[0], base[1]]);
+    assert_eq!(code(&o), 0, "stderr={}", err(&o));
+    let lj: serde_json::Value = serde_json::from_str(&out(&o)).unwrap();
+    assert_eq!(lj["active"], id);
+    let entry = lj["models"].as_array().unwrap().iter().find(|m| m["id"] == id).unwrap();
+    assert_eq!(entry["installed"], true);
+    assert_eq!(entry["file_present"], true);
+    assert_eq!(entry["active"], true);
+    let o = run_env(&["info", "--json"], &[("SCARPA_MODEL_DIR", &dir_str)]);
+    assert_eq!(code(&o), 0, "stderr={}", err(&o));
+    let ij: serde_json::Value = serde_json::from_str(&out(&o)).unwrap();
+    assert!(ij["models"]["manifest_error"].is_null(), "{}", ij["models"]);
+    assert_eq!(ij["models"]["installed_count"], 1);
+    assert_eq!(ij["models"]["active"], id);
+
+    // set-active rewrites the manifest atomically without a BOM (load still works).
+    let o = run(&["models", "set-active", id, base[0], base[1]]);
+    assert_eq!(code(&o), 0, "stderr={}", err(&o));
+    let raw = fs::read(dir.path().join(INSTALLED_FILE)).unwrap();
+    assert!(!raw.starts_with(&bom_bytes), "rewritten manifest must not carry a BOM");
+    assert_eq!(raw.first(), Some(&b'{'));
+
+    // Strictness is kept: BOM + corrupt, double BOM, BOM + wrong schema, stray text.
+    for (bad, needle) in [
+        {
+            let mut v = bom_bytes.to_vec();
+            v.extend_from_slice(b"{broken");
+            (v, "installed manifest is corrupt")
+        },
+        {
+            let mut v = bom_bytes.to_vec();
+            v.extend_from_slice(&bom_bytes);
+            v.extend_from_slice(doc.as_bytes());
+            (v, "installed manifest is corrupt")
+        },
+        {
+            let mut v = bom_bytes.to_vec();
+            v.extend_from_slice(
+                serde_json::json!({"schema":"scarpa.models/99","active":null,"models":{}})
+                    .to_string()
+                    .as_bytes(),
+            );
+            (v, "unsupported manifest schema")
+        },
+        {
+            let mut v = b"x".to_vec();
+            v.extend_from_slice(doc.as_bytes());
+            (v, "installed manifest is corrupt")
+        },
+    ] {
+        fs::write(dir.path().join(INSTALLED_FILE), &bad).unwrap();
+        let o = run(&["models", "status", "--json", base[0], base[1]]);
+        assert_eq!(code(&o), 1, "expected typed failure; stdout={}", out(&o));
+        assert!(err(&o).contains(needle), "stderr={} missing {needle:?}", err(&o));
+        assert!(out(&o).is_empty());
+    }
 }

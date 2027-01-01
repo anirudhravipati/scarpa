@@ -3,6 +3,7 @@
 //! cancel marker, Range resume, cleanup on every failure, installed manifest, active
 //! selection, removal, disk usage, path confinement.
 
+use std::fs;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
@@ -1403,4 +1404,76 @@ fn remove_failure_leaves_manifest_consistent_and_file_as_orphan() {
     assert!(after.active.is_none());
     assert!(orphan_dir.is_dir(), "undeletable path stays on disk as an orphan");
     assert!(!manifest_tmp_files(dir.path()).iter().any(|n| n.contains("installed.json")));
+}
+
+#[test]
+fn manifest_load_tolerates_one_leading_utf8_bom_only() {
+    let dir = tempdir().unwrap();
+    let mut manifest = InstalledManifest::default();
+    manifest.active = Some("model-a".to_string());
+    manifest.models.insert(
+        "model-a".to_string(),
+        InstalledModel {
+            id: "model-a".to_string(),
+            file: "model-a.gguf".to_string(),
+            sha256: "a".repeat(64),
+            size_bytes: 7,
+            installed_at: "2027-01-01T00:00:00Z".to_string(),
+            engine: "transcribe.cpp".to_string(),
+            name: "Model A".to_string(),
+            source_url: "https://example.com/model-a.gguf".to_string(),
+        },
+    );
+    let json = serde_json::to_string_pretty(&manifest).unwrap();
+    let bom: [u8; 3] = [0xEF, 0xBB, 0xBF];
+    let path = dir.path().join("installed.json");
+
+    // Exactly one leading UTF-8 BOM is tolerated (Windows editors often add one).
+    let mut bytes = bom.to_vec();
+    bytes.extend_from_slice(json.as_bytes());
+    fs::write(&path, &bytes).unwrap();
+    let loaded = InstalledManifest::load(dir.path()).expect("single leading BOM must be accepted");
+    assert_eq!(loaded.active.as_deref(), Some("model-a"));
+    assert_eq!(loaded.models.get("model-a").unwrap().size_bytes, 7);
+
+    // Saving rewrites the manifest without a BOM (canonical form).
+    loaded.save(dir.path()).unwrap();
+    let saved = fs::read(&path).unwrap();
+    assert_eq!(saved.first(), Some(&b'{'));
+    assert!(!saved.starts_with(&bom));
+    assert_eq!(InstalledManifest::load(dir.path()).unwrap(), loaded);
+
+    // Strictness kept: double BOM is corrupt, BOM + wrong schema is unsupported schema,
+    // BOM + trailing garbage is corrupt, BOM-only file is corrupt.
+    let mut double_bom = bom.to_vec();
+    double_bom.extend_from_slice(&bom);
+    double_bom.extend_from_slice(json.as_bytes());
+    fs::write(&path, &double_bom).unwrap();
+    match InstalledManifest::load(dir.path()) {
+        Err(SpeechError::Model { path: p, reason }) => {
+            assert!(p.ends_with("installed.json"));
+            assert!(reason.contains("corrupt"), "{reason}");
+        }
+        other => panic!("double BOM must be corrupt, got {other:?}"),
+    }
+    let mut bad_schema = bom.to_vec();
+    bad_schema.extend_from_slice(br#"{"schema":"scarpa.models/99","active":null,"models":{}}"#);
+    fs::write(&path, &bad_schema).unwrap();
+    match InstalledManifest::load(dir.path()) {
+        Err(SpeechError::Model { reason, .. }) => assert!(reason.contains("unsupported manifest schema"), "{reason}"),
+        other => panic!("wrong schema must fail typed, got {other:?}"),
+    }
+    let mut trailing = bom.to_vec();
+    trailing.extend_from_slice(json.as_bytes());
+    trailing.extend_from_slice(b"trailing");
+    fs::write(&path, &trailing).unwrap();
+    assert!(matches!(
+        InstalledManifest::load(dir.path()),
+        Err(SpeechError::Model { reason, .. }) if reason.contains("corrupt")
+    ));
+    fs::write(&path, &bom).unwrap();
+    assert!(matches!(
+        InstalledManifest::load(dir.path()),
+        Err(SpeechError::Model { reason, .. }) if reason.contains("corrupt")
+    ));
 }

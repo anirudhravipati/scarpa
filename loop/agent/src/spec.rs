@@ -230,9 +230,15 @@ pub fn is_env_var_name(s: &str) -> bool {
         .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_' || c.is_ascii_lowercase())
 }
 
-/// Is `s` a safe, relative, workspace-confined path (no absolute prefix, no `..`, no NUL)?
+/// Is `s` a safe, relative, workspace-confined **file** path (no absolute prefix, no `..`, no
+/// NUL, and not a directory-shaped path such as `"."`, `"./"`, `"notes/"` or `"a/."`)? A leading
+/// `"./"` before a real file name (`"./notes.md"`) is allowed.
 pub fn is_relative_confined_path(s: &str) -> bool {
     if s.is_empty() || s.len() > 256 || s.contains('\0') || s.contains('\\') {
+        return false;
+    }
+    // Directory-shaped paths that name a directory (or the workspace itself) rather than a file.
+    if s == "." || s.ends_with('/') || s.ends_with("/.") {
         return false;
     }
     let path = std::path::Path::new(s);
@@ -243,12 +249,15 @@ pub fn is_relative_confined_path(s: &str) -> bool {
     if s.contains(':') {
         return false;
     }
-    path.components().all(|c| {
-        matches!(
-            c,
-            std::path::Component::Normal(_) | std::path::Component::CurDir
-        )
-    })
+    let mut has_normal = false;
+    for c in path.components() {
+        match c {
+            std::path::Component::Normal(_) => has_normal = true,
+            std::path::Component::CurDir => {}
+            _ => return false,
+        }
+    }
+    has_normal
 }
 
 fn check_keys(obj: &Map<String, Value>, allowed: &[&str], what: &str) -> AgentResult<()> {
@@ -1087,14 +1096,21 @@ mod tests {
         v["permissions"]["max_tool_calls"] = json!(100_000);
         assert!(parse(&v).is_err());
 
-        for bad in ["../escape.md", "/abs.md", "C:\\x.md", "a/../../b.md", ""] {
+        for bad in [
+            "../escape.md", "/abs.md", "C:\\x.md", "a/../../b.md", "", ".", "./", "..", "notes/",
+            "notes/.", "a/b/.", "./.",
+        ] {
             let mut v = base_spec();
             v["memory"] = json!({ "project_notes": bad });
             assert!(parse(&v).is_err(), "memory path {bad:?} should be refused");
+            assert!(!is_relative_confined_path(bad), "{bad:?}");
         }
-        let mut v = base_spec();
-        v["memory"] = json!({ "project_notes": "agent-memory.md" });
-        assert!(parse(&v).is_ok());
+        for ok in ["agent-memory.md", "./notes.md", "notes/a.md", "notes/./a.md"] {
+            let mut v = base_spec();
+            v["memory"] = json!({ "project_notes": ok });
+            assert!(parse(&v).is_ok(), "memory path {ok:?} should be accepted");
+            assert!(is_relative_confined_path(ok), "{ok:?}");
+        }
     }
 
     #[test]

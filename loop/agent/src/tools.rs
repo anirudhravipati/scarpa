@@ -539,8 +539,37 @@ impl ToolContext {
         Ok(())
     }
 
+    /// Previews need `permissions.read` (plan data) **and** `permissions.preview` (running the
+    /// zero-side-effect preview through the command envelope). Checked before any plan hash,
+    /// cache lookup or subprocess call so a `read:false` or `preview:false` actor can never
+    /// obtain plan-derived preview data (`affected_ids`, `register`, hashes, `result`, ...).
+    pub fn check_preview_permitted(&self) -> AgentResult<()> {
+        let p = &self.policy.permissions;
+        if !p.read {
+            return Err(AgentError::new(
+                codes::PERMISSION_DENIED,
+                format!(
+                    "{} has permissions.read=false: command previews (and all plan data) are refused; nothing was read, previewed or proposed",
+                    self.policy.actor_label
+                ),
+            ));
+        }
+        if !p.preview {
+            return Err(AgentError::new(
+                codes::PERMISSION_DENIED,
+                format!(
+                    "{} has permissions.preview=false: command previews are refused; nothing was previewed or proposed",
+                    self.policy.actor_label
+                ),
+            ));
+        }
+        Ok(())
+    }
+
     /// Run one command in preview mode (`exec --preview`, cached per plan hash + name + args).
-    /// Audits the call when `audit` is true (always for model-visible calls).
+    /// Audits the call when `audit` is true (always for model-visible calls). Refused typed
+    /// (`PermissionDenied`) when the actor lacks `read` or `preview`; the refusal result carries
+    /// no plan-derived fields (`affected_ids` empty, `register` empty, `result`/`change` null).
     pub fn preview_single(
         &self,
         name: &str,
@@ -549,6 +578,14 @@ impl ToolContext {
         audit: bool,
         audit_event: &str,
     ) -> AgentResult<PreviewResult> {
+        if let Err(e) = self.check_preview_permitted() {
+            let pr = PreviewResult::failure(name, args, e);
+            let refusal = pr.to_tool_json();
+            if audit {
+                self.audit_preview(audit_event, name, args, &refusal, script)?;
+            }
+            return Ok(pr);
+        }
         let (preview_res, audit_preview_value);
         match self.allowed_command(name) {
             Err(e) => {
@@ -620,6 +657,7 @@ impl ToolContext {
         audit: bool,
         audit_event: &str,
     ) -> AgentResult<Value> {
+        self.check_preview_permitted()?;
         if commands.is_empty() {
             let e = AgentError::new(codes::INVALID_ARGS, "no commands to preview");
             return Err(e);
@@ -670,6 +708,9 @@ impl ToolContext {
         if commands.is_empty() {
             return Err(AgentError::new(codes::INVALID_ARGS, "no commands to commit"));
         }
+        // Defense in depth: even a directly constructed policy (outside spec validation) cannot
+        // preview or commit without read + preview permission.
+        self.check_preview_permitted()?;
         for c in &commands {
             let (cmd, catalog_version) = self.allowed_command(&c.name).map_err(|e| {
                 AgentError::new(e.code.as_str(), format!("command '{}': {}", c.name, e.message))

@@ -58,9 +58,11 @@ cargo test --features whisper
 set, else a typed error (`scarpa-speech for asr: no ASR engine configured…`), never a silent
 fallback to a different model. `--language auto|en|zh`; `auto` returns
 `Transcript.language = None` because the transcribe CLI does not report the detected
-language. Input is any 16-bit PCM WAV at 8–192 kHz with 1–8 channels (implausible rates such
-as 1 Hz are refused from the header before any resampling/allocation; the 60 s cap is
-checked before downmix/resample); output on stdout is the **raw** transcript text only (run
+language. Input is any 16-bit PCM WAV at 8–192 kHz with 1–8 channels, **frame-aligned**
+(data chunk length a multiple of `channels × 2`; non-aligned data such as a stereo header
+with 2 bytes is refused typed at decode, as are implausible rates such as 1 Hz before any
+resampling/allocation; the 60 s cap is checked before downmix/resample); output on stdout
+is the **raw** transcript text only (run
 `cleanup` or call `cleanup()` to clean it). The transcribe.cpp provider writes the PCM to a
 private transient WAV (`<temp>/scarpa-speech-asr-<32 random hex>.wav`, exclusive
 `create_new`, 0600 on Unix) because the CLI reads a file; it is removed on success, failure,
@@ -126,7 +128,8 @@ you …?`, `Is it …?`; `Do it now.` and `Have it checked.` stay statements). A
 ## TTS text preparation (`tts_prep.rs`)
 
 `prepare_tts_text(reply_text, &TtsPrepOptions)` strips markdown/code/HTML (fenced code
-blocks are not read aloud, links keep their label, bare URLs are dropped), expands common
+blocks are not read aloud, links/images keep their label and drop the URL — `![alt](url)`
+also drops the `!` marker, bare URLs are dropped), expands common
 units/abbreviations without touching numbers (`3.5m` → `3.5 metres`, `50%` → `50 percent`,
 `e.g.` → `for example`), splits into sentence chunks (default ≤220 chars, `max_total_chars`
 2000; both limits clamped to 4000 = provider cap), and emits a plain chunk plus escaped
@@ -158,7 +161,14 @@ scarpa-speech models set-active moonshine-tiny
 Storage: `%LOCALAPPDATA%\Scarpa\models` (override `SCARPA_MODEL_DIR`, or `--models-dir DIR`),
 `installed.json` (schema `scarpa.models/1`: id, file, sha256, size, date, engine, name,
 source_url, active id), saved atomically via a uniquely named temp sibling + rename (old
-manifest stays intact if save fails; single-writer assumption). Downloads stream to
+manifest stays intact if save fails; single-writer assumption). `installed.json` may carry
+one leading UTF-8 BOM (Windows editors); it is ignored before parsing and strictness is
+otherwise unchanged (double BOM, trailing garbage, wrong schema, corrupt JSON stay typed
+errors; `save` writes no BOM). `models status [--json]` never aborts on an unusable active
+model: a valid manifest whose active file is missing, size-mismatched or whose active id
+is absent reports `active`, `active_path: null`, `active_problem` (typed reason),
+`installed[].file_present: false` and exits 0 (human text says "NOT usable" / "MISSING/size
+mismatch"), consistent with `models list --json`; `set-active` remains strict. Downloads stream to
 `<file>.part` with progress (`--json-progress` prints `start`, `started`, `progress`,
 `verifying`, `done` JSON lines), resume with HTTP Range when a leftover `.part` exists
 (SHA-256-pinned entries only), verify SHA-256, rename atomically, and remove `.part`/marker

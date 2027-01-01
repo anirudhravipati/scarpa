@@ -336,6 +336,8 @@ enum SpeechState {
         exe: PathBuf,
         models: Vec<prefs::SpeechModel>,
         status: prefs::SpeechStatusInfo,
+        /// `models status --json` failure surfaced honestly; catalogue rows come from `models list`.
+        status_error: Option<String>,
     },
 }
 
@@ -837,10 +839,15 @@ fn prefs_focus_items(shell: &Shell) -> Vec<FocusItem> {
                     v.push(fitem(format!("pref-model-cancel-{}", m.id), format!("Cancel download of {}", m.name), FocusKey::PrefsCancel(m.id.clone())));
                 }
             } else if !any_download {
-                if m.installed {
+                if m.is_usable() {
                     if !prefs::row_is_active(m, &shell.settings.speech.model_id, cli_active.as_deref()) {
                         v.push(fitem(format!("pref-model-active-{}", m.id), format!("Set active speech model {}", m.name), FocusKey::PrefsSetActive(m.id.clone())));
                     }
+                    v.push(fitem(format!("pref-model-remove-{}", m.id), format!("Remove speech model {}", m.name), FocusKey::PrefsRemove(m.id.clone())));
+                } else if m.file_unavailable() {
+                    // Manifest entry exists but file is missing or size-mismatched: offer repair
+                    // download and Remove, never Set active.
+                    v.push(fitem(format!("pref-model-download-{}", m.id), format!("Repair download for speech model {}", m.name), FocusKey::PrefsDownload(m.id.clone())));
                     v.push(fitem(format!("pref-model-remove-{}", m.id), format!("Remove speech model {}", m.name), FocusKey::PrefsRemove(m.id.clone())));
                 } else {
                     v.push(fitem(format!("pref-model-download-{}", m.id), format!("Download speech model {}", m.name), FocusKey::PrefsDownload(m.id.clone())));
@@ -4219,18 +4226,46 @@ impl Shell {
                 let models_dir = prefs::effective_models_dir(self.settings.models_dir.as_deref());
                 match prefs::list_models(&exe, &models_dir) {
                     Ok(mut models) => {
-                        let status = prefs::models_status(&exe, &models_dir).unwrap_or_default();
-                        // `models status --json` is authoritative for the CLI active marker;
-                        // stale list flags never produce a false ACTIVE state.
-                        prefs::apply_status_active(&mut models, &status);
+                        // `models status --json` is authoritative for the active marker, installed
+                        // entries and file_present (missing file or size mismatch). A status
+                        // failure must not be silently dropped: keep the list data, surface a
+                        // typed SPEECH Error Inbox row (deduped) and mark the Ready state with
+                        // the error so the UI can say active/storage checks are stale.
+                        let (status, status_error) = match prefs::models_status(&exe, &models_dir) {
+                            Ok(s) => (s, None),
+                            Err(e) => {
+                                let msg = format!(
+                                    "scarpa-speech models status --json failed: {e} — showing the catalog from models list only; active and storage checks may be stale (press Refresh status to retry)"
+                                );
+                                self.push_inbox_once(Severity::Error, "SPEECH", msg);
+                                (prefs::SpeechStatusInfo::default(), Some(e))
+                            }
+                        };
+                        if status_error.is_none() {
+                            prefs::apply_status_snapshot(&mut models, &status);
+                        } else {
+                            // Even without status, the list's active flags are only a fallback;
+                            // never mark a file_present:false model as usable/active (active_model
+                            // requires is_usable()). No stale active flags are cleared because we
+                            // have no newer snapshot.
+                        }
                         if let Some(problem) = prefs::selected_model_problem(&models, &self.settings.speech.model_id) {
                             self.push_inbox_once(Severity::Warning, "SPEECH", problem);
+                        }
+                        if status_error.is_none() {
+                            if let Some(problem) = status.active_problem.as_deref() {
+                                self.push_inbox_once(
+                                    Severity::Warning,
+                                    "SPEECH",
+                                    format!("scarpa-speech reports the active model is not usable: {problem}"),
+                                );
+                            }
                         }
                         self.voice_state = match prefs::speech_info(&exe, &models_dir) {
                             Ok(info) => VoiceState::Ready(info),
                             Err(e) => VoiceState::Unavailable { message: format!("scarpa-speech info unavailable: {e}") },
                         };
-                        self.speech = SpeechState::Ready { exe, models, status };
+                        self.speech = SpeechState::Ready { exe, models, status, status_error };
                     }
                     Err(e) => {
                         self.speech = SpeechState::Error { message: e.clone() };
@@ -4262,11 +4297,13 @@ impl Shell {
             self.refresh(cx);
             return;
         };
-        if model.installed {
-            self.report_error("SPEECH", format!("speech model '{id}' is already installed"), vec![]);
+        if model.is_usable() {
+            self.report_error("SPEECH", format!("speech model '{id}' is already installed and its file is present"), vec![]);
             self.refresh(cx);
             return;
         }
+        // An installed manifest entry whose file is missing/size-mismatched (file_present:false)
+        // may be re-downloaded to repair it; a genuinely missing model is a first-time download.
         let models_dir = prefs::effective_models_dir(self.settings.models_dir.as_deref());
         match prefs::spawn_download(&exe, &models_dir, &id) {
             Ok(handle) => {
@@ -4293,9 +4330,11 @@ impl Shell {
                 self.last_download_error = None;
                 self.echo(
                     format!(
-                        "SPEECH: downloading '{}' ({}) — one-time download into {} (source: {}; licence: {})",
+                        "SPEECH: {} '{}' ({}) — one-time {} into {} (source: {}; licence: {})",
+                        if model.installed { "re-downloading to repair" } else { "downloading" },
                         model.name,
                         prefs::fmt_bytes(model.size_bytes),
+                        if model.installed { "repair download" } else { "download" },
                         models_dir.display(),
                         model.url.as_deref().unwrap_or("catalog"),
                         model.licence
@@ -4551,6 +4590,17 @@ impl Shell {
             self.refresh(cx);
             return;
         }
+        if !model.file_present {
+            self.report_error(
+                "SPEECH",
+                format!(
+                    "cannot set '{id}' active — its model file is missing or its size does not match the recorded size (file_present:false); re-download to repair it first"
+                ),
+                vec![],
+            );
+            self.refresh(cx);
+            return;
+        }
         let models_dir = prefs::effective_models_dir(self.settings.models_dir.as_deref());
         match prefs::set_active_model(&exe, &models_dir, &id) {
             Ok(()) => {
@@ -4579,7 +4629,7 @@ impl Shell {
             return;
         }
         let (exe, old_models, old_status) = match &self.speech {
-            SpeechState::Ready { exe, models, status } => (exe.clone(), models.clone(), status.clone()),
+            SpeechState::Ready { exe, models, status, .. } => (exe.clone(), models.clone(), status.clone()),
             _ => {
                 let msg = self.speech_unavailable_message();
                 self.report_error("SPEECH", format!("cannot remove model '{id}': {msg}"), vec![]);
@@ -7767,10 +7817,13 @@ fn prefs_model_row(
         }
     } else if row_active {
         ("ACTIVE", t.success, true)
-    } else if m.active && m.installed {
+    } else if m.active && m.is_usable() {
         // Truthful CLI state when the user's selection is different or empty: never a green
-        // ACTIVE chip for a model that is not installed+selected.
+        // ACTIVE chip for a model that is not installed+present+selected.
         ("CLI ACTIVE", t.info, true)
+    } else if m.file_unavailable() {
+        // Manifest entry exists but file_present:false (missing file or size mismatch): not usable.
+        ("UNAVAILABLE", t.warning, true)
     } else if m.installed {
         ("INSTALLED", t.primary, true)
     } else {
@@ -7784,7 +7837,13 @@ fn prefs_model_row(
         .min_w(px(0.0))
         .px(px(8.0))
         .py(px(5.0))
-        .bg(if row_active || downloading { hex_a(t.focus, 0.08) } else { hex(t.panel) })
+        .bg(if row_active || downloading {
+            hex_a(t.focus, 0.08)
+        } else if m.file_unavailable() {
+            hex_a(t.warning, 0.06)
+        } else {
+            hex(t.panel)
+        })
         .border_b_1()
         .border_color(hex(t.border));
     let mut title = div()
@@ -7873,17 +7932,42 @@ fn prefs_model_row(
                 .child(links.join(" · ")),
         );
     }
+    if m.file_unavailable() {
+        d = d.child(
+            div()
+                .w_full()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .px(px(6.0))
+                .py(px(4.0))
+                .rounded(px(2.0))
+                .bg(hex_a(t.warning, 0.12))
+                .border_1()
+                .border_color(hex_a(t.warning, 0.65))
+                .text_size(px(10.0))
+                .line_height(px(14.0))
+                .text_color(hex(t.ink))
+                .child(
+                    "Manifest entry exists, but the model file is missing or its size does not match the recorded size (file_present:false) — not installed/usable until repaired with Download or removed. Set active is disabled.",
+                ),
+        );
+    }
     if m.installed {
         if let Some(path) = &m.path {
+            let path_label = if m.file_present {
+                format!("Installed at {path}")
+            } else {
+                format!("Recorded path: {path} (missing or size mismatch)")
+            };
             d = d.child(
                 div()
                     .w_full()
                     .min_w(px(0.0))
                     .font_family("IBM Plex Mono")
                     .text_size(px(9.5))
-                    .text_color(hex(t.ink_muted))
+                    .text_color(hex(if m.file_present { t.ink_muted } else { t.warning }))
                     .truncate()
-                    .child(format!("Installed at {path}")),
+                    .child(path_label),
             );
         }
     }
@@ -7907,7 +7991,67 @@ fn prefs_model_row(
     let mut actions: Vec<AnyElement> = Vec::new();
     if let Some(job) = job {
         actions.push(prefs_cancel_button(entity, t, &m.id, job));
-    } else if m.installed {
+    } else if m.file_unavailable() {
+        // Manifest installed but file missing/size-mismatched: repair download + Remove are
+        // offered; Set active is rendered disabled with an accessible reason and never offered
+        // to keyboard focus.
+        actions.push(
+            ui_btn(
+                entity,
+                t,
+                format!("pref-model-download-{}", m.id),
+                if any_download {
+                    "Repair download".to_string()
+                } else {
+                    format!("Repair download ({})", prefs::fmt_bytes(m.size_bytes))
+                },
+                UiAction::PrefDownload(m.id.clone()),
+                BtnKind::SmallPrimary,
+                !any_download,
+                Some(format!(
+                    "Repair {} ({}) — the manifest entry exists but its file is missing or size-mismatched; re-downloads one-time into {} to restore a present file with the recorded size{}",
+                    m.name,
+                    prefs::fmt_bytes(m.size_bytes),
+                    models_dir.display(),
+                    if any_download { " — blocked while a model download is in progress; wait or cancel it first" } else { "" }
+                )),
+            )
+            .into_any_element(),
+        );
+        actions.push(
+            ui_btn(
+                entity,
+                t,
+                format!("pref-model-active-{}", m.id),
+                "Set active",
+                UiAction::PrefSetActive(m.id.clone()),
+                BtnKind::SmallPrimary,
+                false,
+                Some(format!(
+                    "Set {} active — the model file is missing or does not match the recorded size; repair or re-download it first",
+                    m.name
+                )),
+            )
+            .into_any_element(),
+        );
+        actions.push(
+            ui_btn(
+                entity,
+                t,
+                format!("pref-model-remove-{}", m.id),
+                "Remove",
+                UiAction::PrefRemove(m.id.clone()),
+                BtnKind::SmallDanger,
+                !any_download,
+                Some(format!(
+                    "Remove manifest entry for {} via scarpa-speech models remove; clears the selection honestly if it was selected (no automatic fallback){}",
+                    m.name,
+                    if any_download { " — blocked while a model download is in progress; wait or cancel it first" } else { "" }
+                )),
+            )
+            .into_any_element(),
+        );
+    } else if m.is_usable() {
         if !row_active {
             actions.push(
                 ui_btn(
@@ -7919,7 +8063,7 @@ fn prefs_model_row(
                     BtnKind::SmallPrimary,
                     !any_download,
                     Some(format!(
-                        "Set {} as the active speech recognition model (installed + selected); saves speech.model_id{}",
+                        "Set {} as the active speech recognition model (installed + file present + selected); saves speech.model_id{}",
                         m.name,
                         if any_download { " — blocked while a model download is in progress; wait or cancel it first" } else { "" }
                     )),
@@ -8067,7 +8211,20 @@ fn render_preferences(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
         SpeechState::Unloaded => ("Speech service: not checked yet — press Refresh status.".to_string(), t.ink_muted),
         SpeechState::Missing { .. } => ("Speech service: scarpa-speech not built/found".to_string(), t.warning),
         SpeechState::Error { .. } => ("Speech service: scarpa-speech catalog failed".to_string(), t.error),
-        SpeechState::Ready { exe, models, .. } => (format!("Speech service ready · {} · {} catalog model(s)", exe.display(), models.len()), t.success),
+        SpeechState::Ready { exe, models, status_error, .. } => {
+            if let Some(err) = status_error {
+                (
+                    format!(
+                        "Speech service catalog only · {} · {} catalog model(s) · models status failed: {err}",
+                        exe.display(),
+                        models.len()
+                    ),
+                    t.error,
+                )
+            } else {
+                (format!("Speech service ready · {} · {} catalog model(s)", exe.display(), models.len()), t.success)
+            }
+        }
     };
     speech_children.push(row(vec![
         ui_btn(
@@ -8083,21 +8240,81 @@ fn render_preferences(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
         .into_any_element(),
         div().flex_1().min_w(px(0.0)).truncate().text_size(px(10.0)).text_color(hex(status_color)).child(status_line).into_any_element(),
     ]));
-    // Active / selected model status sits above the catalog: green only when installed +
-    // selected + CLI agrees; missing selections and CLI mismatches are warnings.
+    if let SpeechState::Ready { status_error: Some(err), .. } = &shell.speech {
+        let (bg, border, fg) = semantic_chip(t, t.error);
+        speech_children.push(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(3.0))
+                .w_full()
+                .min_w(px(0.0))
+                .px(px(8.0))
+                .py(px(6.0))
+                .rounded(px(3.0))
+                .bg(bg)
+                .border_1()
+                .border_color(border)
+                .child(div().text_size(px(10.5)).font_weight(FontWeight::SEMIBOLD).text_color(fg).child("scarpa-speech models status failed"))
+                .child(
+                    div()
+                        .w_full()
+                        .min_w(px(0.0))
+                        .overflow_hidden()
+                        .font_family("IBM Plex Mono")
+                        .text_size(px(10.0))
+                        .line_height(px(14.0))
+                        .text_color(hex(t.ink))
+                        .child(err.clone()),
+                )
+                .child(small_note(t, "Model rows below still come from models list --json; file_present:false rows are shown as unavailable. Active and storage checks may be stale until Refresh status succeeds."))
+                .into_any_element(),
+        );
+    }
+    if let SpeechState::Ready { status_error: None, status, .. } = &shell.speech {
+        if let Some(problem) = &status.active_problem {
+            speech_children.push(
+                div()
+                    .w_full()
+                    .min_w(px(0.0))
+                    .overflow_hidden()
+                    .px(px(8.0))
+                    .py(px(5.0))
+                    .rounded(px(2.0))
+                    .bg(hex_a(t.warning, 0.12))
+                    .border_1()
+                    .border_color(hex_a(t.warning, 0.65))
+                    .text_size(px(10.0))
+                    .line_height(px(14.0))
+                    .text_color(hex(t.ink))
+                    .child(format!("Active model is not usable — scarpa-speech reports: {problem}"))
+                    .into_any_element(),
+            );
+        }
+    }
+    // Active / selected model status sits above the catalog: green only when installed with file
+    // present + selected + CLI agrees; missing selections, CLI mismatches and unverified status
+    // (models status failed) are warnings, never false success.
     let (active_text, active_color) = match &shell.speech {
-        SpeechState::Ready { models, status, .. } => {
+        SpeechState::Ready { models, status, status_error, .. } => {
             let summary = prefs::active_model_summary(models, &shell.settings.speech.model_id, status);
-            (
-                summary.text,
-                if summary.ok {
-                    t.success
-                } else if summary.warning {
-                    t.warning
-                } else {
-                    t.ink
-                },
-            )
+            if status_error.is_some() && summary.ok {
+                (
+                    format!("{} (models status failed — based on the catalog list only, not independently verified)", summary.text),
+                    t.warning,
+                )
+            } else {
+                (
+                    summary.text,
+                    if summary.ok {
+                        t.success
+                    } else if summary.warning {
+                        t.warning
+                    } else {
+                        t.ink
+                    },
+                )
+            }
         }
         SpeechState::Missing { .. } => (
             "Selected model unavailable: speech service not built/found (scarpa-speech) — speech recognition is unavailable.".to_string(),
@@ -8368,14 +8585,15 @@ fn render_preferences(shell: &Shell, entity: &Entity<Shell>) -> AnyElement {
 
     // Storage
     let storage_usage = match &shell.speech {
-        SpeechState::Ready { models, status, .. } => {
+        SpeechState::Ready { models, status, status_error, .. } => {
             let s = prefs::storage_summary(models, status);
             format!(
-                "Installed {} of {} catalog ({} of {} models)",
+                "Installed {} of {} catalog ({} of {} usable models){}",
                 prefs::fmt_bytes(s.installed_bytes),
                 prefs::fmt_bytes(s.total_bytes),
                 s.installed_count,
-                s.total_count
+                s.total_count,
+                if status_error.is_some() { " — catalog estimate, models status unavailable" } else { "" }
             )
         }
         _ => "Installed — / catalog — (scarpa-speech not available)".to_string(),
@@ -10734,7 +10952,7 @@ mod tests {
         type_line(&mut vcx, "PREFERENCES");
         vcx.run_until_parked();
         let info = shell.read_with(&vcx, |s, _| match &s.speech {
-            SpeechState::Ready { exe, models, status } => Some((exe.clone(), models.clone(), status.clone(), s.voice_state.clone())),
+            SpeechState::Ready { exe, models, status, .. } => Some((exe.clone(), models.clone(), status.clone(), s.voice_state.clone())),
             _ => None,
         });
         let (exe, models, status, voice) = info.expect("fake speech catalog Ready");
@@ -11147,6 +11365,231 @@ mod tests {
         assert!(recovered_focus.iter().any(|f| f == "pref-model-active-whisper-small"), "{recovered_focus:?}");
         assert!(recovered_focus.iter().any(|f| f == "pref-model-download-moonshine-tiny"), "{recovered_focus:?}");
         assert!(shell.read_with(&vcx, |s, _| s.downloads.is_empty()));
+        let _ = fs::remove_dir_all(&fake.dir);
+        let _ = fs::remove_dir_all(settings_path.parent().unwrap());
+    }
+
+    /// Contract-honesty: `file_present:false` (missing file OR size mismatch) with stale
+    /// installed/active flags must not show as installed/active usable; selected model triggers
+    /// SelectedUnavailable + Inbox warning, Set active is refused in UI and handler, repair
+    /// Download is allowed instead.
+    #[gpui::test]
+    async fn preferences_file_present_false_model_unavailable_and_set_active_refused(cx: &mut TestAppContext) {
+        let _lock = SPEECH_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let fake = FakeSpeech::new("prefs-file-present");
+        let mut broken = catalog_json("parakeet-unified-en-0.6b", false, true);
+        if let Value::Array(arr) = &mut broken {
+            for v in arr.iter_mut() {
+                match v.get("id").and_then(Value::as_str) {
+                    Some("parakeet-unified-en-0.6b") => {
+                        v["file_present"] = json!(false);
+                    }
+                    Some("whisper-small") => {
+                        v["file_present"] = json!(true);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        fake.write("list.json", &broken.to_string());
+        fake.write(
+            "status.json",
+            &json!({
+                "schema":"scarpa.models.status/1",
+                "active":"parakeet-unified-en-0.6b",
+                "active_path": Value::Null,
+                "active_problem":"installed model size is 12 bytes, manifest records 733000000 bytes; verify or re-download",
+                "disk_used_bytes": 1234u64,
+                "installed":[
+                    {"id":"parakeet-unified-en-0.6b","file":"parakeet.gguf","path":"C:/models/parakeet.gguf","size_bytes":733000000u64,"active":true,"in_catalog":true,"file_present":false},
+                    {"id":"whisper-small","file":"whisper-small.bin","path":"C:/models/whisper-small.bin","size_bytes":466000000u64,"active":false,"in_catalog":true,"file_present":true}
+                ],
+                "in_progress":[],
+                "orphan_files":[]
+            })
+            .to_string(),
+        );
+        fake.flag("slow.flag");
+        let _env = EnvGuard::set("SCARPA_SPEECH_EXE", &fake.exe.to_string_lossy());
+        let settings_path = test_settings_with("prefs-file-present-settings", |s| {
+            s.speech.model_id = "parakeet-unified-en-0.6b".into();
+        });
+        let (shell, mut vcx) = open_test_shell_with_settings(cx, None, Some(settings_path.clone())).await;
+        type_line(&mut vcx, "PREFERENCES");
+        vcx.run_until_parked();
+
+        let (models, status, status_error, summary) = shell.read_with(&vcx, |s, _| match &s.speech {
+            SpeechState::Ready { models, status, status_error, .. } => (
+                models.clone(),
+                status.clone(),
+                status_error.clone(),
+                prefs::active_model_summary(models, &s.settings.speech.model_id, status),
+            ),
+            other => panic!("expected Ready catalog, got {other:?}"),
+        });
+        assert_eq!(status_error, None, "valid status snapshot reconciles");
+        assert!(status.active_problem.as_deref().unwrap().contains("size"), "{:?}", status.active_problem);
+        assert_eq!(status.installed_models.len(), 2);
+        assert!(!status.installed_models[0].file_present);
+        let parakeet = &models[0];
+        assert!(parakeet.installed && !parakeet.file_present && parakeet.active, "raw flags kept");
+        assert!(!parakeet.is_usable() && parakeet.file_unavailable());
+        assert!(models[1].is_usable(), "present model stays usable");
+        assert!(prefs::active_model(&models).is_none(), "file_present:false active flag never counts as active");
+        assert!(!summary.ok && summary.warning, "{summary:?}");
+        assert!(matches!(summary.state, prefs::ModelActiveState::SelectedUnavailable { .. }));
+        assert!(summary.text.contains("Selected model unavailable"), "{}", summary.text);
+
+        let warnings = shell.read_with(&vcx, |s, _| {
+            s.inbox
+                .iter()
+                .filter(|e| e.source == "SPEECH" && e.severity == Severity::Warning)
+                .map(|e| e.message.clone())
+                .collect::<Vec<_>>()
+        });
+        assert!(
+            warnings.iter().any(|m| m.contains("file is missing") && m.contains("size does not match") && m.contains("file_present:false")),
+            "selected-missing/size-mismatch Inbox warning: {warnings:?}"
+        );
+        assert!(
+            warnings.iter().any(|m| m.contains("active model is not usable") && m.contains("installed model size is 12")),
+            "status active_problem Inbox warning: {warnings:?}"
+        );
+
+        let focus_ids = shell.read_with(&vcx, |s, _| focus_items(s).iter().map(|it| it.id.clone()).collect::<Vec<_>>());
+        assert!(focus_ids.iter().any(|id| id == "pref-model-download-parakeet-unified-en-0.6b"), "repair Download offered: {focus_ids:?}");
+        assert!(focus_ids.iter().any(|id| id == "pref-model-remove-parakeet-unified-en-0.6b"), "Remove offered: {focus_ids:?}");
+        assert!(!focus_ids.iter().any(|id| id == "pref-model-active-parakeet-unified-en-0.6b"), "Set active must not be offered for file_present:false: {focus_ids:?}");
+        assert!(focus_ids.iter().any(|id| id == "pref-model-active-whisper-small"), "usable model can be explicitly chosen: {focus_ids:?}");
+
+        // Direct handler call is refused too: missing/size-mismatched file cannot become active.
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::PrefSetActive("parakeet-unified-en-0.6b".into()), cx));
+        let err = shell.read_with(&vcx, |s, _| s.inbox.last().map(|e| (e.source.clone(), e.severity, e.message.clone()))).expect("SPEECH error row");
+        assert_eq!(err.0, "SPEECH");
+        assert_eq!(err.1, Severity::Error);
+        assert!(err.2.contains("file_present:false") && err.2.contains("missing or its size"), "{err:?}");
+        assert_eq!(fake.marker("set-active.id"), None, "CLI set-active not invoked for an unavailable file");
+        assert_eq!(prefs::load_settings(&settings_path).settings.speech.model_id, "parakeet-unified-en-0.6b", "selection unchanged by refused Set active");
+
+        // Repair download is allowed for a manifest entry whose file is missing/size-mismatched.
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::PrefDownload("parakeet-unified-en-0.6b".into()), cx));
+        assert!(shell.read_with(&vcx, |s, _| s.downloads.contains_key("parakeet-unified-en-0.6b")), "repair download job starts");
+        assert!(echo_tail(&shell, &vcx).contains("repair"), "echo says repair download: {}", echo_tail(&shell, &vcx));
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::PrefCancel("parakeet-unified-en-0.6b".into()), cx));
+        let cancelled = wait_for_download(&shell, &mut vcx, |s| !s.downloads.contains_key("parakeet-unified-en-0.6b"));
+        assert!(cancelled, "repair job cancels cleanly");
+        let _ = fs::remove_dir_all(&fake.dir);
+        let _ = fs::remove_dir_all(settings_path.parent().unwrap());
+    }
+
+    /// `models status --json` failure is surfaced as a deduplicated typed SPEECH Error row while
+    /// the models-list catalog stays usable; file_present:false still drives SelectedUnavailable
+    /// even while status is failing, and recovery clears the Ready status_error and applies status.
+    #[gpui::test]
+    async fn preferences_models_status_failure_is_typed_deduped_and_keeps_catalog(cx: &mut TestAppContext) {
+        let _lock = SPEECH_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let fake = FakeSpeech::new("prefs-status-fail");
+        fake.write("list.json", &catalog_json("parakeet-unified-en-0.6b", false, true).to_string());
+        fake.write("status.json", "not valid JSON status output");
+        let _env = EnvGuard::set("SCARPA_SPEECH_EXE", &fake.exe.to_string_lossy());
+        let settings_path = test_settings_with("prefs-status-fail-settings", |s| {
+            s.speech.model_id = "parakeet-unified-en-0.6b".into();
+        });
+        let (shell, mut vcx) = open_test_shell_with_settings(cx, None, Some(settings_path.clone())).await;
+        type_line(&mut vcx, "PREFERENCES");
+        vcx.run_until_parked();
+
+        let (models, status, status_error, error_rows) = shell.read_with(&vcx, |s, _| match &s.speech {
+            SpeechState::Ready { models, status, status_error, .. } => (
+                models.clone(),
+                status.clone(),
+                status_error.clone(),
+                s.inbox
+                    .iter()
+                    .filter(|e| e.source == "SPEECH" && e.severity == Severity::Error)
+                    .map(|e| (e.message.clone(), e.status.clone()))
+                    .collect::<Vec<_>>(),
+            ),
+            other => panic!("expected Ready catalog with list data kept, got {other:?}"),
+        });
+        let err = status_error.expect("status failure must be surfaced in Ready state");
+        assert!(err.contains("parse") || err.contains("JSON"), "{err}");
+        assert_eq!(models.len(), 3, "catalog rows retained from models list");
+        assert!(models[0].installed && models[0].file_present && models[0].active);
+        assert_eq!(prefs::active_model(&models).map(|m| m.id.as_str()), Some("parakeet-unified-en-0.6b"), "list active fallback still works");
+        assert!(status.installed_bytes.is_none(), "no fake status defaults applied");
+        assert_eq!(error_rows.len(), 1, "one typed SPEECH Error row: {error_rows:?}");
+        assert!(error_rows[0].0.contains("models status --json failed") && error_rows[0].0.contains("catalog from models list only"), "{error_rows:?}");
+        assert_eq!(error_rows[0].1, "failed");
+
+        // Repeating the same failing refresh does not duplicate the Error row.
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::PrefRefreshSpeech, cx));
+        let error_count = shell.read_with(&vcx, |s, _| s.inbox.iter().filter(|e| e.source == "SPEECH" && e.severity == Severity::Error).count());
+        assert_eq!(error_count, 1, "status error row is deduplicated");
+
+        // Even while status is failing, the list's file_present:false still marks the selected
+        // model unavailable and blocks Set active.
+        let mut broken = catalog_json("parakeet-unified-en-0.6b", false, true);
+        if let Value::Array(arr) = &mut broken {
+            for v in arr.iter_mut() {
+                if v.get("id").and_then(Value::as_str) == Some("parakeet-unified-en-0.6b") {
+                    v["file_present"] = json!(false);
+                }
+            }
+        }
+        fake.write("list.json", &broken.to_string());
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::PrefRefreshSpeech, cx));
+        let (broken_models, summary, still_error) = shell.read_with(&vcx, |s, _| match &s.speech {
+            SpeechState::Ready { models, status, status_error, .. } => (
+                models.clone(),
+                prefs::active_model_summary(models, &s.settings.speech.model_id, status),
+                status_error.clone(),
+            ),
+            other => panic!("expected Ready catalog, got {other:?}"),
+        });
+        assert!(still_error.is_some());
+        assert!(!broken_models[0].file_present && !broken_models[0].is_usable());
+        assert!(prefs::active_model(&broken_models).is_none(), "file_present:false never active even without status");
+        assert!(!summary.ok && summary.warning, "{summary:?}");
+        assert!(matches!(summary.state, prefs::ModelActiveState::SelectedUnavailable { .. }));
+        let focus_ids = shell.read_with(&vcx, |s, _| focus_items(s).iter().map(|it| it.id.clone()).collect::<Vec<_>>());
+        assert!(!focus_ids.iter().any(|id| id == "pref-model-active-parakeet-unified-en-0.6b"), "{focus_ids:?}");
+        assert!(focus_ids.iter().any(|id| id == "pref-model-download-parakeet-unified-en-0.6b"), "repair offered without status: {focus_ids:?}");
+        let error_count = shell.read_with(&vcx, |s, _| s.inbox.iter().filter(|e| e.source == "SPEECH" && e.severity == Severity::Error).count());
+        assert_eq!(error_count, 1, "same status failure still deduplicated");
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::PrefSetActive("parakeet-unified-en-0.6b".into()), cx));
+        assert_eq!(fake.marker("set-active.id"), None, "Set active refused without status too");
+        let last = shell.read_with(&vcx, |s, _| s.inbox.last().map(|e| (e.source.clone(), e.severity, e.message.clone()))).expect("SPEECH error row");
+        assert_eq!(last.0, "SPEECH");
+        assert_eq!(last.1, Severity::Error);
+        assert!(last.2.contains("file_present:false"), "{last:?}");
+
+        // Status recovers with real status shape: status_error clears, disk bytes + active_problem apply.
+        fake.write(
+            "status.json",
+            &json!({
+                "schema":"scarpa.models.status/1",
+                "active":"parakeet-unified-en-0.6b",
+                "active_path": Value::Null,
+                "active_problem":"installed model file is missing; re-download it",
+                "disk_used_bytes":456u64,
+                "installed":[{"id":"parakeet-unified-en-0.6b","file":"parakeet.gguf","path":"C:/models/parakeet.gguf","size_bytes":733000000u64,"active":true,"in_catalog":true,"file_present":false}],
+                "in_progress":[],
+                "orphan_files":[]
+            })
+            .to_string(),
+        );
+        shell.update(&mut vcx, |s, cx| s.on_ui(UiAction::PrefRefreshSpeech, cx));
+        let (recovered_error, recovered_status, recovered_models) = shell.read_with(&vcx, |s, _| match &s.speech {
+            SpeechState::Ready { models, status, status_error, .. } => (status_error.clone(), status.clone(), models.clone()),
+            other => panic!("expected Ready catalog, got {other:?}"),
+        });
+        assert_eq!(recovered_error, None, "status_error clears when models status succeeds");
+        assert_eq!(recovered_status.installed_bytes, Some(456));
+        assert!(recovered_status.active_problem.as_deref().unwrap().contains("missing"));
+        assert!(!recovered_models[0].file_present && !recovered_models[0].is_usable());
+        let error_count = shell.read_with(&vcx, |s, _| s.inbox.iter().filter(|e| e.source == "SPEECH" && e.severity == Severity::Error).count());
+        assert_eq!(error_count, 2, "historical status Error row stays once, plus the refused Set-active Error row");
         let _ = fs::remove_dir_all(&fake.dir);
         let _ = fs::remove_dir_all(settings_path.parent().unwrap());
     }

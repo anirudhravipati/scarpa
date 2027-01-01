@@ -379,6 +379,69 @@ fn multichannel_and_over_duration_inputs_are_bounded_before_resampling() {
     assert!(matches!(to_16k_mono(&audio), Err(SpeechError::Audio(_))));
 }
 
+#[test]
+fn wav_reader_refuses_non_frame_aligned_data_typed() {
+    // Stereo header with a single 16-bit sample (2 bytes of data): even length, valid
+    // header, but not a whole 4-byte stereo frame. Must be refused at decode.
+    let stereo_short = common::raw_wav_bytes(16_000, 2, &[1234]);
+    match decode_wav(&stereo_short) {
+        Err(SpeechError::Audio(r)) => {
+            assert!(r.contains("frame-aligned"), "{r}");
+            assert!(r.contains("2 channels"), "{r}");
+            assert!(r.contains("4 bytes per frame"), "{r}");
+        }
+        other => panic!("expected frame-alignment Audio error, got {other:?}"),
+    }
+    // Same through a file path.
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("stereo-2-bytes.wav");
+    std::fs::write(&path, &stereo_short).unwrap();
+    match read_wav(&path) {
+        Err(SpeechError::Audio(r)) => assert!(r.contains("frame-aligned"), "{r}"),
+        other => panic!("expected frame-alignment Audio error, got {other:?}"),
+    }
+    match read_wav_16k_mono(&path) {
+        Err(SpeechError::Audio(r)) => assert!(r.contains("frame-aligned"), "{r}"),
+        other => panic!("expected frame-alignment Audio error, got {other:?}"),
+    }
+    // Three channels, two samples = 4 bytes (even) but not a whole 6-byte frame.
+    let three_bad = common::raw_wav_bytes(16_000, 3, &[1, 2]);
+    match decode_wav(&three_bad) {
+        Err(SpeechError::Audio(r)) => {
+            assert!(r.contains("frame-aligned"), "{r}");
+            assert!(r.contains("3 channels"), "{r}");
+        }
+        other => panic!("expected frame-alignment Audio error, got {other:?}"),
+    }
+    // Eight channels: 7 samples = 14 bytes is even but not a whole 16-byte frame.
+    let eight_bad = common::raw_wav_bytes(16_000, 8, &[0i16; 7]);
+    assert!(matches!(
+        decode_wav(&eight_bad),
+        Err(SpeechError::Audio(r)) if r.contains("frame-aligned")
+    ));
+    // Aligned multi-channel data decodes normally and round-trips through encode_wav.
+    for (channels, pcm, frames) in [
+        (2u16, vec![1i16, 2, 3, 4], 2usize),
+        (2, vec![1i16, 2], 1),
+        (3, vec![1i16, 2, 3, 4, 5, 6], 2),
+        (8, vec![0i16; 16], 2),
+    ] {
+        let bytes = common::raw_wav_bytes(16_000, channels, &pcm);
+        let decoded = decode_wav(&bytes).unwrap();
+        assert_eq!(decoded.channels, channels as u8);
+        assert_eq!(decoded.pcm16.len(), pcm.len());
+        assert_eq!(decoded.frames(), frames);
+        assert_eq!(encode_wav(&decoded).unwrap(), bytes);
+    }
+    // encode_wav still refuses the same unaligned shape (decoder and encoder agree).
+    let bad = AudioPcm {
+        sample_rate: 16_000,
+        channels: 2,
+        pcm16: vec![1],
+    };
+    assert!(matches!(encode_wav(&bad), Err(SpeechError::Audio(_))));
+}
+
 proptest! {
     #[test]
     fn decode_wav_never_panics_on_arbitrary_bytes(data in prop::collection::vec(any::<u8>(), 0..600)) {
@@ -414,6 +477,8 @@ proptest! {
         if let Ok(decoded) = decode_wav(&bytes) {
             prop_assert!((8000..=192000).contains(&decoded.sample_rate));
             prop_assert!((1..=8).contains(&decoded.channels));
+            // Decoded PCM is always frame-aligned (channels * 2 bytes per frame).
+            prop_assert_eq!(decoded.pcm16.len() % decoded.channels as usize, 0);
         }
     }
 }

@@ -189,7 +189,9 @@ proptest! {
     #[test]
     fn wellformed_specs_always_parse_and_roundtrip(
         id in "[a-z][a-z0-9-]{0,10}",
-        name in "[A-Za-z0-9 ._-]{1,40}",
+        // First character is non-space so a whitespace-only name can never be generated (the
+        // spec validator correctly refuses those; product strictness stays).
+        name in "[A-Za-z0-9._-][A-Za-z0-9 ._-]{0,39}",
         tools in prop::collection::vec(
             prop_oneof![Just("drawing.*"), Just("layer.set"), Just("sheet.*"), Just("layer.create")],
             0..3,

@@ -31,6 +31,23 @@ fn strips_markdown_headings_emphasis_links_and_lists() {
 }
 
 #[test]
+fn markdown_image_bang_prefix_is_dropped_with_the_url() {
+    // Image syntax `![alt](url)` keeps alt text, drops the URL and the `!` marker; the
+    // bang in the prefix must not leak into the spoken text ("see !img here" regression).
+    let r = prep("see ![img](https://x/y.png) here");
+    assert_eq!(r.spoken, "see img here");
+    assert!(!r.spoken.contains('!'), "image marker leaked: {:?}", r.spoken);
+    assert!(!r.spoken.contains("http"));
+    assert!(r.stripped_markdown);
+    // Multiple images and a normal link in one line.
+    let r = prep("![first](https://a/1.png) then ![second](https://b/2.png) and [label](https://c/3)");
+    assert_eq!(r.spoken, "first then second and label");
+    // A real exclamation mark not followed by `[` is kept.
+    assert_eq!(prep("wow! look [here](https://x/y)").spoken, "wow! look here");
+    assert_eq!(prep("done!").spoken, "done!");
+}
+
+#[test]
 fn fenced_code_blocks_are_not_read_aloud() {
     let r = prep("Run this:\n```rust\nfn main() { panic!(\"secret code\"); }\n```\nThen stop.");
     assert!(r.stripped_markdown);

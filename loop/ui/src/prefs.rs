@@ -417,11 +417,41 @@ pub struct SpeechModel {
     pub attribution: Option<String>,
     pub licence_url: Option<String>,
     pub installed: bool,
+    /// Real CLI `file_present`: the installed file exists and its byte length equals the recorded
+    /// manifest size (so `false` covers both a missing file and a size mismatch). Contract shapes
+    /// that omit it default to `installed`.
+    pub file_present: bool,
     pub active: bool,
     pub path: Option<String>,
     pub url: Option<String>,
     pub speed_note: Option<String>,
     pub recommended: bool,
+}
+
+impl SpeechModel {
+    /// Installed in the manifest and present on disk with the recorded size — the only state
+    /// that can be selected as active, set active or used for recognition.
+    pub fn is_usable(&self) -> bool {
+        self.installed && self.file_present
+    }
+
+    /// Manifest entry exists but the file is missing or size-mismatched (`file_present:false`).
+    pub fn file_unavailable(&self) -> bool {
+        self.installed && !self.file_present
+    }
+}
+
+/// One entry of `models status --json` `installed[]`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StatusInstalledModel {
+    pub id: String,
+    /// File exists with `size_bytes` (the manifest-recorded size); false on missing or size mismatch.
+    pub file_present: bool,
+    /// Manifest-recorded size in bytes (not necessarily the catalog size).
+    pub size_bytes: Option<u64>,
+    pub path: Option<String>,
+    pub active: bool,
+    pub in_catalog: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -430,6 +460,15 @@ pub struct SpeechStatusInfo {
     pub installed_bytes: Option<u64>,
     pub total_bytes: Option<u64>,
     pub active_model: Option<String>,
+    /// True when status JSON carried an `active`/`active_model` key (even null/empty = none).
+    pub active_reported: bool,
+    /// True when status JSON carried an `installed` array (the real CLI always does, even empty).
+    pub installed_reported: bool,
+    pub active_path: Option<String>,
+    /// Real CLI `active_problem` when the manifest active id resolves to a missing/size-mismatched
+    /// file or is not installed; status still exits 0 so the UI can report it honestly.
+    pub active_problem: Option<String>,
+    pub installed_models: Vec<StatusInstalledModel>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -652,6 +691,13 @@ pub fn parse_models_json(text: &str) -> Result<Vec<SpeechModel>, String> {
         let attribution = obj.get("attribution").and_then(Value::as_str).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
         let licence_url = obj.get("licence_url").and_then(Value::as_str).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
         let installed = obj.get("installed").and_then(Value::as_bool).unwrap_or(false);
+        // `file_present` is the CLI's "file exists with recorded size" flag (false on missing or
+        // size mismatch). Older/contract arrays without the field treat an installed entry as
+        // present; a non-installed entry stays unavailable regardless.
+        let file_present = obj
+            .get("file_present")
+            .and_then(Value::as_bool)
+            .unwrap_or(installed);
         let active = obj.get("active").and_then(Value::as_bool).unwrap_or(false)
             || top_active.as_deref() == Some(id.as_str());
         // The contract label is `path`; the real scarpa-speech CLI names it `installed_path`.
@@ -676,6 +722,7 @@ pub fn parse_models_json(text: &str) -> Result<Vec<SpeechModel>, String> {
             attribution,
             licence_url,
             installed,
+            file_present,
             active,
             path,
             url,
@@ -689,6 +736,39 @@ pub fn parse_models_json(text: &str) -> Result<Vec<SpeechModel>, String> {
 pub fn parse_status_json(text: &str) -> Result<SpeechStatusInfo, String> {
     let v: Value = serde_json::from_str(text).map_err(|e| format!("models status JSON parse failed: {e}"))?;
     let obj = v.as_object().ok_or_else(|| "models status JSON must be an object".to_string())?;
+    let active_reported = obj.contains_key("active_model") || obj.contains_key("active");
+    let active_model = obj
+        .get("active_model")
+        .and_then(Value::as_str)
+        .or_else(|| obj.get("active").and_then(Value::as_str))
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let installed_reported = obj.get("installed").map(Value::is_array).unwrap_or(false);
+    let mut installed_models = Vec::new();
+    if let Some(arr) = obj.get("installed").and_then(Value::as_array) {
+        for item in arr {
+            let Some(o) = item.as_object() else { continue };
+            let Some(id) = o
+                .get("id")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            else {
+                continue;
+            };
+            // An entry in `installed[]` implies a manifest entry; if `file_present` is omitted
+            // (older shape) treat it as present rather than inventing a failure.
+            let file_present = o.get("file_present").and_then(Value::as_bool).unwrap_or(true);
+            installed_models.push(StatusInstalledModel {
+                id: id.to_string(),
+                file_present,
+                size_bytes: o.get("size_bytes").and_then(Value::as_u64),
+                path: o.get("path").and_then(Value::as_str).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+                active: o.get("active").and_then(Value::as_bool).unwrap_or(false),
+                in_catalog: o.get("in_catalog").and_then(Value::as_bool).unwrap_or(true),
+            });
+        }
+    }
     Ok(SpeechStatusInfo {
         models_dir: obj.get("models_dir").and_then(Value::as_str).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
         installed_bytes: obj
@@ -696,12 +776,12 @@ pub fn parse_status_json(text: &str) -> Result<SpeechStatusInfo, String> {
             .and_then(Value::as_u64)
             .or_else(|| obj.get("disk_used_bytes").and_then(Value::as_u64)),
         total_bytes: obj.get("total_bytes").and_then(Value::as_u64),
-        active_model: obj
-            .get("active_model")
-            .and_then(Value::as_str)
-            .or_else(|| obj.get("active").and_then(Value::as_str))
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty()),
+        active_model,
+        active_reported,
+        installed_reported,
+        active_path: obj.get("active_path").and_then(Value::as_str).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+        active_problem: obj.get("active_problem").and_then(Value::as_str).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+        installed_models,
     })
 }
 
@@ -1096,20 +1176,21 @@ pub fn fmt_bytes(bytes: u64) -> String {
 }
 
 pub fn storage_summary(models: &[SpeechModel], status: &SpeechStatusInfo) -> StorageSummary {
-    let installed_bytes: u64 = models.iter().filter(|m| m.installed).map(|m| m.size_bytes).sum();
+    let installed_bytes: u64 = models.iter().filter(|m| m.is_usable()).map(|m| m.size_bytes).sum();
     let total_bytes: u64 = models.iter().map(|m| m.size_bytes).sum();
     StorageSummary {
         installed_bytes: status.installed_bytes.unwrap_or(installed_bytes),
         total_bytes: status.total_bytes.unwrap_or(total_bytes),
-        installed_count: models.iter().filter(|m| m.installed).count(),
+        installed_count: models.iter().filter(|m| m.is_usable()).count(),
         total_count: models.len(),
     }
 }
 
-/// The model that is both installed and reported active by `scarpa-speech`. An active flag on a
-/// missing/uninstalled model never counts as active (no false ACTIVE state).
+/// The model that is installed, has its file present with the recorded size, and is reported
+/// active by `scarpa-speech`. An active flag on a missing/uninstalled/size-mismatched model never
+/// counts as active (no false ACTIVE state).
 pub fn active_model(models: &[SpeechModel]) -> Option<&SpeechModel> {
-    models.iter().find(|m| m.active && m.installed)
+    models.iter().find(|m| m.active && m.is_usable())
 }
 
 /// Reconcile list flags with `models status --json`: when status reports an active id it is
@@ -1127,16 +1208,76 @@ pub fn apply_status_active(models: &mut [SpeechModel], status: &SpeechStatusInfo
     }
 }
 
-/// The id `scarpa-speech` reports active: status's `active_model`/`active` first, else the list's
-/// active flags (even if that model is missing — callers must check installation for chips).
+/// Reconcile the whole catalogue snapshot with `models status --json`:
+/// - active marker: status `active`/`active_model` (including explicit null) or the `active` flags
+///   inside `installed[]` are authoritative when reported;
+/// - installed entries and `file_present` (missing file OR size mismatch): status `installed[]`
+///   overrides stale list flags when reported, and models absent from it are no longer installed.
+/// Status shapes without those fields (older contract/mocks) leave list data untouched.
+pub fn apply_status_snapshot(models: &mut [SpeechModel], status: &SpeechStatusInfo) {
+    let status_id = status
+        .active_model
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let active_known = status.active_reported || status.installed_reported || status_id.is_some();
+    if active_known {
+        let active_id = if status_id.is_some() || status.active_reported {
+            status_id
+        } else {
+            status
+                .installed_models
+                .iter()
+                .find(|s| s.active)
+                .map(|s| s.id.clone())
+        };
+        for m in models.iter_mut() {
+            m.active = active_id.as_deref() == Some(m.id.as_str());
+        }
+    }
+    if status.installed_reported {
+        for m in models.iter_mut() {
+            if let Some(inst) = status.installed_models.iter().find(|s| s.id == m.id) {
+                m.installed = true;
+                m.file_present = inst.file_present;
+                if let Some(p) = &inst.path {
+                    if m.path.is_none() {
+                        m.path = Some(p.clone());
+                    }
+                }
+                // Keep `active` as the raw CLI marker; active_model/row_is_active require
+                // is_usable(), while cli_active_id can still report a broken active id honestly.
+            } else {
+                m.installed = false;
+                m.file_present = false;
+                m.active = false;
+            }
+        }
+    }
+}
+
+/// The id `scarpa-speech` reports active: status's `active_model`/`active` first (explicit status
+/// none = None), then status `installed[].active`, then the list's active flags (even if that
+/// model is missing/unusable — callers must check `is_usable` for chips/actions).
 pub fn cli_active_id(models: &[SpeechModel], status: &SpeechStatusInfo) -> Option<String> {
-    status
+    let status_id = status
         .active_model
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_string)
-        .or_else(|| models.iter().find(|m| m.active).map(|m| m.id.clone()))
+        .or_else(|| {
+            if status.installed_reported {
+                status.installed_models.iter().find(|s| s.active).map(|s| s.id.clone())
+            } else {
+                None
+            }
+        });
+    if status.active_reported || status.installed_reported || status_id.is_some() {
+        return status_id;
+    }
+    models.iter().find(|m| m.active).map(|m| m.id.clone())
 }
 
 /// Truthful selected-vs-active state: `scarpa-speech` active means installed + selected + CLI
@@ -1171,11 +1312,12 @@ pub fn model_active_state(models: &[SpeechModel], selected_id: &str, status: &Sp
     }
 }
 
-/// True only for the row that is installed, selected in settings, and confirmed active by the
-/// CLI. Used for the green ACTIVE chip and to decide whether "Set active" is offered.
+/// True only for the row that is installed with its file present, selected in settings, and
+/// confirmed active by the CLI. Used for the green ACTIVE chip and to decide whether "Set active"
+/// is offered.
 pub fn row_is_active(m: &SpeechModel, selected_id: &str, cli_active: Option<&str>) -> bool {
     let sel = selected_id.trim();
-    m.installed && !sel.is_empty() && sel == m.id && cli_active == Some(m.id.as_str())
+    m.is_usable() && !sel.is_empty() && sel == m.id && cli_active == Some(m.id.as_str())
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1200,6 +1342,9 @@ pub fn active_model_summary(models: &[SpeechModel], selected_id: &str, status: &
             let detail = match models.iter().find(|m| m.id == *cid) {
                 Some(m) if !m.installed => format!(
                     "scarpa-speech reports active '{cid}' (not installed), but no model is selected in Preferences — speech recognition is unavailable until you install and select one"
+                ),
+                Some(m) if !m.file_present => format!(
+                    "scarpa-speech reports active '{cid}' but its file is missing or size-mismatched (not usable), and no model is selected in Preferences — speech recognition is unavailable until you repair and select a model"
                 ),
                 Some(_) => format!(
                     "scarpa-speech reports active '{cid}', but no model is selected in Preferences — click Set active on a model to select it"
@@ -1231,7 +1376,7 @@ pub fn active_model_summary(models: &[SpeechModel], selected_id: &str, status: &
         ),
         ModelActiveState::SelectedUnavailable { id, .. } => (
             format!(
-                "Selected model unavailable: '{id}' — speech recognition is unavailable until the selected model is downloaded or restored (no fallback model is used)."
+                "Selected model unavailable: '{id}' — speech recognition is unavailable until the selected model is downloaded, repaired or restored (no fallback model is used)."
             ),
             false,
             true,
@@ -1240,8 +1385,8 @@ pub fn active_model_summary(models: &[SpeechModel], selected_id: &str, status: &
     ActiveModelSummary { text, ok, warning, state }
 }
 
-/// If the user's selected model is not installed, speech recognition is unavailable; never
-/// silently fall back to another model.
+/// If the user's selected model is not installed (or its file is missing/size-mismatched),
+/// speech recognition is unavailable; never silently fall back to another model.
 pub fn selected_model_problem(models: &[SpeechModel], model_id: &str) -> Option<String> {
     let id = model_id.trim();
     if id.is_empty() {
@@ -1250,6 +1395,9 @@ pub fn selected_model_problem(models: &[SpeechModel], model_id: &str) -> Option<
     match models.iter().find(|m| m.id == id) {
         None => Some(format!("selected speech model '{id}' is not in the catalog — speech recognition is unavailable until it is restored (no fallback model is used)")),
         Some(m) if !m.installed => Some(format!("selected speech model '{id}' is not installed — speech recognition is unavailable until it is downloaded (no fallback model is used)")),
+        Some(m) if !m.file_present => Some(format!(
+            "selected speech model '{id}' has a manifest entry but its file is missing or its size does not match the recorded size (file_present:false) — speech recognition is unavailable until it is re-downloaded or restored (no fallback model is used)"
+        )),
         Some(_) => None,
     }
 }
@@ -1542,7 +1690,14 @@ mod tests {
         assert_eq!(fmt_bytes(1_500), "2 KB");
         assert_eq!(fmt_bytes(733_000_000), "733.0 MB");
         assert_eq!(fmt_bytes(1_933_000_000), "1.93 GB");
-        let status = SpeechStatusInfo { models_dir: Some("D:/m".into()), installed_bytes: Some(42), total_bytes: Some(99), active_model: Some("x".into()) };
+        let status = SpeechStatusInfo {
+            models_dir: Some("D:/m".into()),
+            installed_bytes: Some(42),
+            total_bytes: Some(99),
+            active_model: Some("x".into()),
+            active_reported: true,
+            ..Default::default()
+        };
         let s2 = storage_summary(&models, &status);
         assert_eq!((s2.installed_bytes, s2.total_bytes), (42, 99));
         let st = parse_status_json(r#"{"models_dir":"D:/m","installed_bytes":42,"total_bytes":99,"active_model":"x"}"#).unwrap();
@@ -1771,5 +1926,103 @@ exit /b 0\r\n";
         }
         assert!(cancelled_finish, "reader thread should report cancelled finish");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn file_present_false_marks_installed_active_model_unavailable_and_snapshot_reconciles() {
+        // Real CLI list shape: manifest installed + active, but file missing or size-mismatched
+        // (file_present:false). It must never count as installed/active usable.
+        let list = r#"{
+          "active":"moonshine-tiny",
+          "models":[
+            {"id":"moonshine-tiny","name":"Moonshine Tiny","engine":"transcribe.cpp","languages":["en"],"size_bytes":7,"installed":true,"file_present":false,"active":true,"installed_path":"C:/models/moonshine.bin"},
+            {"id":"parakeet-unified-en-0.6b","name":"Parakeet","size_bytes":100,"installed":true,"file_present":true,"active":false,"path":"C:/models/parakeet.gguf"},
+            {"id":"legacy-entry","name":"Legacy contract entry","size_bytes":50,"installed":true,"active":false},
+            {"id":"not-installed","name":"Not installed but flag true","size_bytes":25,"installed":false,"file_present":true,"active":false}
+          ]
+        }"#;
+        let mut models = parse_models_json(list).unwrap();
+        let moon = &models[0];
+        assert!(moon.installed && !moon.file_present && moon.active, "raw flags are parsed honestly");
+        assert!(!moon.is_usable() && moon.file_unavailable(), "file_present:false is not usable");
+        assert!(models[1].is_usable() && !models[1].file_unavailable());
+        assert!(models[2].file_present && models[2].is_usable(), "legacy contract shape without file_present treats installed as present");
+        assert!(models[3].file_present && !models[3].is_usable(), "installed:false + file_present:true is not usable");
+
+        // Active-model state requires installed + file_present; SelectedUnavailable warning triggers.
+        assert!(active_model(&models).is_none(), "file_present:false active flag must not count as active");
+        let problem = selected_model_problem(&models, "moonshine-tiny").expect("missing/size-mismatch selected problem");
+        assert!(
+            problem.contains("file is missing") && problem.contains("size does not match") && problem.contains("file_present:false"),
+            "{problem}"
+        );
+        let summary = active_model_summary(&models, "moonshine-tiny", &SpeechStatusInfo::default());
+        assert!(!summary.ok && summary.warning, "{summary:?}");
+        assert!(matches!(summary.state, ModelActiveState::SelectedUnavailable { .. }));
+        assert!(summary.text.contains("Selected model unavailable") && summary.text.contains("moonshine-tiny"), "{}", summary.text);
+        assert!(!row_is_active(&models[0], "moonshine-tiny", Some("moonshine-tiny")));
+        assert!(row_is_active(&models[1], "parakeet-unified-en-0.6b", Some("parakeet-unified-en-0.6b")));
+        let none = active_model_summary(&models, "", &SpeechStatusInfo::default());
+        assert!(!none.ok && none.warning, "{none:?}");
+        assert!(none.text.contains("file is missing or size-mismatched"), "{}", none.text);
+
+        // Real `models status --json` with a missing/size-mismatched active file: active id kept,
+        // active_path null, active_problem typed, installed[].file_present false, recorded size.
+        let status_text = r#"{
+          "schema":"scarpa.models.status/1","models_dir":"C:/models",
+          "active":"whisper-small","active_path":null,
+          "active_problem":"installed model size is 3 bytes, manifest records 466000000 bytes; verify or re-download",
+          "disk_used_bytes":1234,
+          "installed":[
+            {"id":"whisper-small","file":"w.bin","path":"C:/models/w.bin","size_bytes":466000000,"active":true,"in_catalog":true,"file_present":false},
+            {"id":"parakeet-unified-en-0.6b","file":"p.gguf","path":"C:/models/p.gguf","size_bytes":100,"active":false,"in_catalog":true,"file_present":true}
+          ],
+          "in_progress":[],"orphan_files":[]
+        }"#;
+        let status = parse_status_json(status_text).unwrap();
+        assert!(status.active_reported && status.installed_reported);
+        assert_eq!(status.active_model.as_deref(), Some("whisper-small"));
+        assert!(status.active_path.is_none());
+        assert!(status.active_problem.as_deref().unwrap().contains("size"));
+        assert_eq!(status.installed_models.len(), 2);
+        assert!(!status.installed_models[0].file_present);
+        assert_eq!(status.installed_models[0].size_bytes, Some(466_000_000));
+        assert!(status.installed_models[0].active && status.installed_models[0].in_catalog);
+
+        // A stale list that claimed file_present:true is corrected by the status snapshot.
+        let stale = r#"[
+          {"id":"whisper-small","name":"Whisper Small","size_bytes":466000000,"installed":true,"file_present":true,"active":true},
+          {"id":"parakeet-unified-en-0.6b","name":"Parakeet","size_bytes":100,"installed":true,"file_present":true,"active":false},
+          {"id":"removed-id","name":"Removed","size_bytes":1,"installed":true,"file_present":true,"active":false}
+        ]"#;
+        let mut reconciled = parse_models_json(stale).unwrap();
+        apply_status_snapshot(&mut reconciled, &status);
+        let whisper = &reconciled[0];
+        assert!(whisper.installed && !whisper.file_present && whisper.active, "raw CLI active marker kept with file_present:false");
+        assert!(!whisper.is_usable() && !row_is_active(whisper, "whisper-small", Some("whisper-small")));
+        assert!(active_model(&reconciled).is_none(), "broken active file never counts as active");
+        let s_sum = active_model_summary(&reconciled, "whisper-small", &status);
+        assert!(!s_sum.ok && s_sum.warning, "{s_sum:?}");
+        assert!(matches!(s_sum.state, ModelActiveState::SelectedUnavailable { .. }));
+        assert!(!reconciled[2].installed && !reconciled[2].is_usable() && !reconciled[2].active, "entry absent from status installed[] is no longer installed");
+        let store = storage_summary(&reconciled, &status);
+        assert_eq!((store.installed_count, store.total_count), (1, 3), "broken manifest entries are not counted as installed/usable");
+        assert_eq!(store.installed_bytes, 1234);
+
+        // Explicit status active null + installed[] clears stale list active/installed flags.
+        let none_status = parse_status_json(r#"{"active":null,"installed":[],"disk_used_bytes":0}"#).unwrap();
+        assert!(none_status.active_reported && none_status.installed_reported);
+        let mut cleared = parse_models_json(stale).unwrap();
+        apply_status_snapshot(&mut cleared, &none_status);
+        assert!(cleared.iter().all(|m| !m.active && !m.installed && !m.is_usable()));
+        assert_eq!(cli_active_id(&cleared, &none_status), None);
+
+        // Legacy/contract status without active/installed fields leaves list data untouched.
+        let legacy_status = parse_status_json(r#"{"installed_bytes":10,"total_bytes":20}"#).unwrap();
+        assert!(!legacy_status.active_reported && !legacy_status.installed_reported);
+        let mut legacy_models = parse_models_json(stale).unwrap();
+        apply_status_snapshot(&mut legacy_models, &legacy_status);
+        assert!(legacy_models[0].installed && legacy_models[0].file_present && legacy_models[0].active);
+        assert_eq!(cli_active_id(&legacy_models, &legacy_status).as_deref(), Some("whisper-small"));
     }
 }

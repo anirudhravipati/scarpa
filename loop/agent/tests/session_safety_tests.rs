@@ -6,13 +6,16 @@
 mod common;
 
 use common::*;
+use scarpa_agent::codemode::run_script;
 use scarpa_agent::context::{build_context, SessionContext};
 use scarpa_agent::error::codes;
 use scarpa_agent::provider::{
     CompletionRequest, CompletionResponse, ModelProvider, ToolCall,
 };
+use scarpa_agent::sensor::execute_sensor;
 use scarpa_agent::session::{AgentEvent, AgentSession};
-use scarpa_agent::spec::AgentSpec;
+use scarpa_agent::spec::{AgentSpec, CommitMode, Permissions};
+use scarpa_agent::tools::{build_tool_surface, ToolKind};
 use serde_json::{json, Value};
 use std::fs;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -441,6 +444,180 @@ fn load_context_texts_refuses_workspace_links_for_notes_and_adjacent_conventions
     } else {
         eprintln!("file symlinks unavailable on this host; adjacent-conventions symlink check skipped");
     }
+}
+
+#[test]
+fn read_false_or_preview_false_actors_cannot_preview_commands_or_leak_plan_data() {
+    // ---- 1. read:false, preview:false, commit:never, commands listed on the spec ------------
+    let ws = temp_ws();
+    let before = plan_sha(&ws.plan);
+    let blind = spec_from_value(&{
+        let mut v = base_spec("blind-commands");
+        v["permissions"] = json!({"read": false, "preview": false, "commit": "never", "max_commands_per_run": 1, "max_script_ops": 1, "timeout_ms": 10000});
+        v["tools"]["commands"] = json!(["drawing.*", "layer.create"]);
+        v["tools"]["queries"] = json!(["commands"]);
+        v["tools"]["sensors"] = json!([]);
+        v["tools"]["code_mode"] = json!(false);
+        v
+    });
+    assert!(!blind.permissions.read && !blind.permissions.preview);
+    let surface = build_tool_surface(&blind, &catalog()).unwrap();
+    let names: Vec<&str> = surface.iter().map(|t| t.name.as_str()).collect();
+    // The surface may still enumerate the spec's command tools; every call is refused typed.
+    assert!(names.contains(&"drawing_line_create"));
+    assert!(names.contains(&"layer_create"));
+    assert!(!names.contains(&"run_script"));
+    assert!(!names.contains(&"report"));
+    let line_tool = surface
+        .iter()
+        .find(|t| matches!(&t.kind, ToolKind::Command { command, .. } if command == "drawing.line.create"))
+        .expect("drawing_line_create tool listed");
+    let ctx = agent_ctx(&blind, &ws.ws, &ws.plan, "s-blind-cmd");
+
+    for mode in ["preview", "commit"] {
+        let out = ctx.execute_tool(line_tool, &json!({"layer": "curves", "a_um": [0, 0], "b_um": [1000, 0], "mode": mode}));
+        assert!(!out.ok, "mode={mode} must be refused: {}", out.content);
+        let err = out.error.as_ref().expect("typed refusal");
+        assert_eq!(err.code, codes::PERMISSION_DENIED, "mode={mode}: {err}");
+        assert!(err.message.contains("read=false"), "mode={mode}: {}", err.message);
+        // No plan-derived data: empty affected ids/register, no hashes, no result/change, no plan name.
+        assert_eq!(out.content["preview"]["ok"], false);
+        assert_eq!(out.content["preview"]["affected_ids"], json!([]));
+        assert_eq!(out.content["preview"]["register"], "");
+        let text = out.content.to_string();
+        for forbidden in ["ui0-curves-demo", "DERIVED", "before_sha256", "after_sha256", "e13", "entity_id"] {
+            assert!(!text.contains(forbidden), "mode={mode} leaked `{forbidden}`: {text}");
+        }
+        assert!(out.preview.as_ref().unwrap().get("change").is_none() || out.preview.as_ref().unwrap()["change"].is_null());
+    }
+    // Direct preview helpers and the permission gate refuse the same way.
+    let pr = ctx
+        .preview_single("drawing.line.create", &json!({"layer": "curves", "a_um": [0, 0], "b_um": [1, 0]}), None, false, "preview")
+        .unwrap();
+    assert!(!pr.ok);
+    assert_eq!(pr.error.as_ref().unwrap().code, codes::PERMISSION_DENIED);
+    assert!(pr.affected_ids.is_empty() && pr.register.is_empty() && pr.change.is_null() && pr.result.is_null());
+    assert!(pr.before_sha256.is_none() && pr.after_sha256.is_none());
+    let err = ctx.preview_batch(&[proposed_line("curves", 0)], None, false, "preview").unwrap_err();
+    assert_eq!(err.code, codes::PERMISSION_DENIED, "{err}");
+    let err = ctx.gate_commit(vec![proposed_line("curves", 0)], "tool", None, None).unwrap_err();
+    assert_eq!(err.code, codes::PERMISSION_DENIED, "{err}");
+    // Sensors are refused before any path resolution too.
+    let err = execute_sensor(&ctx, "dxf", &json!({"input": "nope.dxf"})).unwrap_err();
+    assert_eq!(err.code, codes::PERMISSION_DENIED, "{err}");
+    assert!(err.message.contains("read=false"), "{}", err.message);
+    assert_eq!(before, plan_sha(&ws.plan), "blind spec never modifies the plan");
+    // Audit shows typed refused previews and no proposal.
+    let records = audit_records(&audit_path(&ws.ws));
+    let previews: Vec<&Value> = records.iter().filter(|r| r["event"] == "preview").collect();
+    assert!(!previews.is_empty());
+    assert!(previews.iter().all(|r| r["ok"] == false && r["error"]["code"] == "PermissionDenied"));
+    assert!(!records.iter().any(|r| r["event"] == "proposal"));
+
+    // Session loop with the same blind spec: command tool calls are refused non-fatally.
+    let scen = scenario(
+        json!([
+            { "tool_calls": [
+                { "name": "drawing_line_create", "args": { "layer": "curves", "a_um": [0, 0], "b_um": [1000, 0], "mode": "preview" } },
+                { "name": "drawing_line_create", "args": { "layer": "curves", "a_um": [0, 0], "b_um": [1000, 0], "mode": "commit" } }
+            ] },
+            { "text": "Refused.", "tool_calls": [] }
+        ]),
+        "",
+    );
+    let mut session = spawn_session(blind.clone(), &ws.ws, &ws.plan, "s-blind-loop", mock(&scen));
+    let report = session.run("Try to preview", &Default::default());
+    assert!(report.ok);
+    let errs = report.errors();
+    assert_eq!(errs.len(), 2, "{errs:?}");
+    assert!(errs.iter().all(|(e, fatal)| e.code == codes::PERMISSION_DENIED && !*fatal));
+    assert_eq!(before, plan_sha(&ws.plan));
+    // Preview / tool-result / proposal payloads carry no plan-derived data (the done summary
+    // still carries the file before/after hashes, which are integrity values, not plan content).
+    let streamed = serde_json::to_string(
+        &report
+            .events
+            .iter()
+            .filter(|e| matches!(e, AgentEvent::Preview { .. } | AgentEvent::ToolResult { .. } | AgentEvent::Proposal { .. }))
+            .collect::<Vec<_>>(),
+    )
+    .unwrap();
+    for forbidden in ["ui0-curves-demo", "DERIVED", "\"e13\"", "before_sha256", "after_sha256", "entity_id"] {
+        assert!(!streamed.contains(forbidden), "tool stream leaked `{forbidden}`: {streamed}");
+    }
+
+    // ---- 2. read:true, preview:false ---------------------------------------------------------
+    let ws2 = temp_ws();
+    let before2 = plan_sha(&ws2.plan);
+    let no_preview = spec_from_value(&{
+        let mut v = base_spec("no-preview");
+        v["permissions"] = json!({"read": true, "preview": false, "commit": "never", "max_commands_per_run": 1, "max_script_ops": 1, "timeout_ms": 10000});
+        v["tools"]["commands"] = json!(["drawing.*"]);
+        v
+    });
+    assert!(no_preview.permissions.read && !no_preview.permissions.preview);
+    let surface2 = build_tool_surface(&no_preview, &catalog()).unwrap();
+    let line2 = surface2
+        .iter()
+        .find(|t| matches!(&t.kind, ToolKind::Command { command, .. } if command == "drawing.line.create"))
+        .unwrap();
+    let ctx2 = agent_ctx(&no_preview, &ws2.ws, &ws2.plan, "s-no-preview");
+    for mode in ["preview", "commit"] {
+        let out = ctx2.execute_tool(line2, &json!({"layer": "curves", "a_um": [0, 0], "b_um": [1000, 0], "mode": mode}));
+        assert!(!out.ok, "mode={mode}: {}", out.content);
+        let err = out.error.as_ref().unwrap();
+        assert_eq!(err.code, codes::PERMISSION_DENIED, "{mode}: {err}");
+        assert!(err.message.contains("preview=false"), "{mode}: {}", err.message);
+        let text = out.content.to_string();
+        for forbidden in ["ui0-curves-demo", "DERIVED", "before_sha256", "after_sha256", "\"e13\""] {
+            assert!(!text.contains(forbidden), "preview=false leaked `{forbidden}`: {text}");
+        }
+    }
+    let err = ctx2.preview_batch(&[proposed_line("curves", 0)], None, false, "preview").unwrap_err();
+    assert_eq!(err.code, codes::PERMISSION_DENIED, "{err}");
+    let err = ctx2.gate_commit(vec![proposed_line("curves", 0)], "tool", None, None).unwrap_err();
+    assert_eq!(err.code, codes::PERMISSION_DENIED, "{err}");
+    assert_eq!(before2, plan_sha(&ws2.plan));
+
+    // ---- 3. Code mode gating ----------------------------------------------------------------
+    // read=false: run_script refuses the whole script (no plan()/report()/preview()/commit()).
+    let mut blind_perms = Permissions::for_standalone_script(CommitMode::Never, vec![]);
+    blind_perms.read = false;
+    blind_perms.preview = false;
+    let blind_ctx = standalone_ctx(&ws.ws, &ws.plan, "blind-script", blind_perms, "s-blind-script");
+    let out = run_script(&blind_ctx, "plan()", "blind-script");
+    assert!(!out.ok);
+    let err = out.error.as_ref().expect("typed refusal");
+    assert_eq!(err.code, codes::PERMISSION_DENIED, "{err}");
+    assert!(err.message.contains("read=false"), "{}", err.message);
+    assert!(out.output.is_empty() && out.value.is_none() && out.proposal.is_none());
+    let records = audit_records(&audit_path(&ws.ws));
+    let refused = records.iter().rev().find(|r| r["event"] == "script_end" && r["detail"]["refused"] == true).expect("refused script audit");
+    assert_eq!(refused["ok"], false);
+    assert_eq!(refused["error"]["code"], "PermissionDenied");
+    // read=true, preview=false: the script runs for read-only work (plan()), preview() refused typed.
+    let mut no_preview_perms = Permissions::for_standalone_script(CommitMode::Never, vec![]);
+    no_preview_perms.preview = false;
+    let np_ctx = standalone_ctx(&ws2.ws, &ws2.plan, "np-script", no_preview_perms, "s-np-script");
+    let out = run_script(
+        &np_ctx,
+        r#"
+            let p = preview("drawing.line.create", #{ layer: "curves", a_um: [0, 0], b_um: [1000, 0] });
+            let b = commit_batch([#{ name: "drawing.line.create", args: #{ layer: "curves", a_um: [0, 0], b_um: [1000, 0] } }]);
+            let q = plan();
+            #{ p_ok: p.ok, p_code: p.error.code, b_ok: b.ok, b_code: b.error.code, plan_name: q.name }
+        "#,
+        "np-script",
+    );
+    assert!(out.ok, "{:?}", out.error);
+    let v = out.value.clone().unwrap();
+    assert_eq!(v["p_ok"], false);
+    assert_eq!(v["p_code"], "PermissionDenied");
+    assert_eq!(v["b_ok"], false);
+    assert_eq!(v["b_code"], "PermissionDenied");
+    assert_eq!(v["plan_name"], "ui0-curves-demo");
+    assert!(out.proposal.is_none());
+    assert_eq!(before2, plan_sha(&ws2.plan));
 }
 
 fn try_make_junction(link: &std::path::Path, target: &std::path::Path) -> bool {

@@ -1,9 +1,11 @@
 # Agent SDK build report — `loop/agent` (`scarpa-agent`)
 
 Status: implemented in `loop/agent/` (new crate `scarpa-agent`, library + `scarpa-agent` CLI)
-with built-in agent data, examples, README and **114 passing tests** (32 unit + 82 integration,
-including 6 property tests) after the Review 008a follow-up (see that section below; it was 88
-tests at the initial review). Normative design:
+with built-in agent data, examples, README and **147 passing tests** (115 authored here: 32 unit
++ 83 integration incl. 6 property tests; plus the independent pod's 32 tests — 23
+`independent_tests.rs`, 9 `independent_property_tests.rs`) after the Review 008a and independent
+pod follow-ups (it was 88 tests at the initial review and 114 after the first follow-up).
+Normative design:
 [`docs/paper-loop/agent-sdk.md`](../paper-loop/agent-sdk.md); task brief: declarative agent SDK
 with one runtime, proposals, audit, bounded Rhai code mode and optional OpenAI-compatible
 provider. Everything runs against the real Blood authority (`build/scarpa-loop.exe`) and real
@@ -345,6 +347,74 @@ window against a hostile concurrent process; file-symlink branches were not exec
 host; the script-end final-preview failure path is only reachable through external changes/races
 because prefix previews catch batch conflicts earlier; real-LLM behaviour, streaming and
 mid-flight HTTP cancellation remain unverified/unimplemented.
+
+## Independent agent+speech pod follow-up (2027-01-01)
+
+The independent pod's suite (`loop/agent/tests/independent_tests.rs` 23 tests,
+`loop/agent/tests/independent_property_tests.rs` 9 tests; not edited by the implementer) found
+one product bug and one flaky authored property; both are fixed in `loop/agent/` product/test
+code only.
+
+**P1/P2 — `read:false` / `preview:false` preview leak (product fix).** The generated command
+tool surface listed command tools from `tools.commands` regardless of permissions and
+`ToolContext::preview_single` only checked the catalog/tool allowlist, so a
+`read:false, preview:false` spec could call `drawing_line_create` (`mode: preview` or `commit`)
+and receive `affected_ids`, `register` and hashes. The independent test
+`read_false_spec_never_leaks_plan_data_through_context_or_command_previews` reproduced it.
+Fix (runtime enforcement, not only spec validation — the independent suite expects
+`checked_spec` to accept a spec with non-empty `tools.commands` and `build_tool_surface` to
+still list the named command tool, which must then refuse typed on call):
+
+- `ToolContext::check_preview_permitted()` refuses typed `PermissionDenied` when
+  `permissions.read == false` (message names `read=false`) or `permissions.preview == false`
+  (message names `preview=false`). It runs **before** any plan hash, preview-cache lookup, plan
+  read or subprocess call.
+- Enforced in `preview_single` (returns a failure `PreviewResult` with `ok:false`, empty
+  `affected_ids`, empty `register`, `result`/`change` null, no hashes; audited as a failed
+  preview), `preview_batch` (Err `PermissionDenied`), `gate_commit` (defense in depth for
+  directly constructed policies), `execute_sensor` (`read=false` refused before path
+  resolution), and `codemode::run_script` (a `read=false` policy refuses the whole script typed
+  `PermissionDenied` with `script_end` audit `detail.refused:true`, so no `plan()`/`report()`/
+  `preview()`/`commit()` host call can run; with `read:true, preview:false` read-only scripts
+  still run, `plan()` works and `preview()`/`commit_batch()` return typed `PermissionDenied`).
+- Command tools stay listed on the surface when `tools.commands` names them; calling them in
+  any mode returns `{ok:false, error:{code:"PermissionDenied",…}}` with no plan-derived fields,
+  and the session event stream (preview/tool_result/proposal) carries no plan name, affected
+  ids, register or hashes. The `done` summary still carries the plan file's before/after SHA-256
+  integrity hashes (they identify the file, not its content).
+- Tests added in `tests/session_safety_tests.rs`
+  (`read_false_or_preview_false_actors_cannot_preview_commands_or_leak_plan_data`): blind spec
+  surface listing + tool calls in preview/commit modes, direct `preview_single`/`preview_batch`/
+  `gate_commit` refusals, sensor refusal, audit records (failed preview, no proposal), session
+  loop with two refused command calls and leak checks over preview/tool_result/proposal events,
+  `read:true, preview:false` tool/helper refusals, code-mode `read=false` whole-script refusal
+  and `preview=false` script behavior. The independent failing test now passes.
+
+**Flaky authored property (`wellformed_specs_always_parse_and_roundtrip`).** The strategy
+`name in "[A-Za-z0-9 ._-]{1,40}"` could generate a whitespace-only name (e.g. `" "`), which the
+spec validator correctly refuses. Generator changed to
+`"[A-Za-z0-9._-][A-Za-z0-9 ._-]{0,39}"` (first character non-space); product strictness
+unchanged.
+
+**Memory path `.` refusal.** `is_relative_confined_path` accepted `"."` (and `"./"`, `"a/."`,
+`"notes/"`), which name a directory or the workspace itself rather than a file. It now refuses
+`"."`, anything ending in `/` or `/.`, and requires at least one normal path component; a
+leading `./` before a real file name (`"./notes.md"`, accepted by the independent suite) and
+`"notes/a.md"` remain valid. Spec unit test extended with those refused/accepted cases.
+
+**Exact verification after the pod follow-up** (debug, Windows, Rust 1.101.0):
+
+- `cargo test --no-fail-fast` → **147 passed, 0 failed**: authored here 115 (lib unit 32,
+  cli 9, codemode 17, context 3, env_dir 1, mock_loop 11, openai_provider 5, property 6,
+  proposals 11, registry 5, sensor_tools 6, session_safety 9) + independent pod 32
+  (`independent_tests` 23, `independent_property_tests` 9). No compiler warnings.
+- `cargo build --release` → `Finished release profile` (19.9 s).
+- Independent test files were read but not modified.
+
+**Remaining notes:** command tools may still appear on a tool surface for a `read:false` /
+`preview:false` spec by design of the independent contract, but are inert (typed refusal, no
+plan data, no subprocess, no audit leak); spec validation still permits `tools.commands` with
+`read:false` for the same reason. All limits from the previous follow-up section still apply.
 
 ## Honest limits / deferred
 

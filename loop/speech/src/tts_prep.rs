@@ -329,11 +329,13 @@ fn replace_markdown_links(line: &str, changed: &mut bool) -> String {
             rest = after_open;
             continue;
         };
-        // Do not keep the '!' image prefix.
-        if out.ends_with('!') {
+        // Do not keep the '!' image prefix: the syntax is `![alt](url)`, so the `!`
+        // immediately precedes the `[` in this prefix (check after appending it).
+        let prefix = &rest[..open];
+        out.push_str(prefix);
+        if prefix.ends_with('!') {
             out.pop();
         }
-        out.push_str(&rest[..open]);
         out.push_str(label);
         rest = &after_close[end_rel + 1..];
         *changed = true;

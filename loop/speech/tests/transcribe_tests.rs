@@ -117,6 +117,10 @@ fn args_match_cli_contract() {
 
 #[test]
 fn input_bounds_are_checked_before_spawning_anything() {
+    ensure_private_temp();
+    // Takes the temp-dir guard: the fake-binary call below creates and drops a transient
+    // temp WAV, which must not race another test's leak snapshot.
+    let _guard = TEMP_GUARD.lock().unwrap_or_else(|e| e.into_inner());
     let dir = tempdir().unwrap();
     let bin = dir.path().join("does-not-exist.exe");
     let model = dir.path().join("model.gguf");
@@ -150,6 +154,7 @@ fn input_bounds_are_checked_before_spawning_anything() {
 
 #[test]
 fn real_transcribe_model_if_configured() {
+    ensure_private_temp();
     let _guard = TEMP_GUARD.lock().unwrap_or_else(|e| e.into_inner());
     let bin = std::env::var(TRANSCRIBE_BIN_ENV).ok().filter(|s| !s.trim().is_empty());
     let model = std::env::var(TRANSCRIBE_MODEL_ENV).ok().filter(|s| !s.trim().is_empty());
@@ -199,6 +204,30 @@ fn real_transcribe_model_if_configured() {
 /// Tests that snapshot the shared OS temp directory for leaked `scarpa-speech-asr-*.wav`
 /// files take this lock so parallel tests in this binary cannot race the snapshot.
 static TEMP_GUARD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+static ISOLATE_TEMP: std::sync::Once = std::sync::Once::new();
+
+/// Point this test process's temp directory (`TMP`/`TEMP`/`TMPDIR`) at a private subfolder
+/// so transient `scarpa-speech-asr-*.wav` files from these tests never appear in the shared
+/// OS temp directory (where other test binaries / external processes snapshot for leaks)
+/// and external temp activity cannot pollute our own leak snapshots. Only this process's
+/// env is changed; spawned children inherit the private temp dir.
+fn ensure_private_temp() {
+    ISOLATE_TEMP.call_once(|| {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let base = std::env::temp_dir().join(format!(
+            "scarpa-speech-transcribe-tests-{}-{:x}",
+            std::process::id(),
+            nanos
+        ));
+        std::fs::create_dir_all(&base).expect("create private test temp dir");
+        for key in ["TMP", "TEMP", "TMPDIR"] {
+            std::env::set_var(key, &base);
+        }
+    });
+}
 
 fn fake_model(dir: &Path) -> std::path::PathBuf {
     let model = dir.join("model.gguf");
@@ -234,6 +263,7 @@ fn timeout_is_configurable_and_zero_resets_default() {
 
 #[test]
 fn timeout_kills_slow_child_reaps_and_cleans_temp_wav() {
+    ensure_private_temp();
     let _guard = TEMP_GUARD.lock().unwrap_or_else(|e| e.into_inner());
     let dir = tempdir().unwrap();
     let marker = dir.path().join("finished-timeout.txt");
@@ -270,6 +300,7 @@ fn timeout_kills_slow_child_reaps_and_cleans_temp_wav() {
 
 #[test]
 fn cancel_token_kills_slow_child_promptly_and_cleans_up() {
+    ensure_private_temp();
     let _guard = TEMP_GUARD.lock().unwrap_or_else(|e| e.into_inner());
     let dir = tempdir().unwrap();
     let marker = dir.path().join("finished-cancel.txt");
@@ -312,6 +343,7 @@ fn cancel_token_kills_slow_child_promptly_and_cleans_up() {
 
 #[test]
 fn pre_cancelled_token_never_spawns_the_child() {
+    ensure_private_temp();
     let _guard = TEMP_GUARD.lock().unwrap_or_else(|e| e.into_inner());
     let dir = tempdir().unwrap();
     let marker = dir.path().join("finished-precancel.txt");
@@ -346,6 +378,7 @@ fn pre_cancelled_token_never_spawns_the_child() {
 
 #[test]
 fn child_stdout_and_stderr_are_capped_and_drained() {
+    ensure_private_temp();
     let _guard = TEMP_GUARD.lock().unwrap_or_else(|e| e.into_inner());
     let dir = tempdir().unwrap();
     let model = fake_model(dir.path());
@@ -397,6 +430,7 @@ fn child_stdout_and_stderr_are_capped_and_drained() {
 
 #[test]
 fn failing_child_is_typed_and_leaves_no_temp_wav() {
+    ensure_private_temp();
     let _guard = TEMP_GUARD.lock().unwrap_or_else(|e| e.into_inner());
     let dir = tempdir().unwrap();
     let model = fake_model(dir.path());
@@ -416,6 +450,7 @@ fn failing_child_is_typed_and_leaves_no_temp_wav() {
 
 #[test]
 fn argv_with_spaces_quotes_and_shell_metacharacters_is_passed_safely() {
+    ensure_private_temp();
     let _guard = TEMP_GUARD.lock().unwrap_or_else(|e| e.into_inner());
     let dir = tempdir().unwrap();
     // Directory/model names contain spaces, parentheses, '&', single quotes and a would-be

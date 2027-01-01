@@ -973,6 +973,39 @@ pub fn run_script(ctx: &ToolContext, source: &str, label: &str) -> ScriptOutcome
     let serial = SCRIPT_SERIAL.fetch_add(1, Ordering::SeqCst) + 1;
     let token = crate::util::sanitize_token(label, "script");
     let script_id = format!("{token}#{serial}");
+    // Code mode is gated on permissions.read: even if a ToolContext/policy is constructed
+    // directly (outside spec validation), a read=false actor cannot run a script at all, so no
+    // plan()/report()/preview()/commit() host call can leak plan data.
+    if !ctx.policy.permissions.read {
+        let err = AgentError::new(
+            codes::PERMISSION_DENIED,
+            format!(
+                "{} has permissions.read=false: code mode is refused (scripts can read catalog/plan/report); the script was not run",
+                ctx.policy.actor_label
+            ),
+        );
+        let _ = ctx.audit.log(
+            AuditDraft::new(&ctx.session, &ctx.policy.actor_label, "script_end")
+                .tool(label)
+                .args(json!({}))
+                .script(&script_id)
+                .ok(false)
+                .error(&err)
+                .detail(json!({"refused": true, "reason": "permissions.read=false", "operations": 0})),
+        );
+        return ScriptOutcome {
+            ok: false,
+            output: String::new(),
+            output_truncated: false,
+            value: None,
+            error: Some(err),
+            proposal: None,
+            committed: Vec::new(),
+            preview: None,
+            operations: 0,
+            script_id,
+        };
+    }
     let max_ops = ctx.policy.permissions.max_script_ops;
     let timeout_ms = ctx.policy.permissions.timeout_ms;
     let deadline = Instant::now() + Duration::from_millis(timeout_ms);

@@ -1069,14 +1069,17 @@ fn cmd_models_status(args: &[String]) -> i32 {
     }
     in_progress.sort();
     orphans.sort();
-    let active_path = manifest
-        .active
-        .as_ref()
-        .map(|id| resolve_model(id, &dir))
-        .transpose();
-    let active_path = match active_path {
-        Ok(p) => p,
-        Err(e) => return fail(&e, "models"),
+    // Status must stay machine-readable even when the manifest's active model file is
+    // missing, size-mismatched or the active id is not in the manifest: `models status`
+    // reports the problem honestly (active id + active_path null + active_problem, and
+    // installed[].file_present false) and exits 0 instead of aborting. `set-active`
+    // remains the strict command that refuses such states.
+    let (active_path, active_problem): (Option<PathBuf>, Option<String>) = match &manifest.active {
+        None => (None, None),
+        Some(id) => match resolve_model(id, &dir) {
+            Ok(path) => (Some(path), None),
+            Err(e) => (None, Some(e.reason())),
+        },
     };
     if parsed.flag("--json") {
         let installed_json: Vec<serde_json::Value> = installed
@@ -1116,6 +1119,7 @@ fn cmd_models_status(args: &[String]) -> i32 {
             "catalog_models": catalog.as_ref().map(|c| c.len()),
             "active": manifest.active,
             "active_path": active_path.as_ref().map(|p| p.display().to_string()),
+            "active_problem": active_problem,
             "disk_used_bytes": used,
             "installed": installed_json,
             "in_progress": in_progress_json,
@@ -1133,10 +1137,13 @@ fn cmd_models_status(args: &[String]) -> i32 {
         catalog.as_ref().map(|c| c.len()).unwrap_or(0),
         match (&manifest.active, &active_path) {
             (Some(id), Some(path)) => format!("{id} ({})", path.display()),
-            (Some(id), None) => format!("{id} (unresolved)"),
+            (Some(id), None) => format!("{id} (file missing/size mismatch — not usable)"),
             (None, _) => "none".to_string(),
         }
     );
+    if let (Some(id), Some(problem)) = (&manifest.active, &active_problem) {
+        println!("active model {id}: NOT usable — {problem}");
+    }
     println!("disk used: {used} bytes ({})", mib(used));
     if installed.is_empty() {
         println!("installed: none");
