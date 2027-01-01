@@ -928,14 +928,10 @@ disabled/label reasons; stable contrast tokens; focus rings; no nested cards).
     present after `window.simulate_next_frame(cx)`, parses exact schema/version/UTC format,
     checks no temp sibling, overwrites with a sentinel and proves a second render + next frame
     does not rewrite it.
-  - **Cross-crate note/deferral (out of allowed `loop/ui` scope):** `loop/update`'s
-    `spawn_ui` does not currently set `SCARPA_UPDATE_DATA_DIR` when relaunching the new UI.
-    With the default platform data dir both sides resolve the same path (worker default
-    matches the UI resolver), so default `install --relaunch` health checks work; an explicit
-    `scarpa-update install --data-dir <custom> --relaunch` needs the updater to propagate
-    `SCARPA_UPDATE_DATA_DIR=<custom>` to the spawned UI (or the UI writes to the default dir
-    and the worker expects custom) and will otherwise time out/roll back. That file is outside
-    this task's `loop/ui` + docs scope and was not edited.
+  - **Cross-crate integration:** `loop/update`'s `spawn_ui` now takes the resolved data dir
+    and passes `SCARPA_UPDATE_DATA_DIR=<absolute data dir>` to the relaunched UI (custom
+    `--data-dir` > env > platform default), so the marker lands where `apply --relaunch`
+    waits for it; the UI resolver's platform default also matches the worker default.
 - **Windows native titlebar follows the app theme (DWM).** `window_chrome.rs` gets the raw
   HWND via `raw_window_handle::HasWindowHandle` (dependency `raw-window-handle = "0.6"`,
   matching gpui 0.6; call trait method explicitly because `Window` has an inherent
@@ -972,6 +968,64 @@ disabled/label reasons; stable contrast tokens; focus rings; no nested cards).
   - **macOS/Linux:** native titlebar follows the system/WM theme (no per-app recolour; deferred,
     not executed on this Windows host); `apply_native_chrome` is a no-op there and the CSD
     fallback bar still uses theme tokens when the compositor forces `Decorations::Client`.
+
+## Cross-platform test fixtures for macOS/Linux CI (2027-01-01)
+
+GitHub macOS run `53156334625` job `164606658246` reported **102 passed, 9 failed** in
+`loop/ui` tests; all 9 were test-fixture platform assumptions, not product logic. Fixed in
+`loop/ui` only, Windows `.cmd` fixtures kept intact:
+
+- **Path-resolution test (`prefs::tests::settings_path_and_models_dir_resolution_precedence`).**
+  It previously assumed `resolve_settings_path`/`resolve_models_dir` follow Windows `APPDATA`/
+  `LOCALAPPDATA`; those wrappers follow `platform::CURRENT`, so on macOS they resolve under
+  `$HOME/Library/Application Support` and on Linux under `$XDG_CONFIG_HOME`/`$XDG_DATA_HOME` or
+  `$HOME/.config`/`$HOME/.local/share`. The test now checks explicit
+  `Platform::{Windows,MacOs,Linux}.settings_path`/`models_dir` rules for overrides, blank
+  fallbacks, XDG/Linux fallbacks and Windows `USERPROFILE` fallback, plus that the prefs
+  wrappers equal `platform::CURRENT.settings_path`/`models_dir` for the running platform.
+- **`prefs` mock speech scripts (`write_script` + two CLI/cancel tests).** On Windows the
+  existing `.cmd` batch bodies are unchanged (`cmd.exe /C` via `speech_command`). On Unix
+  `write_script` writes an executable `#!/bin/sh` script (0755 via
+  `std::os::unix::fs::PermissionsExt`) with equivalent `models list`/`status`/`download`/`info`
+  dispatch and `printf` progress lines; the cancel mock emits progress then `exec sleep 2` so
+  the grace-period kill is deterministic and the reader sees EOF promptly. Path arguments are
+  POSIX single-quote escaped.
+- **Shell `FakeSpeech` gpui fixture (6 Preferences tests).** `FakeSpeech::new` now uses
+  `fake_speech_script(&dir)` with `#[cfg(windows)]` keeping the exact `.cmd` script and
+  `#[cfg(not(windows))]` writing an executable `#!/bin/sh` script (chmod 0755, no `.cmd`
+  extension) implementing the same `case "$1"/"$2"` dispatch: `models list` (removed →
+  installed → active → base flag precedence), `models status`, top-level `info`, `models
+  download` (progress lines, `slow.flag` → `exec sleep 3`, otherwise sets `installed.flag`
+  after progress), `models cancel`/`remove`/`set-active` id markers + flag files, and
+  unsupported-command exit 2. This covers the six failing gpui tests
+  (`preferences_mock_speech_catalog_active_remove_and_voice_info`,
+  `preferences_download_progress_cancel_and_install_flow`,
+  `preferences_active_model_honesty_reconciles_status_and_never_false_green`,
+  `preferences_download_busy_locks_controls_and_job_survives_refresh_error`,
+  `preferences_file_present_false_model_unavailable_and_set_active_refused`,
+  `preferences_models_status_failure_is_typed_deduped_and_keeps_catalog`).
+- **`speech_command` on Unix** already executes the fixture path directly (`Command::new(exe)`)
+  and relies on the shebang + executable bit set by the Unix helpers; Windows keeps the
+  `.cmd`/`.bat` → `cmd.exe /C` branch. No product code changed in this follow-up.
+- **Audit of other `loop/ui/src` tests:** searched for `.cmd`, `.bat`, `@echo`, `cmd.exe`,
+  `ping `, `APPDATA`/`LOCALAPPDATA`/`USERPROFILE` and Windows path assertions. Remaining
+  `C:/`/`D:/`/`P:/`/`T:/` strings are pure parser/JSON/recent-plan string tests or explicit
+  `Platform::{Windows,MacOs,Linux}` path-rule tests; read-only destination failure tests are
+  already `#[cfg(windows)]`; `core_link`/`gallery` tests use `current_exe_file_name`/platform
+  discovery and pass with the CI-built `build/` binaries. No other Windows-only script or
+  path assertion remains in a platform-run test.
+- **Verification here (Windows x64 host):**
+  - `cargo test --offline --manifest-path loop\ui\Cargo.toml` → **111 passed, 0 failed**
+    in **42.16 s** (Windows `.cmd` paths unchanged; all 15 `prefs` tests including both
+    script tests pass).
+  - Unix script bodies were syntax-checked and behavior-exercised under Git Bash
+    (MSYS GNU bash 5.2.37, `/bin/sh`): `bash -n` passed for equivalent generated mock scripts
+    and a harness verified list/status/info/download/set-active/remove/cancel markers, JSON
+    progress lines, unsupported exit 2, and paths containing spaces for the `prefs` and
+    `FakeSpeech` script shapes.
+  - **Caveat:** the macOS/Linux test jobs were not executed on this Windows host; the macOS
+    runner result must be confirmed by rerunning CI (no macOS/Linux target is installed
+    locally). Release binary/screenshots are unchanged by this test-only follow-up.
 
 ## What works in this slice
 
@@ -1119,7 +1173,7 @@ binary in `$env:CARGO_TARGET_DIR\release\scarpa-ui.exe`, 15,807,488 bytes)
 
 | Measure | Result |
 | --- | --- |
-| `cargo test --offline --manifest-path loop\ui\Cargo.toml` | **111 tests, all pass** in ~38 s (79 pure + 32 simulated-window `#[gpui::test]` suites; pure `prefs`/gallery/platform/window_chrome tests exercise real mock CLI scripts, temp dirs and all three OS path rules) |
+| `cargo test --offline --manifest-path loop\ui\Cargo.toml` | **111 tests, all pass** in ~42 s (79 pure + 32 simulated-window `#[gpui::test]` suites; pure `prefs`/gallery/platform/window_chrome tests exercise platform mock CLI scripts, temp dirs and all three OS path rules) |
 | `cargo build --offline --release` | **109.4 s** final boot-ok + DWM-titlebar build (`lto = "thin"`, `codegen-units = 1`, shared target dir); earlier 98.0 s native-titlebar/CSD-fallback, 76.7 s Start-state/portability, 220.1/98.6 s builds under load, 110.1 s Review 009b P2-2, 71.4 s contract-pod `file_present`/status, 89.8 s Review 008b UI, 94.1 s initial 008b UI, 71.1 s speech-Preferences, 57.2 s Review 006 P2, 52.8–64.2 s schema-10, 50.7–55.7 s review-003/004 |
 | `scarpa-ui --version` | `scarpa-ui 0.1.0 (x86_64-pc-windows-msvc)` |
 | First-launch boot-ok marker runtime check (release, `SCARPA_UPDATE_DATA_DIR=<temp>\updates`, `--smoke 1800 --home`) | exit 0; creates `<temp>\updates\boot-ok.json` only (`{"schema":"scarpa.update.boot-ok/1","version":"0.1.0","at":"2027-01-01T14:23:11Z"}`), no temp sibling; default-path check with temp `LOCALAPPDATA` writes `<LOCALAPPDATA>\Scarpa\updates\boot-ok.json`; live check at 1.6 s of `--smoke 4500 --home`: process running and marker already present; version matches marker `0.1.0` |
@@ -1138,7 +1192,8 @@ run (deferred to UI-3), and no GPU timing hooks are claimed.
 ## Tests
 
 `cargo test --offline --manifest-path loop\ui\Cargo.toml` → **111 passed, 0 failed** (latest run
-38.1 s).
+42.2 s on Windows; see the cross-platform test-fixtures section for the macOS/Linux CI fixture
+fixes).
 
 Pure logic (79 tests):
 
@@ -1400,10 +1455,9 @@ kept the process alive with the `Discard edits & QUIT` strip; confirming with `Y
   `VERSION` when present (this checkout has `VERSION` = `0.1.0`, also the Cargo package
   version). Updates Preferences surface remains deferred to the follow-up slice after
   `loop/update` lands (no network at launch; `platform.updates_dir` is ready). The first-launch
-  `boot-ok.json` marker is implemented and runtime-verified as described above; the
-  cross-crate `--data-dir` propagation gap in `loop/update`'s `spawn_ui` (it does not set
-  `SCARPA_UPDATE_DATA_DIR` for custom data dirs) is outside this `loop/ui` + docs scope and is
-  recorded above. **Titlebar theming on macOS/Linux is deferred:** the Windows DWM dark flag +
+  `boot-ok.json` marker is implemented and runtime-verified as described above; `loop/update`'s
+  `spawn_ui` now passes `SCARPA_UPDATE_DATA_DIR=<resolved data dir>` on relaunch (including
+  custom `--data-dir`). **Titlebar theming on macOS/Linux is deferred:** the Windows DWM dark flag +
   caption colours follow the app theme, while macOS/Linux native titlebars follow the
   system/WM theme (no per-app recolour); neither macOS nor Linux runtime was executed here.
 - **Preferences / speech follow-ups.** Preferences configures models and saves speech/voice

@@ -11874,6 +11874,100 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
+    fn fake_speech_script(dir: &Path) -> String {
+        let d = dir.display().to_string();
+        format!(
+            concat!(
+                "@echo off\r\n",
+                "if \"%1\"==\"models\" if \"%2\"==\"list\" goto list\r\n",
+                "if \"%1\"==\"models\" if \"%2\"==\"status\" goto status\r\n",
+                "if \"%1\"==\"models\" if \"%2\"==\"download\" goto download\r\n",
+                "if \"%1\"==\"models\" if \"%2\"==\"cancel\" goto cancel\r\n",
+                "if \"%1\"==\"models\" if \"%2\"==\"remove\" goto remove\r\n",
+                "if \"%1\"==\"models\" if \"%2\"==\"set-active\" goto setactive\r\n",
+                "if \"%1\"==\"info\" goto info\r\n",
+                "echo scarpa-speech: unsupported command %* 1>&2\r\n",
+                "exit /b 2\r\n",
+                ":list\r\n",
+                "if exist \"{d}\\removed.flag\" goto list_removed\r\n",
+                "if exist \"{d}\\installed.flag\" goto list_installed\r\n",
+                "if exist \"{d}\\active.flag\" goto list_active\r\n",
+                "type \"{d}\\list.json\"\r\n",
+                "exit /b 0\r\n",
+                ":list_active\r\n",
+                "type \"{d}\\list-active.json\"\r\n",
+                "exit /b 0\r\n",
+                ":list_installed\r\n",
+                "type \"{d}\\list-installed.json\"\r\n",
+                "exit /b 0\r\n",
+                ":list_removed\r\n",
+                "type \"{d}\\list-removed.json\"\r\n",
+                "exit /b 0\r\n",
+                ":status\r\n",
+                "type \"{d}\\status.json\"\r\n",
+                "exit /b 0\r\n",
+                ":info\r\n",
+                "type \"{d}\\info.txt\"\r\n",
+                "exit /b 0\r\n",
+                ":setactive\r\n",
+                "echo %3> \"{d}\\set-active.id\"\r\n",
+                "echo x> \"{d}\\active.flag\"\r\n",
+                "exit /b 0\r\n",
+                ":remove\r\n",
+                "echo %3> \"{d}\\remove.id\"\r\n",
+                "echo x> \"{d}\\removed.flag\"\r\n",
+                "exit /b 0\r\n",
+                ":cancel\r\n",
+                "echo %3> \"{d}\\cancel.id\"\r\n",
+                "exit /b 0\r\n",
+                ":download\r\n",
+                "echo %3> \"{d}\\download.id\"\r\n",
+                "type \"{d}\\progress.jsonl\"\r\n",
+                "if exist \"{d}\\slow.flag\" goto slow\r\n",
+                "echo x> \"{d}\\installed.flag\"\r\n",
+                "exit /b 0\r\n",
+                ":slow\r\n",
+                "ping -n 4 127.0.0.1 >nul\r\n",
+                "exit /b 0\r\n"
+            ),
+            d = d
+        )
+    }
+
+    #[cfg(not(windows))]
+    fn fake_speech_script(dir: &Path) -> String {
+        // POSIX sh mock: speech_command executes Unix scripts directly via their shebang.
+        let d = format!("'{}'", dir.to_string_lossy().replace('\'', "'\\''"));
+        format!(
+            r#"#!/bin/sh
+if [ "$1" = "models" ]; then
+  case "$2" in
+    list)
+      if [ -f {d}/removed.flag ]; then cat {d}/list-removed.json; exit 0; fi
+      if [ -f {d}/installed.flag ]; then cat {d}/list-installed.json; exit 0; fi
+      if [ -f {d}/active.flag ]; then cat {d}/list-active.json; exit 0; fi
+      cat {d}/list.json; exit 0;;
+    status) cat {d}/status.json; exit 0;;
+    set-active) printf '%s\n' "$3" > {d}/set-active.id; printf 'x\n' > {d}/active.flag; exit 0;;
+    remove) printf '%s\n' "$3" > {d}/remove.id; printf 'x\n' > {d}/removed.flag; exit 0;;
+    cancel) printf '%s\n' "$3" > {d}/cancel.id; exit 0;;
+    download)
+      printf '%s\n' "$3" > {d}/download.id
+      cat {d}/progress.jsonl
+      if [ -f {d}/slow.flag ]; then exec sleep 3; fi
+      printf 'x\n' > {d}/installed.flag
+      exit 0;;
+    *) printf '%s\n' "scarpa-speech: unsupported command $*" >&2; exit 2;;
+  esac
+fi
+if [ "$1" = "info" ]; then cat {d}/info.txt; exit 0; fi
+printf '%s\n' "scarpa-speech: unsupported command $*" >&2
+exit 2
+"#
+        )
+    }
+
     struct FakeSpeech {
         dir: PathBuf,
         exe: PathBuf,
@@ -11882,65 +11976,19 @@ mod tests {
     impl FakeSpeech {
         fn new(tag: &str) -> Self {
             let dir = test_tmp(tag);
+            #[cfg(windows)]
             let exe = dir.join("scarpa-speech.cmd");
-            let d = dir.display().to_string();
-            let script = format!(
-                concat!(
-                    "@echo off\r\n",
-                    "if \"%1\"==\"models\" if \"%2\"==\"list\" goto list\r\n",
-                    "if \"%1\"==\"models\" if \"%2\"==\"status\" goto status\r\n",
-                    "if \"%1\"==\"models\" if \"%2\"==\"download\" goto download\r\n",
-                    "if \"%1\"==\"models\" if \"%2\"==\"cancel\" goto cancel\r\n",
-                    "if \"%1\"==\"models\" if \"%2\"==\"remove\" goto remove\r\n",
-                    "if \"%1\"==\"models\" if \"%2\"==\"set-active\" goto setactive\r\n",
-                    "if \"%1\"==\"info\" goto info\r\n",
-                    "echo scarpa-speech: unsupported command %* 1>&2\r\n",
-                    "exit /b 2\r\n",
-                    ":list\r\n",
-                    "if exist \"{d}\\removed.flag\" goto list_removed\r\n",
-                    "if exist \"{d}\\installed.flag\" goto list_installed\r\n",
-                    "if exist \"{d}\\active.flag\" goto list_active\r\n",
-                    "type \"{d}\\list.json\"\r\n",
-                    "exit /b 0\r\n",
-                    ":list_active\r\n",
-                    "type \"{d}\\list-active.json\"\r\n",
-                    "exit /b 0\r\n",
-                    ":list_installed\r\n",
-                    "type \"{d}\\list-installed.json\"\r\n",
-                    "exit /b 0\r\n",
-                    ":list_removed\r\n",
-                    "type \"{d}\\list-removed.json\"\r\n",
-                    "exit /b 0\r\n",
-                    ":status\r\n",
-                    "type \"{d}\\status.json\"\r\n",
-                    "exit /b 0\r\n",
-                    ":info\r\n",
-                    "type \"{d}\\info.txt\"\r\n",
-                    "exit /b 0\r\n",
-                    ":setactive\r\n",
-                    "echo %3> \"{d}\\set-active.id\"\r\n",
-                    "echo x> \"{d}\\active.flag\"\r\n",
-                    "exit /b 0\r\n",
-                    ":remove\r\n",
-                    "echo %3> \"{d}\\remove.id\"\r\n",
-                    "echo x> \"{d}\\removed.flag\"\r\n",
-                    "exit /b 0\r\n",
-                    ":cancel\r\n",
-                    "echo %3> \"{d}\\cancel.id\"\r\n",
-                    "exit /b 0\r\n",
-                    ":download\r\n",
-                    "echo %3> \"{d}\\download.id\"\r\n",
-                    "type \"{d}\\progress.jsonl\"\r\n",
-                    "if exist \"{d}\\slow.flag\" goto slow\r\n",
-                    "echo x> \"{d}\\installed.flag\"\r\n",
-                    "exit /b 0\r\n",
-                    ":slow\r\n",
-                    "ping -n 4 127.0.0.1 >nul\r\n",
-                    "exit /b 0\r\n"
-                ),
-                d = d
-            );
+            #[cfg(not(windows))]
+            let exe = dir.join("scarpa-speech");
+            let script = fake_speech_script(&dir);
             fs::write(&exe, script.as_bytes()).unwrap();
+            #[cfg(not(windows))]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let mut perms = fs::metadata(&exe).unwrap().permissions();
+                perms.set_mode(0o755);
+                fs::set_permissions(&exe, perms).unwrap();
+            }
             fs::write(dir.join("info.txt"), r#"{"tts_engine":"Windows SAPI","voices":[{"name":"Microsoft Zira"}]}"#).unwrap();
             fs::write(dir.join("status.json"), r#"{"installed_bytes":1199000000,"total_bytes":1199001000}"#).unwrap();
             fs::write(
@@ -12245,7 +12293,7 @@ mod tests {
         let mut download_marker = None;
         for _ in 0..100 {
             download_marker = fake.marker("download.id");
-            // The .cmd script creates the marker empty before `echo %3>` completes; wait
+            // The mock script creates the marker empty before its write completes; wait
             // for the content, not merely the file's existence.
             if download_marker.as_deref() == Some(id) {
                 break;

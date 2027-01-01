@@ -597,7 +597,8 @@ fn no_window(cmd: &mut Command) {
     let _ = cmd;
 }
 
-/// Build a command for a real `scarpa-speech.exe` or a `.cmd`/`.bat` mock script used by tests.
+/// Build a command for a real `scarpa-speech` binary or a mock script used by tests
+/// (Windows `.cmd`/`.bat` via `cmd.exe /C`; Unix executable scripts via their shebang).
 fn speech_command(exe: &Path) -> Command {
     #[cfg(windows)]
     {
@@ -1686,27 +1687,86 @@ mod tests {
 
     #[test]
     fn settings_path_and_models_dir_resolution_precedence() {
+        use crate::platform::Platform;
+
         let env = |pairs: &'static [(&'static str, &'static str)]| move |k: &str| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string());
+
+        // Explicit env overrides win on every platform (including through the prefs wrappers).
+        let all_override = env(&[
+            ("SCARPA_SETTINGS_PATH", "C:/custom/s.json"),
+            ("SCARPA_MODEL_DIR", "E:/env-models"),
+            ("APPDATA", "C:/Roaming"),
+            ("LOCALAPPDATA", "C:/Local"),
+            ("USERPROFILE", "C:/Users/ana"),
+            ("HOME", "/Users/ana"),
+            ("XDG_CONFIG_HOME", "/home/ana/.xdg-config"),
+            ("XDG_DATA_HOME", "/home/ana/.xdg-data"),
+        ]);
+        assert_eq!(resolve_settings_path(all_override), PathBuf::from("C:/custom/s.json"));
+        assert_eq!(resolve_models_dir(Some("D:/my-models"), all_override), PathBuf::from("D:/my-models"));
+        assert_eq!(resolve_models_dir(None, all_override), PathBuf::from("E:/env-models"));
+        for platform in [Platform::Windows, Platform::MacOs, Platform::Linux] {
+            assert_eq!(platform.settings_path(all_override), PathBuf::from("C:/custom/s.json"));
+            assert_eq!(platform.models_dir(None, all_override), PathBuf::from("E:/env-models"));
+            assert_eq!(platform.models_dir(Some("D:/my-models"), all_override), PathBuf::from("D:/my-models"));
+        }
+
+        // Blank overrides fall through to each platform's own default; test all three rules explicitly.
+        let blank = env(&[
+            ("SCARPA_SETTINGS_PATH", "  "),
+            ("SCARPA_MODEL_DIR", " "),
+            ("APPDATA", "C:/Roaming"),
+            ("LOCALAPPDATA", "C:/Local"),
+            ("HOME", "/Users/ana"),
+            ("XDG_CONFIG_HOME", "/home/ana/.xdg-config"),
+            ("XDG_DATA_HOME", "/home/ana/.xdg-data"),
+        ]);
         assert_eq!(
-            resolve_settings_path(env(&[("SCARPA_SETTINGS_PATH", "C:/custom/s.json"), ("APPDATA", "C:/Roaming")])),
-            PathBuf::from("C:/custom/s.json")
-        );
-        assert_eq!(
-            resolve_settings_path(env(&[("SCARPA_SETTINGS_PATH", "  "), ("APPDATA", "C:/Roaming")])),
+            Platform::Windows.settings_path(blank),
             PathBuf::from("C:/Roaming").join("Scarpa").join("settings.json")
         );
         assert_eq!(
-            resolve_models_dir(Some("D:/my-models"), env(&[("SCARPA_MODEL_DIR", "E:/env-models"), ("LOCALAPPDATA", "C:/Local")])),
-            PathBuf::from("D:/my-models")
-        );
-        assert_eq!(
-            resolve_models_dir(None, env(&[("SCARPA_MODEL_DIR", "E:/env-models"), ("LOCALAPPDATA", "C:/Local")])),
-            PathBuf::from("E:/env-models")
-        );
-        assert_eq!(
-            resolve_models_dir(Some(" "), env(&[("LOCALAPPDATA", "C:/Local")])),
+            Platform::Windows.models_dir(Some(" "), blank),
             PathBuf::from("C:/Local").join("Scarpa").join("models")
         );
+        assert_eq!(
+            Platform::MacOs.settings_path(blank),
+            PathBuf::from("/Users/ana").join("Library").join("Application Support").join("Scarpa").join("settings.json")
+        );
+        assert_eq!(
+            Platform::MacOs.models_dir(Some(" "), blank),
+            PathBuf::from("/Users/ana").join("Library").join("Application Support").join("Scarpa").join("models")
+        );
+        assert_eq!(
+            Platform::Linux.settings_path(blank),
+            PathBuf::from("/home/ana/.xdg-config").join("scarpa").join("settings.json")
+        );
+        assert_eq!(
+            Platform::Linux.models_dir(None, blank),
+            PathBuf::from("/home/ana/.xdg-data").join("scarpa").join("models")
+        );
+
+        // Fallback chains without XDG/APPDATA/LOCALAPPDATA.
+        let linux_home = env(&[("HOME", "/home/ana")]);
+        assert_eq!(
+            Platform::Linux.settings_path(linux_home),
+            PathBuf::from("/home/ana").join(".config").join("scarpa").join("settings.json")
+        );
+        assert_eq!(
+            Platform::Linux.models_dir(None, linux_home),
+            PathBuf::from("/home/ana").join(".local").join("share").join("scarpa").join("models")
+        );
+        let windows_profile = env(&[("USERPROFILE", "C:/Users/ana")]);
+        assert_eq!(
+            Platform::Windows.settings_path(windows_profile),
+            PathBuf::from("C:/Users/ana").join("AppData").join("Roaming").join("Scarpa").join("settings.json")
+        );
+
+        // The prefs wrappers follow CURRENT (macOS uses HOME/Library, Linux uses XDG/HOME).
+        let current = crate::platform::CURRENT;
+        assert_eq!(resolve_settings_path(blank), current.settings_path(blank));
+        assert_eq!(resolve_models_dir(Some(" "), blank), current.models_dir(Some(" "), blank));
+        assert_eq!(resolve_models_dir(None, blank), current.models_dir(None, blank));
     }
 
     #[test]
@@ -1882,9 +1942,87 @@ mod tests {
     }
 
     fn write_script(dir: &Path, body: &str) -> PathBuf {
+        #[cfg(windows)]
         let path = dir.join("scarpa-speech.cmd");
+        #[cfg(not(windows))]
+        let path = dir.join("scarpa-speech");
         std::fs::write(&path, body.as_bytes()).unwrap();
+        #[cfg(not(windows))]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut perms = std::fs::metadata(&path).unwrap().permissions();
+            perms.set_mode(0o755);
+            std::fs::set_permissions(&path, perms).unwrap();
+        }
         path
+    }
+
+    #[cfg(not(windows))]
+    fn sh_quote(path: &Path) -> String {
+        format!("'{}'", path.to_string_lossy().replace('\'', "'\\''"))
+    }
+
+    #[cfg(windows)]
+    fn cli_progress_script(list: &Path, status: &Path, info: &Path, progress: &Path) -> String {
+        format!(
+            "@echo off\r\nif \"%1\"==\"models\" if \"%2\"==\"list\" goto list\r\nif \"%1\"==\"models\" if \"%2\"==\"status\" goto status\r\nif \"%1\"==\"models\" if \"%2\"==\"download\" goto download\r\nif \"%1\"==\"info\" goto info\r\nexit /b 2\r\n:list\r\ntype \"{}\"\r\nexit /b 0\r\n:status\r\ntype \"{}\"\r\nexit /b 0\r\n:info\r\ntype \"{}\"\r\nexit /b 0\r\n:download\r\ntype \"{}\"\r\nexit /b 0\r\n",
+            list.display(),
+            status.display(),
+            info.display(),
+            progress.display()
+        )
+    }
+
+    #[cfg(not(windows))]
+    fn cli_progress_script(list: &Path, status: &Path, info: &Path, progress: &Path) -> String {
+        let (list, status, info, progress) = (sh_quote(list), sh_quote(status), sh_quote(info), sh_quote(progress));
+        format!(
+            r#"#!/bin/sh
+if [ "$1" = "models" ] && [ "$2" = "list" ]; then cat {list}; exit 0; fi
+if [ "$1" = "models" ] && [ "$2" = "status" ]; then cat {status}; exit 0; fi
+if [ "$1" = "models" ] && [ "$2" = "download" ]; then cat {progress}; exit 0; fi
+if [ "$1" = "info" ]; then cat {info}; exit 0; fi
+printf '%s\n' "scarpa-speech: unsupported command $*" >&2
+exit 2
+"#
+        )
+    }
+
+    #[cfg(windows)]
+    fn cancel_script(_marker: &Path) -> String {
+        "@echo off\r\n\
+if \"%1\"==\"models\" if \"%2\"==\"download\" goto download\r\n\
+if \"%1\"==\"models\" if \"%2\"==\"cancel\" goto cancel\r\n\
+if \"%1\"==\"models\" if \"%2\"==\"list\" goto list\r\n\
+exit /b 2\r\n\
+:list\r\n\
+echo [{\"id\":\"qwen3-asr-0.6b\",\"name\":\"Qwen3\",\"installed\":false,\"active\":false}]\r\n\
+exit /b 0\r\n\
+:download\r\n\
+echo {\"downloaded_bytes\":10,\"total_bytes\":100,\"stage\":\"downloading\"}\r\n\
+ping -n 2 127.0.0.1 >nul\r\n\
+exit /b 0\r\n\
+:cancel\r\n\
+echo %3> \"%~dp0cancel.id\"\r\n\
+exit /b 0\r\n"
+            .to_string()
+    }
+
+    #[cfg(not(windows))]
+    fn cancel_script(marker: &Path) -> String {
+        let marker = sh_quote(marker);
+        format!(
+            r#"#!/bin/sh
+if [ "$1" = "models" ] && [ "$2" = "download" ]; then
+  printf '%s\n' '{{"downloaded_bytes":10,"total_bytes":100,"stage":"downloading"}}'
+  exec sleep 2
+fi
+if [ "$1" = "models" ] && [ "$2" = "cancel" ]; then printf '%s\n' "$3" > {marker}; exit 0; fi
+if [ "$1" = "models" ] && [ "$2" = "list" ]; then printf '%s\n' '[{{"id":"qwen3-asr-0.6b","name":"Qwen3","installed":false,"active":false}}]'; exit 0; fi
+printf '%s\n' "scarpa-speech: unsupported command $*" >&2
+exit 2
+"#
+        )
     }
 
     #[test]
@@ -1902,13 +2040,7 @@ mod tests {
             "{\"downloaded_bytes\":100,\"total_bytes\":400,\"stage\":\"downloading\"}\n{\"downloaded_bytes\":400,\"total_bytes\":400,\"status\":\"done\"}\n",
         )
         .unwrap();
-        let script = format!(
-            "@echo off\r\nif \"%1\"==\"models\" if \"%2\"==\"list\" goto list\r\nif \"%1\"==\"models\" if \"%2\"==\"status\" goto status\r\nif \"%1\"==\"models\" if \"%2\"==\"download\" goto download\r\nif \"%1\"==\"info\" goto info\r\nexit /b 2\r\n:list\r\ntype \"{}\"\r\nexit /b 0\r\n:status\r\ntype \"{}\"\r\nexit /b 0\r\n:info\r\ntype \"{}\"\r\nexit /b 0\r\n:download\r\ntype \"{}\"\r\nexit /b 0\r\n",
-            list.display(),
-            status.display(),
-            info.display(),
-            progress.display()
-        );
+        let script = cli_progress_script(&list, &status, &info, &progress);
         let exe = write_script(&dir, &script);
         let models_dir = dir.join("models");
         let models = list_models(&exe, &models_dir).unwrap();
@@ -2048,22 +2180,8 @@ mod tests {
     #[test]
     fn cancel_download_blocking_writes_marker_then_kills_slow_child_after_grace() {
         let dir = temp_dir("speech-cancel");
-        let script = "@echo off\r\n\
-if \"%1\"==\"models\" if \"%2\"==\"download\" goto download\r\n\
-if \"%1\"==\"models\" if \"%2\"==\"cancel\" goto cancel\r\n\
-if \"%1\"==\"models\" if \"%2\"==\"list\" goto list\r\n\
-exit /b 2\r\n\
-:list\r\n\
-echo [{\"id\":\"qwen3-asr-0.6b\",\"name\":\"Qwen3\",\"installed\":false,\"active\":false}]\r\n\
-exit /b 0\r\n\
-:download\r\n\
-echo {\"downloaded_bytes\":10,\"total_bytes\":100,\"stage\":\"downloading\"}\r\n\
-ping -n 2 127.0.0.1 >nul\r\n\
-exit /b 0\r\n\
-:cancel\r\n\
-echo %3> \"%~dp0cancel.id\"\r\n\
-exit /b 0\r\n";
-        let exe = write_script(&dir, script);
+        let script = cancel_script(&dir.join("cancel.id"));
+        let exe = write_script(&dir, &script);
         let models_dir = dir.join("models");
         let handle = spawn_download(&exe, &models_dir, "qwen3-asr-0.6b").unwrap();
         // Wait until the script is actually running and emitted its progress line.
